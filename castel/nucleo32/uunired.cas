@@ -426,6 +426,10 @@ módulo Uunired
         escribir("  UNIRED VER \\\\equipo [usuario]   lo que comparte\n")
         escribir("  UNIRED RECORDADAS | OLVIDAR Z: | VOLVER | REGISTRO\n")
         escribir("La contraseña se pregunta aparte (no se escribe en la línea).\n")
+        escribir("Con usuario, la conexión va siempre firmada y no se entra como invitado.\n")
+        escribir("/RECORDAR guarda la contraseña en este equipo; quien tenga el disco puede\n")
+        escribir("sacarla. VOLVER conecta las recordadas sin preguntar nada: su usuario se\n")
+        escribir("presenta al equipo de la red que conteste a ese nombre. OLVIDAR Z: la borra.\n")
         devolver 1
     fin
 

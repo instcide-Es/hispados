@@ -4290,7 +4290,7 @@ módulo UEquipo
     función pinta_red()
         variable yy, x, al, a1, a2: ent32
         ; (cabe en Mi equipo a 800 x 600: la ventana deja unos 470 puntos)
-        al := 404
+        al := 440
         si al > alto - 8 entonces al := alto - 8 fin
         marco_cuadro(620, al)
         yy := dy + 38
@@ -4308,8 +4308,15 @@ módulo UEquipo
         a2 := campo_clave(ID_D + 3, ID_D + 4, dx + 344, yy, dan - 360, "Contrase\xA4a", rd_clave, rd_ver)
         si a2 > a1 entonces a1 := a2 fin
         yy := yy + a1 + 4
-        casilla(ID_D + 5, dx + 16, yy, "Recordar esta conexi\xA2n (la contrase\xA4a, cifrada, solo para su usuario)", rd_recordar)
-        yy := yy + alto_botón() + 2
+        ; (SM-10) desmarcada por omisión, y dice lo que es: la contraseña (su
+        ; resumen) se queda en el disco, cifrada con una llave que está en el
+        ; mismo disco: protege de los otros usuarios, no de quien se lo lleve
+        casilla(ID_D + 5, dx + 16, yy, "Recordar esta conexi\xA2n", rd_recordar)
+        yy := yy + alto_botón()
+        corto_en(dx + 16, yy, "Recordar guarda la contrase\xA4a en este equipo;", dan - 32, C_TEXTO, falso)
+        yy := yy + 16
+        corto_en(dx + 16, yy, "quien tenga el disco puede sacarla.", dan - 32, C_TEXTO, falso)
+        yy := yy + 18
         si rd_aviso[0] <> 0 entonces corto_en(dx + 16, yy, rd_aviso, dan - 32, C_PELIGRO, cierto) fin
         yy := dy + dal - alto_botón() - 14
         botón(ID_D + 10, dx + dan - ancho_botón("Conectar") - ancho_botón("Cancelar") - 24, yy, "Conectar", cierto, rd_ruta[0] = 0)

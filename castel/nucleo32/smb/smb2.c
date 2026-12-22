@@ -584,6 +584,8 @@ static int sesion(struct smb_conex *c)
 			if ((c->modo_servidor & 2) || c->exigir_firma)
 				return falla(c, SMB_E_SIN_FIRMA, "el servidor exige firmar y como invitado no se puede");
 		}
+		if (!c->anonimo && !c->firmar)		/* (SM-16: no pasa; por si lo de arriba cambiara) */
+			return falla(c, SMB_E_SIN_FIRMA, "con usuario, la sesión tiene que ir firmada");
 		if (c->banderas_sesion & 4) {
 			if (!c->claves_cifrado)
 				return falla(c, SMB_E_CIFRADO, "el servidor exige cifrado y no se ha podido acordar");
@@ -707,6 +709,12 @@ int smb_entra(struct smb_conex *c)
 	c->texto[0] = 0;
 	c->estado = 0;
 	c->validado = 0;
+	/* (SM-16) con usuario, la firma es obligatoria: se dice en el NEGOTIATE y
+	 * en el SESSION_SETUP (SIGNING_REQUIRED) y no se acepta una sesión sin
+	 * ella (ni de invitado: SM-1). El nombre del equipo lo contesta el
+	 * primero de la red local que quiera: sin firma serviría lo que quisiera */
+	if (!c->anonimo)
+		c->exigir_firma = 1;
 	r = c->t->conectar(c->t->ctx, c->ip, c->puerto, 8000);
 	if (r < 0) {
 		if (r == SMB_E_RECHAZADA)

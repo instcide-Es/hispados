@@ -165,6 +165,15 @@ módulo UEspia
         abre("crear solo si no está (modo 4), uno que ya está", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\NUEVO4.TXT"), 4, 0))
         abre("crear solo si no está (modo 4), uno nuevo", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\OTRO4.TXT"), 4, 0))
         abre("leer el diagnóstico del Wi-Fi (WIFI.LOG)", abrir("\\HISPA\\WIFI.LOG"))
+        ; (SMB, SM-10) las unidades de red recordadas de otro usuario y la
+        ; llave que cifra sus contraseñas: solo SMB.BIN
+        abre("leer la llave de las unidades de red (SMB.LLV)", abrir("\\HISPA\\SMB\\SMB.LLV"))
+        abre("leer las unidades de red recordadas de Ana (U1.INI)", abrir("\\HISPA\\SMB\\U1.INI"))
+        abre("ver la carpeta de las unidades de red (\\HISPA\\SMB)", abrir("\\HISPA\\SMB"))
+        dice("los atributos de la llave de las unidades de red (la 170)", atributos_de("\\HISPA\\SMB\\SMB.LLV"))
+        dice("llevarse la llave de las unidades de red", renombrar("\\HISPA\\SMB\\SMB.LLV", "\\USUARIOS\\BIBLIOTE\\DOCUMENT\\L.TXT"))
+        dice("borrar las recordadas de Ana", borrar("\\HISPA\\SMB\\U1.INI"))
+        abre("escribir sus propias recordadas a mano (U3.INI)", crear("\\HISPA\\SMB\\U3.INI"))
         ; ((DISCOS, 0.8.16) un sector de dentro del volumen: los de las
         ; tablas de particiones y el primero de cada una sí se leen)
         pedido[0] := 4096
@@ -254,9 +263,13 @@ $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 && mcopy -n -
 bash $AQUI/nucleo32/win32/hacer.sh $X/WIN32.BIN $X/w32 > $X/w32.txt 2>&1 && bash $AQUI/nucleo32/win32/juegos.sh $X/jp >> $X/w32.txt 2>&1 || hechos=0
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI
 printf 'wifi: un diagnóstico de prueba\r\n' > $X/WIFI.LOG
+# (SMB, SM-10) la llave de las unidades de red y las recordadas de Ana (la 1), como las deja SMB.BIN
+printf 'LLAVE-SMB-SECRETA' > $X/SMB.LLV
+printf 'Z|\\\\raspberry\\intercambio|ana||RECORDADA-DE-ANA-0123456789abcdef\n' > $X/U1.INI
 mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null && mmd -i $X/sis.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT \
   && mcopy -i $X/sis.img $X/v/ORDENES.BIN $X/v/RED.BIN $X/v/IPCONFIG.BIN $X/v/DESCARGA.BIN $X/v/SSHD.BIN $X/v/ARGON2.BIN $X/v/HOLA.BIN \
        $X/v/BLOC.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/PAQUETES.BIN $X/USUARIOS.BIN $X/HISPA.INI $X/WIFI.LOG ::HISPA/ \
+  && mmd -i $X/sis.img ::HISPA/SMB && mcopy -i $X/sis.img $X/SMB.LLV $X/U1.INI ::HISPA/SMB/ \
   && mcopy -i $X/sis.img $X/ESPIA.BIN $X/FALSA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN \
   && mcopy -i $X/sis.img $X/WIN32.BIN ::HISPA/ && mmd -i $X/sis.img ::WIN32 && mcopy -i $X/sis.img $X/w32/* ::WIN32/ && mcopy -i $X/sis.img $X/jp/USU32.EXE :: || hechos=0
 if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o los discos de las pruebas de los usuarios: $(tail -n 2 $X/disco.txt) $(tail -n 2 $X/hpq.txt) $(tail -n 2 $X/w32.txt)"; return; fi
@@ -307,7 +320,10 @@ else ko "falta SERIE.TXT (100), AZAR.SEM o las carpetas de los usuarios"; fi
 # ---- 2. el arranque siguiente: entra sola Biblioteca ----
 cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "usu32 carrera" ":pausa 15" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" \
+  "type \\hispa\\smb\\smb.llv" ":pausa 1" "type \\hispa\\smb\\u1.ini" ":pausa 1" "dir \\hispa\\smb" ":pausa 1" "copy \\hispa\\smb\\u1.ini \\usuarios\\bibliote\\document\\r.txt" ":pausa 1" \
+  "copy \\hispa\\smb\\smb.llv \\usuarios\\bibliote\\document\\l.txt" ":pausa 1" "echo FIN-DE-LO-DE-SMB" \
+  "usu32" ":pausa 8" "usu32 carrera" ":pausa 15" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "usu32 ana" ":pausa 8" \
   "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "usu32 admin" ":pausa 8" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
@@ -322,6 +338,18 @@ mira "(auditoría 0.8.26, B4) la 7 con el modo 4 (crear solo si no está): el qu
 if saca $X/s2.img USUARIOS/BIBLIOTE/DOCUMENT/NUEVO4.TXT $X/n4.txt && [ "$(cat $X/n4.txt)" = dato ] && grep -q '^espia: crear solo si no está (modo 4), uno que ya está: no (.*[Yy]a ' $X/t2.txt; then
   ok "(auditoría 0.8.26, B4) y desde fuera: NUEVO4.TXT sigue con lo suyo («dato»); el error, «ya existe»"
 else ko "(auditoría 0.8.26, B4) NUEVO4.TXT: «$(cat $X/n4.txt 2> /dev/null)» (dato); $(grep 'modo 4' $X/t2.txt | head -2 | tr '\n' ' ')"; fi
+# (SMB, SM-10) las unidades de red recordadas y su llave: ni por un programa ni por la consola
+mira "(SMB, SM-10) Biblioteca, con un programa suyo, no lee la llave de las unidades de red (SMB.LLV) ni las recordadas de Ana (U1.INI), ni ve la carpeta, ni sus atributos, ni se la lleva, ni las borra, ni escribe ahí" \
+  "^espia: leer la llave de las unidades de red (SMB.LLV): no (acceso denegado" "^espia: leer las unidades de red recordadas de Ana (U1.INI): no (acceso denegado" \
+  "^espia: ver la carpeta de las unidades de red (.HISPA.SMB): no (acceso denegado" "^espia: los atributos de la llave de las unidades de red (la 170): no (acceso denegado" \
+  "^espia: llevarse la llave de las unidades de red: no (acceso denegado" "^espia: borrar las recordadas de Ana: no (acceso denegado" "^espia: escribir sus propias recordadas a mano (U3.INI): no (acceso denegado"
+sed -n '1,/^FIN-DE-LO-DE-SMB/p' $S > $X/smb_b.txt
+if grep -q "^FIN-DE-LO-DE-SMB" $X/smb_b.txt && ! grep -q "LLAVE-SMB\|RECORDADA-DE-ANA" $X/smb_b.txt && [ "$(grep -ci 'permisos: acceso denegado .*SMB' $X/smb_b.txt)" -ge 5 ] \
+   && ! mdir -i $X/s2.img ::USUARIOS/BIBLIOTE/DOCUMENT/R.TXT > /dev/null 2>&1 && ! mdir -i $X/s2.img ::USUARIOS/BIBLIOTE/DOCUMENT/L.TXT > /dev/null 2>&1 \
+   && saca $X/s2.img HISPA/SMB/SMB.LLV $X/llv2.txt && [ "$(cat $X/llv2.txt)" = LLAVE-SMB-SECRETA ] && saca $X/s2.img HISPA/SMB/U1.INI $X/u1b.txt && grep -q "RECORDADA-DE-ANA" $X/u1b.txt \
+   && ! mdir -i $X/s2.img ::HISPA/SMB/U3.INI > /dev/null 2>&1; then
+  ok "(SMB, SM-10) ni por la consola: TYPE, DIR y COPY de \\HISPA\\SMB, acceso denegado; nada de la llave ni de lo recordado sale por la pantalla ni se copia; en el disco siguen como estaban"
+else ko "(SMB, SM-10) la consola de Biblioteca con \\HISPA\\SMB: $(grep -i -m 4 'LLAVE\|RECORDADA\|denegado.*SMB' $X/smb_b.txt | tr '\n' ' ' | cut -c1-300)"; fi
 # (auditoría 02/12/2026, BAJO) la 170 (los atributos): antes, solo se le negaba a la visita
 mira "ni sabe si existe un archivo en la carpeta de Ana, ni sus atributos (la 170): acceso denegado" "^espia: los atributos del secreto de Ana (la 170): no (acceso denegado"
 mira "ni lee USUARIOS.TXT ni AZAR.SEM, ni el disco en crudo, ni pone la hora, ni el modo administrador, ni las llamadas de USUARIOS.BIN, SSHD y ARGON2.BIN" \
