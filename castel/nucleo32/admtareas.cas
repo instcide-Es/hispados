@@ -1342,12 +1342,28 @@ módulo Admtareas
                 si mem_smbios > 0 entonces
                     v[0] := 0
                     pon_tamaño(v, mem_smbios * 1024)
-                    si mem_smbios * 256 > marcos_totales_todos() + 32768 entonces      ; (MEMORIA ALTA) en 32 bits, sin PAE: la de debajo de los 4 GB ((PAE) con PAE, toda)
-                        concatenar(v, " (se usan ")
+                    ; (22/12/2026, Claude 1) si el equipo dice (SMBIOS) más memoria de la
+                    ; que se usa, se dice claro cuánta hay, cuánta se usa y POR QUÉ: sin
+                    ; PAE, el resto está por encima de los 4 GB; con PAE, lo que falta es
+                    ; lo que el equipo se guarda (el firmware, los gráficos)
+                    si mem_smbios * 256 > marcos_totales_todos() + 32768 entonces      ; (más de 128 MB de diferencia)
+                        concatenar(v, " instalados; en uso, ")
                         pon_tamaño(v, marcos_totales_todos() * 4)
-                        concatenar(v, ")")
+                        fila_dato("En el equipo:", v)
+                        si pae entonces
+                            fila_dato("", "(el resto se lo guarda el equipo: el firmware y los gráficos)")
+                        sino si sin_memoria_encima entonces
+                            fila_dato("", "(el resto se lo guarda el equipo; por encima de los 4 GB no hay)")
+                        sino si hay_pae entonces
+                            fila_dato("", "El resto está por encima de los 4 GB y solo se alcanza con PAE")
+                            fila_dato("", "(arrancando sin «sinpae»: la entrada normal del menú).")
+                        sino
+                            fila_dato("", "El resto está por encima de los 4 GB y solo se alcanza con PAE,")
+                            fila_dato("", "que este procesador no tiene.")
+                        fin
+                    sino
+                        fila_dato("En el equipo:", v)
                     fin
-                    fila_dato("En el equipo:", v)
                     k := 0
                     mientras k < n_módulos y dato_y + 18 < al - 52 hacer
                         fila_dato("Módulo", módulos[k])

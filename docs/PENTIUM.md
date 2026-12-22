@@ -18136,7 +18136,9 @@ enciende la I2C del códec), en el mismo arranque. La prueba, en QEMU:
    directos del DAC), los volúmenes en silencio, encender, y se relee todo.
 5. El firmware SOF (`\HISPA\FIRMWARE\SOF-BYT.RI`, o `X:\FIRMWARE` en la
    memoria de prueba): la tubería anfitrión, búfer, **SSP2**. Con el MAX98090
-   no hay camino «a mano»: sin el firmware se dice «falta el firmware SOF» y el
+   no hay camino «a mano»: sin el firmware se dice qué falta y dónde ponerlo («falta
+   SOF-BYT.RI (firmware SOF, software libre): cópielo a \HISPA\FIRMWARE»;
+   SONIDO.LOG dice además de dónde sale: no es un controlador cerrado) y el
    códec queda apagado.
 6. Con el flujo en marcha se le pregunta al códec si su PLL se ha enganchado a
    la trama (el bit ULK del registro 01h): es la prueba de que le llegan el
@@ -18629,6 +18631,7 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
 | SO-3, SO-4, SO-5 | `max_altavoz=` con tope en 0 dB salvo `max_altavoz_fuerte=1`; el jack, con dos cambios; si el códec no se puede apagar, se dice | `sonido/lpe.c`, `max98090.c`; `lpe_sim` candytope, candyfuerte, candyapaga |
 | SO-6 | sin cambio: `\LPE.TXT` ya tiene su regla (`permisos.cas`, como `\I2C.TXT`): con cuentas lo escriben ACPI.BIN, INSTALAR al copiarlo y el modo administrador | |
 | GU-2 | `efi_mods` sin `$W` usa una carpeta propia (`mktemp -d` bajo `$TMPDIR`) | `uefi.sh` |
+| (añadidos) | sin el firmware SOF se dice qué falta, dónde ponerlo y que es software libre; el Administrador de tareas (Memoria), si el equipo tiene más memoria de la que se usa: «N instalados; en uso, M» y por qué (el resto, por encima de los 4 GB, solo con PAE) | `sonido/lpe.c`, `admtareas.cas` |
 
 **La memoria de prueba del Chromebook («todo junto»)** se hace con
 `PRUEBA_CHROMEBOOK=1 NAVEGADOR=1 PAQUETES_MAS=... FIRMWARE_DIR=...` (el

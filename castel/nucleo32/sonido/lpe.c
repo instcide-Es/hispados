@@ -1699,11 +1699,17 @@ static int dram_va(void)
 	return bien && a[0] == 0;
 }
 
+/* (22/12/2026, Claude 1) lo que se dice si falta el firmware del DSP: qué
+ * falta y dónde ponerlo, y que es LIBRE (no es un controlador de pago ni
+ * cerrado: es Sound Open Firmware). Cabe en estado.detalle (80) */
+#define FALTA_SOF "falta SOF-BYT.RI (firmware SOF, software libre): cópielo a \\HISPA\\FIRMWARE"
 static void error_(const char *que)
 {
 	formatear(estado.detalle, sizeof estado.detalle, "%s", que);
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail)");
 	lpe_apunta("NO VA: %s", que);
+	if (!strcmp(que, FALTA_SOF))
+		lpe_apunta("SOF: cómo ponerlo: SOF-BYT.RI es el archivo «sof-byt.ri» de Sound Open Firmware 2.2 (software libre, BSD y MIT; github.com/thesofproject/sof-bin, v2.2.x/sof-v2.2), con ese nombre, en la carpeta \\HISPA\\FIRMWARE del disco del sistema (o en \\FIRMWARE de la memoria de arranque); luego, reiniciar. No hay que instalar ningún controlador: el de Hispa-Pentium ya va dentro");
 	guarda_registro();
 	lpe_paso_fin();
 }
@@ -2018,7 +2024,7 @@ int lpe_buscar(struct tarjeta *t)
 		cod_apaga();
 		error_(!ini_n("lpe_sof", 1) ? "«lpe_sof=0» en SONIDO.INI: con el códec MAX98090 hace falta el firmware SOF" :
 		       sof_rechazado() ? "el SOF-BYT.RI que hay no es el firmware conocido (su suma no coincide)" :
-		       "falta el firmware SOF del LPE (SOF-BYT.RI en \\HISPA\\FIRMWARE): sin él no suena");
+		       FALTA_SOF);
 		return 0;
 	}
 	if (!ini_n("lpe_sof", 1))
@@ -2274,7 +2280,7 @@ int lpe_buscar(struct tarjeta *t)
 		else
 			error_(sof_firmware() ? "el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)" :
 			       sof_rechazado() ? "el SOF-BYT.RI que hay no es el firmware conocido (su suma no coincide)" :
-			       "falta el firmware SOF del LPE (SOF-BYT.RI en \\HISPA\\FIRMWARE): sin él no suena");
+			       FALTA_SOF);
 		rt5640_apaga();
 		return 0;
 	}

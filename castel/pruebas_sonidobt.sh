@@ -76,6 +76,8 @@ S=$X/candyfuerte.txt
 mira "(SO-3) con «max_altavoz_fuerte=1» se acepta, con su aviso en SONIDO.LOG" "^códec: AVISO: «max_altavoz=60» pasa de 0 dB (44) y se acepta por «max_altavoz_fuerte=1»"
 S=$X/candyapaga.txt
 mira "(SO-5 de Claude 1) si el códec no contesta al apagar, SONIDO.LOG lo dice" "^códec: NO se ha podido apagar el códec (no contesta por I2C)"
+S=$X/candysin.txt
+mira "(22/12, Claude 1) sin el firmware: se dice que es software libre y cómo ponerlo (no «un controlador»)" "^SOF: cómo ponerlo: SOF-BYT.RI es el archivo «sof-byt.ri» de Sound Open Firmware 2.2 (software libre"
 S=$X/candy.txt
 if ! grep -v "^prueba: " $S | grep -q "Realtek\|forzado a 19,2 MHz (ahora 5h)"; then ok "(CHROMEBOOK-SONIDO) (ni se le toma por Realtek ni se fuerza el PLT_CLK3 a 19,2 MHz)"; else ko "el Candy: $(grep -v '^prueba: ' $S | grep -m1 'Realtek\|forzado a 19,2')"; fi
 S=$X/candyhid.txt
@@ -91,7 +93,7 @@ S=$X/candyssp0.txt
 mira "(CHROMEBOOK-SONIDO) el códec cableado al otro SSP: su PLL no se engancha, y SONIDO.LOG dice qué probar" \
   "^códec: con el flujo en marcha su PLL NO se engancha a la trama (estado 20h y 20h): no le llega la trama del SSP2 (otro puerto: «lpe_ssp=0» en SONIDO.INI)"
 S=$X/candysin.txt
-mira "(CHROMEBOOK-SONIDO) sin el firmware SOF: no va, se dice qué falta, y el códec queda apagado" "^NO VA: falta el firmware SOF del LPE (SOF-BYT.RI en .HISPA.FIRMWARE): sin él no suena$"
+mira "(CHROMEBOOK-SONIDO) sin el firmware SOF: no va, se dice qué falta, y el códec queda apagado" "^NO VA: falta SOF-BYT.RI (firmware SOF, software libre): cópielo a .HISPA.FIRMWARE$"
 S=$X/candymudo.txt
 mira "(CHROMEBOOK-SONIDO) el MAX98090 que no contesta por I2C: se dice" "^NO VA: no contesta por I2C (fallo 1)$"
 S=$X/sof.txt
@@ -159,7 +161,7 @@ mira "(SONIDO-6) el DMA que se para tras cada vuelta y solo vuelve parándolo y 
   "^ESCALERA 5 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
   "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga reanimada, handshake 1$" "^PRUEBA: un tono largo por el DMA"
 S=$X/sindma.txt
-mira "sin DMA que dé vueltas (y sin el firmware SOF): lo dice (falta el firmware), con los registros, y no se queda a medias" "^NO VA: falta el firmware SOF del LPE (SOF-BYT.RI en .HISPA.FIRMWARE): sin él no suena" "^FOTO del DMA (al no ir): SAR "
+mira "sin DMA que dé vueltas (y sin el firmware SOF): lo dice (falta el firmware), con los registros, y no se queda a medias" "^NO VA: falta SOF-BYT.RI (firmware SOF, software libre): cópielo a .HISPA.FIRMWARE" "^FOTO del DMA (al no ir): SAR "
 S=$X/prueba.txt
 mira "con lpe_prueba=1 (la memoria de prueba): 1 y 2 pitidos por el SSP0 (altavoces, auriculares), 3 y 4 por el SSP2" \
   "^PRUEBA: 1 pitido(s) por el SSP0 y los ALTAVOCES$" "^PRUEBA: 2 pitido(s) por el SSP0 y los AURICULARES$" "^PRUEBA: 3 pitido(s) por el SSP2 y los ALTAVOCES$" \
@@ -355,7 +357,7 @@ S=$X/k.txt
 mira "(CHROMEBOOK-SONIDO) QEMU, SONIDO.BIN entero con un MAX98090 (de mentira, en 10h de la I2C2, registros de un octeto): reconocido y encendido según su hoja de datos; sin el firmware SOF lo dice y lo apaga; el sistema sigue" \
   "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.PCI0\.I2C2\.CODC (193C9890): en la I2C2, 10h a 400 kHz" \
   "^sonido: códec: su registro FFh (la revisión del MAX98090) = 43h" "^sonido: códec: encendido: MCLK [0-9]* Hz, PCLK [0-9]* Hz" \
-  "^sonido: NO VA: falta el firmware SOF del LPE (SOF-BYT\.RI en .HISPA.FIRMWARE): sin él no suena$" "^Hispa-Pentium 0\.8"
+  "^sonido: NO VA: falta SOF-BYT\.RI (firmware SOF, software libre): cópielo a .HISPA.FIRMWARE$" "^Hispa-Pentium 0\.8"
 mira "(CHROMEBOOK-SONIDO) la orden SONIDO /SALIDA AURICULARES: el núcleo la guarda y la dice (aquí, sin tarjeta que la atienda)" "^Salida: auriculares (la tarjeta de este equipo no deja elegirla)$"
 if ! grep -q "Realtek desconocido\|excepción\|\*\*\*" $S; then ok "(CHROMEBOOK-SONIDO) (ni «Realtek desconocido» ni una excepción del núcleo)"; else ko "el MAX de mentira en QEMU: $(grep -m2 'Realtek desconocido\|excepción\|\*\*\*' $S)"; fi
 # (CHROMEBOOK-SONIDO) el camino del Chromebook de verdad: un PORTÁTIL con ACPI EN MARCHA («tabletasim equipo=portatil»), con lo del
@@ -379,7 +381,7 @@ mira "(CHROMEBOOK-SONIDO) un portátil con ACPI en marcha y sin \\LPE.TXT: ACPI.
 mira "(CHROMEBOOK-SONIDO) y SONIDO.BIN llega a su MAX98090 por la I2C, lo enciende, dice las patillas del jack y, sin el firmware SOF, lo dice; el sistema sigue" \
   "^sonido: códec: su registro FFh (la revisión del MAX98090) = 43h" "^sonido: códec: encendido: MCLK [0-9]* Hz, PCLK [0-9]* Hz" \
   "^sonido: patillas que dice ACPI con el códec (las del jack, sin saber cuál es cuál): FED0C288h vale [01] y FED0C548h vale [01]" \
-  "^sonido: NO VA: falta el firmware SOF del LPE" "^Hispa-Pentium 0\.8"
+  "^sonido: NO VA: falta SOF-BYT.RI (firmware SOF, software libre)" "^Hispa-Pentium 0\.8"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 # (CHROMEBOOK-SONIDO) la ventana de Sonido cuando la tarjeta deja elegir la salida (aquí, la HD Audio de QEMU con «prueba_salida=1»
 # en SONIDO.INI): el botón «Cambiar» pasa de automática a altavoces y a auriculares; y queda guardado en SONIDO.INI
