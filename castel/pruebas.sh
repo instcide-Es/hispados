@@ -386,6 +386,11 @@
 #      acabados en punto o espacio, en FAT32, exFAT, NTFS e ISO 9660 (fsprueba/nombresmalos.py): el
 #      núcleo no los da (ni DIR ni Mi equipo los ven), COPY y Mi equipo no crean nada fuera de la
 #      carpeta de destino, y un disco normal con nombres largos, tildes y eñes se ve como siempre.
+#  96. (NOMBRES-DISCO 2, SOLO=ambiguos) Los nombres que no se distinguen (pruebas_ambiguos.sh): dos
+#      archivos que se ven «__.txt» (letras que no están en la 437) y dos INFORM~1.TXT (el nombre
+#      corto calculado de exFAT, NTFS y los CD): abrir por ese nombre da «nombre ambiguo», y no el
+#      primero que casa; con el sitio de la entrada (la llamada 266), justo esa; crear no pisa;
+#      COPY, DEL, REN y Mi equipo tocan la entrada que se enseñó.
 #  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
 #      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
 #      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y
@@ -700,6 +705,7 @@
 #   SOLO=accesos ./pruebas.sh     la primera y la 93 (ACCESOS-MUCHOS: más de 32 accesos de programas y los avisos de PAQUETES; pruebas_accesos.sh)
 #   SOLO=gestor ./pruebas.sh      la primera y la 94 (GESTOR: Descargas, el gestor de descargas por dirección web; pruebas_gestor.sh)
 #   SOLO=nombres ./pruebas.sh     la primera y la 95 (NOMBRES-DISCO: los nombres que no valen de un disco preparado a mano no se dan; pruebas_nombres.sh)
+#   SOLO=ambiguos ./pruebas.sh    la primera y la 96 (NOMBRES-DISCO 2: los nombres que no se distinguen, y el sitio de la entrada; pruebas_ambiguos.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
@@ -893,6 +899,7 @@ PY
 . $AQUI/pruebas_accesos.sh         # (ACCESOS-MUCHOS) la parte 93, como parte_accesos
 . $AQUI/pruebas_gestor.sh          # (GESTOR) la parte 94, como parte_gestor
 . $AQUI/pruebas_nombres.sh         # (NOMBRES-DISCO) la parte 95, como parte_nombres
+. $AQUI/pruebas_ambiguos.sh        # (NOMBRES-DISCO 2) la parte 96, como parte_ambiguos
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
@@ -929,7 +936,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom|gestor|nombres) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom|gestor|nombres|ambiguos) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8383,6 +8390,7 @@ if parte08 accesos; then parte_accesos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin
 if parte08 gestor; then parte_gestor; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el gestor de descargas)"; fi
 # ------------------------- 95. (NOMBRES-DISCO) los nombres que no valen de un disco preparado a mano (pruebas_nombres.sh)
 if parte08 nombres; then parte_nombres; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los nombres que no valen de un disco preparado)"; fi
+if parte08 ambiguos; then parte_ambiguos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los nombres que no se distinguen)"; fi   # (NOMBRES-DISCO 2) la 96
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
 if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
 # ------------------------- 65. (TABLETA) el modo tableta y el teclado en pantalla (pruebas_tableta.sh)

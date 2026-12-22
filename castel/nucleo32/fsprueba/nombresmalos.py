@@ -22,6 +22,19 @@ preparado, sí. Para pruebas_nombres.sh (la parte 95).
         el árbol para la ISO con Joliet: los malos, con nombres de relleno.
     nombresmalos.py buenos
         los nombres que SÍ tienen que verse en \\MALOS\\DENTRO (uno por línea).
+    nombresmalos.py fatmuchos IMAGEN N
+        (ND-3) una FAT32 con \\MUCHOS (N entradas de nombre malo y una buena
+        detrás: el tope de entradas saltadas) y \\POCAS (tres malas entre
+        dos buenas: la cuenta de las que no se enseñan).
+    nombresmalos.py fatamb IMAGEN
+    nombresmalos.py arbolamb CARPETA
+        (NOMBRES-DISCO 2, para pruebas_ambiguos.sh, la parte 96) una FAT32 y
+        un árbol con nombres que no se distinguen: \\AMBI (dos archivos y dos
+        carpetas cuyas letras no están en la 437 y se ven «__.txt» y «__»;
+        «foto№1.jpg», que se ve «foto_1.jpg»; dos «Informe anual», con el
+        mismo nombre corto donde se calcula; uno de más de 63 letras; y en
+        la FAT, «A B.TXT» y «AB.TXT» sin nombre largo), \\CORTOS (parejas con
+        el mismo nombre corto calculado) y \\DOS (los dos «__.txt», solos).
 
 En todos: \\FUERA.TXT y \\HISPA\\X.BIN (adonde llevan «..\\..\\FUERA.TXT» y
 «..\\..\\HISPA\\X.BIN» desde \\MALOS\\DENTRO), \\NORMAL (nombres largos de
@@ -293,8 +306,97 @@ def joliet(imagen):
     print('joliet: %d nombres cambiados' % hechos)
 
 
+# ----------------------------------------------------------------------------
+#  (NOMBRES-DISCO 2) Los nombres que no se distinguen: letras que no están en
+#  la 437 (se enseñan con «_») y nombres cortos calculados que coinciden
+# ----------------------------------------------------------------------------
+LARGUISIMO = 'Un nombre muy largo de mas de sesenta y tres letras para ver que la busqueda no lo corta al abrirlo.txt'
+# (nombre, lo que dice): en \AMBI
+AMBIGUOS = [
+    ('\u65e5\u672c.txt', 'soy el de Japon'),           # los dos se ven «__.txt»
+    ('\u4e2d\u56fd.txt', 'soy el de China'),
+    ('foto\u21161.jpg', 'soy la foto con el signo de numero'),   # «foto_1.jpg»
+    ('solo\u2116.txt', 'soy el unico con signo'),       # «solo_.txt», y no hay otro
+    ('Informe anual 2025.txt', 'soy el de 2025'),       # los dos, INFORM~1.TXT (donde el corto se calcula)
+    ('Informe anual 2026.txt', 'soy el de 2026'),
+    ('\u00faltimo d\u00eda.txt', 'soy el ultimo dia'),
+    (LARGUISIMO, 'soy el larguisimo'),
+    ('normal.txt', 'soy el normal'),
+]
+# dos carpetas que se ven «__»
+AMBIGUAS = [('\u65e5\u672c', 'soy el de dentro de Japon'), ('\u4e2d\u56fd', 'soy el de dentro de China')]
+
+
+# \CORTOS: parejas con el mismo nombre corto calculado (y sin letras raras:
+# al copiarlas a otra carpeta no hay nada que reemplazar); \DOS: solo los dos
+# que se ven «__.txt». Para Mi equipo (copiar la carpeta, borrar uno)
+CORTOS = [
+    ('Informe anual 2025.txt', 'soy el de 2025'),
+    ('Informe anual 2026.txt', 'soy el de 2026'),
+    ('IMG_20261201_101010.jpg', 'soy la foto de las 10:10:10'),
+    ('IMG_20261201_101011.jpg', 'soy la foto de las 10:10:11'),
+]
+DOS = AMBIGUOS[:2]
+
+
+def dice(t):
+    return (t + '\r\n').encode('ascii')
+
+
+def haz_fat_amb(imagen):
+    v = Fat32()
+    A = 0x20
+    ambi = [(None, n, A, dice(t)) for n, t in AMBIGUOS]
+    for n, t in AMBIGUAS:
+        ambi.append((None, n, 0, [(b'DENTRO  TXT', None, A, dice(t))]))
+    # solo de la FAT: un nombre corto con un espacio en medio, sin nombre
+    # largo, y otro que se llama como él sin el espacio
+    ambi.append((b'A B     TXT', None, A, dice('soy A B, con espacio')))
+    ambi.append((b'AB      TXT', None, A, dice('soy AB, sin espacio')))
+    cortos = [(None, n, A, dice(t)) for n, t in CORTOS]
+    dos = [(None, n, A, dice(t)) for n, t in DOS]
+    raiz = [(b'AMBI       ', None, 0, ambi), (b'CORTOS     ', None, 0, cortos), (b'DOS        ', None, 0, dos),
+            (b'RAIZ    TXT', None, A, dice('soy el de la raiz'))]
+    assert v.carpeta(raiz, 0, raiz=True) == 2
+    v.escribe(imagen)
+
+
+def haz_fat_muchos(imagen, n):
+    """(ND-3) \\MUCHOS: n entradas con «?» en el nombre (no se dan) y una
+    buena detrás de todas; \\POCAS: tres malas entre dos buenas"""
+    v = Fat32()
+    A = 0x20
+    muchos = [(b'M%05d? TXT' % k, None, A, b'') for k in range(n)]
+    muchos.append((b'BUENO   TXT', None, A, dice('soy el bueno de detras')))
+    pocas = [(b'UNO     TXT', None, A, dice('uno')), (b'A?      TXT', None, A, b''), (b'B*      TXT', None, A, b''),
+             (b'C|      TXT', None, A, b''), (b'DOS     TXT', None, A, dice('dos'))]
+    raiz = [(b'MUCHOS     ', None, 0, muchos), (b'POCAS      ', None, 0, pocas)]
+    assert v.carpeta(raiz, 0, raiz=True) == 2
+    v.escribe(imagen)
+
+
+def haz_arbol_amb(c):
+    os.makedirs(c + '/AMBI')
+    for n, t in AMBIGUOS:
+        pon(c + '/AMBI/' + n, dice(t))
+    for n, t in AMBIGUAS:
+        os.makedirs(c + '/AMBI/' + n)
+        pon(c + '/AMBI/' + n + '/DENTRO.TXT', dice(t))
+    for carpeta, lista in (('CORTOS', CORTOS), ('DOS', DOS)):
+        os.makedirs(c + '/' + carpeta)
+        for n, t in lista:
+            pon(c + '/' + carpeta + '/' + n, dice(t))
+    pon(c + '/RAIZ.TXT', dice('soy el de la raiz'))
+
+
 def main():
     a = sys.argv[1:]
+    if len(a) == 3 and a[0] == 'fatmuchos':
+        return haz_fat_muchos(a[1], int(a[2]))
+    if len(a) == 2 and a[0] == 'fatamb':
+        return haz_fat_amb(a[1])
+    if len(a) == 2 and a[0] == 'arbolamb':
+        return haz_arbol_amb(a[1])
     if len(a) == 2 and a[0] == 'fat':
         haz_fat(a[1])
     elif len(a) == 2 and a[0] == 'arbol':

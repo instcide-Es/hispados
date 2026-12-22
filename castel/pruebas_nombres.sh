@@ -104,6 +104,53 @@ mira "FAT32: forma_de_ruta (los permisos) no da por forma un nombre corto con «
 mira "FAT32: nombre_de_ruta (la carpeta de trabajo) no da el nombre largo «..\\..\\CARPMALA» de una carpeta; los de las demás, como siempre" \
   "^nombre .normal.MSIC~8: .NORMAL.Música española$" "^nombre .MALOS.DENTRO.CARP~32.CAR: no$" "^nombre .MALOS.DENTRO.A: .MALOS.DENTRO.A$"
 
+# ---- (ND-1, ND-2, ND-3, auditoría de Claude 1 del 22/12/2026) ----
+# ND-1: el núcleo lleva la cuenta de las que no da en cada carpeta abierta (para que DIR y Mi equipo lo digan)
+malos=0; antes=
+for v in fat32:x:28 exfat:x:18 ntfs:x:18 rr:iso:17 joliet:iso:13; do
+  k=${v##*:}; cl=${v#*:}; cl=${cl%%:*}; v=${v%%:*}
+  case $v in ntfs) [ $hay_ntfs = si ] || continue ;; rr|joliet) [ $hay_iso = si ] || continue ;; esac
+  l=$X/$v.img; [ $cl = iso ] && l=$X/$v.iso
+  S=$X/l-$v-cuenta.txt
+  nombres_corre $l $cl "dirs:\\MALOS\\DENTRO|dirs:\\NORMAL"
+  antes="$antes $v:$(grep -A1 '^dir .MALOS.DENTRO: ' $S | sed -n 's/^  saltadas //p')"
+  grep -A1 '^dir .MALOS.DENTRO: ' $S | grep -q "^  saltadas $k$" || malos=$((malos + 1))
+  grep -A1 '^dir .NORMAL: ' $S | grep -q 'saltadas' && malos=$((malos + 1))
+done
+if [ $malos = 0 ]; then ok "(ND-1) el núcleo cuenta las entradas que no da de cada carpeta abierta (\\MALOS\\DENTRO:$antes) y en \\NORMAL, ninguna"
+else ko "(ND-1) la cuenta de las entradas que no se dan no es la que tenía que ser:$antes"; fi
+# ND-2: un CD sin Joliet ni Rock Ridge: «LEEME.;1» y «FILE.TXT;1» se dan como LEEME y FILE.TXT (no se esconden por su punto final)
+if [ $hay_iso = si ]; then
+  mkdir -p $X/plano/SUB; echo "soy leeme" > $X/plano/LEEME; echo "soy file" > $X/plano/FILE.TXT; echo "soy readme" > $X/plano/SUB/README
+  genisoimage -quiet -o $X/plano.iso $X/plano > $X/plano.txt 2>&1
+  S=$X/l-plano.txt
+  nombres_corre $X/plano.iso iso "dirs:\\|dirs:\\SUB|lee:\\LEEME|lee:\\SUB\\README|lee:\\FILE.TXT"
+  if LC_ALL=C grep -aq 'LEEME\.;1' $X/plano.iso && LC_ALL=C grep -aq 'README\.;1' $X/plano.iso && ! grep -q saltadas $S; then
+    mira "(ND-2) un CD sin Joliet ni Rock Ridge: «LEEME.;1», «README.;1» y «FILE.TXT;1» se dan como LEEME, README y FILE.TXT (sin «;1» ni el punto final), y se abren" \
+      "^E LEEME|LEEME|A|10|" "^E FILE\.TXT|FILE\.TXT|A|9|" "^E README|README|A|11|" "^lee .LEEME: \[soy leeme\]$" "^lee .SUB.README: \[soy readme\]$" "^lee .FILE\.TXT: \[soy file\]$"
+  else ko "(ND-2) el CD sin Joliet: no lleva «LEEME.;1» (la prueba no prueba nada) o se salta alguna entrada: $(grep 'saltadas\|^E ' $S | tr '\n' ' ')"; fi
+fi
+# ND-3: el tope de entradas saltadas (65.536 por carpeta abierta): una carpeta
+# con 70.000 nombres malos no se recorre entera con el cerrojo tomado. En la
+# FAT una carpeta no pasa de 65.536 entradas (ya se cortaba): se prueba en
+# exFAT; y en la FAT, 60.000 malas y la buena de detrás, que se da
+mkdir -p $X/muchos/MUCHOS
+python3 -I -c "
+for k in range(70000): open('$X/muchos/MUCHOS/m%05d?.txt' % k, 'w').close()
+open('$X/muchos/MUCHOS/zbueno.txt', 'w').write('soy el bueno de detras\r\n')"
+if python3 -I $F/exfat.py haz $X/muchos.img 32 $X/muchos > $X/muchos.txt 2>&1 && python3 -I $F/nombresmalos.py fatmuchos $X/fatmuchos.img 60000 >> $X/muchos.txt 2>&1; then
+  S=$X/l-muchos.txt
+  nombres_corre $X/muchos.img x "dirs:\\MUCHOS|lee:\\MUCHOS\\zbueno.txt|lee:\\MUCHOS\\m00001_.txt"
+  mira "(ND-3) exFAT, una carpeta con 70.000 nombres malos: a las 65.536 saltadas se deja de leer (MAL, y se apunta); el bueno se abre por su nombre y los malos no" \
+    "^nombres: una carpeta del volumen 0 trae 65536 entradas o más con nombres que no valen: se deja de leer$" "^ERROR entrada en .MUCHOS: FFFFFFFC$" "^dir .MUCHOS: 0 entradas$" "^  saltadas 65536$" \
+    "^lee .MUCHOS.zbueno\.txt: \[soy el bueno de detras\]$" "^lee .MUCHOS.m00001_\.txt: error FFFFFFFF$"
+  S=$X/l-fatmuchos.txt
+  nombres_corre $X/fatmuchos.img x "dirs:\\MUCHOS|dirs:\\POCAS"
+  mira "(ND-3, ND-1) FAT32, 60.000 nombres malos y uno bueno detrás: el bueno se da (el tope no corta antes de tiempo), con su cuenta; y en \\POCAS, tres saltadas entre dos buenas" \
+    "^E BUENO\.TXT|BUENO\.TXT|A|24|" "^dir .MUCHOS: 3 entradas$" "^  saltadas 60000$" "^E UNO\.TXT|UNO\.TXT|A|5|" "^E DOS\.TXT|DOS\.TXT|A|5|" "^dir .POCAS: 4 entradas$" "^  saltadas 3$"
+else ko "(ND-3) no se hacen los discos con muchos nombres malos: $(tail -1 $X/muchos.txt)"; fi
+rm -rf $X/muchos
+
 [ "${NOMBRES_QEMU:-1}" = 0 ] && { echo "  (NOMBRES_QEMU=0: sin las sesiones en QEMU)"; return; }
 # ---- 2. dentro del sistema, sin escritorio: DIR y COPY ----
 if ! (python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > $X/c.txt 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN); then ko "no se compila el núcleo: $(tail -3 $X/c.txt)"; return; fi
@@ -133,6 +180,9 @@ if [ "$(grep -c '^ Directorio de [D-H]:.MALOS.DENTRO$' $S)" = $n ] && ! grep -q 
 else ko "DIR de \\MALOS\\DENTRO: salen nombres malos (o falta alguna unidad: $(grep -c '^ Directorio de [D-H]:.MALOS.DENTRO$' $S) de $n): $(grep -m 3 'FUERA\|CARPMALA\|X\.BIN\|que?\|men<or\|tu|bo' $S | tr '\n' ' ')"; fi
 if [ "$(grep -c 'Otro bueno con eñe\.txt$' $S)" -ge $((n * 2)) ] && [ "$(grep -c 'último de la lista\.txt$' $S)" -ge $((n * 2)) ] && [ "$(grep -c '^[D-H]:.MALOS.DENTRO.bueno\.txt$' $S)" = $n ]; then ok "y los buenos salen en las $n (también el que va detrás de todos los malos), en DIR y al copiar"
 else ko "DIR de \\MALOS\\DENTRO: faltan los buenos («último de la lista.txt» sale $(grep -c 'último de la lista\.txt$' $S) veces; tenían que ser $((n * 2)) o más)"; fi
+if [ "$(grep -c '^[0-9]* archivos de esta carpeta no se enseñan: sus nombres no valen aquí\.$' $S)" = $n ] && grep -q '^28 archivos de esta carpeta no se enseñan' $S && grep -q '^18 archivos de esta carpeta no se enseñan' $S; then
+  ok "(ND-1) DIR lo dice en las $n unidades: «N archivos de esta carpeta no se enseñan: sus nombres no valen aquí.» (28 en la FAT32, 18 en exFAT); en \\NORMAL no dice nada"
+else ko "(ND-1) DIR no dice cuántos archivos no enseña (sale $(grep -c 'archivos de esta carpeta no se enseñan' $S) veces; tenían que ser $n)"; fi
 if [ "$(grep -c '^nombres: una carpeta del volumen [0-9]* (la lee ORDENES.BIN) trae entradas con nombres que no valen: no se dan$' $S)" -ge $((n * 2)) ]; then ok "el núcleo lo apunta en la serie, una vez por carpeta abierta (DIR y COPY, en las $n unidades)"
 else ko "el apunte de los nombres que no valen sale $(grep -c '^nombres: una carpeta' $S) veces (tenían que ser $((n * 2)) o más)"; fi
 # COPY: lo copiado, y nada fuera de la carpeta de destino
@@ -174,12 +224,12 @@ CAPTURAS=$G MEMORIA=128 ESCRIBE=1 DISCO=$X/c2.img SATA=$X/d.img MODULOS= ARRANQU
   ":tecla f4" ":escribe D:\\MALOS" ":tecla ret" ":pausa 3" ":tecla ctrl-a" ":pausa 1" ":tecla ctrl-c" ":pausa 1" \
   ":tecla f4" ":escribe C:\\DEST" ":tecla ret" ":pausa 3" ":tecla ctrl-v" ":pausa 10" ":captura nm3" \
   ":tecla f4" ":escribe C:\\DEST\\DENTRO" ":tecla ret" ":pausa 4" ":captura nm4" 2>&1 | tr -d '\r' > $S
-miracap "Mi equipo, en D:\\MALOS\\DENTRO (FAT32): cinco elementos, los buenos; ninguno de los malos (antes, 31)" nm1 \
-  texto 0 470 200 500 "5 elementos" texto 210 130 790 470 "bueno.txt" texto 210 130 790 470 "cero" texto 210 130 790 470 "A" \
+miracap "Mi equipo, en D:\\MALOS\\DENTRO (FAT32): cinco elementos, los buenos; ninguno de los malos (antes, 31); y (ND-1) la barra de estado dice que 28 archivos no se enseñan" nm1 \
+  texto 0 470 200 500 "5 elementos" texto 100 470 700 500 "28 archivos de esta" texto 210 130 790 470 "bueno.txt" texto 210 130 790 470 "cero" texto 210 130 790 470 "A" \
   notexto 210 130 790 470 "FUER" notexto 210 130 790 470 "CARP" notexto 210 130 790 470 "HISP" notexto 210 130 790 470 "FUERA2" notexto 210 130 790 470 "que?" \
   notexto 210 130 790 470 "est*" notexto 210 130 790 470 "comi" notexto 210 130 790 470 "tu|bo" notexto 210 130 790 470 "F\\G" notexto 210 130 790 470 "P?Q"
 miracap "Mi equipo, en E:\\MALOS\\DENTRO (exFAT): cuatro elementos, los buenos; ninguno de los malos" nm2 \
-  texto 0 470 200 500 "4 elementos" texto 210 130 790 470 "bueno.txt" notexto 210 130 790 470 "FUER" notexto 210 130 790 470 "CARP" notexto 210 130 790 470 "HISP" notexto 210 130 790 470 "que?"
+  texto 0 470 200 500 "4 elementos" texto 100 470 700 500 "18 archivos de esta" texto 210 130 790 470 "bueno.txt" notexto 210 130 790 470 "FUER" notexto 210 130 790 470 "CARP" notexto 210 130 790 470 "HISP" notexto 210 130 790 470 "que?"
 miracap "copiar la carpeta DENTRO de D:\\MALOS a C:\\DEST (Control+C, Control+V): se copia sin preguntar nada (antes, «¿Reemplazar?»: el malo «A\\B» caía sobre el B de la carpeta A)" nm3 \
   notexto 0 0 800 600 "Reemplazar" texto 210 130 790 470 "DENTRO" texto 100 470 400 500 "Hecho: copiados 7."
 miracap "lo copiado, en C:\\DEST\\DENTRO: los cinco buenos" nm4 texto 0 470 200 500 "5 elementos" texto 210 130 790 470 "bueno.txt" texto 210 130 790 470 "cero"

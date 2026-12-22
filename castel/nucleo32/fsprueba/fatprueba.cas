@@ -45,10 +45,26 @@ módulo FatPrueba
     fin
 
 
+    ; (NOMBRES-DISCO 2) el sitio para la orden siguiente (sitio:N; vale para
+    ; una: crc, lee, borra, rd, ren), y el motivo de un error
+    variable el_sitio: nat32 = 0xFFFFFFFF
+    función toma_sitio(): nat32
+        variable x: nat32
+        x := el_sitio
+        el_sitio := 0xFFFFFFFF
+        devolver x
+    fin
+    función di_motivo(r: nat32)
+        variable m: nat32
+        si r < 0xFFFFFFF0 entonces devolver fin
+        m := Fat.motivo_para(r)
+        si m <> 0 entonces imprimir1("  motivo %u\n", m) fin
+    fin
+
     función crc_de(r: puntero a byte, trozo: nat32, ref leídos: nat32): nat32
         variable m, n, c: nat32
         leídos := 0
-        m := Fat.abrir_archivo(0, r, 0)
+        m := Fat.abrir_archivo_en(0, r, 0, toma_sitio())
         si m >= 0xFFFFFFF0 entonces devolver m fin
         c := 0xFFFFFFFF
         mientras cierto hacer
@@ -133,6 +149,7 @@ módulo FatPrueba
         m := Fat.abrir_archivo(0, ruta, modo)
         si m >= 0xFFFFFFF0 entonces
             imprimir2("pon %s: error %X\n", nat32(dirección(ruta[0])), m)
+            di_motivo(m)
             cerrar(h)
             devolver
         fin
@@ -201,11 +218,14 @@ módulo FatPrueba
     ; (NOMBRES-DISCO) dir:ruta, las entradas de UNA carpeta, como las da el
     ; núcleo a los programas (la llamada 28: «E corto|largo|D o A|tamaño»);
     ; dircorto:ruta, lo mismo sin pedir el nombre largo (la llamada 12)
+    variable con_sitio: bool
     función dir_(r: puntero a byte, con_largo: bool)
         variable m, n, k: nat32
-        m := Fat.abrir_archivo(0, r, 0)
+        ; (NOMBRES-DISCO 2) con sitio:N delante, la carpeta de ese sitio
+        m := Fat.abrir_archivo_en(0, r, 0, toma_sitio())
         si m >= 0xFFFFFFF0 entonces
             imprimir2("ERROR dir %s: %X\n", nat32(r), m)
+            di_motivo(m)
             devolver
         fin
         k := 0
@@ -228,10 +248,16 @@ módulo FatPrueba
                 saca_nombre(largo)
             fin
             si ent.atributos yb 0x10 <> 0 entonces escribir("|D|") sino escribir("|A|") fin
-            imprimir1("%u\n", ent.tamaño)
+            si con_sitio entonces
+                imprimir2("%u|%u\n", ent.tamaño, Fat.sitio_dado(m))
+            sino
+                imprimir1("%u\n", ent.tamaño)
+            fin
         fin
+        n := Fat.saltadas_de(m)                 ; (ND-1) las que no se han dado
         Fat.cerrar_archivo(m)
         imprimir2("dir %s: %u entradas\n", nat32(r), k)
+        si n > 0 entonces imprimir1("  saltadas %u\n", n) fin
     fin
 
     función orden(q: puntero a byte)
@@ -244,9 +270,35 @@ módulo FatPrueba
             sin_crc := cierto
             árbol("\\", 0)
             sin_crc := falso
+        sino si empieza_por(q, "sitio:") entonces
+            ; (NOMBRES-DISCO 2) sitio:N: la orden siguiente (crc, lee, borra, rd, ren), a la entrada de ese sitio
+            el_sitio := 0
+            texto_a_natural(q + 6, el_sitio)
+            imprimir1("sitio %u\n", el_sitio)
+        sino si empieza_por(q, "dirs:") entonces
+            ; dirs:ruta: como dir, con el sitio de cada entrada al final
+            con_sitio := cierto
+            dir_(q + 5, cierto)
+            con_sitio := falso
+        sino si empieza_por(q, "lee:") entonces
+            ; lee:ruta: lo primero que dice el archivo (hasta 60 letras de una línea)
+            c := Fat.abrir_archivo_en(0, q + 4, 0, toma_sitio())
+            si c >= 0xFFFFFFF0 entonces
+                imprimir2("lee %s: error %X\n", nat32(q + 4), c)
+                di_motivo(c)
+            sino
+                l := Fat.leer_archivo(c, buf, 60)
+                si l > 60 entonces l := 0 fin
+                i := 0
+                mientras i < l y buf[i] >= 0x20 hacer i := i + 1 fin
+                buf[i] := 0
+                imprimir2("lee %s: [%s]\n", nat32(q + 4), nat32(dirección(buf[0])))
+                Fat.cerrar_archivo(c)
+            fin
         sino si empieza_por(q, "crc:") entonces
             c := crc_de(q + 4, 60000, l)
             imprimir3("crc %s: %08X %u\n", nat32(q + 4), c, l)
+            di_motivo(c)
         sino si empieza_por(q, "pon:") entonces
             parte_igual(q + 4)
             pon_(2)
@@ -254,14 +306,22 @@ módulo FatPrueba
             parte_igual(q + 4)
             pon_(3)
         sino si empieza_por(q, "borra:") entonces
-            imprimir2("borra %s: %X\n", nat32(q + 6), Fat.borrar_archivo(0, q + 6))
+            c := Fat.borrar_archivo_en(0, q + 6, toma_sitio())
+            imprimir2("borra %s: %X\n", nat32(q + 6), c)
+            di_motivo(c)
         sino si empieza_por(q, "md:") entonces
-            imprimir2("md %s: %X\n", nat32(q + 3), Fat.crear_carpeta(0, q + 3))
+            c := Fat.crear_carpeta(0, q + 3)
+            imprimir2("md %s: %X\n", nat32(q + 3), c)
+            di_motivo(c)
         sino si empieza_por(q, "rd:") entonces
-            imprimir2("rd %s: %X\n", nat32(q + 3), Fat.borrar_carpeta(0, q + 3))
+            c := Fat.borrar_carpeta_en(0, q + 3, toma_sitio())
+            imprimir2("rd %s: %X\n", nat32(q + 3), c)
+            di_motivo(c)
         sino si empieza_por(q, "ren:") entonces
             parte_igual(q + 4)
-            imprimir2("ren %s: %X\n", nat32(dirección(ruta[0])), Fat.renombrar(0, ruta, ruta2))
+            c := Fat.renombrar_en(0, ruta, ruta2, toma_sitio())
+            imprimir2("ren %s: %X\n", nat32(dirección(ruta[0])), c)
+            di_motivo(c)
         sino si empieza_por(q, "muchos:") entonces
             ; muchos:carpeta=N: N archivos de nombre largo en esa carpeta (y la crea)
             parte_igual(q + 7)
