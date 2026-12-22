@@ -4470,6 +4470,10 @@ módulo Usuario
         acabó_sonido(actual)                    ; (SONIDO)
         acabó_bt(actual)                        ; (BLUETOOTH)
         quita_iconos_de(actual.id)              ; (REPRODUCTOR) su icono de la bandeja
+        ; (AS-1 de Claude 1, 22/12/2026) y su permiso de la carpeta del sistema:
+        ; si Mi equipo o la Consola acaban a mitad (Ctrl+C, un fallo) sin soltarlo
+        ; (157, 5), no se queda ahí los 10 minutos del plazo
+        suelta_aviso()
     fin
 
     ; la interrupción 0x80: lo que se pide va en los registros que guardó

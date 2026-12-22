@@ -2785,6 +2785,7 @@ módulo UEquipo
         si n_pasos = 0 entonces
             en_marcha := falso
             si errores > 0 entonces copiar(aviso, primer_error) fin
+            suelta_sistema()                    ; (AS-2 de Claude 1)
             devolver
         fin
         abre_cuadro(D_PROGRESO, título_trabajo())
@@ -2833,6 +2834,11 @@ módulo UEquipo
             fin
         fin
         cuadro := D_NADA
+        ; (AS-2 de Claude 1, 22/12/2026) acabado el trabajo, bien, mal, a medias
+        ; o cancelado, el permiso de la carpeta del sistema se suelta AQUÍ: no
+        ; depende de que cada uno que llama a trabaja() se acuerde (hoy lo hacen
+        ; todos). Y si Mi equipo muere a mitad, lo quita el núcleo (AS-1)
+        suelta_sistema()
         si errores > 0 entonces
             si errores > 1 entonces
                 d1(aviso, "No todo ha ido bien (%u cosas). ", errores)
