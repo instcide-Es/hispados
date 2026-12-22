@@ -196,6 +196,86 @@ apagar`; después, `fsck.fat -n /dev/shm/pentium.img` da el disco por sano y `md
 
 ---
 
+### El GRUB 2.14 y el firmware que protege la memoria; el rastro del arranque (22/12/2026, «(GRUB 2.14)», «(RASTRO)»)
+
+**Lo que pasó.** La memoria de prueba de PAE del Dell Chromebook 11 (rama
+`pentium-pae`) enseñaba el menú y, al elegir cualquier entrada (con PAE o
+«sinpae»), se quedaba con la pantalla en negro y el cursor quieto, sin
+escribir `ARRANQUE.TXT`; la de la rama `chromebook-candy`, en la misma
+memoria USB, arrancaba. **No era el núcleo ni PAE: era el cargador.** La de
+`chromebook-candy` se hizo en el VPS, con **GRUB 2.12**; la de PAE, en el PC
+de Albinyana, con el **GRUB 2.14** de Ubuntu 26.04 (se ve en
+`\EFI\BOOT\BOOTX64.EFI`: `strings | grep 'GRUB 2\.'`). El GRUB 2.14 de
+Ubuntu (parches «nx») carga cada sección de un módulo en páginas aparte y,
+si el firmware tiene `EFI_MEMORY_ATTRIBUTE_PROTOCOL` (el edk2 de hoy: el
+coreboot de MrChromebox del Chromebook, el OVMF «secboot», los portátiles
+nuevos), deja su código de solo leer y ejecutar. Pero `relocator.mod` guarda
+en su `.text` las variables del trampolín con el que «boot» salta al núcleo
+de multiboot2 y las rellena en el sitio: una excepción del firmware («X64
+Exception Type 0E», escritura en una página presente de solo leer) **antes
+de que el núcleo haya ejecutado nada**. En el Chromebook el firmware no la
+enseña: solo la pantalla en negro. Es lo mismo que le pasó a Hispa-64 con el
+OVMF de Secure Boot (su `nucleo64/grubmods.py`), y ningún equipo del taller
+con Hispa-Pentium lo había enseñado porque sus memorias se hacían con GRUB
+2.12 o su firmware no protege la memoria.
+
+**Reproducido** en QEMU (PC de Albinyana) con las dos imágenes tal cual y
+`OVMF_CODE_4M.secboot.fd` (sin claves: Secure Boot apagado; `-machine
+q35,smm=on -global driver=cfi.pflash01,property=secure,value=on`): la de PAE
+(GRUB 2.14) da la excepción al acabar la cuenta del menú; la de
+`chromebook-candy` (GRUB 2.12) llega al escritorio. Con el OVMF de siempre
+(`OVMF_CODE_4M.fd`, sin ese protocolo) arrancan las dos: por eso la parte 48
+(`SOLO=uefi`) no lo veía.
+
+**El arreglo.** `nucleo32/grubmods.py` (como el de Hispa-64, y además con los
+módulos de 32 bits de `i386-efi`) hace una carpeta de módulos con enlaces a
+los del sistema y una copia de `relocator.mod` cuya sección de esas variables
+lleva además `SHF_WRITE` (un octeto de la cabecera; ni un octeto de código;
+GRUB 2.12 no lo mira). `uefi.sh` (`efi_mods`) hace con ella **todos** los
+GRUB de EFI: el de la memoria USB y el CD de `haz_efi`, y el del disco
+instalado de `instala_efi` (el que INSTALAR copia a `\EFI\BOOT`); en el CD,
+donde `grub-mkrescue` hace él los GRUB y carga los módulos de
+`/boot/grub/PLATAFORMA`, `efi_cd` deja ahí el `relocator.mod` arreglado. Si
+`grubmods.py` falla, no se hace la imagen (no una que no arranque). **Ojo:**
+un sistema ya instalado desde una memoria hecha con GRUB 2.14 sin este
+arreglo lleva en su `\EFI\BOOT` el GRUB malo: hay que reinstalar el
+arranque (o actualizar con una memoria nueva).
+
+**El rastro («(RASTRO)»).** Para que un cuelgue así no vuelva a ser una
+pantalla en negro sin más, ahora se ve hasta dónde se llega, sin puerto
+serie:
+
+- **GRUB** (`menu_efi`): antes de leer el núcleo dice «Hispa-Pentium: GRUB
+  lee el nucleo (/ESCRIT8.BIN) y los programas...» y, antes de «boot»,
+  «Hispa-Pentium: leido. GRUB entra en el nucleo (si se queda aqui, el fallo
+  es del cargador)...».
+- **El núcleo** (`rastro.cas`): desde que entra hasta que hay consola, una
+  línea de letras blancas arriba a la izquierda por cada paso, pintada
+  derecho en la memoria de la pantalla gráfica del cargador (el GOP, o el
+  modo de la VBE que pone GRUB; de 32 bits por punto y por debajo de los
+  4 GB), con la letra de la consola (`letra437.cas`: una tabla, nada que
+  preparar): **paso 1**, el cargador ha entrado en el núcleo; **paso 2**,
+  segmentos e interrupciones; **paso 3**, el mapa de la memoria leído;
+  **paso 4**, se hacen las tablas de páginas y se enciende la paginación
+  (los cuatro, en la dirección física de la pantalla, sin paginación);
+  **paso 5** (`textouefi.cas`), paginación encendida y la pantalla a la
+  vista. Después la pantalla se borra y sale la consola pintada
+  (`textouefi.cas`), que ahora se pinta nada más prepararse (antes, al
+  primer tic o al primer `pinta_ahora`) y tras cada pieza (la consola, los
+  programas, el escritorio).
+- Cómo leer la foto: la pantalla en negro sin nada (GRUB borra lo suyo al
+  poner el modo de la pantalla, justo antes de entrar), o solo el texto de
+  GRUB → el cargador no ha entrado en el núcleo (lo de GRUB sirve para ver
+  si se para leyendo de la memoria USB); hasta el paso N → el núcleo se paró después de ese paso (hasta el
+  4 y nada más: al encender la paginación, o en las tareas o el SMBIOS);
+  la consola con sus líneas → lo de siempre (la última línea dice dónde).
+
+Pruebas (`SOLO=uefi`, la parte 48, puntos 7 y 8): `grubmods.py` con los
+módulos de 64 y de 32 bits; con el OVMF «secboot» sin claves, la memoria USB
+y el CD llegan al escritorio sin «X64 Exception»; GRUB dice sus dos líneas;
+y con «pruebarastro» en la línea del cargador (el núcleo se para tras el
+paso 4) en la captura se ven las cuatro líneas blancas y la quinta vacía.
+
 ## 2. Las piezas
 
 El núcleo son unas 15.000 líneas de Castel en treinta y tres módulos (más la

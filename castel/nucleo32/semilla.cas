@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro, Rastro     ; (RASTRO) Rastro; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -2167,19 +2167,33 @@ módulo Semilla
     función principal(): byte
         variable malo: puntero a nat32
         variable pse: puntero a nat32           ; (UEFI) pruebapse36
+        ; (RASTRO) en la pantalla gráfica del cargador, cada paso hasta que
+        ; hay consola (rastro.cas): si el núcleo se queda parado aquí, se ve
+        rastro(1, "Hispa-Pentium: paso 1, el cargador ha entrado en el nucleo")
         prepara_gdt()
         prepara_excepciones()
         prepara_pic()
         prepara_reloj()
         carga_idt()
+        rastro(2, "paso 2, segmentos e interrupciones preparados")
         escribir("Hispa-Pentium (semilla), un núcleo de 32 bits escrito en Castel\n")
         apunta_arranque()                       ; (UEFI) la primera línea del registro: por dónde ha arrancado
         prepara_marcos(nat32(fin_programa()))
+        rastro(3, "paso 3, el mapa de la memoria leido")
         si límite = 0 entonces
+            rastro(4, "*** el cargador no dice cuanta memoria hay. El nucleo se para.")
             escribir("*** el cargador no dice cuánta memoria hay. El núcleo se para.\n")
             devolver 12
         fin
+        rastro(4, "paso 4, se hacen las tablas de paginas y se enciende la paginacion")
+        ; (RASTRO, para las pruebas) «pruebarastro»: el núcleo se queda aquí,
+        ; con los cuatro pasos en la pantalla
+        si palabra_del_cargador("pruebarastro") <> nulo entonces
+            escribir("rastro: parado en el paso 4 (pruebarastro)\n")
+            mientras cierto hacer fin
+        fin
         si no prepara_paginación(límite) entonces
+            rastro(5, "*** no se puede encender la paginacion. El nucleo se para.")
             escribir("*** no se puede encender la paginación. El núcleo se para.\n")
             devolver 12
         fin
@@ -2188,8 +2202,11 @@ módulo Semilla
         prepara_smbios()                        ; (MEMORIA ALTA, MEM-4) el SMBIOS, copiado al núcleo antes del primer programa
         prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()
+        pinta_ahora()                           ; (RASTRO) y desde aquí, la consola pintada, a cada paso
         prepara_usuario()
+        pinta_ahora()
         prepara_escritorio()
+        pinta_ahora()
         permitir_interrupciones()
         bloq_num_al_arrancar()                  ; (0.8.10) Bloq Num, apagado
         pinta_ahora()                           ; (UEFI) lo dicho hasta aquí, ya en la pantalla
