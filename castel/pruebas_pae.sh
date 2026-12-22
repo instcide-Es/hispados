@@ -23,7 +23,9 @@
 #      -m 3072), «sinpae» y «termo» (-m 6144): como hasta ahora (3 GB, o 1 GB
 #      con «termo»), y «llena» sigue bien;
 #   5. por UEFI (OVMF de 64 bits, q35, -m 6G; solo como root: usb.sh hace la
-#      memoria USB): PAE y la memoria superior también por multiboot2.
+#      memoria USB): PAE y la memoria superior también por multiboot2;
+#   6. (P-1) con 2 y 3 GB (nada encima de los 4 GB) PAE no se enciende: la
+#      paginación de siempre, igual que con «sinpae»; con «conpae», sí.
 
 # una máquina: $1 nombre, $2 MB, $3 ARRANQUE, $4 QEMU_MAS; lo demás, las órdenes
 pae_maquina() {
@@ -135,6 +137,32 @@ for w in sinpae termo; do
   fi
   grep -q "^memoria superior" $S && ko "(«$w») dice memoria superior"
   pae_sano "$w"
+done
+
+# 6. (P-1) sin memoria encima de los 4 GB (2 y 3 GB), PAE no se enciende
+# aunque el procesador la tenga: la paginación de siempre, igual que con
+# «sinpae» (las mismas tablas, la misma memoria; el Termómetro con su
+# ventana); con «conpae», PAE a mano; «sinpae» manda sobre «conpae»
+local m1 c
+for m1 in 2048 3072; do
+  pae_maquina p1s$m1 $m1 sinpae "-cpu qemu32,+nx" memoria paginas ordenes mem salir dma monton apagar
+  grep -E '^memoria: [0-9]+ MB, |^memoria alta: |^  identidad: |^memoria: se usan [0-9]+ MB ' $S | sed 's/; libres ahora.*//' > $K/p1s$m1.lin
+  pae_maquina p1$m1 $m1 "" "-cpu qemu32,+nx" memoria paginas ordenes mem salir dma monton apagar
+  mira "(-m $m1, P-1) sin memoria encima de los 4 GB: sin PAE aunque el procesador la tenga, y lo dice" "^memoria: $m1 MB, " \
+    "^paginación: PAE: no, no hay memoria por encima de 4 GB (conpae para forzarlo)$" "^  PAE: no, no hay memoria por encima de 4 GB" \
+    "^PAE: no, no hay memoria por encima de los 4 GB («conpae» para forzarlo).$"
+  grep -E '^memoria: [0-9]+ MB, |^memoria alta: |^  identidad: |^memoria: se usan [0-9]+ MB ' $S | sed 's/; libres ahora.*//' > $K/p1$m1.lin
+  if [ -s $K/p1$m1.lin ] && [ "$(wc -l < $K/p1$m1.lin)" -ge 3 ] && cmp -s $K/p1$m1.lin $K/p1s$m1.lin; then
+    ok "(-m $m1, P-1) la paginación y la memoria, igual que con «sinpae» (la de siempre): $(grep -m1 '^  identidad' $K/p1$m1.lin | sed 's/^ *//')"
+  else ko "(-m $m1, P-1) distinto de «sinpae»: $(diff $K/p1s$m1.lin $K/p1$m1.lin | tr '\n' '|')"; fi
+  grep -q "^memoria superior\|^marcos superiores" $S && ko "(-m $m1, P-1) dice memoria superior sin PAE"
+  pae_sano "-m $m1, P-1"
+done
+for c in "conpae|PAE: sí, con NX" "conpae sinpae|PAE: no (la tiene el procesador; «sinpae» o «termo»)"; do
+  pae_maquina p1c 2048 "${c%%|*}" "-cpu qemu32,+nx" memoria paginas ordenes mem "prueba llena 600 500" ":hasta 900 2 llena: al acabar" mem salir dma monton apagar
+  mira "(-m 2048, «${c%%|*}») ${c#*|}" "^memoria: 2048 MB, " "^paginación: ${c#*|}$"
+  [ "${c%%|*}" = conpae ] && pae_llena "-m 2048, conpae" 600 500
+  pae_sano "-m 2048, ${c%%|*}"
 done
 
 # 5. por UEFI (OVMF de 64 bits): la memoria USB de usb.sh, -m 6G

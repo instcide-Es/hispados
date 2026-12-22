@@ -1332,6 +1332,8 @@ módulo Admtareas
                     pon_tamaño(v, marcos_totales_super() * 4)
                     concatenar(v, " encima de 4 GB")
                     si nx_activo entonces fila_dato("PAE: sí, con NX;", v) sino fila_dato("PAE: sí;", v) fin
+                sino si sin_memoria_encima entonces
+                    fila_dato("PAE:", "no (no hay memoria encima de 4 GB)")
                 sino si hay_pae entonces
                     fila_dato("PAE:", "no («sinpae»)")
                 sino

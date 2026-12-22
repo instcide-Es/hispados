@@ -379,6 +379,7 @@ módulo Semilla
     función texto_pae(): puntero a byte
         si pae y nx_activo entonces devolver "sí, con NX" fin
         si pae entonces devolver "sí" fin
+        si sin_memoria_encima entonces devolver "no, no hay memoria por encima de 4 GB (conpae para forzarlo)" fin       ; (P-1)
         si hay_pae entonces devolver "no (la tiene el procesador; «sinpae» o «termo»)" fin
         devolver "no (el procesador no la tiene)"
     fin

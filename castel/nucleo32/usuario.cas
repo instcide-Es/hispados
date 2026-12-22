@@ -230,7 +230,7 @@ módulo Usuario
     público constante DATO_LIBRES_BAJOS = 21    ; (MEMORIA ALTA, MEM-3) los marcos libres de la memoria baja (la del núcleo y las tablas)
     público constante DATO_MIS_ALTAS = 20       ; (MEMORIA ALTA, 0.8.31) las páginas del programa que están en la memoria alta (de 1 GB en adelante)
     público constante DATO_MIS_SUPER = 22       ; (PAE, 0.8.31) las páginas del programa que están encima de los 4 GB
-    público constante DATO_PAE = 23             ; (PAE) 0 sin PAE; 1 con PAE; 3 con PAE y NX (+4: el procesador la tiene)
+    público constante DATO_PAE = 23             ; (PAE) 0 sin PAE; 1 con PAE; 3 con PAE y NX (+4: el procesador la tiene; +8: no se usa porque no hay memoria encima de los 4 GB)
     público constante DATO_MARCOS_SUPER = 24    ; (PAE) los marcos de encima de los 4 GB (ya contados en DATO_MARCOS)
     público constante DATO_SUPER_LIBRES = 25    ; (PAE) los libres de ellos
     público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
@@ -1070,6 +1070,7 @@ módulo Usuario
                 si pae entonces f := 1 fin
                 si pae y nx_activo entonces f := 3 fin
                 si hay_pae entonces f := f ob 4 fin
+                si sin_memoria_encima entonces f := f ob 8 fin      ; (P-1)
                 devolver f
             caso DATO_MARCOS_SUPER: devolver marcos_totales_super()
             caso DATO_SUPER_LIBRES: devolver marcos_libres_super()

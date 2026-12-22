@@ -82,6 +82,7 @@ módulo Paginas
     público variable pae: bool                  ; las tablas de PAE (entradas de 64 bits)
     público variable nx_activo: bool                   ; y con NX (EFER.NXE)
     público variable hay_pae: bool              ; el procesador la tiene (aunque no se use: «sinpae»)
+    público variable sin_memoria_encima: bool   ; (P-1) el procesador la tiene, pero el mapa no da memoria libre encima de los 4 GB: sin PAE
     público variable bits_dirección: nat32        ; los bits de dirección física (CPUID 0x80000008; 32 sin PAE)
     variable palabras_entrada: nat32                        ; las palabras de 32 bits de una entrada (1, o 2 con PAE)
     variable por_tabla: nat32                   ; las entradas de una tabla (1024, o 512 con PAE)
@@ -370,7 +371,18 @@ módulo Paginas
         bits_dirección := 32
         edx := cpuid_edx(1)
         hay_pae := edx yb 0x40 <> 0
-        si hay_pae y palabra_del_cargador("sinpae") = nulo y palabra_del_cargador("termo") = nulo entonces pae := cierto fin
+        ; (P-1) PAE solo si sirve para algo: con memoria LIBRE por encima de
+        ; los 4 GB en el mapa del cargador, o con «conpae» a mano. Si no, la
+        ; paginación de 32 bits de siempre (y el Termómetro con su ventana).
+        ; «sinpae» y «termo» mandan sobre todo
+        sin_memoria_encima := falso
+        si hay_pae y palabra_del_cargador("sinpae") = nulo y palabra_del_cargador("termo") = nulo entonces
+            si palabra_del_cargador("conpae") <> nulo entonces
+                pae := cierto
+            sino
+                si hay_libre_encima() entonces pae := cierto sino sin_memoria_encima := cierto fin
+            fin
+        fin
         si pae entonces
             bits_dirección := 36
             máx := cpuid_eax(0x80000000)

@@ -464,6 +464,21 @@ módulo Marcos
         devolver m1 > m0
     fin
 
+    ; (PAE) ¿da el mapa del cargador memoria LIBRE por encima de los 4 GB?
+    ; (al menos un marco entero). Paginas decide con esto si enciende PAE:
+    ; sin memoria ahí, la paginación de 32 bits de siempre
+    público función hay_libre_encima(): bool
+        variable i, n, m0, m1: nat32
+        variable r: puntero a Región
+        n := regiones()
+        si n = 0 entonces devolver falso fin
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y super_de_región(r, MAX_SUPER, falso, m0, m1) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; (PAE) prepara el mapa de la memoria superior con el mapa del cargador:
     ; lo LIBRE de encima de los 4 GB, hasta el marco «tope» (lo que alcanza
     ; el procesador, y 64 GB como mucho). Se llama con PAE ya decidido (lo

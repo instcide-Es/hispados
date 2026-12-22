@@ -406,7 +406,13 @@ código de otros sistemas.
 
 - **Cuándo.** Si el procesador tiene PAE (CPUID 1, EDX bit 6: casi todos
   desde el Pentium Pro; no el Pentium de antes ni los primeros Pentium M sin
-  «forcepae») y no se dice **`sinpae`** en la línea del cargador. Con
+  «forcepae»), **el mapa de memoria del cargador da memoria LIBRE por
+  encima de los 4 GB** (o se dice **`conpae`** en la línea del cargador,
+  para forzarlo) y no se dice **`sinpae`** (que manda sobre `conpae`).
+  Sin memoria encima de los 4 GB (casi todo el taller) PAE no sirve de nada
+  y no se enciende: la paginación de siempre y el Termómetro con su
+  ventana; ARRANQUE.TXT dice «PAE: no, no hay memoria por encima de 4 GB
+  (conpae para forzarlo)» (auditoría de Claude 1, P-1). Con
   **`termo`** (la memoria del Termómetro), tampoco: su ventana sobre la RAM
   es de páginas de 4 MB de 32 bits, como hasta ahora. Sin PAE, todo es como
   en la 0.8.30-0.8.31 sin PAE (las mismas tablas, el mismo camino; solo un
@@ -485,7 +491,8 @@ código de otros sistemas.
   contrario casi todo encima de los 4 GB (el código del programa también,
   copiado por la ventana), la memoria que vuelve al acabar, NX en la pila,
   «come» (el tope), sin NX, y sin PAE (`-cpu pentium`, `sinpae`, `termo`)
-  como hasta ahora; por UEFI (OVMF, -m 6G, como root). La parte 88
+  como hasta ahora; con 2 y 3 GB (nada encima), sin PAE e igual que con
+  `sinpae`, y con `conpae`, PAE; por UEFI (OVMF, -m 6G, como root). La parte 88
   (`SOLO=memoria`) ve ahora 3584, 4096 y 8192 MB con -m 3584, 4096 y 8192.
 - **Sin PAE no va más lento**: «PRUEBA COME» (pedir 1,8 GB página a página
   y devolverlo al acabar: el camino de las tablas) en QEMU con KVM, `-cpu

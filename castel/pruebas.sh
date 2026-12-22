@@ -1577,11 +1577,15 @@ $AQUI/nucleo32/probar.sh "" memoria paginas toca monton estropear turnos dormir 
 S=$P/pentium.sal
 mira "la memoria: el mapa de multiboot da los marcos de 4 K (mapa de bits)" "^memoria: 32 MB, [0-9]* marcos libres; paginación activa; 3 programas de usuario" \
   "^marcos: [0-9]* libres de 8160 "
-# ((PAE) el qemu32 de QEMU tiene PAE: tablas de 2 MB, 16 para 32 MB; sin PAE serían 8 de 4 MB)
-mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  PAE: sí" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 16 tablas"
-ARRANQUE=sinpae $AQUI/nucleo32/probar.sh "" paginas apagar > $P/sinpae.sal 2>&1
+# ((PAE, P-1) con 32 MB no hay memoria encima de los 4 GB: sin PAE aunque el
+# qemu32 la tenga, la paginación de siempre: 8 tablas de 4 MB)
+mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  PAE: no, no hay memoria por encima de 4 GB (conpae para forzarlo)" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+ARRANQUE=conpae $AQUI/nucleo32/probar.sh "" paginas apagar > $P/conpae.sal 2>&1
+S=$P/conpae.sal
+mira "(PAE) con «conpae», PAE aunque no haya memoria encima de los 4 GB (16 tablas de 2 MB)" "^  PAE: sí" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 16 tablas"
+ARRANQUE="conpae sinpae" $AQUI/nucleo32/probar.sh "" paginas apagar > $P/sinpae.sal 2>&1
 S=$P/sinpae.sal
-mira "(PAE) con «sinpae», la paginación de 32 bits de siempre (8 tablas de 4 MB)" "^  PAE: no (la tiene el procesador" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+mira "(PAE) «sinpae» manda sobre «conpae»: la paginación de 32 bits de siempre" "^  PAE: no (la tiene el procesador" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
 S=$P/pentium.sal
 mira "un fallo de página en la zona a la demanda se atiende (un marco nuevo) y la escritura llega" \
   "^escribo en 0xD0000123 (fallos de página atendidos: 1) y leo 0xCAFE0001" "^otra vez (fallos de página atendidos: 0) y leo 0xCAFE0002"
