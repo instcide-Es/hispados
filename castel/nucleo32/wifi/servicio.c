@@ -1997,7 +1997,10 @@ static int prueba_fw(const char *r, const char *nombre, int con_cabecera)
 		return 0;
 	}
 	hl_log(2, "Firmware de Intel: %s, %u octetos\n", r, l);
-	fw_apunta_huella(nombre, b, l);		/* (F-2) la huella, en WIFI.LOG */
+	/* (F-2) la huella, en WIFI.LOG. «nombre» es el del MODELO (el que pide la
+	 * tarjeta), no el del archivo: con el nombre corto del plan B
+	 * (IWLWIFI.UCO) carga_fw_intel pasa nombres[0], y así se encuentra en la lista */
+	fw_apunta_huella(nombre, b, l);
 	return iwl_pon_fw(b, l, nombre) == 0 ? 1 : -1;
 }
 

@@ -122,6 +122,16 @@ mira "(F-2) otro .ucode con el mismo nombre: se carga igual y WIFI.LOG dice «hu
   "^wifi: \(AVISO: \)\{0,1\}Firmware: $N, huella: OTRA (no es la de kernel.org commit prueba): $(stat -c %s $X/otro.ucode) octetos, SHA-256 $(sha256sum $X/otro.ucode | cut -c1-64)$" \
   "^wifi: \(AVISO: \)\{0,1\}Firmware:   (la de la lista: $(stat -c %s $X/srv/FALSO.UCO) octetos, [0-9a-f]\{64\}; se carga igual)$" \
   "^wifi: FW-PRUEBA: el firmware está y se ha leído"
+# (F-2b, nota de Claude 1) el bueno, guardado con el nombre corto del plan B
+# (\FIRMWARE\IWLWIFI.UCO): la huella se mira con el nombre del modelo, no el del archivo
+cp $X/d.img $X/f.img
+mmd -i $X/f.img ::FIRMWARE && mcopy -i $X/f.img $X/srv/FALSO.UCO ::FIRMWARE/IWLWIFI.UCO || ko "(F-2b) no se puede poner IWLWIFI.UCO"
+MEMORIA=128 DISCO=$X/f.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 6" "redwifi /estado" ":pausa 2" > $X/f.sal 2>&1
+tr -d '\r' < $X/f.sal > $X/f.txt
+S=$X/f.txt
+if grep -q "^wifi: Firmware: $N, huella: la de la lista (linux-firmware, commit prueba)$" $S && ! grep -q "huella: OTRA" $S && grep -q "IWLWIFI.UCO" $S && grep -q "^wifi: FW-PRUEBA: el firmware está y se ha leído" $S; then
+  ok "(F-2b) el bueno con el nombre corto (IWLWIFI.UCO): se carga y WIFI.LOG dice «huella: la de la lista» (con el nombre del modelo)"
+else ko "(F-2b) con IWLWIFI.UCO no dice «huella: la de la lista»:"; grep -i "huella\|UCO\|firmware" $S | head -6 | sed 's/^/        /'; fi
 
 # ---- 3. sin red: las instrucciones; y desde una memoria USB ----
 mkfs.fat -C -n MEMORIA $X/usb.img 8192 > /dev/null && mmd -i $X/usb.img ::FIRMWARE && mcopy -i $X/usb.img $X/srv/FALSO.UCO "::FIRMWARE/$N" \
