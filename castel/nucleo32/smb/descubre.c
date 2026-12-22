@@ -332,7 +332,8 @@ int nbns_busca_lee(const u8 *d, int n, u16 id, u32 *ip)
 	int p = 12;
 	u16 l;
 
-	if (n < 12 || n > 2000 || be16(d) != id || !(d[2] & 0x80) || (d[3] & 0x0F) != 0 || be16(d + 6) < 1)
+	/* (n <= 12: solo la cabecera; d[12] ya no sería de lo recibido) */
+	if (n <= 12 || n > 2000 || be16(d) != id || !(d[2] & 0x80) || (d[3] & 0x0F) != 0 || be16(d + 6) < 1)
 		return -1;
 	if ((d[p] & 0xC0) == 0xC0)
 		p += 2;

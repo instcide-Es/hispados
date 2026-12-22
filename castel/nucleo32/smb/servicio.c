@@ -87,6 +87,8 @@
 #define MAX_MONTAJES 8
 #define MAX_ABIERTOS 32
 #define MAX_RUTA 260
+/* «\\servidor:puerto\recurso»: 2 + 63 + 6 + 1 + 80 = 152 y su cero; con sitio */
+#define MAX_RUTA_RED 160
 #define N_CACHE 4
 #define TAM_CACHE 65536
 #define TAM_LISTA 8192
@@ -110,7 +112,7 @@ static u32 registro_largo;
 
 static void apunta(const char *f, ...)
 {
-	char l[300], s[310];
+	char l[400], s[410];	/* (vformatear da lo escrito, nunca más de sizeof l - 1) */
 	__builtin_va_list va;
 	int vformatear(char *, int, const char *, __builtin_va_list);
 	u32 n;
@@ -420,7 +422,7 @@ struct montaje {
 	int recordar;
 	u32 generacion;			/* sube cada vez que se vuelve a entrar (lo abierto antes, se vuelve a abrir) */
 	int caida;			/* la conexión se ha cortado y no se ha podido volver */
-	char ruta[96];			/* «\\servidor\recurso», como se escribió */
+	char ruta[MAX_RUTA_RED];	/* «\\servidor\recurso», como se escribió (entera: p_usar no admite una más larga) */
 	struct smb_conex *c;
 };
 
@@ -591,7 +593,7 @@ static int del_corto(struct smb_conex *c, char *ruta)
 			break;
 		if (tilde) {
 			u8 fid[16];
-			int r, hallado = 0;
+			int r, hallado = 0, vueltas = 0;
 			char corto[16], este[16];
 			if (fin - ini > 12)
 				return 0;
@@ -620,6 +622,14 @@ static int del_corto(struct smb_conex *c, char *ruta)
 					if (!sig || sig < 64 || sig > n - p)
 						break;
 					p += sig;
+				}
+				/* (un tope: un servidor que no acaba nunca la lista, o que da
+				 * listas sin ninguna entrada entera, no deja colgado el servicio,
+				 * que es uno para todas las unidades. 4.096 listas de 8 K son
+				 * más de 300.000 nombres) */
+				if (!hallado && (++vueltas >= 4096 || n < 64)) {
+					apunta("una carpeta que no acaba de listarse: se deja de buscar el nombre corto");
+					break;
 				}
 				if (!hallado)
 					r = smb_listar(c, fid, 0, buf, sizeof buf, &n);
@@ -1290,6 +1300,8 @@ static const char *campo(const u8 *d, u32 n, int cual)
 static u32 texto(u8 *d, u32 cabe, const char *t)
 {
 	u32 n = (u32)strlen(t);
+	if (!cabe)		/* (quien pide no deja sitio para el texto: «cabe - 1» sería 4 GB) */
+		return 0;
 	if (n >= cabe)
 		n = cabe - 1;
 	memcpy(d, t, n);
@@ -1320,10 +1332,14 @@ static int conecta(struct smb_conex *c, const char *ruta, const char *usuario, c
 	barra = usuario;
 	while (*barra && *barra != '\\')
 		barra++;
+	/* (el usuario y el dominio, enteros o nada: recortados serían los de otro) */
+	if (*barra ? ((u32)(barra - usuario) >= sizeof c->dominio || strlen(barra + 1) >= sizeof c->usuario)
+		   : (strlen(usuario) >= sizeof c->usuario || (dominio && strlen(dominio) >= sizeof c->dominio))) {
+		formatear(c->texto, sizeof c->texto, "el usuario o el dominio son demasiado largos (63 letras como mucho)");
+		return SMB_E_NTLM;
+	}
 	if (*barra) {
 		u32 l = (u32)(barra - usuario);
-		if (l >= sizeof c->dominio)
-			l = sizeof c->dominio - 1;
 		memcpy(c->dominio, usuario, l);
 		c->dominio[l] = 0;
 		formatear(c->usuario, sizeof c->usuario, "%s", barra + 1);
@@ -1381,6 +1397,12 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 		*n_d = texto(resp, p->cabe, "no caben más unidades de red");
 		return E_LLENO;
 	}
+	/* (la ruta se guarda entera en el montaje y en lo recordado: no se recorta) */
+	if (strlen(ruta) >= sizeof m->ruta) {
+		borra(hash, 16);
+		*n_d = texto(resp, p->cabe, "la ruta es demasiado larga: se escribe \\\\equipo\\recurso");
+		return NO_VALE;
+	}
 	memset(m, 0, sizeof *m);
 	m->c = conex_libre(i);
 	if (!m->c) {
@@ -1424,7 +1446,7 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 	}
 	*c1 = letra;
 	{
-		char t[160];
+		char t[260];
 		formatear(t, sizeof t, "%c: es %s (SMB %s%s%s%s)", m->letra, m->ruta, dialecto_texto(m->c->dialecto),
 			  m->c->firmar ? ", firmado" : "", m->c->cifrar ? ", cifrado" : "", m->c->invitado ? ", como invitado" : "");
 		*n_d = texto(resp, p->cabe, t);
@@ -1502,12 +1524,17 @@ static int reconecta(u32 uid)
 					m = &montajes[mi];
 					break;
 				}
-			if (!m || !(m->c = conex_libre(mi)))
+			if (!m || !conex_libre(mi))
 				break;
+			if (strlen(cam[1]) >= sizeof m->ruta)
+				continue;
+			memset(m, 0, sizeof *m);	/* (como en p_usar: nada del montaje que hubo antes en este sitio) */
+			m->c = conex_libre(mi);
 			r = conecta(m->c, cam[1], cam[4][0] == '-' ? "" : cam[2], cam[3], hash);
 			borra(hash, 16);
 			if (r) {
 				apunta("%c: %s no se conecta (%s)", cam[0][0], cam[1], m->c->texto);
+				borra(m->c->hash_nt, 16);
 				continue;
 			}
 			m->usado = 1;
@@ -1853,7 +1880,7 @@ static void atiende(struct pedido *p, u8 *d)
 	case P_LISTA:
 		for (i = 0; i < MAX_MONTAJES; i++) {
 			struct montaje *m = &montajes[i];
-			char l[200];
+			char l[320];	/* (3 + 159 de la ruta + 64 del usuario + 21 + 10 y los tabuladores) */
 			int k;
 			if (!m->usado || (m->uid != uid && uid != 0))
 				continue;

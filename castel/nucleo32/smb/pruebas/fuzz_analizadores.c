@@ -385,6 +385,26 @@ int main(int argc, char **argv)
 	nn = semilla_nbns(sn);
 	memset(&z, 0, sizeof z);
 	cierto("NBNS: la semilla se entiende", nbns_lee(&z, ip, sn, nn) == 0 && z.n == 1 && !strcmp(z.e[0].nombre, "RASPBERRY") && !strcmp(z.e[0].grupo, "WORKGROUP") && (z.e[0].que & EQ_SMB));
+	{
+		/* la respuesta a la pregunta por un nombre (RFC 1002 4.2.13), en un
+		 * búfer justo (malloc: ASan ve si se lee un octeto de más) */
+		static const u8 r0[] = { 0x12, 0x34, 0x85, 0x00, 0, 0, 0, 1, 0, 0, 0, 0, 0xC0, 12, 0, 0x20, 0, 1, 0, 0, 0, 60, 0, 6, 0, 0, 192, 168, 1, 77 };
+		u8 *j = malloc(sizeof r0), *corta = malloc(12);
+		u32 ipn = 0;
+		memcpy(j, r0, sizeof r0);
+		memcpy(corta, r0, 12);
+		cierto("NBNS: la respuesta a la pregunta por un nombre da su IP", nbns_busca_lee(j, (int)sizeof r0, 0x1234, &ipn) == 0 && ipn == (192 | 168 << 8 | 1 << 16 | 77u << 24));
+		cierto("NBNS: una respuesta de solo la cabecera (12 octetos) se rechaza sin leer más allá", nbns_busca_lee(corta, 12, 0x1234, &ipn) == -1);
+		for (i = 13; i < (int)sizeof r0; i++) {
+			u8 *t2 = malloc((size_t)i);
+			memcpy(t2, r0, (size_t)i);
+			if (nbns_busca_lee(t2, i, 0x1234, &ipn) == 0)
+				break;
+			free(t2);
+		}
+		cierto("NBNS: cortada por cualquier sitio, se rechaza (y nada se lee de más)", i == (int)sizeof r0);
+		free(j), free(corta);
+	}
 	memset(&z, 0, sizeof z);
 	cierto("WSD: la semilla se entiende", wsd_lee(&z, ip, (const u8 *)SEM_WSD, (int)strlen(SEM_WSD)) == 0 && z.n == 1 && (z.e[0].que & EQ_PUESTO) && !strcmp(z.e[0].nombre, "PORT&TIL"));
 	{
@@ -431,6 +451,14 @@ int main(int argc, char **argv)
 		} else if (sel == 1) {
 			memcpy(b, sn, (size_t)nn); n = muta(b, (u32)nn, sizeof b);
 			nbns_lee(&z, ip, b, (int)n);
+			{
+				/* (y como respuesta a la pregunta por un nombre, en un búfer justo) */
+				u8 *j = malloc(n ? n : 1);
+				u32 ipn;
+				memcpy(j, b, n);
+				nbns_busca_lee(j, (int)n, (u16)(b[0] << 8 | b[1]), &ipn);
+				free(j);
+			}
 		} else if (sel == 2) {
 			n = (u32)strlen(SEM_WSD); memcpy(b, SEM_WSD, n); n = muta(b, n, sizeof b);
 			wsd_lee(&z, ip, b, (int)n);
