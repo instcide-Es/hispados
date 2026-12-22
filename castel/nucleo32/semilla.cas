@@ -1239,7 +1239,7 @@ módulo Semilla
         fin
         si tab entonces apunta0("  brillo: el de la imagen, en el menú de la tableta (25 %, 50 %, 75 %, 100 %)\n") fin
         si port entonces apunta0("  brillo: el de la imagen, con las dos teclas del brillo de la fila de arriba (25 %, 50 %, 75 %, 100 %)\n") fin
-        si port entonces apunta0("  pendiente en este equipo: el sonido (LPE con el códec MAX98090), la pantalla táctil ELAN0001 (si la lleva) y el EDID\n") fin
+        si port entonces apunta0("  pendiente en este equipo: la pantalla táctil ELAN0001 (si la lleva) y el EDID; el sonido (LPE con el códec MAX98090), en \\SONIDO.LOG\n") fin
         apunta0("== fin del resumen ==\n")
     fin
 
@@ -1641,7 +1641,11 @@ módulo Semilla
         ; (BT-UART) el Bluetooth de la UART de las tabletas Bay Trail (la
         ; RTL8723BS del Acer: \UART.TXT, de un arranque con ACPI), para BT.BIN
         si Uartbt.recuerda() entonces Usbbt.pon_uart() fin
-        Lpe.recuerda()                   ; (SONIDO-BT) el sonido LPE de las tabletas Bay Trail (\LPE.TXT), para SONIDO.BIN
+        ; (SONIDO-BT) el sonido LPE de las tabletas Bay Trail (\LPE.TXT), para SONIDO.BIN.
+        ; (CHROMEBOOK-SONIDO) En un portátil con ACPI en marcha (el Chromebook),
+        ; después de ACPI.BIN (portátil_con_acpi): antes, la I2C del códec
+        ; está sin encender (la enciende lo de \I2C.TXT) y \LPE.TXT puede no estar aún
+        si Sdacpi.tableta <> Sdacpi.T_PORTÁTIL o palabra_del_cargador("instalar") <> nulo entonces Lpe.recuerda() fin
         si unidad_en_memoria() entonces
             imprimir1("sin disco: los %u archivos que ha traído el cargador hacen de unidad M: (en memoria, de solo lectura).\n", módulos())
         fin
@@ -2086,6 +2090,7 @@ módulo Semilla
         variable i: nat32
         apunta0("arranque: paso: el servicio de ACPI de un portátil con las I2C en modo ACPI (ACPI.BIN se queda en marcha: la batería y el botón de encendido; su registro, en \\ACPI.TXT)\n")
         si palabra_del_cargador("sinmodoacpi") = nulo entonces añade_a_la_línea(" modoacpi") fin
+        añade_a_la_línea(" lpeaprende")         ; (CHROMEBOOK-SONIDO) y que deje dicho el sonido LPE y su códec en \LPE.TXT
         arranca_acpi()
         i := 0
         mientras i < 3000 y servicio_acpi_vivo() y no Sdacpi.fin_de_acpi hacer
@@ -2104,6 +2109,16 @@ módulo Semilla
         fin
         si no I2cacpi.recuerda_portátil() entonces
             apunta0("i2c: sin \\I2C.TXT de este equipo (¿no se puede escribir en la unidad del sistema?): sin el touchpad de la I2C\n")
+        fin
+        ; (CHROMEBOOK-SONIDO) el sonido LPE y su códec por I2C (el MAX98090 del
+        ; Chromebook): \LPE.TXT, que ACPI.BIN acaba de escribir («lpeaprende»)
+        ; o dejó otro arranque; con las I2C ya encendidas por lo de \I2C.TXT.
+        ; (En el primer arranque con ACPI en marcha del Chromebook, el
+        ; 21/12/2026, esto no se hacía: el LPE ni se miraba)
+        si Lpe.recuerda() entonces
+            apunta0("lpe: el sonido LPE de este portátil, sabido (\\LPE.TXT): lo pone en marcha SONIDO.BIN\n")
+        sino si palabra_del_cargador("sinsonido") = nulo y palabra_del_cargador("sinlpe") = nulo entonces
+            apunta0("lpe: ACPI no dice un sonido LPE en este portátil (o \\LPE.TXT no se ha podido leer)\n")
         fin
         si palabra_del_cargador("registro") <> nulo y del_sistema <> NINGUNA entonces guarda_registro() fin
     fin

@@ -349,6 +349,21 @@ mira "(CHROMEBOOK-SONIDO) QEMU, SONIDO.BIN entero con un MAX98090 (de mentira, e
   "^sonido: NO VA: falta el firmware SOF del LPE (SOF-BYT\.RI en .HISPA.FIRMWARE): sin él no suena$" "^Hispa-Pentium 0\.8"
 mira "(CHROMEBOOK-SONIDO) la orden SONIDO /SALIDA AURICULARES: el núcleo la guarda y la dice (aquí, sin tarjeta que la atienda)" "^Salida: auriculares (la tarjeta de este equipo no deja elegirla)$"
 if ! grep -q "Realtek desconocido\|excepción\|\*\*\*" $S; then ok "(CHROMEBOOK-SONIDO) (ni «Realtek desconocido» ni una excepción del núcleo)"; else ko "el MAX de mentira en QEMU: $(grep -m2 'Realtek desconocido\|excepción\|\*\*\*' $S)"; fi
+# (CHROMEBOOK-SONIDO) el camino del Chromebook de verdad: un PORTÁTIL con ACPI EN MARCHA («tabletasim equipo=portatil»; aquí con lo
+# del sonido del Acer de ACPI, que en QEMU cae en direcciones libres, y el códec de mentira del núcleo). En un disco sin \LPE.TXT:
+# ACPI.BIN lo escribe («lpeaprende») y el núcleo lo lee DESPUÉS, en el mismo arranque, con la I2C del códec ya encendida; y SONIDO.BIN
+# llega al códec. (En el Chromebook, el 21/12/2026, con ACPI en marcha el LPE ni se miraba)
+cp $X/d.img $X/o.img
+mdel -i $X/o.img ::LPE.TXT ::I2C.TXT ::ACPIDISP.TXT ::SONIDO.LOG ::SONIDO.PAS 2> /dev/null
+ESCRIBE=1 DISCO=$X/o.img MODULOS= ARRANQUE="ordenes escritura registro tabletasim equipo=portatil tactilsim lpesim" QEMU_MAS="-acpitable file=$R/tests/acpi/acer-real.aml -acpitable file=$R/tests/acpi/acer-sonido.aml" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 16" "sonido" ":pausa 14" "ver" salir apagar > $X/o.sal 2>&1
+tr -d '\r' < $X/o.sal > $X/o.txt
+S=$X/o.txt
+mira "(CHROMEBOOK-SONIDO) un portátil con ACPI en marcha y sin \\LPE.TXT: ACPI.BIN lo escribe y el núcleo lo lee después, en el mismo arranque; SONIDO.BIN llega a su códec por la I2C" \
+  "^acpi: el servicio de ACPI se queda en marcha" "^ACPI: LPE: lo aprendido, en .LPE\.TXT ([0-9]* octetos: con LPE, 1 códecs por I2C)$" \
+  "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.I2C2\.RTEK (10EC5640): en la I2C2, 1Ch a 400 kHz" "^lpe: el sonido LPE de este portátil, sabido (.LPE\.TXT): lo pone en marcha SONIDO\.BIN$" \
+  "^sonido: códec: FEh (fabricante) = 10ECh, FFh (modelo) = 6231h" "^Hispa-Pentium 0\.8"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 # (CHROMEBOOK-SONIDO) la ventana de Sonido cuando la tarjeta deja elegir la salida (aquí, la HD Audio de QEMU con «prueba_salida=1»
 # en SONIDO.INI): el botón «Cambiar» pasa de automática a altavoces y a auriculares; y queda guardado en SONIDO.INI
 if declare -F miracap > /dev/null; then

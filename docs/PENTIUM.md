@@ -17706,6 +17706,15 @@ decidir. Que el reloj de dentro del SSP sea de 19,2 MHz viene del estudio del
 Acer y tampoco está confirmado en un equipo de verdad: si no lo fuera, el
 sonido saldría a otra velocidad (se oiría más agudo o más grave).
 
+**Con ACPI en marcha (el portátil).** En el Acer el núcleo lee `\LPE.TXT`
+al arrancar, sin ACPI. En el Chromebook el servicio de ACPI se queda en
+marcha y eso no se hacía: en su arranque del 21/12/2026 (la memoria de
+chromebook-candy) el LPE ni se miraba. Ahora `portátil_con_acpi` (semilla.cas)
+añade «lpeaprende» a la línea: ACPI.BIN escribe `\LPE.TXT` antes de decir sus
+discos, y el núcleo lo lee justo después de `\I2C.TXT` (que es lo que
+enciende la I2C del códec), en el mismo arranque. La prueba, en QEMU:
+«tabletasim equipo=portatil tactilsim lpesim» con un disco sin `\LPE.TXT`.
+
 **Cómo arranca** (`lpe.c`, y cada paso queda en `\SONIDO.LOG`):
 
 1. ACPI dice `193C9890` (o, diga lo que diga, contesta un códec de registros
