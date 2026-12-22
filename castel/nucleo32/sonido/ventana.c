@@ -180,7 +180,7 @@ static void pinta_ajustes(void)
 		else
 			formatear(t, sizeof t, "%s%s", pedida == 3 ? "Las dos" : e.salida == SALIDA_AURICULARES ? "Auriculares" : "Altavoces",
 				  pedida ? " (a mano)" : " (automática)");
-		boton(AN - 104, 108, 90, 26, "Cambiar", Z_SALIDA);
+		boton(AN - 104, 105, 90, 26, "Cambiar", Z_SALIDA);	/* (acaba antes de la línea del detalle, la de 132) */
 	} else
 		formatear(t, sizeof t, "%s%s", e.salida == SALIDA_AURICULARES ? "Auriculares" : e.salida == SALIDA_LINEA ? "Línea" : "Altavoces",
 			  (e.detecta & 1) ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "");

@@ -347,6 +347,7 @@ mira "(CHROMEBOOK-SONIDO) QEMU, SONIDO.BIN entero con un MAX98090 (de mentira, e
   "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.PCI0\.I2C2\.CODC (193C9890): en la I2C2, 10h a 400 kHz" \
   "^sonido: códec: su registro FFh (la revisión del MAX98090) = 43h" "^sonido: códec: encendido: MCLK [0-9]* Hz, PCLK [0-9]* Hz" \
   "^sonido: NO VA: falta el firmware SOF del LPE (SOF-BYT\.RI en .HISPA.FIRMWARE): sin él no suena$" "^Hispa-Pentium 0\.8"
+mira "(CHROMEBOOK-SONIDO) la orden SONIDO /SALIDA AURICULARES: el núcleo la guarda y la dice (aquí, sin tarjeta que la atienda)" "^Salida: auriculares (la tarjeta de este equipo no deja elegirla)$"
 if ! grep -q "Realtek desconocido\|excepción\|\*\*\*" $S; then ok "(CHROMEBOOK-SONIDO) (ni «Realtek desconocido» ni una excepción del núcleo)"; else ko "el MAX de mentira en QEMU: $(grep -m2 'Realtek desconocido\|excepción\|\*\*\*' $S)"; fi
 # (CHROMEBOOK-SONIDO) la ventana de Sonido cuando la tarjeta deja elegir la salida (aquí, la HD Audio de QEMU con «prueba_salida=1»
 # en SONIDO.INI): el botón «Cambiar» pasa de automática a altavoces y a auriculares; y queda guardado en SONIDO.INI
@@ -358,21 +359,20 @@ if declare -F miracap > /dev/null; then
   printf 'volumen=70\r\nprueba_salida=1\r\n' > $X/SONIDO.INI
   mcopy -o -i $X/v.img $X/SONIDO.INI ::SONIDO.INI
   CAPTURAS=$G ESCRIBE=1 DISCO=$X/v.img ARRANQUE="escritorio sintableta sinacpi filachromebook" MODULOS= MEMORIA=128 QEMU_MAS="-audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0" \
-    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 10" "sonido /ventana" ":pausa 4" ":captura sal0" ":busca C 100 60 700 400 negrita Cambiar" ":clic @C" ":pausa 2" ":captura sal1" \
-    ":clic @C" ":pausa 2" ":captura sal2" "sonido /salida" ":pausa 1" ":tecla f9" ":pausa 1" "sonido" ":pausa 1" ":tecla f10 f10" ":pausa 1" "sonido" ":pausa 1" ":tecla f8" ":pausa 1" "sonido" ":pausa 1" \
-    ":tecla f8" ":pausa 1" "sonido" ":pausa 5" > $X/v.sal 2>&1
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":doble 62 185" ":pausa 3" "sonido /ventana" ":pausa 4" ":captura sal0" ":busca C 100 40 700 500 negrita Cambiar" ":clic @C" ":pausa 2" ":captura sal1" \
+    ":clic @C" ":pausa 2" ":captura sal2" ":tecla f9" ":pausa 2" ":captura sal3" ":tecla f10 f10" ":pausa 2" ":captura sal4" ":tecla f8" ":pausa 6" > $X/v.sal 2>&1
   tr -d '\r' < $X/v.sal > $X/v.txt
   S=$X/v.txt
-  miracap "(CHROMEBOOK-SONIDO) la ventana de Sonido con una tarjeta que deja elegir la salida: la salida de ahora y el botón «Cambiar»" sal0 texto 100 60 700 400 "Altavoces y auriculares" negrita 100 60 700 400 Cambiar
-  miracap "(CHROMEBOOK-SONIDO) «Cambiar»: altavoces (a mano)" sal1 texto 100 60 700 400 "Altavoces (a mano)"
-  miracap "(CHROMEBOOK-SONIDO) y otra vez: auriculares (a mano)" sal2 texto 100 60 700 400 "Auriculares (a mano)"
-  mira "(CHROMEBOOK-SONIDO) y la orden SONIDO /SALIDA dice lo mismo" "^Salida: auriculares$"
-  mira "(CHROMEBOOK-SONIDO) las teclas de volumen de la fila de arriba del Chromebook («filachromebook»: F9 baja, F10 sube, F8 silencia y vuelve): el volumen del escritorio, 70 -> 60 -> 80, en silencio y otra vez con sonido" \
-    "^teclado: el de un Chromebook: la fila de arriba hace lo que lleva dibujado" "^Volumen:   60 %$" "^Volumen:   80 %, en silencio$"
-  if [ "$(grep -c '^Volumen:   80 %$' $S)" = 2 ]; then ok "(CHROMEBOOK-SONIDO) (80 % al subir y, tras quitar el silencio, 80 % otra vez)"; else ko "las teclas de volumen: $(grep '^Volumen:' $S | tr '\n' ' ')"; fi
+  miracap "(CHROMEBOOK-SONIDO) la ventana de Sonido con una tarjeta que deja elegir la salida: la salida de ahora y el botón «Cambiar»" sal0 texto 100 40 700 500 "Altavoces y auriculares" negrita 100 40 700 500 Cambiar
+  miracap "(CHROMEBOOK-SONIDO) «Cambiar»: altavoces (a mano)" sal1 texto 100 40 700 500 "Altavoces (a mano)"
+  miracap "(CHROMEBOOK-SONIDO) y otra vez: auriculares (a mano)" sal2 texto 100 40 700 500 "Auriculares (a mano)"
+  mira "(CHROMEBOOK-SONIDO) «filachromebook»: la fila de arriba del teclado, como la de un Chromebook" "^teclado: el de un Chromebook: la fila de arriba hace lo que lleva dibujado"
+  miracap "(CHROMEBOOK-SONIDO) las teclas de volumen de la fila de arriba: la de bajar (F9), del 70 al 60 %, a la vista en la ventana" sal3 texto 100 40 700 500 "60 %"
+  miracap "(CHROMEBOOK-SONIDO) la de subir (F10), dos veces: 80 %" sal4 texto 100 40 700 500 "80 %"
   mirabuscas "(CHROMEBOOK-SONIDO) la ventana de Sonido"
-  if saca $X/v.img SONIDO.INI $X/v.ini && tr -d '\r' < $X/v.ini | grep -q "^salida=2$"; then ok "(CHROMEBOOK-SONIDO) la salida elegida queda en SONIDO.INI (salida=2)"
-  else ko "SONIDO.INI no guarda la salida: $(tr -d '\r' < $X/v.ini 2> /dev/null | tr '\n' ' ')"; fi
+  if saca $X/v.img SONIDO.INI $X/v.ini && tr -d '\r' < $X/v.ini > $X/v.ini.txt && grep -q "^salida=2$" $X/v.ini.txt && grep -q "^volumen=80$" $X/v.ini.txt && grep -q "^silencio=1$" $X/v.ini.txt; then
+    ok "(CHROMEBOOK-SONIDO) y la de silencio (F8); todo queda en SONIDO.INI: salida=2 (auriculares, a mano), volumen=80, silencio=1"
+  else ko "SONIDO.INI no guarda la salida, el volumen o el silencio: $(tr '\n' ' ' < $X/v.ini.txt 2> /dev/null)"; fi
 fi
 # la caja negra: el equipo CLAVADO de verdad (las interrupciones tapadas y un bucle sin fin) en el paso 10; y el arranque siguiente
 cp $X/e.img $X/c.img
