@@ -105,13 +105,24 @@ done
 srv rec --dialecto 311; cli $PU carlos 'Contraseña1' IPC\$ 311 recursos > $Y/rec.txt; para
 if grep -q "^recursos: [1-9]" $Y/rec.txt && grep -q "\[INTERCAMBIO\]\|\[intercambio\]" $Y/rec.txt && grep -q "\[FOTOS\]\|\[fotos\]" $Y/rec.txt; then ok "Linux: los recursos compartidos (IPC\$, srvsvc NetrShareEnum por DCE/RPC): $(grep -o '\[[^]]*\]' $Y/rec.txt | tr '\n' ' ')"
 else ko "Linux: los recursos: $(head -n 3 $Y/rec.txt | tr '\n' ' ')"; fi
-# grabar dos conversaciones (para mutarlas en el fuzzing)
-srv gr --dialecto 311; SMB_GRABA=$Y/conv_archivos.bin cli $PU carlos 'Contraseña1' intercambio 311 entrar > /dev/null; para
-srv gr2 --dialecto 311; SMB_GRABA=$Y/conv_ipc.bin cli $PU carlos 'Contraseña1' IPC\$ 311 recursos > /dev/null; para
-ASAN_OPTIONS=detect_leaks=0 timeout 900 $B/fuzz_analizadores ${FUZZ_SMB:-400000} 11 $Y/conv_archivos.bin $Y/conv_ipc.bin > $Y/fuzz.txt 2>&1
+# grabar seis conversaciones (para mutarlas en el fuzzing): en 3.1.1, 3.0.2 y
+# 2.0.2, la de los archivos (smb/pruebas/secuencia.h: CREATE, READ, WRITE,
+# QUERY_DIRECTORY, QUERY_INFO, CLOSE y un error, con sus datos) y la de
+# IPC$ con srvsvc. Sin usuario (de invitado, sin firma): así la repite el
+# fuzzing, que no tiene la clave
+for d in 311 302 202; do
+  srv gr$d --dialecto $d --invitado
+  mkdir -p $Y/gr$d/rec/a; head -c 3000 /dev/urandom > $Y/gr$d/rec/a/b.txt; echo hola > $Y/gr$d/rec/otro.txt
+  SMB_GRABA=$Y/conv_archivos_$d.bin cli $PU "" "" intercambio $d graba > $Y/graba$d.txt; para
+  srv gi$d --dialecto $d --invitado; SMB_GRABA=$Y/conv_ipc_$d.bin cli $PU "" "" IPC\$ $d recursos > $Y/grabai$d.txt; para
+done
+if [ "$(cat $Y/graba311.txt $Y/graba302.txt $Y/graba202.txt | grep -c '^graba: 0')" = 3 ] && [ "$(cat $Y/grabai311.txt $Y/grabai302.txt $Y/grabai202.txt | grep -c '^recursos: [1-9]')" = 3 ]; then
+  ok "Linux: seis conversaciones grabadas para el fuzzing (3.1.1, 3.0.2 y 2.0.2; archivos e IPC\$): $(cat $Y/conv_*.bin | wc -c) octetos"
+else ko "Linux: las conversaciones para el fuzzing no se graban: $(grep -h -m1 'entrar:' $Y/graba*.txt | cut -c1-80 | tr '\n' ' ')"; fi
+ASAN_OPTIONS=detect_leaks=0 timeout 1800 $B/fuzz_analizadores ${FUZZ_SMB:-400000} 11 $Y/conv_archivos_311.bin $Y/conv_ipc_311.bin $Y/conv_archivos_302.bin $Y/conv_ipc_302.bin $Y/conv_archivos_202.bin $Y/conv_ipc_202.bin > $Y/fuzz.txt 2>&1
 r=$?
-if [ $r = 0 ] && grep -q "^== fuzzing: .* 0 mal ==" $Y/fuzz.txt && ! grep -q "Sanitizer\|runtime error" $Y/fuzz.txt; then
-  ok "fuzzing con ASan y UBSan: ${FUZZ_SMB:-400000} entradas al azar y mutadas (mDNS con bucles de compresión, NetBIOS, WS-Discovery con DOCTYPE y entidades, RPC, NTLM) y las conversaciones SMB grabadas y mutadas: ni un fallo ($(grep -o '[0-9]* bien' $Y/fuzz.txt) a mano)"
+if [ $r = 0 ] && grep -q "^== fuzzing: .* 0 mal ==" $Y/fuzz.txt && [ "$(grep -c 'OK   SMB2: la conversación grabada, sin mutar, entra y se lee hasta el final' $Y/fuzz.txt)" = 6 ] && ! grep -q "Sanitizer\|runtime error" $Y/fuzz.txt; then
+  ok "fuzzing con ASan y UBSan: ${FUZZ_SMB:-400000} entradas al azar y mutadas (mDNS con bucles de compresión, NetBIOS, WS-Discovery con DOCTYPE y entidades, RPC, NTLM con retos grandes) y las seis conversaciones SMB grabadas, mutadas $(( ${FUZZ_SMB:-400000} / 4 )) veces cada una: ni un fallo ($(grep -o '[0-9]* bien' $Y/fuzz.txt) a mano)"
 else ko "fuzzing ($r): $(grep -m 3 'FAIL\|Sanitizer\|runtime error\|mal ==' $Y/fuzz.txt | tr '\n' ' ')"; fi
 # --- 2. en QEMU ---
 export MTOOLS_SKIP_CHECK=1

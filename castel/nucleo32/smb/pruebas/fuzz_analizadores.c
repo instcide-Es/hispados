@@ -16,6 +16,7 @@
 #include "../rpc.h"
 #include "../nombres.h"
 #include "comun.h"
+#include "secuencia.h"
 
 static u64 rs = 88172645463325252ull;
 static u32 azar32(void)
@@ -96,9 +97,6 @@ static void una_conversacion(const u8 *semilla, u32 n, int mutar, int ipc)
 {
 	static u8 buf[1 << 20];
 	static struct recurso rr[RPC_MAX];
-	u8 fid[16], d[70000], nom[64];
-	u32 l;
-	int k;
 
 	if (n > sizeof buf / 2)
 		n = sizeof buf / 2;
@@ -118,14 +116,7 @@ static void una_conversacion(const u8 *semilla, u32 n, int mutar, int ipc)
 		smb_sale(&C);
 		return;
 	}
-	k = ruta_utf16("a\\b.txt", nom, sizeof nom);
-	smb_crear(&C, nom, (u32)k, ACC_LEER, DISP_ABRIR, 0, 0, fid);
-	smb_leer(&C, fid, 0, d, 65536);
-	smb_escribir(&C, fid, 0, d, 100);
-	smb_listar(&C, fid, 1, d, sizeof d, &l);
-	smb_info_fs(&C, fid, 7, d, 64, &l);
-	smb_cerrar(&C, fid, 0);
-	smb_sale(&C);
+	secuencia_archivos(&C);		/* (lo mismo que se grabó: secuencia.h) */
 }
 
 /* ---------------- respuestas hechas a mano (SM-3, SM-4 y SM-5) ---------------- */
@@ -551,7 +542,7 @@ int main(int argc, char **argv)
 		if (!s) continue;
 		int ipc = strstr(argv[i], "ipc") != 0;
 		una_conversacion(s, n, 0, ipc);
-		cierto("SMB2: la conversación grabada, sin mutar, entra", C.dialecto != 0);
+		cierto("SMB2: la conversación grabada, sin mutar, entra y se lee hasta el final", C.dialecto != 0 && pos_flujo == n_flujo && n > 0);
 		for (w = 0; w < vueltas / 4; w++)
 			una_conversacion(s, n, 1, ipc);
 		free(s);

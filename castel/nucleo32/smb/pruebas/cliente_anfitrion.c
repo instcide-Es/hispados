@@ -18,6 +18,7 @@
 #include "../nombres.h"
 #include "../rpc.h"
 #include "comun.h"
+#include "secuencia.h"
 
 static int t_conectar(void *ctx, u32 ip, u32 puerto, u32 espera)
 {
@@ -134,17 +135,11 @@ int main(int argc, char **argv)
 		return k < 0;
 	}
 	if (!strcmp(modo, "graba")) {
-		/* lo mismo que hace fuzz_analizadores.c con la conversación grabada */
-		u32 l;
+		/* lo mismo que hace fuzz_analizadores.c con la conversación grabada (secuencia.h) */
 		if (r)
 			return -r;
-		r = abre("a\\b.txt", ACC_LEER, DISP_ABRIR, 0, 0, fid);
-		smb_leer(&C, fid, 0, buf, 65536);
-		smb_escribir(&C, fid, 0, buf, 100);
-		smb_listar(&C, fid, 1, buf, sizeof buf, &l);
-		smb_info_fs(&C, fid, 7, buf, 64, &l);
-		smb_cerrar(&C, fid, 0);
-		smb_sale(&C);
+		r = secuencia_archivos(&C);
+		printf("graba: %d\n", r);
 		return r != 0;
 	}
 	if (!strcmp(modo, "entrar")) {
