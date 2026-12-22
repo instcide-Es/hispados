@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Elantp, Raton, Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Elantp, Raton, Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro, Rastro     ; (RASTRO) Rastro; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -205,6 +205,7 @@ módulo Semilla
         si código yb 4 <> 0 y a_su_despachador(esp_u, 14, código, dir, cierto) entonces devolver fin
         d[0] := dir
         si código yb 2 <> 0 entonces d[1] := nat32("escritura") sino d[1] := nat32("lectura") fin
+        si código yb 0x10 <> 0 entonces d[1] := nat32("ejecución, NX") fin       ; (PAE) una página que no se ejecuta
         si código yb 4 <> 0 entonces d[2] := nat32("anillo 3") sino d[2] := nat32("núcleo") fin
         si código yb 1 <> 0 entonces d[3] := nat32("protección") sino d[3] := nat32("no presente") fin
         imprimir("\n*** excepción 14: fallo de página en 0x%08X (%s, %s, %s)", d)
@@ -271,6 +272,10 @@ módulo Semilla
         si marcos_totales_altos() > 0 entonces
             imprimir3("marcos altos: %u libres de %u (%u dados hasta ahora)\n", marcos_libres_altos(), marcos_totales_altos(), altos_dados)
         fin
+        ; (PAE) la de encima de los 4 GB (también de los programas; ya contada en la alta)
+        si marcos_totales_super() > 0 entonces
+            imprimir3("marcos superiores (encima de 4 GB): %u libres de %u (%u dados hasta ahora)\n", marcos_libres_super(), marcos_totales_super(), super_dados)
+        fin
         imprimir4("montón: %u bloques ocupados con %u octetos, %u huecos; %u páginas debajo\n", ocupados, octetos,
                   huecos, páginas_montón())
         imprimir3("montón: %u reservas, %u liberaciones, %u fallos vistos\n", reservas, liberaciones, errores)
@@ -320,11 +325,17 @@ módulo Semilla
         variable r: puntero a Región
         variable d: arreglo [5] de nat32
         n := regiones()
-        d[0] := (límite_ram + 0xFFFFF) div 0x100000
+        d[0] := mb_en_uso()
         d[1] := límite div 0x100000
         d[2] := marcos_totales_altos() * 4
         d[3] := marcos_libres_todos() * 4
         apunta("memoria: se usan %u MB (hasta %u MB, la identidad del núcleo; por encima, %u K de memoria alta para los programas); libres ahora, %u K\n", d)
+        ; (PAE) el modo de la paginación y lo de encima de los 4 GB
+        d[0] := nat32(texto_pae())
+        d[1] := marcos_totales_super() div 256
+        d[2] := bits_dirección
+        d[3] := marcos_mapa_super * 4
+        apunta("memoria: PAE: %s; por encima de los 4 GB se usan %u MB (dirección física de %u bits; el mapa de esa memoria, %u K de la baja)\n", d)
         si n = 0 entonces
             apunta1("memoria: el cargador no da el mapa de memoria; dice %u K por encima del primer mega\n", memoria_alta())
             devolver
@@ -357,7 +368,20 @@ módulo Semilla
         d[1] := libre_bajo div 1024
         d[2] := libre_alto
         d[3] := fuera div 1024
-        apunta("memoria: mapa del firmware: %u regiones; libre por debajo de los 4 GB, %u MB; por encima de los 4 GB, %u MB (un núcleo de 32 bits sin PAE no los alcanza); libre por debajo de los 4 GB que NO se usa, %u MB\n", d)
+        si pae entonces
+            apunta("memoria: mapa del firmware: %u regiones; libre por debajo de los 4 GB, %u MB; por encima de los 4 GB, %u MB (con PAE); libre por debajo de los 4 GB que NO se usa, %u MB\n", d)
+        sino
+            apunta("memoria: mapa del firmware: %u regiones; libre por debajo de los 4 GB, %u MB; por encima de los 4 GB, %u MB (sin PAE no se alcanzan); libre por debajo de los 4 GB que NO se usa, %u MB\n", d)
+        fin
+    fin
+
+    ; (PAE) «sí, con NX», «sí», «no» o «no (sinpae)»
+    función texto_pae(): puntero a byte
+        si pae y nx_activo entonces devolver "sí, con NX" fin
+        si pae entonces devolver "sí" fin
+        si sin_memoria_encima entonces devolver "no, no hay memoria por encima de 4 GB (conpae para forzarlo)" fin       ; (P-1)
+        si hay_pae entonces devolver "no (la tiene el procesador; «sinpae» o «termo»)" fin
+        devolver "no (el procesador no la tiene)"
     fin
 
     función orden_páginas()
@@ -366,6 +390,15 @@ módulo Semilla
         cr0 := leer_cr0()
         si cr0 yb 0x80000000 <> 0 entonces escribir("paginación: activa") sino escribir("paginación: apagada") fin
         imprimir2(" (CR0 = 0x%08X), directorio en 0x%08X\n", cr0, leer_cr3())
+        imprimir1("  PAE: %s\n", nat32(texto_pae()))
+        si pae entonces
+            n := prueba_límites_64()
+            si n = 0 entonces
+                escribir("  límites del asa (mapear_64, marco_de): bien\n")
+            sino si n <> 0xFFFFFFFF entonces
+                imprimir1("  límites del asa (mapear_64, marco_de): MAL (%x)\n", n)
+            fin
+        fin
         n := cuenta_páginas(directorio_núcleo, 0, (límite - 1) >> 22, tablas)
         imprimir3("  identidad: de 0 a 0x%08X, %u páginas en %u tablas (solo el anillo 0)\n", límite - 1, n, tablas)
         mt := cuenta_páginas(directorio_núcleo, MONTÓN_INICIO >> 22, (MONTÓN_INICIO >> 22) + MONTÓN_TABLAS - 1, t2)
@@ -2211,19 +2244,33 @@ módulo Semilla
     función principal(): byte
         variable malo: puntero a nat32
         variable pse: puntero a nat32           ; (UEFI) pruebapse36
+        ; (RASTRO) en la pantalla gráfica del cargador, cada paso hasta que
+        ; hay consola (rastro.cas): si el núcleo se queda parado aquí, se ve
+        rastro(1, "Hispa-Pentium: paso 1, el cargador ha entrado en el nucleo")
         prepara_gdt()
         prepara_excepciones()
         prepara_pic()
         prepara_reloj()
         carga_idt()
+        rastro(2, "paso 2, segmentos e interrupciones preparados")
         escribir("Hispa-Pentium (semilla), un núcleo de 32 bits escrito en Castel\n")
         apunta_arranque()                       ; (UEFI) la primera línea del registro: por dónde ha arrancado
         prepara_marcos(nat32(fin_programa()))
+        rastro(3, "paso 3, el mapa de la memoria leido")
         si límite = 0 entonces
+            rastro(4, "*** el cargador no dice cuanta memoria hay. El nucleo se para.")
             escribir("*** el cargador no dice cuánta memoria hay. El núcleo se para.\n")
             devolver 12
         fin
+        rastro(4, "paso 4, se hacen las tablas de paginas y se enciende la paginacion")
+        ; (RASTRO, para las pruebas) «pruebarastro»: el núcleo se queda aquí,
+        ; con los cuatro pasos en la pantalla
+        si palabra_del_cargador("pruebarastro") <> nulo entonces
+            escribir("rastro: parado en el paso 4 (pruebarastro)\n")
+            mientras cierto hacer fin
+        fin
         si no prepara_paginación(límite) entonces
+            rastro(5, "*** no se puede encender la paginacion. El nucleo se para.")
             escribir("*** no se puede encender la paginación. El núcleo se para.\n")
             devolver 12
         fin
@@ -2232,8 +2279,11 @@ módulo Semilla
         prepara_smbios()                        ; (MEMORIA ALTA, MEM-4) el SMBIOS, copiado al núcleo antes del primer programa
         prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()
+        pinta_ahora()                           ; (RASTRO) y desde aquí, la consola pintada, a cada paso
         prepara_usuario()
+        pinta_ahora()
         prepara_escritorio()
+        pinta_ahora()
         permitir_interrupciones()
         bloq_num_al_arrancar()                  ; (0.8.10) Bloq Num, apagado
         pinta_ahora()                           ; (UEFI) lo dicho hasta aquí, ya en la pantalla
@@ -2242,11 +2292,16 @@ módulo Semilla
         mira_pstate()                           ; (PSTATE) la frecuencia nominal del procesador
         pinta_ahora()
         imprimir3("memoria: %u MB, %u marcos libres; paginación activa; %u programas de usuario.\n",
-                  (límite_ram + 0xFFFFF) div 0x100000, marcos_libres_todos(), módulos())
+                  mb_en_uso(), marcos_libres_todos(), módulos())
+        imprimir1("paginación: PAE: %s\n", nat32(texto_pae()))      ; (PAE)
         apunta_mapa()                           ; (MEMORIA ALTA) y en ARRANQUE.TXT, con el mapa del firmware
         ; (MEMORIA ALTA) la de encima de la identidad, si la hay
         si marcos_totales_altos() > 0 entonces
             imprimir3("memoria alta: de 0x%08X a 0x%08X, %u marcos libres (para los programas)\n", límite, límite_ram - 1, marcos_libres_altos())
+        fin
+        ; (PAE) la de encima de los 4 GB
+        si marcos_totales_super() > 0 entonces
+            imprimir2("memoria superior (encima de 4 GB, con PAE): %u MB, %u marcos libres (para los programas)\n", marcos_totales_super() div 256, marcos_libres_super())
         fin
         ; (MEM-3, para las pruebas) «pruebasuelo»: el núcleo se queda la memoria
         ; baja hasta dejar la mitad del suelo y 300 marcos más (y no la
@@ -2264,7 +2319,11 @@ módulo Semilla
             mapea_alta(1, 0)
             pse := puntero(GRÁFICOS_INICIO + 0x1234)
             valor(pse) := 0xCAFEBABE
-            imprimir1("pse36: escrito 0x%08X en 0x100001234 (por una página de 4 MB)\n", valor(pse))
+            si pae entonces
+                imprimir1("pse36: escrito 0x%08X en 0x100001234 (con PAE: páginas de 4 K con la dirección entera)\n", valor(pse))
+            sino
+                imprimir1("pse36: escrito 0x%08X en 0x100001234 (por una página de 4 MB)\n", valor(pse))
+            fin
         fin
         ; si el cargador lo pide («ordenes» en su línea), el intérprete de
         ; órdenes del anillo 3, ya

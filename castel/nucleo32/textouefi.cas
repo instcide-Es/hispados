@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo Textouefi
 
-    importar Cpu, Multiboot, Paginas, Marcos, Tareas, Video, Letra437, Formato, Textos32
+    importar Cpu, Multiboot, Paginas, Marcos, Tareas, Video, Letra437, Formato, Textos32, Rastro
 
     constante COLUMNAS = 80
     constante CELDAS = 2000
@@ -154,6 +154,9 @@ módulo Textouefi
             escribir("uefi: no se puede poner a la vista la pantalla del firmware\n")
             devolver
         fin
+        ; (RASTRO) la pantalla ya se ve con la paginación encendida: el paso 5
+        ; (rastro.cas), debajo de los cuatro de antes de encenderla
+        rastro_en(vista(t_base), t_fila, t_an, t_al, 5, "paso 5, paginacion encendida y pantalla a la vista; ahora, la consola")
         marco_texto := reservar_marco()
         si marco_texto = 0 entonces devolver fin
         rgb := pantalla_al_revés()
@@ -205,6 +208,7 @@ módulo Textouefi
         fin
         escribir("uefi: sin modo de texto: la consola se pinta en la pantalla del firmware (", t_an, "x", t_al, ", las letras por ", escala, ")\n")
         imprimir1("uefi: el texto, en el marco 0x%08X\n", marco_texto)
+        pinta_cambios(cierto)                   ; (RASTRO) y ya se ve, sin esperar al primer tic
     fin
 
 fin Textouefi.

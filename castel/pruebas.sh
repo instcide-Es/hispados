@@ -587,6 +587,11 @@
 #      con -m 256 a 8192, la memoria vista, dos programas que llenan y releen
 #      más de 1 GB entre los dos, el DMA del disco en la memoria baja,
 #      «sinmemoriaalta» y «termo» (solo 1 GB) y 64 MB como siempre.
+#  89. (PAE, 0.8.31, SOLO=pae) La memoria de encima de los 4 GB con PAE (pruebas_pae.sh):
+#      con -m 4096, 6144 y 8192, PAE y NX, dos programas que llenan y releen
+#      (con el patrón contrario) casi todo encima de los 4 GB, la memoria que
+#      vuelve, NX en la pila, «come», y sin PAE («-cpu pentium», «sinpae»,
+#      «termo») como hasta ahora; por UEFI (root), con -m 6G.
 #  63. (MULTIMEDIA, SOLO=multimedia) La API multimedia (docs/MULTIMEDIA.md;
 #      pruebas_multimedia.sh): MMPRUEBA.EXE con HD Audio y la VGA con retrazo
 #      de verdad, y con AC'97 y sin él (ritmo fijo de 60 Hz): el reloj en µs,
@@ -660,6 +665,7 @@
 #   SOLO=hostil ./pruebas.sh      la primera y la 84 (0.8.30: los discos dañados, DD-1 a DD-11; pruebas_hostil.sh)
 #   SOLO=arrseguro ./pruebas.sh   la primera y la 87 (ARRANQUE-SEGURO: el driver que tumba el arranque se desactiva solo; pruebas_arrseguro.sh)
 #   SOLO=memoria ./pruebas.sh     la primera y la 88 (0.8.31: la memoria de encima de 1 GB; pruebas_memoria.sh)
+#   SOLO=pae ./pruebas.sh         la primera y la 89 (0.8.31: la memoria de encima de los 4 GB, PAE; pruebas_pae.sh)
 #   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
@@ -840,6 +846,7 @@ PY
 . $AQUI/pruebas_hostil.sh          # (0.8.30) la parte 84, como parte_hostil
 . $AQUI/pruebas_arrseguro.sh       # (ARRANQUE-SEGURO) la parte 87, como parte_arrseguro
 . $AQUI/pruebas_memoria.sh         # (MEMORIA ALTA, 0.8.31) la parte 88, como parte_memoria
+. $AQUI/pruebas_pae.sh             # (PAE, 0.8.31) la parte 89, como parte_pae
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
@@ -895,7 +902,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -1578,7 +1585,17 @@ $AQUI/nucleo32/probar.sh "" memoria paginas toca monton estropear turnos dormir 
 S=$P/pentium.sal
 mira "la memoria: el mapa de multiboot da los marcos de 4 K (mapa de bits)" "^memoria: 32 MB, [0-9]* marcos libres; paginación activa; 3 programas de usuario" \
   "^marcos: [0-9]* libres de 8160 "
-mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+# ((PAE, P-1) con 32 MB no hay memoria encima de los 4 GB: sin PAE aunque el
+# qemu32 la tenga, la paginación de siempre: 8 tablas de 4 MB)
+mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  PAE: no, no hay memoria por encima de 4 GB (conpae para forzarlo)" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+ARRANQUE=conpae $AQUI/nucleo32/probar.sh "" paginas apagar > $P/conpae.sal 2>&1
+S=$P/conpae.sal
+mira "(PAE) con «conpae», PAE aunque no haya memoria encima de los 4 GB (16 tablas de 2 MB)" "^  PAE: sí" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 16 tablas"
+mira "(PAE, P-2) los límites del asa: mapear_64 no acepta la parte alta >= 0x800 ni más de lo que alcanza el procesador; marco_de tampoco da asa; lo que cabe, bien" "^  límites del asa (mapear_64, marco_de): bien$"
+ARRANQUE="conpae sinpae" $AQUI/nucleo32/probar.sh "" paginas apagar > $P/sinpae.sal 2>&1
+S=$P/sinpae.sal
+mira "(PAE) «sinpae» manda sobre «conpae»: la paginación de 32 bits de siempre" "^  PAE: no (la tiene el procesador" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+S=$P/pentium.sal
 mira "un fallo de página en la zona a la demanda se atiende (un marco nuevo) y la escritura llega" \
   "^escribo en 0xD0000123 (fallos de página atendidos: 1) y leo 0xCAFE0001" "^otra vez (fallos de página atendidos: 0) y leo 0xCAFE0002"
 mira "el montón: 3000 vueltas de reservar y liberar, sin fugas (ni de bloques ni de marcos)" "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos" "^montón sin fugas"
@@ -8191,6 +8208,7 @@ if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 arrseguro; then parte_arrseguro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el arranque seguro)"; fi
 # ------------------------- 88. (MEMORIA ALTA, 0.8.31) la memoria de encima de 1 GB (pruebas_memoria.sh)
 if parte08 memoria; then parte_memoria; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de 1 GB)"; fi
+if parte08 pae; then parte_pae; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de los 4 GB, PAE)"; fi   # (PAE) la 89
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

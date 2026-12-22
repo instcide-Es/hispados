@@ -300,4 +300,59 @@ módulo Cpu
         fin
     fin
 
+    ; (PAE) enciende la paginación de PAE (Intel SDM, vol. 3A, 4.4 y 4.1.1):
+    ; con NX, primero EFER.NXE (MSR 0xC0000080, bit 11); luego CR4.PAE (bit
+    ; 5) con la paginación aún apagada, CR3 con la tabla de los 4 punteros y,
+    ; al final, CR0.PG (y CR0.WP, como sin PAE): los 4 punteros se leen ahí
+    público función activar_paginación_pae(raíz: nat32, con_nx: bool)
+        variable n: nat32
+        n := 0
+        si con_nx entonces n := 1 fin
+        ensamblador
+            mov eax, {n}
+            test eax, eax
+            jz paginas_pae_sin_nx
+            mov ecx, 0xC0000080
+            db 0x0F, 0x32               ; rdmsr
+            or eax, 0x800               ; NXE
+            db 0x0F, 0x30               ; wrmsr
+        paginas_pae_sin_nx:
+            db 0x0F, 0x20, 0xE0         ; mov eax, cr4
+            or eax, 0x20                ; PAE
+            db 0x0F, 0x22, 0xE0         ; mov cr4, eax
+            mov eax, {raíz}
+            mov cr3, eax
+            mov eax, cr0
+            or eax, 0x80010000
+            mov cr0, eax
+        fin
+    fin
+
+    ; (PAE) CPUID: EDX y EAX de la hoja «hoja» (subhoja 0)
+    público función cpuid_edx(hoja: nat32): nat32
+        variable r: nat32
+        ensamblador
+            push ebx
+            mov eax, {hoja}
+            xor ecx, ecx
+            db 0x0F, 0xA2               ; cpuid
+            mov {r}, edx
+            pop ebx
+        fin
+        devolver r
+    fin
+
+    público función cpuid_eax(hoja: nat32): nat32
+        variable r: nat32
+        ensamblador
+            push ebx
+            mov eax, {hoja}
+            xor ecx, ecx
+            db 0x0F, 0xA2               ; cpuid
+            mov {r}, eax
+            pop ebx
+        fin
+        devolver r
+    fin
+
 fin Cpu.

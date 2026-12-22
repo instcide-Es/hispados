@@ -105,6 +105,10 @@
 # escritorio con «diteclado»: «Teclado: español» a la vista; sin el touchpad
 # de Elan; sin el modo ACPI; como una tableta, como antes; el intérprete de
 # órdenes; la fila de arriba como F1 a F10) y RED.INI con el registro.
+# (PAE) Con PRUEBA_PAE=1, la de la memoria de encima de los 4 GB con PAE
+# (el Dell Chromebook 11 con 4 GB: 2 GB están por encima de los 4 GB): sus
+# entradas primero (el escritorio con PAE; el intérprete de órdenes, para
+# MEM y «PRUEBA LLENA»; sin PAE, como hasta ahora; sin NX).
 # Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
 # Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
 # INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
@@ -340,6 +344,14 @@ G
       menu_efi "3. eMMC y SD, SIN ACPI: la consola del nucleo (texto: dice los discos)" SEMILLA.BIN "$N sinacpi" "$M2" auto
       menu_efi "4. eMMC y SD, SIN ACPI, despacio (PIO, 1 bit, sin alta velocidad)" ESCRIT8.BIN "escritorio $N sinacpi sdhcipio sdhci1bit sdhcilento" "$M2" auto
     fi
+    # (PAE) la memoria de prueba de PAE (el Dell Chromebook 11, solo UEFI)
+    if [ -n "${PRUEBA_PAE:-}" ]; then
+      menu_efi "1. Memoria con PAE: el escritorio (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
+      menu_efi "2. Memoria con PAE: el interprete de ordenes (MEM y PRUEBA LLENA)" SEMILLA.BIN "ordenes $N" "$M2" auto
+      menu_efi "3. SIN PAE, como hasta ahora (para comparar)" ESCRIT8.BIN "escritorio $N sinpae" "$M2" auto
+      menu_efi "4. Con PAE pero SIN NX (si la 1 falla al abrir algun programa)" ESCRIT8.BIN "escritorio $N sinnx" "$M2" auto
+      menu_efi "5. SIN PAE: el interprete de ordenes (MEM y PRUEBA LLENA)" SEMILLA.BIN "ordenes $N sinpae" "$M2" auto
+    fi
     if [ -n "${PRUEBA_RED_USB:-}" ]; then
       menu_efi "1. Red USB (RTL8153, UEFI): el escritorio y la ficha del equipo (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
       menu_efi "2. Red USB (UEFI): el interprete de ordenes (texto: IPCONFIG, PING)" SEMILLA.BIN "ordenes $N" "$M2" auto
@@ -489,6 +501,12 @@ G
     entrada "2. eMMC y SD, CON ACPI: el escritorio (si con la 1 no salen; puede congelarse)" ESCRIT8.BIN "escritorio $N fichaequipo"
     entrada "3. eMMC y SD, SIN ACPI: la consola del nucleo (texto: dice los discos)" SEMILLA.BIN "$N sinacpi"
     entrada "4. eMMC y SD, SIN ACPI, despacio (PIO, 1 bit, sin alta velocidad)" ESCRIT8.BIN "escritorio $N sinacpi sdhcipio sdhci1bit sdhcilento"
+  fi
+  if [ -n "${PRUEBA_PAE:-}" ]; then
+    entrada "1. Memoria con PAE: el escritorio (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo"
+    entrada "2. Memoria con PAE: el interprete de ordenes (MEM y PRUEBA LLENA)" SEMILLA.BIN "ordenes $N"
+    entrada "3. SIN PAE, como hasta ahora (para comparar)" ESCRIT8.BIN "escritorio $N sinpae"
+    entrada "4. Con PAE pero SIN NX (si la 1 falla al abrir algun programa)" ESCRIT8.BIN "escritorio $N sinnx"
   fi
   if [ -n "${PRUEBA_RED_USB:-}" ]; then
     entrada "1. Red USB (RTL8153): el escritorio y la ficha del equipo (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo"

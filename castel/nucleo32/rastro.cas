@@ -1,0 +1,64 @@
+; =============================================================================
+;  rastro.cas - (RASTRO, 22/12/2026) el rastro del arranque en la pantalla.
+;  Desde que el cargador entra en el núcleo hasta que hay consola (la de
+;  texto de la VGA, o por UEFI la pintada: textouefi.cas, que necesita ya la
+;  paginación y las tareas) el núcleo no decía nada en la pantalla: en un
+;  equipo sin puerto serie (el Dell Chromebook 11), si se quedaba parado ahí,
+;  solo se veía la pantalla en negro. Ahora, en cada paso de ese tramo, una
+;  línea de letras blancas arriba a la izquierda, pintada derecho en la
+;  memoria de la pantalla gráfica que deja el cargador (el GOP de UEFI, o el
+;  modo de la VBE que pone GRUB), con la letra de la consola (letra437.cas,
+;  que es una tabla: no hay nada que preparar): en la foto se ve hasta dónde
+;  llegó. Sin paginación la memoria de la pantalla se ve en su dirección
+;  física; con ella encendida, donde la ponga a la vista quien llama
+;  (rastro_en). Solo con pantallas de 32 bits por punto por debajo de los
+;  4 GB; si no, no hace nada (ni en el modo de texto de la BIOS).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Rastro
+
+    importar Cpu, Multiboot, Letra437
+
+    público variable rastro_paso: nat32         ; el último paso dicho (para las pruebas)
+
+    ; la línea n (desde 1) con el texto t (letras de la página 437: sin
+    ; acentos; hasta 78, que a 1280 puntos y al doble caben 80), en la pantalla de 32 bits que se ve en «lienzo», con «fila»
+    ; octetos de una fila a la siguiente; las letras, al doble si es ancha
+    público función rastro_en(lienzo: nat32, fila: nat32, an: nat32, al: nat32, n: nat32, t: puntero a byte)
+        variable g: puntero a byte
+        variable p: puntero a nat32
+        variable i, j, k, b, fx, fy, escala: nat32
+        si n = 0 entonces devolver fin
+        escala := 1
+        si an >= 1280 entonces escala := 2 fin
+        fy := 4 + (n - 1) * 18 * escala
+        si fy + 16 * escala > al entonces devolver fin
+        i := 0
+        fx := 4
+        mientras t[i] <> 0 y fx + 8 * escala <= an hacer
+            g := dibujo_437(nat32(t[i]))
+            para j desde 0 hasta 16 * escala - 1 hacer
+                b := g[j div escala]
+                p := puntero(lienzo + (fy + j) * fila + fx * 4)
+                para k desde 0 hasta 8 * escala - 1 hacer
+                    si b yb (nat32(0x80) >> (k div escala)) <> 0 entonces p[k] := 0xFFFFFF sino p[k] := 0 fin
+                fin
+            fin
+            fx := fx + 8 * escala
+            i := i + 1
+        fin
+    fin
+
+    ; el paso n del arranque, ANTES de encender la paginación: en la pantalla
+    ; del cargador, en su dirección física. Con la paginación ya encendida no
+    ; pinta (la pantalla no está a la vista: rastro_en)
+    público función rastro(n: nat32, t: puntero a byte)
+        variable base, fila, an, al, bits: nat32
+        rastro_paso := n
+        si leer_cr0() yb 0x80000000 <> 0 entonces devolver fin
+        si no pantalla_del_cargador(base, fila, an, al, bits) entonces devolver fin
+        si bits <> 32 o an < 640 o al < 400 entonces devolver fin
+        rastro_en(base, fila, an, al, n, t)
+    fin
+
+fin Rastro.

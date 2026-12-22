@@ -17,7 +17,11 @@
 #    firmware (textouefi.cas), con lo que dice al arrancar;
 # 4. por UEFI de 32 bits (como el Acer One 10), si hay OVMF32 y GRUB ia32;
 # 5. la misma memoria por la BIOS (SeaBIOS): como siempre, por multiboot;
-# 6. el CD (cd.sh) por UEFI: sin instalar, al escritorio.
+# 6. el CD (cd.sh) por UEFI: sin instalar, al escritorio;
+# 7. (GRUB 2.14) con un firmware que protege la memoria (el OVMF «secboot»
+#    sin claves, como el coreboot/edk2 del Dell Chromebook 11): la memoria USB
+#    y el CD arrancan (relocator.mod arreglado: nucleo32/grubmods.py);
+# 8. (RASTRO) el rastro del arranque en la pantalla del firmware (rastro.cas).
 # Sin OVMF o sin GRUB EFI, lo dice y no prueba nada (no es un fallo).
 
 # como «maquina» de la parte del CD, con el QEMU que se diga (el de 64 bits
@@ -161,14 +165,20 @@ done
 # puede poner allí; se prueba lo que la pone a la vista (páginas de 4 MB,
 # PSE-36) con la RAM de por encima de 4 GB: escribe y QEMU lo lee
 mcopy -n -i $V/usb.img@@1M ::SEMILLA.BIN $V/SEMILLA.BIN
-rm -f $V/mon
-qemu-system-i386 -kernel $V/SEMILLA.BIN -append "pruebapse36" -m 5G -display none -serial file:$V/pse.sal -monitor unix:$V/mon,server,nowait > /dev/null 2>&1 &
-QPID=$!
-for ((i = 0; i < 100; i++)); do grep -q '^pse36:' $V/pse.sal 2> /dev/null && break; sleep 0.5; done
-printf 'xp /1wx 0x100001234\n' | socat - UNIX-CONNECT:$V/mon 2> /dev/null | tr -d '\r' > $V/pse.txt
-printf 'quit\n' | socat - UNIX-CONNECT:$V/mon > /dev/null 2>&1; wait $QPID 2> /dev/null; QPID=
-if grep -q '0000000100001234: 0xcafebabe' $V/pse.txt; then ok "la memoria por encima de 4 GB, a la vista con una página de 4 MB (PSE-36), como la pantalla del GOP alta: lo escrito llega a 0x100001234"
-else ko "PSE-36: lo escrito no llega a 0x100001234: $(tail -1 $V/pse.txt)"; fi
+# ((PAE) dos veces: con PAE (el qemu32 la tiene), páginas de 4 K con la
+# dirección de 64 bits; con «sinpae», páginas de 4 MB con PSE-36, como antes)
+local cpse cmodo
+for cpse in "pruebapse36|con PAE (páginas de 4 K con la dirección entera)" "pruebapse36 sinpae|sin PAE, con una página de 4 MB (PSE-36)"; do
+  cmodo=${cpse#*|}
+  rm -f $V/mon $V/pse.sal
+  qemu-system-i386 -kernel $V/SEMILLA.BIN -append "${cpse%%|*}" -m 5G -display none -serial file:$V/pse.sal -monitor unix:$V/mon,server,nowait > /dev/null 2>&1 &
+  QPID=$!
+  for ((i = 0; i < 100; i++)); do grep -q '^pse36:' $V/pse.sal 2> /dev/null && break; sleep 0.5; done
+  printf 'xp /1wx 0x100001234\n' | socat - UNIX-CONNECT:$V/mon 2> /dev/null | tr -d '\r' > $V/pse.txt
+  printf 'quit\n' | socat - UNIX-CONNECT:$V/mon > /dev/null 2>&1; wait $QPID 2> /dev/null; QPID=
+  if grep -q '0000000100001234: 0xcafebabe' $V/pse.txt; then ok "la memoria por encima de 4 GB, a la vista $cmodo, como la pantalla del GOP alta: lo escrito llega a 0x100001234"
+  else ko "PSE-36/PAE ($cmodo): lo escrito no llega a 0x100001234: $(tail -1 $V/pse.txt)"; fi
+done
 # 3. la consola del núcleo, en modo texto, por UEFI: la entrada 9 del menú
 cp $OV/OVMF_VARS_4M.fd $V/vars64.fd
 cp $V/usb.img $V/u1.img
@@ -226,6 +236,83 @@ if bash $AQUI/nucleo32/cd.sh $V/cd.iso > $V/cd.txt 2>&1 && xorriso -indev $V/cd.
     ":espera 120 ^escritorio: en marcha" ":pausa 3" ":captura uefi5"
   mira "el CD por UEFI (OVMF, q35, el lector SATA): sin instalar, al escritorio, con lo de M:" "^escritorio: en marcha"
 else ko "cd.sh no hace el CD con UEFI:"; tail -n 3 $V/cd.txt $V/torito.txt | sed 's/^/        /'; fi
+# 7. (GRUB 2.14, 22/12/2026) con un firmware que protege la memoria (el OVMF
+# «secboot», sin claves: Secure Boot apagado, pero con
+# EFI_MEMORY_ATTRIBUTE_PROTOCOL, como el coreboot/edk2 del Dell Chromebook
+# 11): el GRUB 2.14 de Ubuntu deja de solo leer el código de sus módulos y
+# relocator.mod escribía en el suyo al hacer «boot»: «X64 Exception Type 0E»
+# antes de entrar en el núcleo (la pantalla en negro con el cursor quieto).
+# uefi.sh hace el GRUB con relocator.mod arreglado (grubmods.py)
+local F64S=$OV/OVMF_CODE_4M.secboot.fd gm
+gm=0
+for i in x86_64-efi i386-efi; do
+  [ -f /usr/lib/grub/$i/relocator.mod ] || continue
+  python3 -I $AQUI/nucleo32/grubmods.py $V/gmods-$i /usr/lib/grub/$i > $V/gmods.txt 2>&1 || gm=1
+  python3 -I $AQUI/nucleo32/grubmods.py --mira $V/gmods-$i/relocator.mod >> $V/gmods.txt 2>&1 || gm=1
+  [ "$(cmp -l /usr/lib/grub/$i/relocator.mod $V/gmods-$i/relocator.mod 2> /dev/null | wc -l)" -le 1 ] || gm=1
+  [ -L $V/gmods-$i/multiboot2.mod ] || gm=1
+done
+if [ $gm = 0 ]; then ok "(GRUB 2.14) grubmods.py: la carpeta de módulos de GRUB EFI (de 64 y de 32 bits), con relocator.mod con su código también de escritura (un octeto, o ninguno; lo demás, lo del sistema)"
+else ko "(GRUB 2.14) grubmods.py no hace la carpeta de módulos: $(tail -1 $V/gmods.txt)"; fi
+rm -rf $V/gmods-x86_64-efi $V/gmods-i386-efi
+if [ -f $F64S ]; then
+  local Q64S="-machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -m 512 $SIN64 -drive if=pflash,format=raw,readonly=on,file=$F64S -drive if=pflash,format=raw,file=$V/vars64.fd"
+  # (con el equipo cargado, este OVMF (con SMM) a veces no llega a leer la
+  # memoria USB, «BdsDxe: failed to load ... Not Found», y no arranca nada:
+  # no es lo que se prueba; otra vez, hasta tres)
+  for i in 1 2 3; do
+    cp $OV/OVMF_VARS_4M.fd $V/vars64.fd
+    cp $V/usb.img $V/u1.img
+    maquina_uefi qemu-system-x86_64 prot "$Q64S -device qemu-xhci,id=x -drive if=none,id=u,file=$V/u1.img,format=raw -device usb-storage,bus=x.0,drive=u" ":espera 150 ^escritorio: en marcha\|BdsDxe: failed to load" ":pausa 2"
+    grep -aq "BdsDxe: failed to load" $V/prot.sal || break
+  done
+  if grep -q "^escritorio: en marcha" $S && ! grep -aq "X64 Exception" $V/prot.sal; then
+    ok "(GRUB 2.14) con un firmware que protege la memoria (OVMF secboot sin claves, como el del Dell Chromebook 11), la memoria USB arranca hasta el escritorio: sin «X64 Exception» en el «boot» de GRUB"
+  else ko "(GRUB 2.14) con el firmware que protege la memoria, la memoria USB no arranca: $(tr -d '\r' < $V/prot.sal | grep -a 'X64 Exception\|^RIP' | head -2 | cut -c1-80 | paste -sd '|')"; fi
+  if grep -aq "Hispa-Pentium: GRUB lee el nucleo (/ESCRIT8.BIN)" $V/prot.sal && grep -aq "Hispa-Pentium: leido. GRUB entra en el nucleo" $V/prot.sal; then
+    ok "(RASTRO) y GRUB dice en la pantalla lo que hace: que lee el núcleo y que entra en él"
+  else ko "(RASTRO) GRUB no dice que lee el núcleo y que entra en él"; fi
+  if [ -f $V/cd.iso ]; then
+    for i in 1 2 3; do
+      cp $OV/OVMF_VARS_4M.fd $V/vars64.fd
+      maquina_uefi qemu-system-x86_64 cdprot "$Q64S -cdrom $V/cd.iso" ":espera 200 ^escritorio: en marcha\|BdsDxe: failed to load" ":pausa 2"
+      grep -aq "BdsDxe: failed to load" $V/cdprot.sal || break
+    done
+    if grep -q "^escritorio: en marcha" $S && ! grep -aq "X64 Exception" $V/cdprot.sal; then
+      ok "(GRUB 2.14) y el CD, con ese firmware, también: al escritorio (su relocator.mod, el arreglado, en /boot/grub/x86_64-efi)"
+    else ko "(GRUB 2.14) con el firmware que protege la memoria, el CD no arranca: $(tr -d '\r' < $V/cdprot.sal | grep -a 'X64 Exception\|^RIP' | head -2 | cut -c1-80 | paste -sd '|')"; fi
+  fi
+else
+  echo "  (sin el OVMF de Secure Boot ($F64S) no se prueba el firmware que protege la memoria)"
+fi
+# 8. (RASTRO) el rastro del arranque en la pantalla del firmware: con
+# «pruebarastro» el núcleo se para antes de encender la paginación, con sus
+# cuatro pasos pintados arriba a la izquierda (letras blancas, al doble a
+# 1280 x 800: cuatro líneas de 36 puntos desde el 4) y nada en la quinta
+cp $OV/OVMF_VARS_4M.fd $V/vars64.fd
+cp $V/usb.img $V/u1.img
+sed 's|^  multiboot2 /ESCRIT8.BIN escritorio|& pruebarastro|' $V/grub.cfg > $V/grub-rastro.cfg
+mcopy -o -i $V/u1.img@@1M $V/grub-rastro.cfg ::boot/grub/grub.cfg
+maquina_uefi qemu-system-x86_64 rastro "$Q64 -device qemu-xhci,id=x -drive if=none,id=u,file=$V/u1.img,format=raw -device usb-storage,bus=x.0,drive=u" ":espera 90 ^rastro: parado en el paso 4" ":pausa 1" ":captura uefi7"
+mira "(RASTRO) con «pruebarastro» el núcleo se para en el paso 4, antes de encender la paginación" "^rastro: parado en el paso 4 (pruebarastro)"
+if [ -f $G/uefi7.ppm ] && python3 -I - $G/uefi7.ppm <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()
+cab = d.split(b'\n', 3)
+an, al = map(int, cab[1].split())
+px = cab[3]
+esc = 2 if an >= 1280 else 1
+def blancos(y0, y1):
+    n = 0
+    for y in range(y0, y1):
+        f = px[y * an * 3:(y * an + an // 2) * 3]
+        n += sum(1 for i in range(0, len(f), 3) if f[i:i + 3] == b'\xff\xff\xff')
+    return n
+lineas = [blancos(4 + k * 18 * esc, 4 + k * 18 * esc + 16 * esc) for k in range(5)]
+sys.exit(0 if all(v > 300 for v in lineas[:4]) and lineas[4] == 0 else 1)
+PY
+then ok "(RASTRO) y en la pantalla del firmware se ven sus cuatro pasos (cuatro líneas de letras blancas arriba a la izquierda, y la quinta vacía): en un equipo sin puerto serie, la foto dice hasta dónde llegó"
+else ko "(RASTRO) los cuatro pasos del arranque no se ven en la pantalla (uefi7)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/uefi*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 return 0
 }

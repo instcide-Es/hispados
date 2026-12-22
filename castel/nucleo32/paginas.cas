@@ -22,18 +22,39 @@
 ;  Lo del núcleo (la identidad, el montón y la zona a la demanda) está en
 ;  todos los directorios, con las mismas tablas: las del montón y la demanda
 ;  se hacen al empezar, para que lo que se ponga en ellas lo vean todos.
+;
+;  (PAE, 0.8.31) Si el procesador tiene PAE (CPUID 1, EDX bit 6) y no se dice
+;  «sinpae» (ni «termo») en la línea del cargador, la paginación es la de PAE
+;  (Intel SDM, vol. 3A, cap. 4.4, «PAE Paging»; de ahí sale todo esto, sin
+;  código de otros sistemas): CR3 apunta a una tabla de 4 punteros (PDPTE),
+;  uno por cada GB, cada uno a un directorio de 512 entradas de 64 bits, y
+;  cada entrada a una tabla de 512 páginas de 4 K (2 MB). La dirección física
+;  llega a 36 bits o más (lo que diga CPUID 0x80000008): la memoria de
+;  encima de los 4 GB (Marcos.prepara_super), solo para los programas. El
+;  «directorio» de un espacio (lo que va en CR3 y en Tarea.cr3) es entonces
+;  el marco de esa tabla de 4 punteros; los directorios del primer GB (la
+;  identidad) y del último (el montón, la zona a la demanda, la pantalla,
+;  los aparatos, la ventana) son los mismos en todos los espacios: solo el
+;  segundo y el tercero (de 0x40000000 a 0xBFFFFFFF, el programa) son de
+;  cada uno. Todo lo que lee o escribe una entrada pasa por aquí (entrada,
+;  pon_entrada, marco_de, borra, dir_k): vale para los dos formatos. Con NX
+;  (CPUID 0x80000001, EDX bit 20; EFER.NXE; sin «sinnx»), las páginas de la
+;  pila de los programas no se pueden ejecutar (NO_EJECUTAR: el bit 63).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Paginas
 
-    importar Marcos, Cpu, Mem32
+    importar Marcos, Cpu, Mem32, Multiboot
 
     ; ---- los bits de una entrada (de directorio o de tabla) ----
     público constante PRESENTE = 1
     público constante ESCRIBIR = 2
     público constante USUARIO = 4
     público constante AJENO = 0x200             ; (bit libre de la entrada) el marco no es del programa: memoria del equipo que se le deja ver (energia.cas); al acabar, no vuelve a los libres
+    público constante NO_EJECUTAR = 0x400       ; (PAE, bit libre de la entrada) con NX, que no se ejecute: el bit 63 (sin PAE o sin NX no hace nada)
+    constante GRANDE = 0x80                     ; (PS) la entrada del directorio es una página grande (4 MB; con PAE, 2 MB)
     constante DIRECCIÓN = 0xFFFFF000
+    constante DIRECCIÓN_ALTA = 0x000FFFFF       ; (PAE) los bits 32-51 de la dirección, en la palabra alta
 
     público constante PÁGINA = 4096
     público constante USUARIO_INICIO = 0x40000000
@@ -57,12 +78,83 @@ módulo Paginas
     público variable atendidos: nat32           ; fallos atendidos en la zona a la demanda
     público variable pilas_crecidas: nat32      ; páginas puestas a las pilas de los programas
     variable aparatos_usado: nat32              ; lo que ya se ha dado de la zona de los aparatos
+    ; (PAE) el modo de la paginación
+    público variable pae: bool                  ; las tablas de PAE (entradas de 64 bits)
+    público variable nx_activo: bool                   ; y con NX (EFER.NXE)
+    público variable hay_pae: bool              ; el procesador la tiene (aunque no se use: «sinpae»)
+    público variable sin_memoria_encima: bool   ; (P-1) el procesador la tiene, pero el mapa no da memoria libre encima de los 4 GB: sin PAE
+    público variable bits_dirección: nat32        ; los bits de dirección física (CPUID 0x80000008; 32 sin PAE)
+    variable palabras_entrada: nat32                        ; las palabras de 32 bits de una entrada (1, o 2 con PAE)
+    variable por_tabla: nat32                   ; las entradas de una tabla (1024, o 512 con PAE)
+    variable desplaza_tabla: nat32              ; lo que cubre una tabla, en bits (22: 4 MB; 21: 2 MB)
 
-    ; la entrada del directorio y la de la tabla de una dirección
+    ; -------------------------------------------------------------------------
+    ;  (PAE) La capa común: lo único que sabe cómo es una entrada
+    ; -------------------------------------------------------------------------
+    ; Una entrada se maneja por un puntero a su palabra baja (la de los bits y
+    ; los 20 de abajo de la dirección, en los dos formatos); con PAE, la alta
+    ; (los bits 32-51 de la dirección y NX, el 63) va detrás. Un marco de
+    ; encima de los 4 GB va como un asa de Marcos (impar).
+
+    ; la entrada del directorio de una dirección (con PAE, del directorio de su GB)
     función entrada_dir(dir: nat32, virtual: nat32): puntero a nat32
         variable d: puntero a nat32
         d := puntero(dir)
+        si pae entonces
+            d := puntero(d[(virtual >> 30) * 2] yb DIRECCIÓN)
+            devolver d + ((virtual >> 21) yb 511) * 2
+        fin
         devolver d + (virtual >> 22)
+    fin
+
+    ; la entrada del directorio de la tabla número k (de 4 MB; con PAE, de 2 MB)
+    función dir_k(dir: nat32, k: nat32): puntero a nat32
+        devolver entrada_dir(dir, k << desplaza_tabla)
+    fin
+
+    ; la entrada j de una tabla (o de un directorio)
+    función en_tabla(tabla: puntero a nat32, j: nat32): puntero a nat32
+        devolver tabla + j * palabras_entrada
+    fin
+
+    ; el marco de una entrada presente: su dirección física (por debajo de
+    ; los 4 GB) o su asa (impar: por encima)
+    función marco_de(e: puntero a nat32): nat32
+        variable hi: nat32
+        si pae entonces
+            hi := e[1] yb DIRECCIÓN_ALTA
+            ; (P-2) el asa solo cabe con el marco por debajo de 2^31 (alta <
+            ; 0x800, 8 TB): más arriba no es nuestra; 0 (ningún marco)
+            si hi >= 0x800 entonces devolver 0 fin
+            si hi <> 0 entonces devolver asa_super((hi << 20) ob (valor(e) >> 12)) fin
+        fin
+        devolver valor(e) yb DIRECCIÓN
+    fin
+
+    ; pone en la entrada el marco (dirección o asa) con esos bits (y presente).
+    ; Con PAE la palabra baja se pone a cero primero: mientras se cambia la
+    ; alta, la entrada no está
+    función pon_entrada(e: puntero a nat32, físico: nat32, bits: nat32)
+        variable lo, hi: nat32
+        si físico yb 1 <> 0 entonces
+            lo := (físico >> 1) << 12
+            hi := físico >> 21
+        sino
+            lo := físico yb DIRECCIÓN
+            hi := 0
+        fin
+        si pae entonces
+            valor(e) := 0
+            si nx_activo y bits yb NO_EJECUTAR <> 0 entonces hi := hi ob 0x80000000 fin
+            e[1] := hi
+        fin
+        valor(e) := lo ob (bits yb 0xFFF) ob PRESENTE
+    fin
+
+    ; la entrada, a cero (las dos palabras con PAE)
+    función borra(e: puntero a nat32)
+        valor(e) := 0
+        si pae entonces e[1] := 0 fin
     fin
 
     ; la entrada de la tabla de una dirección (nulo si no tiene tabla). Si
@@ -72,34 +164,93 @@ módulo Paginas
         variable t: nat32
         variable tabla: puntero a nat32
         de := entrada_dir(dir, virtual)
-        si valor(de) yb 0x80 <> 0 entonces devolver nulo fin     ; (RAM) una página de 4 MB (la ventana de termoram.cas): no tiene tabla
+        si valor(de) yb GRANDE <> 0 entonces devolver nulo fin     ; (RAM) una página grande (la ventana de termoram.cas): no tiene tabla
         si valor(de) yb PRESENTE = 0 entonces
             si no crear entonces devolver nulo fin
             t := reservar_marco()
             si t = 0 entonces devolver nulo fin
-            valor(de) := t ob PRESENTE ob ESCRIBIR ob (bits yb USUARIO)
+            pon_entrada(de, t, ESCRIBIR ob (bits yb USUARIO))
         fin
         tabla := puntero(valor(de) yb DIRECCIÓN)
-        devolver tabla + ((virtual >> 12) yb 1023)
+        devolver en_tabla(tabla, (virtual >> 12) yb (por_tabla - 1))
     fin
 
-    ; pone la página virtual sobre el marco físico, en el directorio dir.
+    ; pone la página virtual sobre el marco físico (una dirección, o con PAE
+    ; un asa de Marcos de la memoria superior), en el directorio dir.
     ; Da falso si no hay memoria para la tabla.
     público función mapear(dir: nat32, virtual: nat32, físico: nat32, bits: nat32): bool
         variable e: puntero a nat32
         variable b: nat32
+        si físico yb 1 <> 0 y no pae entonces devolver falso fin     ; (PAE) un asa sin PAE: no puede ser
         b := sin_interrupciones()
         e := entrada(dir, virtual, cierto, bits)
         si e = nulo entonces
             reponer(b)
             devolver falso
         fin
-        valor(e) := (físico yb DIRECCIÓN) ob (bits yb 0xFFF) ob PRESENTE
+        pon_entrada(e, físico, bits)
         reponer(b)
         devolver cierto
     fin
 
-    ; quita la página: da el marco que tenía (0 si no tenía). Si es el
+    ; (PAE) lo mismo con una dirección física de 64 bits (alta:baja; la
+    ; pantalla del firmware por encima de los 4 GB). Solo con PAE
+    público función mapear_64(dir: nat32, virtual: nat32, alta: nat32, baja: nat32, bits: nat32): bool
+        si alta = 0 entonces devolver mapear(dir, virtual, baja yb DIRECCIÓN, bits) fin
+        ; (P-2) el asa cabe con el marco por debajo de 2^31 (alta < 0x800), y
+        ; el procesador alcanza «bits_dirección» bits (alta < 2^(bits-32))
+        si no pae o alta >= 0x800 entonces devolver falso fin
+        si bits_dirección < 43 y alta >= nat32(1) << (bits_dirección - 32) entonces devolver falso fin
+        devolver mapear(dir, virtual, asa_super((alta << 20) ob (baja >> 12)), bits)
+    fin
+
+    ; (P-2, para la orden «paginas» de la semilla) los límites del asa: con
+    ; PAE, mapear_64 no acepta la parte alta >= 0x800 ni más de lo que
+    ; alcanza el procesador, marco_de no da asa de una entrada así, y lo que
+    ; sí cabe (alta 1) se pone y se quita bien. Da 0 si todo va bien (y un
+    ; bit por cada cosa que falla); 0xFFFFFFFF si no se puede probar (sin PAE,
+    ; o la última página de la zona a la demanda ocupada). Solo pone a la
+    ; vista (nunca toca la memoria de esas direcciones)
+    público función prueba_límites_64(): nat32
+        variable v, f, mal: nat32
+        variable e: arreglo [2] de nat32
+        si no pae entonces devolver 0xFFFFFFFF fin
+        v := DEMANDA_FINAL - PÁGINA
+        si banderas_de(directorio_núcleo, v) <> 0 entonces devolver 0xFFFFFFFF fin
+        mal := 0
+        si mapear_64(directorio_núcleo, v, 0x800, 0, ESCRIBIR) entonces
+            mal := mal ob 1
+            desmapear(directorio_núcleo, v)
+        fin
+        si bits_dirección < 43 entonces
+            si mapear_64(directorio_núcleo, v, nat32(1) << (bits_dirección - 32), 0, ESCRIBIR) entonces
+                mal := mal ob 2
+                desmapear(directorio_núcleo, v)
+            fin
+        fin
+        e[0] := 0x1003
+        e[1] := 0x800
+        si marco_de(dirección(e[0])) <> 0 entonces mal := mal ob 4 fin
+        si bits_dirección > 32 entonces
+            si mapear_64(directorio_núcleo, v, 1, 0x5000, ESCRIBIR) entonces
+                f := traducir(directorio_núcleo, v)
+                si f <> asa_super(0x100005) entonces mal := mal ob 8 fin
+                si desmapear(directorio_núcleo, v) <> asa_super(0x100005) entonces mal := mal ob 16 fin
+            sino
+                mal := mal ob 32
+            fin
+        fin
+        devolver mal
+    fin
+
+    ; (PAE) los marcos [m0, m1) de encima de los 4 GB, fuera del mapa de los
+    ; libres (la pantalla del firmware puesta a la vista: video.cas)
+    público función aparta_super(m0: nat32, m1: nat32)
+        tapa_super(m0, m1)
+    fin
+
+    ; quita la página: da el marco que tenía (0 si no tenía; con PAE, el asa
+    ; si es de la memoria superior). Si es el
     ; directorio en uso, que el procesador olvide lo que sabía (CR3 otra vez);
     ; y también si la página es del núcleo (el montón, la zona a la demanda),
     ; que está en todos los directorios: el núcleo puede estar atendiendo a un
@@ -113,8 +264,8 @@ módulo Paginas
             reponer(b)
             devolver 0
         fin
-        f := valor(e) yb DIRECCIÓN
-        valor(e) := 0
+        f := marco_de(e)
+        borra(e)
         si activa y (leer_cr3() = dir o virtual < USUARIO_INICIO o virtual >= USUARIO_FINAL) entonces
             poner_cr3(leer_cr3())
         fin
@@ -131,13 +282,55 @@ módulo Paginas
         devolver valor(e) yb 0xFFF
     fin
 
-    ; el marco donde cae una dirección virtual (más su desplazamiento), o 0
+    ; el marco donde cae una dirección virtual (más su desplazamiento), o 0.
+    ; (PAE) Si es de la memoria superior, su asa (sin el desplazamiento)
     público función traducir(dir: nat32, virtual: nat32): nat32
         variable e: puntero a nat32
+        variable f: nat32
         e := entrada(dir, virtual, falso, 0)
         si e = nulo entonces devolver 0 fin
         si valor(e) yb PRESENTE = 0 entonces devolver 0 fin
-        devolver (valor(e) yb DIRECCIÓN) ob (virtual yb (PÁGINA - 1))
+        f := marco_de(e)
+        si f = 0 entonces devolver 0 fin                      ; (P-2) fuera de lo que da un asa
+        si f yb 1 <> 0 entonces devolver f fin
+        devolver f ob (virtual yb (PÁGINA - 1))
+    fin
+
+    ; (PAE) la dirección física (de 64 bits) de una dirección virtual del
+    ; directorio dir: falso si no está. También en las páginas grandes (la
+    ; ventana de termoram.cas)
+    público función física_64(dir: nat32, virtual: nat32, ref alta: nat32, ref baja: nat32): bool
+        variable de, e: puntero a nat32
+        variable f: nat32
+        de := entrada_dir(dir, virtual)
+        si valor(de) yb PRESENTE = 0 entonces devolver falso fin
+        si valor(de) yb GRANDE <> 0 entonces
+            si pae entonces
+                baja := (valor(de) yb 0xFFE00000) ob (virtual yb 0x1FFFFF)
+                alta := de[1] yb DIRECCIÓN_ALTA
+            sino
+                baja := (valor(de) yb 0xFFC00000) ob (virtual yb 0x3FFFFF)
+                alta := (valor(de) >> 13) yb 0xFF
+            fin
+            devolver cierto
+        fin
+        e := entrada(dir, virtual, falso, 0)
+        si e = nulo entonces devolver falso fin
+        si valor(e) yb PRESENTE = 0 entonces devolver falso fin
+        si pae entonces                                       ; (P-2) la dirección entera, sin pasar por el asa
+            alta := e[1] yb DIRECCIÓN_ALTA
+            baja := (valor(e) yb DIRECCIÓN) ob (virtual yb (PÁGINA - 1))
+            devolver cierto
+        fin
+        f := marco_de(e)
+        si f yb 1 <> 0 entonces
+            alta := f >> 21
+            baja := ((f >> 1) << 12) ob (virtual yb (PÁGINA - 1))
+        sino
+            alta := 0
+            baja := f ob (virtual yb (PÁGINA - 1))
+        fin
+        devolver cierto
     fin
 
     ; ¿puede el anillo 3 leer (o escribir, si para_escribir) de «inicio» a «inicio+n»?
@@ -164,9 +357,23 @@ módulo Paginas
     ; la paginación. Da falso si no hay marcos para ello.
     público función prepara_paginación(tope: nat32): bool
         variable v: nat32
-        variable i: nat32
+        variable i, pd: nat32
+        variable raíz: puntero a nat32
+        elige_modo()
         directorio_núcleo := reservar_marco()
         si directorio_núcleo = 0 entonces devolver falso fin
+        si pae entonces
+            ; (PAE) la tabla de los 4 punteros y sus 4 directorios (a cero: el
+            ; marco viene a cero). En los punteros, solo «presente» (los bits
+            ; 1 y 2 están reservados en los PDPTE de PAE)
+            raíz := puntero(directorio_núcleo)
+            para i desde 0 hasta 3 hacer
+                pd := reservar_marco()
+                si pd = 0 entonces devolver falso fin
+                raíz[i * 2] := pd ob PRESENTE
+                raíz[i * 2 + 1] := 0
+            fin
+        fin
         v := 0
         mientras v < tope hacer
             si no mapear(directorio_núcleo, v, v, ESCRIBIR) entonces devolver falso fin
@@ -187,9 +394,64 @@ módulo Paginas
         ; (K-A3) la página de reserva de atender_quitada y atender_protegida
         reserva := reservar_marco()
         si reserva = 0 entonces devolver falso fin
-        activar_paginación(directorio_núcleo)
+        si pae entonces
+            activar_paginación_pae(directorio_núcleo, nx_activo)
+        sino
+            activar_paginación(directorio_núcleo)
+        fin
         activa := leer_cr0() yb 0x80000000 <> 0
+        ; (PAE) y la memoria de encima de los 4 GB, hasta lo que alcanza el procesador
+        si activa y pae entonces
+            si bits_dirección >= 36 entonces
+                prepara_super(MAX_SUPER)
+            sino
+                prepara_super(nat32(1) << (bits_dirección - 12))
+            fin
+        fin
         devolver activa
+    fin
+
+    ; (PAE) ¿PAE, y NX? Lo dice el procesador (CPUID) y lo que se dice al
+    ; núcleo: «sinpae» (y «termo»: el Termómetro, con sus páginas de 4 MB,
+    ; como hasta ahora) lo deja como antes; «sinnx», sin NX
+    función elige_modo()
+        variable edx, eax, máx: nat32
+        pae := falso
+        nx_activo := falso
+        hay_pae := falso
+        bits_dirección := 32
+        edx := cpuid_edx(1)
+        hay_pae := edx yb 0x40 <> 0
+        ; (P-1) PAE solo si sirve para algo: con memoria LIBRE por encima de
+        ; los 4 GB en el mapa del cargador, o con «conpae» a mano. Si no, la
+        ; paginación de 32 bits de siempre (y el Termómetro con su ventana).
+        ; «sinpae» y «termo» mandan sobre todo
+        sin_memoria_encima := falso
+        si hay_pae y palabra_del_cargador("sinpae") = nulo y palabra_del_cargador("termo") = nulo entonces
+            si palabra_del_cargador("conpae") <> nulo entonces
+                pae := cierto
+            sino
+                si hay_libre_encima() entonces pae := cierto sino sin_memoria_encima := cierto fin
+            fin
+        fin
+        si pae entonces
+            bits_dirección := 36
+            máx := cpuid_eax(0x80000000)
+            si máx >= 0x80000001 y máx < 0x8000FFFF entonces
+                si cpuid_edx(0x80000001) yb 0x100000 <> 0 y palabra_del_cargador("sinnx") = nulo entonces nx_activo := cierto fin
+            fin
+            si máx >= 0x80000008 y máx < 0x8000FFFF entonces
+                eax := cpuid_eax(0x80000008) yb 0xFF
+                si eax >= 32 y eax <= 52 entonces bits_dirección := eax fin
+            fin
+            palabras_entrada := 2
+            por_tabla := 512
+            desplaza_tabla := 21
+        sino
+            palabras_entrada := 1
+            por_tabla := 1024
+            desplaza_tabla := 22
+        fin
     fin
 
     ; pone a la vista del núcleo los registros de un aparato que se ven en la
@@ -219,13 +481,30 @@ módulo Paginas
     ; un directorio nuevo: con lo del núcleo (las mismas tablas) y nada en la
     ; parte del usuario. 0 si no hay marcos.
     público función nuevo_espacio(): nat32
-        variable d: nat32
+        variable d, p1, p2: nat32
         variable de, dn: puntero a nat32
         variable i: nat32
         d := reservar_marco()
         si d = 0 entonces devolver 0 fin
         de := puntero(d)
         dn := puntero(directorio_núcleo)
+        si pae entonces
+            ; (PAE) los directorios del primer GB y del último, los del núcleo;
+            ; los dos del programa, nuevos (a cero)
+            p1 := reservar_marco()
+            p2 := 0
+            si p1 <> 0 entonces p2 := reservar_marco() fin
+            si p2 = 0 entonces
+                si p1 <> 0 entonces soltar_marco(p1) fin
+                soltar_marco(d)
+                devolver 0
+            fin
+            de[0] := dn[0]
+            de[2] := p1 ob PRESENTE
+            de[4] := p2 ob PRESENTE
+            de[6] := dn[6]
+            devolver d
+        fin
         para i desde 0 hasta 1023 hacer
             de[i] := dn[i]
         fin
@@ -235,64 +514,93 @@ módulo Paginas
     ; suelta un espacio de direcciones: los marcos de las páginas del usuario,
     ; sus tablas y el directorio. Da cuántos marcos ha devuelto.
     público función soltar_espacio(d: nat32): nat32
-        variable de, tabla: puntero a nat32
-        variable i, j, n: nat32
-        de := puntero(d)
+        variable de, tabla, e, raíz: puntero a nat32
+        variable k, j, n: nat32
         n := 0
-        para i desde USUARIO_INICIO >> 22 hasta (USUARIO_FINAL >> 22) - 1 hacer
-            si de[i] yb 0x80 <> 0 entonces
-                de[i] := 0                      ; (RAM) una página de 4 MB ajena (la ventana de termoram.cas): ni tabla ni marcos que soltar
-            sino si de[i] yb PRESENTE <> 0 entonces
-                tabla := puntero(de[i] yb DIRECCIÓN)
-                para j desde 0 hasta 1023 hacer
-                    si tabla[j] yb PRESENTE <> 0 y tabla[j] yb AJENO = 0 entonces
-                        si soltar_marco(tabla[j] yb DIRECCIÓN) entonces n := n + 1 fin
+        para k desde USUARIO_INICIO >> desplaza_tabla hasta (USUARIO_FINAL >> desplaza_tabla) - 1 hacer
+            de := dir_k(d, k)
+            si valor(de) yb GRANDE <> 0 entonces
+                borra(de)                       ; (RAM) una página grande ajena (la ventana de termoram.cas): ni tabla ni marcos que soltar
+            sino si valor(de) yb PRESENTE <> 0 entonces
+                tabla := puntero(valor(de) yb DIRECCIÓN)
+                para j desde 0 hasta por_tabla - 1 hacer
+                    e := en_tabla(tabla, j)
+                    si valor(e) yb PRESENTE <> 0 y valor(e) yb AJENO = 0 entonces
+                        si soltar_marco(marco_de(e)) entonces n := n + 1 fin
                     fin
                 fin
-                si soltar_marco(de[i] yb DIRECCIÓN) entonces n := n + 1 fin
-                de[i] := 0
+                si soltar_marco(valor(de) yb DIRECCIÓN) entonces n := n + 1 fin
+                borra(de)
             fin
+        fin
+        si pae entonces
+            ; (PAE) los dos directorios del programa (los otros dos son del núcleo)
+            raíz := puntero(d)
+            si soltar_marco(raíz[2] yb DIRECCIÓN) entonces n := n + 1 fin
+            si soltar_marco(raíz[4] yb DIRECCIÓN) entonces n := n + 1 fin
         fin
         si soltar_marco(d) entonces n := n + 1 fin
         devolver n
     fin
 
     ; cuántas tablas y cuántas páginas presentes tiene un directorio, de la
-    ; entrada «primera» a la «última» del directorio
+    ; entrada «primera» a la «última» del directorio (en trozos de 4 MB, en
+    ; los dos modos: con PAE, cada uno son dos tablas de 2 MB)
     público función cuenta_páginas(d: nat32, primera: nat32, última: nat32, ref tablas: nat32): nat32
         variable de, tabla: puntero a nat32
-        variable i, j, n: nat32
-        de := puntero(d)
+        variable k, j, n, k1: nat32
         n := 0
         tablas := 0
-        para i desde primera hasta última hacer
-            si de[i] yb PRESENTE <> 0 y de[i] yb 0x80 = 0 entonces       ; (RAM) sin las páginas de 4 MB
+        k := primera << (22 - desplaza_tabla)
+        k1 := (última + 1) << (22 - desplaza_tabla)
+        mientras k < k1 hacer
+            de := dir_k(d, k)
+            si valor(de) yb PRESENTE <> 0 y valor(de) yb GRANDE = 0 entonces       ; (RAM) sin las páginas grandes
                 tablas := tablas + 1
-                tabla := puntero(de[i] yb DIRECCIÓN)
-                para j desde 0 hasta 1023 hacer
-                    si tabla[j] yb (PRESENTE ob AJENO) = PRESENTE entonces n := n + 1 fin    ; (LETRAS-ANILLO3) sin las ajenas: no son suyas
+                tabla := puntero(valor(de) yb DIRECCIÓN)
+                para j desde 0 hasta por_tabla - 1 hacer
+                    si valor(en_tabla(tabla, j)) yb (PRESENTE ob AJENO) = PRESENTE entonces n := n + 1 fin    ; (LETRAS-ANILLO3) sin las ajenas: no son suyas
+                fin
+            fin
+            k := k + 1
+        fin
+        devolver n
+    fin
+
+    ; (MEMORIA ALTA) cuántas páginas suyas (sin las ajenas) del programa del
+    ; directorio d están en la memoria alta ((PAE) con «solo_super», solo
+    ; las de encima de los 4 GB)
+    función cuenta_altas(d: nat32, solo_super: bool): nat32
+        variable de, tabla, e: puntero a nat32
+        variable k, j, n, f: nat32
+        n := 0
+        para k desde USUARIO_INICIO >> desplaza_tabla hasta (USUARIO_FINAL >> desplaza_tabla) - 1 hacer
+            de := dir_k(d, k)
+            si valor(de) yb PRESENTE <> 0 y valor(de) yb GRANDE = 0 entonces
+                tabla := puntero(valor(de) yb DIRECCIÓN)
+                para j desde 0 hasta por_tabla - 1 hacer
+                    e := en_tabla(tabla, j)
+                    si valor(e) yb (PRESENTE ob AJENO) = PRESENTE entonces
+                        f := marco_de(e)
+                        si solo_super entonces
+                            si es_super(f) entonces n := n + 1 fin
+                        sino si es_alto(f) entonces
+                            n := n + 1
+                        fin
+                    fin
                 fin
             fin
         fin
         devolver n
     fin
 
-    ; (MEMORIA ALTA) cuántas páginas suyas (sin las ajenas) del programa del
-    ; directorio d están en la memoria alta
     público función páginas_altas(d: nat32): nat32
-        variable de, tabla: puntero a nat32
-        variable i, j, n: nat32
-        de := puntero(d)
-        n := 0
-        para i desde USUARIO_INICIO >> 22 hasta (USUARIO_FINAL >> 22) - 1 hacer
-            si de[i] yb PRESENTE <> 0 y de[i] yb 0x80 = 0 entonces
-                tabla := puntero(de[i] yb DIRECCIÓN)
-                para j desde 0 hasta 1023 hacer
-                    si tabla[j] yb (PRESENTE ob AJENO) = PRESENTE y es_alto(tabla[j] yb DIRECCIÓN) entonces n := n + 1 fin
-                fin
-            fin
-        fin
-        devolver n
+        devolver cuenta_altas(d, falso)
+    fin
+
+    ; (PAE) las de encima de los 4 GB
+    público función páginas_super(d: nat32): nat32
+        devolver cuenta_altas(d, cierto)
     fin
 
     ; -------------------------------------------------------------------------
@@ -332,7 +640,7 @@ módulo Paginas
         si banderas_de(dir, virtual) <> 0 entonces devolver falso fin
         m := marco_de_programa()                ; (K-A3) sin tocar el suelo del núcleo
         si m = 0 entonces devolver falso fin
-        si no mapear(dir, virtual yb DIRECCIÓN, m, ESCRIBIR ob USUARIO) entonces
+        si no mapear(dir, virtual yb DIRECCIÓN, m, ESCRIBIR ob USUARIO ob NO_EJECUTAR) entonces     ; (PAE) con NX, la pila no se ejecuta
             soltar_marco(m)
             devolver falso
         fin
@@ -367,7 +675,7 @@ módulo Paginas
         si reserva = 0 entonces devolver falso fin
         e := entrada(dir, virtual, falso, 0)
         si e = nulo entonces devolver falso fin
-        valor(e) := reserva ob ESCRIBIR ob AJENO ob PRESENTE
+        pon_entrada(e, reserva, ESCRIBIR ob AJENO)
         si activa y leer_cr3() = dir entonces poner_cr3(dir) fin
         devolver cierto
     fin
@@ -453,9 +761,9 @@ módulo Paginas
         variable libres, usados, tablas: nat32
         si n > libres_para_programas() entonces devolver falso fin
         ; (MEM-3 de Claude 1) y las tablas de páginas que harán falta (de la
-        ; baja: una por cada 4 MB, y una más por si empieza a medias), sin
+        ; baja: una por cada 4 MB (o 2 MB), y una más por si empieza a medias), sin
         ; bajar de la mitad del suelo
-        tablas := n div 1024 + 2
+        tablas := n div por_tabla + 2           ; ((PAE) con PAE, una cada 2 MB)
         si marcos_libres() <= suelo_programas() div 2 + tablas entonces devolver falso fin
         si n > tope_programa() entonces devolver falso fin
         ; (solo se cuentan sus páginas si podría pasarse: si todo lo que
@@ -477,7 +785,7 @@ módulo Paginas
         variable v: nat32
         v := VENTANA_ALTA + hueco * PÁGINA
         e := entrada(directorio_núcleo, v, falso, 0)
-        valor(e) := (f yb DIRECCIÓN) ob ESCRIBIR ob PRESENTE
+        pon_entrada(e, f, ESCRIBIR)                 ; (PAE) f puede ser un asa: un marco de encima de los 4 GB
         olvidar_página(v)
         devolver v
     fin
@@ -487,7 +795,7 @@ módulo Paginas
         variable v: nat32
         v := VENTANA_ALTA + hueco * PÁGINA
         e := entrada(directorio_núcleo, v, falso, 0)
-        valor(e) := 0
+        borra(e)
         olvidar_página(v)
     fin
 

@@ -23,6 +23,17 @@
 ;  aunque se pise con algo libre. Con «sinmemoriaalta» o «termo» en la línea
 ;  del cargador (la memoria del Termómetro: así prueba con su ventana toda la
 ;  de encima de 1 GB, como antes), solo la baja.
+;  (PAE, 0.8.31) Con PAE (paginas.cas: CPUID 1, EDX bit 6; sin «sinpae»),
+;  también la memoria SUPERIOR, la de encima de los 4 GB (hasta los 64 GB,
+;  36 bits, y lo que diga el procesador): un mapa de bits aparte, hecho al
+;  arrancar con marcos de la baja (prepara_super), solo para las páginas de
+;  los programas, como la alta. Un marco de ahí no cabe en 32 bits: se da
+;  como un «asa», (número de marco << 1) ob 1 (impar; las direcciones de los
+;  marcos de debajo de los 4 GB son pares: múltiplos de 4096). Las asas solo
+;  las dan reservar_alto (y Paginas.marco_de_programa) y Paginas.desmapear;
+;  las aceptan soltar_marco, es_alto, Paginas.mapear y las de la ventana.
+;  NUNCA salen de reservar_marco ni de reservar_seguidos: el DMA de los
+;  aparatos (de 32 bits) sigue en la baja.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Marcos
@@ -48,6 +59,16 @@ módulo Marcos
     variable pista_alta: nat32
     público variable límite_ram: nat32          ; el final de toda la memoria que se usa (en octetos, < 4 GB)
     público variable altos_dados: nat32         ; (para las pruebas) cuántas veces se ha dado un marco alto
+    ; (PAE) la memoria superior, de encima de los 4 GB: de PRIMER_SUPER a fin_super (en marcos)
+    público constante PRIMER_SUPER = 0x100000   ; el marco de los 4 GB
+    público constante MAX_SUPER = 0x1000000     ; hasta los 64 GB (36 bits de dirección)
+    variable mapa_super: puntero a nat32        ; un bit por marco desde PRIMER_SUPER (1, ocupado); en la baja
+    variable fin_super: nat32                   ; el marco tras el último (0: no hay)
+    variable libres_super: nat32
+    variable total_super: nat32                 ; los que se soltaron al arrancar (la memoria de verdad)
+    variable pista_super: nat32                 ; (en palabras de mapa_super)
+    público variable super_dados: nat32         ; (para las pruebas) cuántas veces se ha dado un marco superior
+    público variable marcos_mapa_super: nat32   ; lo que ocupa su mapa (marcos de la baja)
 
     ; la palabra i del mapa (32 marcos), y dónde está
     función sitio(i: nat32): puntero a nat32
@@ -309,6 +330,12 @@ módulo Marcos
     ; ventana): su dirección física, o 0 si no queda ninguno (o no hay alta)
     público función reservar_alto(): nat32
         variable i, j, b, m, pal: nat32
+        ; (PAE) primero la superior (la de encima de los 4 GB), que no sirve para otra cosa
+        m := reservar_super()
+        si m <> 0 entonces
+            altos_dados := altos_dados + 1
+            devolver m
+        fin
         b := sin_interrupciones()
         si libres_altos = 0 entonces
             reponer(b)
@@ -363,15 +390,222 @@ módulo Marcos
         devolver falso
     fin
 
-    ; ¿es de la memoria alta (la que el núcleo no ve con la identidad)?
+    ; ¿es de la memoria alta (la que el núcleo no ve con la identidad)? (PAE)
+    ; Un asa de la superior, también
     público función es_alto(dir: nat32): bool
-        devolver dir >= límite
+        devolver dir yb 1 <> 0 o dir >= límite
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (PAE) La memoria superior: la de encima de los 4 GB
+    ; -------------------------------------------------------------------------
+    ; ¿es un asa de la memoria superior (impar)?
+    público función es_super(h: nat32): bool
+        devolver h yb 1 <> 0
+    fin
+
+    ; el asa del marco m (de PRIMER_SUPER en adelante)
+    público función asa_super(m: nat32): nat32
+        devolver (m << 1) ob 1
+    fin
+
+    ; el número de marco de un asa (o de una dirección de debajo de los 4 GB)
+    público función marco_de_asa(h: nat32): nat32
+        si h yb 1 <> 0 entonces devolver h >> 1 fin
+        devolver h >> 12
+    fin
+
+    función ocupado_s(m: nat32): bool
+        variable k: nat32
+        k := m - PRIMER_SUPER
+        devolver mapa_super[k >> 5] yb (nat32(1) << (k yb 31)) <> 0
+    fin
+
+    función tapa_s(m: nat32)
+        variable k: nat32
+        si m < PRIMER_SUPER o m >= fin_super o ocupado_s(m) entonces devolver fin
+        k := m - PRIMER_SUPER
+        mapa_super[k >> 5] := mapa_super[k >> 5] ob (nat32(1) << (k yb 31))
+        libres_super := libres_super - 1
+    fin
+
+    función destapa_s(m: nat32)
+        variable k: nat32
+        si m < PRIMER_SUPER o m >= fin_super o no ocupado_s(m) entonces devolver fin
+        k := m - PRIMER_SUPER
+        mapa_super[k >> 5] := mapa_super[k >> 5] yb nob (nat32(1) << (k yb 31))
+        libres_super := libres_super + 1
+    fin
+
+    ; de una región del mapa, los marcos de encima de los 4 GB: el primero
+    ; y el de tras el último (hasta «tope»). Los enteros o, con «por_fuera»,
+    ; también los de los bordes (lo que no es libre se tapa con sus bordes).
+    ; Falso si no tiene ninguno
+    función super_de_región(r: puntero a Región, tope: nat32, por_fuera: bool, ref m0: nat32, ref m1: nat32): bool
+        variable f_lo, f_hi: nat32
+        f_lo := r.base + r.largo
+        f_hi := r.base_alta + r.largo_alto
+        si f_lo < r.base entonces f_hi := f_hi + 1 fin
+        si f_hi = 0 entonces devolver falso fin           ; acaba por debajo de los 4 GB
+        si r.base_alta = 0 entonces
+            m0 := PRIMER_SUPER                          ; (una que cruza los 4 GB: su parte de arriba)
+        sino
+            si r.base_alta >= 0x1000 entonces devolver falso fin
+            m0 := (r.base_alta << 20) ob (r.base >> 12)
+            si r.base yb (MARCO - 1) <> 0 y no por_fuera entonces m0 := m0 + 1 fin
+        fin
+        si f_hi >= 0x1000 entonces
+            m1 := tope
+        sino
+            m1 := (f_hi << 20) ob (f_lo >> 12)
+            si f_lo yb (MARCO - 1) <> 0 y por_fuera entonces m1 := m1 + 1 fin
+        fin
+        si m1 > tope entonces m1 := tope fin
+        devolver m1 > m0
+    fin
+
+    ; (PAE) ¿da el mapa del cargador memoria LIBRE por encima de los 4 GB?
+    ; (al menos un marco entero). Paginas decide con esto si enciende PAE:
+    ; sin memoria ahí, la paginación de 32 bits de siempre
+    público función hay_libre_encima(): bool
+        variable i, n, m0, m1: nat32
+        variable r: puntero a Región
+        n := regiones()
+        si n = 0 entonces devolver falso fin
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y super_de_región(r, MAX_SUPER, falso, m0, m1) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; (PAE) prepara el mapa de la memoria superior con el mapa del cargador:
+    ; lo LIBRE de encima de los 4 GB, hasta el marco «tope» (lo que alcanza
+    ; el procesador, y 64 GB como mucho). Se llama con PAE ya decidido (lo
+    ; hace Paginas). El mapa sale de la memoria baja (seguido, a la vista con
+    ; la identidad). Da los marcos superiores que hay (0: ninguno)
+    público función prepara_super(tope: nat32): nat32
+        variable i, n, m, m0, m1, palabras, cuántos, d: nat32
+        variable r: puntero a Región
+        fin_super := 0
+        libres_super := 0
+        total_super := 0
+        super_dados := 0
+        marcos_mapa_super := 0
+        si tope > MAX_SUPER entonces tope := MAX_SUPER fin
+        si tope <= PRIMER_SUPER o palabra_del_cargador("sinmemoriaalta") <> nulo o palabra_del_cargador("termo") <> nulo entonces devolver 0 fin
+        n := regiones()
+        si n = 0 entonces devolver 0 fin
+        m := 0
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y super_de_región(r, tope, falso, m0, m1) y m1 > m entonces m := m1 fin
+        fin
+        si m <= PRIMER_SUPER entonces devolver 0 fin
+        palabras := (m - PRIMER_SUPER + 31) div 32
+        cuántos := (palabras * 4 + MARCO - 1) div MARCO
+        d := reservar_seguidos(cuántos)
+        si d = 0 entonces devolver 0 fin
+        marcos_mapa_super := cuántos
+        mapa_super := puntero(d)
+        llenar32(mapa_super, palabras, 0xFFFFFFFF)
+        fin_super := m
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y super_de_región(r, tope, falso, m0, m1) entonces
+                m := m0
+                mientras m < m1 hacer
+                    destapa_s(m)
+                    m := m + 1
+                fin
+            fin
+        fin
+        ; lo que no es libre, otra vez tapado (con sus bordes)
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase <> LIBRE y super_de_región(r, fin_super, cierto, m0, m1) entonces
+                m := m0
+                mientras m < m1 y m < fin_super hacer
+                    tapa_s(m)
+                    m := m + 1
+                fin
+            fin
+        fin
+        total_super := libres_super
+        pista_super := 0
+        devolver total_super
+    fin
+
+    ; (PAE) un marco libre de la memoria superior, SIN poner a cero: su asa
+    ; (0 si no queda)
+    función reservar_super(): nat32
+        variable i, j, b, m, pal: nat32
+        si libres_super = 0 entonces devolver 0 fin
+        b := sin_interrupciones()
+        i := pista_super
+        mientras i < (fin_super - PRIMER_SUPER + 31) div 32 hacer
+            pal := mapa_super[i]
+            si pal <> 0xFFFFFFFF entonces
+                j := 0
+                mientras pal yb (nat32(1) << j) <> 0 hacer j := j + 1 fin
+                m := PRIMER_SUPER + i * 32 + j
+                si m >= fin_super entonces romper fin
+                tapa_s(m)
+                pista_super := i
+                super_dados := super_dados + 1
+                reponer(b)
+                devolver asa_super(m)
+            fin
+            i := i + 1
+        fin
+        reponer(b)
+        devolver 0
+    fin
+
+    ; (PAE) tapa [m0, m1) de la memoria superior (lo que se pone a la vista
+    ; como otra cosa: la pantalla del firmware por encima de 4 GB, que nunca
+    ; es memoria libre en un equipo de verdad; en la prueba de QEMU, sí)
+    público función tapa_super(m0: nat32, m1: nat32)
+        variable b: nat32
+        b := sin_interrupciones()
+        mientras m0 < m1 y m0 < fin_super hacer
+            tapa_s(m0)
+            m0 := m0 + 1
+        fin
+        reponer(b)
+    fin
+
+    público función marcos_libres_super(): nat32
+        devolver libres_super
+    fin
+
+    público función marcos_totales_super(): nat32
+        devolver total_super
+    fin
+
+    ; (PAE) los MB que se usan: hasta límite_ram y lo superior
+    público función mb_en_uso(): nat32
+        devolver (límite_ram + 0xFFFFF) div 0x100000 + total_super div 256
     fin
 
     ; devuelve un marco (de la baja o de la alta). Da falso (y no hace nada)
     ; si ya estaba libre o no es un marco: así no se cuenta dos veces
     público función soltar_marco(dir: nat32): bool
         variable m, b: nat32
+        ; (PAE) un asa de la memoria superior
+        si dir yb 1 <> 0 entonces
+            m := dir >> 1
+            si m < PRIMER_SUPER o m >= fin_super entonces devolver falso fin
+            b := sin_interrupciones()
+            si no ocupado_s(m) entonces
+                reponer(b)
+                devolver falso
+            fin
+            destapa_s(m)
+            si (m - PRIMER_SUPER) >> 5 < pista_super entonces pista_super := (m - PRIMER_SUPER) >> 5 fin
+            reponer(b)
+            devolver cierto
+        fin
         m := dir div MARCO
         si dir yb (MARCO - 1) <> 0 o m >= fin_marcos entonces devolver falso fin
         b := sin_interrupciones()
@@ -401,21 +635,21 @@ módulo Marcos
 
     ; (MEMORIA ALTA) los de la alta
     público función marcos_libres_altos(): nat32
-        devolver libres_altos
+        devolver libres_altos + libres_super        ; (PAE) con la superior
     fin
 
     público función marcos_totales_altos(): nat32
-        devolver fin_marcos - frontera
+        devolver fin_marcos - frontera + total_super
     fin
 
     ; (MEMORIA ALTA) toda la memoria que se usa (la baja y la alta): lo que
     ; se enseña (el Administrador de tareas, «Acerca de», la orden MEM...)
     público función marcos_libres_todos(): nat32
-        devolver libres + libres_altos
+        devolver libres + libres_altos + libres_super
     fin
 
     público función marcos_totales_todos(): nat32
-        devolver fin_marcos
+        devolver fin_marcos + total_super
     fin
 
 fin Marcos.

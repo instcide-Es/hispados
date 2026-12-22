@@ -196,6 +196,86 @@ apagar`; después, `fsck.fat -n /dev/shm/pentium.img` da el disco por sano y `md
 
 ---
 
+### El GRUB 2.14 y el firmware que protege la memoria; el rastro del arranque (22/12/2026, «(GRUB 2.14)», «(RASTRO)»)
+
+**Lo que pasó.** La memoria de prueba de PAE del Dell Chromebook 11 (rama
+`pentium-pae`) enseñaba el menú y, al elegir cualquier entrada (con PAE o
+«sinpae»), se quedaba con la pantalla en negro y el cursor quieto, sin
+escribir `ARRANQUE.TXT`; la de la rama `chromebook-candy`, en la misma
+memoria USB, arrancaba. **No era el núcleo ni PAE: era el cargador.** La de
+`chromebook-candy` se hizo en el VPS, con **GRUB 2.12**; la de PAE, en el PC
+de Albinyana, con el **GRUB 2.14** de Ubuntu 26.04 (se ve en
+`\EFI\BOOT\BOOTX64.EFI`: `strings | grep 'GRUB 2\.'`). El GRUB 2.14 de
+Ubuntu (parches «nx») carga cada sección de un módulo en páginas aparte y,
+si el firmware tiene `EFI_MEMORY_ATTRIBUTE_PROTOCOL` (el edk2 de hoy: el
+coreboot de MrChromebox del Chromebook, el OVMF «secboot», los portátiles
+nuevos), deja su código de solo leer y ejecutar. Pero `relocator.mod` guarda
+en su `.text` las variables del trampolín con el que «boot» salta al núcleo
+de multiboot2 y las rellena en el sitio: una excepción del firmware («X64
+Exception Type 0E», escritura en una página presente de solo leer) **antes
+de que el núcleo haya ejecutado nada**. En el Chromebook el firmware no la
+enseña: solo la pantalla en negro. Es lo mismo que le pasó a Hispa-64 con el
+OVMF de Secure Boot (su `nucleo64/grubmods.py`), y ningún equipo del taller
+con Hispa-Pentium lo había enseñado porque sus memorias se hacían con GRUB
+2.12 o su firmware no protege la memoria.
+
+**Reproducido** en QEMU (PC de Albinyana) con las dos imágenes tal cual y
+`OVMF_CODE_4M.secboot.fd` (sin claves: Secure Boot apagado; `-machine
+q35,smm=on -global driver=cfi.pflash01,property=secure,value=on`): la de PAE
+(GRUB 2.14) da la excepción al acabar la cuenta del menú; la de
+`chromebook-candy` (GRUB 2.12) llega al escritorio. Con el OVMF de siempre
+(`OVMF_CODE_4M.fd`, sin ese protocolo) arrancan las dos: por eso la parte 48
+(`SOLO=uefi`) no lo veía.
+
+**El arreglo.** `nucleo32/grubmods.py` (como el de Hispa-64, y además con los
+módulos de 32 bits de `i386-efi`) hace una carpeta de módulos con enlaces a
+los del sistema y una copia de `relocator.mod` cuya sección de esas variables
+lleva además `SHF_WRITE` (un octeto de la cabecera; ni un octeto de código;
+GRUB 2.12 no lo mira). `uefi.sh` (`efi_mods`) hace con ella **todos** los
+GRUB de EFI: el de la memoria USB y el CD de `haz_efi`, y el del disco
+instalado de `instala_efi` (el que INSTALAR copia a `\EFI\BOOT`); en el CD,
+donde `grub-mkrescue` hace él los GRUB y carga los módulos de
+`/boot/grub/PLATAFORMA`, `efi_cd` deja ahí el `relocator.mod` arreglado. Si
+`grubmods.py` falla, no se hace la imagen (no una que no arranque). **Ojo:**
+un sistema ya instalado desde una memoria hecha con GRUB 2.14 sin este
+arreglo lleva en su `\EFI\BOOT` el GRUB malo: hay que reinstalar el
+arranque (o actualizar con una memoria nueva).
+
+**El rastro («(RASTRO)»).** Para que un cuelgue así no vuelva a ser una
+pantalla en negro sin más, ahora se ve hasta dónde se llega, sin puerto
+serie:
+
+- **GRUB** (`menu_efi`): antes de leer el núcleo dice «Hispa-Pentium: GRUB
+  lee el nucleo (/ESCRIT8.BIN) y los programas...» y, antes de «boot»,
+  «Hispa-Pentium: leido. GRUB entra en el nucleo (si se queda aqui, el fallo
+  es del cargador)...».
+- **El núcleo** (`rastro.cas`): desde que entra hasta que hay consola, una
+  línea de letras blancas arriba a la izquierda por cada paso, pintada
+  derecho en la memoria de la pantalla gráfica del cargador (el GOP, o el
+  modo de la VBE que pone GRUB; de 32 bits por punto y por debajo de los
+  4 GB), con la letra de la consola (`letra437.cas`: una tabla, nada que
+  preparar): **paso 1**, el cargador ha entrado en el núcleo; **paso 2**,
+  segmentos e interrupciones; **paso 3**, el mapa de la memoria leído;
+  **paso 4**, se hacen las tablas de páginas y se enciende la paginación
+  (los cuatro, en la dirección física de la pantalla, sin paginación);
+  **paso 5** (`textouefi.cas`), paginación encendida y la pantalla a la
+  vista. Después la pantalla se borra y sale la consola pintada
+  (`textouefi.cas`), que ahora se pinta nada más prepararse (antes, al
+  primer tic o al primer `pinta_ahora`) y tras cada pieza (la consola, los
+  programas, el escritorio).
+- Cómo leer la foto: la pantalla en negro sin nada (GRUB borra lo suyo al
+  poner el modo de la pantalla, justo antes de entrar), o solo el texto de
+  GRUB → el cargador no ha entrado en el núcleo (lo de GRUB sirve para ver
+  si se para leyendo de la memoria USB); hasta el paso N → el núcleo se paró después de ese paso (hasta el
+  4 y nada más: al encender la paginación, o en las tareas o el SMBIOS);
+  la consola con sus líneas → lo de siempre (la última línea dice dónde).
+
+Pruebas (`SOLO=uefi`, la parte 48, puntos 7 y 8): `grubmods.py` con los
+módulos de 64 y de 32 bits; con el OVMF «secboot» sin claves, la memoria USB
+y el CD llegan al escritorio sin «X64 Exception»; GRUB dice sus dos líneas;
+y con «pruebarastro» en la línea del cargador (el núcleo se para tras el
+paso 4) en la captura se ven las cuatro líneas blancas y la quinta vacía.
+
 ## 2. Las piezas
 
 El núcleo son unas 15.000 líneas de Castel en treinta y tres módulos (más la
@@ -335,8 +415,9 @@ por su dirección física, con la identidad, que no puede pasar de 1 GB (de
 - Del **mapa de memoria** (E820, o el de UEFI) se suelta solo lo LIBRE de
   debajo de los 4 GB; lo demás (ACPI, reservado, los aparatos) se vuelve a
   tapar entero aunque una región libre lo pise. El **agujero de PCI** (de
-  ~3-3,5 GB a 4 GB) no es memoria; lo de **encima de los 4 GB** no se ve
-  (para eso haría falta PAE: el paso siguiente).
+  ~3-3,5 GB a 4 GB) no es memoria; lo de **encima de los 4 GB**, sin PAE,
+  no se ve (con PAE, sí: la sección siguiente, «La memoria de encima de los
+  4 GB: PAE»).
 - La **memoria baja** (hasta 1 GB, `Marcos.límite`) es la de siempre: la del
   núcleo (el montón, las tablas de páginas, las pilas) y la de **todos los
   búferes de DMA** (IDE, AHCI, NVMe, USB, la red, el sonido; la ISA, por
@@ -389,6 +470,128 @@ por su dirección física, con la identidad, que no puede pasar de 1 GB (de
   qué (`lectura`/`escritura`, `núcleo`/`anillo 3`, `no presente`/`protección`) y en
   qué instrucción; si era del anillo 3, se acaba esa tarea y el núcleo sigue; si era
   del núcleo, se para (código 14).
+
+### La memoria de encima de los 4 GB: PAE (0.8.31)
+
+Un equipo con 4 GB no tiene toda su memoria debajo de los 4 GB: entre unos
+3 y 4 GB están los aparatos (el «agujero de PCI») y el firmware pone el
+resto **encima**. El Dell Chromebook 11 de Carlos (4096 MB): 1960 MB libres
+debajo y **2048 MB encima** (su mapa de UEFI: base `0x1_0000_0000`, largo
+`0x8000_0000`, libre); sin PAE se usaban 1967 MB. Ahora (`paginas.cas`,
+`marcos.cas`, `cpu.cas`), como Windows XP con PAE, el núcleo sigue siendo
+de 32 bits y los programas ven sus 2 GB de siempre, pero los marcos pueden
+estar en cualquier sitio de la memoria física. Escrito con el manual de
+Intel (SDM, vol. 3A, capítulo 4: 4.4 «PAE Paging», 4.1.1, 4.6 y 4.10), sin
+código de otros sistemas.
+
+- **Cuándo.** Si el procesador tiene PAE (CPUID 1, EDX bit 6: casi todos
+  desde el Pentium Pro; no el Pentium de antes ni los primeros Pentium M sin
+  «forcepae»), **el mapa de memoria del cargador da memoria LIBRE por
+  encima de los 4 GB** (o se dice **`conpae`** en la línea del cargador,
+  para forzarlo) y no se dice **`sinpae`** (que manda sobre `conpae`).
+  Sin memoria encima de los 4 GB (casi todo el taller) PAE no sirve de nada
+  y no se enciende: la paginación de siempre y el Termómetro con su
+  ventana; ARRANQUE.TXT dice «PAE: no, no hay memoria por encima de 4 GB
+  (conpae para forzarlo)» (auditoría de Claude 1, P-1). Con
+  **`termo`** (la memoria del Termómetro), tampoco: su ventana sobre la RAM
+  es de páginas de 4 MB de 32 bits, como hasta ahora. Sin PAE, todo es como
+  en la 0.8.30-0.8.31 sin PAE (las mismas tablas, el mismo camino; solo un
+  «si» más al leer una entrada). Los equipos del taller sin PAE (o con
+  `sinpae`) arrancan igual.
+- **Las tablas.** Con PAE, CR3 apunta a una tabla de **4 punteros** (PDPTE,
+  32 octetos; un marco de la baja), uno por GB; cada uno, a un directorio de
+  **512 entradas de 64 bits**; cada entrada, a una tabla de 512 páginas de
+  4 K (**2 MB**). El directorio del primer GB (la identidad del núcleo) y el
+  del último (el montón, la zona a la demanda, la pantalla, los aparatos, la
+  ventana) son **los mismos en todos los espacios de direcciones**: lo que
+  el núcleo pone ahí lo ven todos sin copiar nada. Los del segundo y el
+  tercero (de `0x40000000` a `0xBFFFFFFF`, el programa) son de cada uno
+  (`nuevo_espacio`, `soltar_espacio`). Se enciende con EFER.NXE (si hay NX),
+  CR4.PAE, CR3 y por último CR0.PG (`Cpu.activar_paginación_pae`).
+- **La capa común.** Todo lo que lee o escribe una entrada de tabla pasa por
+  `paginas.cas` (`entrada`, `pon_entrada`, `marco_de`, `borra`, `dir_k`,
+  `en_tabla`), que sabe los dos formatos: mapear, quitar, las banderas,
+  traducir, la pila que crece, la página de reserva (K-A3), la ventana,
+  contar las páginas (el Administrador de tareas, la 15) y soltar un espacio.
+  Fuera de `paginas.cas` solo tocaban entradas a mano `video.cas` (la pantalla
+  del GOP por encima de 4 GB, con páginas de 4 MB y PSE-36: con PAE, páginas
+  de 4 K con la dirección entera, `mapear_64`) y `termoram.cas` (la ventana
+  del Termómetro: con PAE no se pone; su llamada 226,3, la física de una
+  dirección, va por `física_64`; la 226,5, los demás procesadores, dice «el
+  núcleo usa PAE», motivo 9). No hay copia al escribir ni modo V86 en
+  Hispa-Pentium (los programas de DOS y Windows 3.11 van por otros caminos,
+  sin tablas de páginas propias); los programas de Windows (WIN32, HW32) usan
+  `más_memoria`, la 180 y la 17, que van por la capa común.
+- **La memoria superior** (`marcos.cas`, `prepara_super`): lo LIBRE del mapa
+  del firmware de encima de los 4 GB (con su parte alta: `base_alta`,
+  `largo_alto`), hasta 64 GB (36 bits) y lo que diga el procesador (CPUID
+  0x80000008). Su mapa de bits, aparte, sale de la memoria baja al arrancar
+  (para los 2 GB del Chromebook, 64 K). Es **solo para las páginas de los
+  programas**, como la alta: `reservar_alto` la da **primero** (la de 1 a
+  4 GB, después; la baja, al final y sin pasar del suelo).
+- **El asa.** Un marco de encima de los 4 GB no cabe en una dirección de 32
+  bits: se lleva como un **asa**, `(número de marco << 1) ob 1`, impar (las
+  direcciones de los marcos de abajo son pares, múltiplos de 4096). Solo la
+  dan `reservar_alto`/`marco_de_programa` y `desmapear`/`traducir`, y solo la
+  aceptan `mapear`, `soltar_marco`, `es_alto`, `marco_a_cero` y
+  `copiar_a_marco`/`copiar_de_marco` (por la ventana, con la entrada de 64
+  bits).
+- **El DMA, siempre abajo.** `reservar_marco`, `reservar_seguidos` y
+  `reservar_seguidos_bajo` (los únicos que usan los controladores: IDE, AHCI,
+  NVMe, SDHCI, USB, la red, el sonido, I2C) solo dan memoria baja (por
+  debajo de 1 GB, en la identidad); ningún controlador traduce la dirección
+  de una página de un programa (`traducir` solo lo usa `caras.cas`, con la
+  memoria del núcleo). Las pruebas lo miran (la orden `dma`).
+- **NX.** Si el procesador lo tiene (CPUID 0x80000001, EDX bit 20) y no se
+  dice **`sinnx`**: EFER.NXE y el bit 63 en las páginas de **la pila de los
+  programas** (`NO_EJECUTAR`: la primera y las que pone el fallo de página
+  al crecer). Un programa que ejecuta en su pila se acaba con «excepción 14:
+  fallo de página … (ejecución, NX, anillo 3, protección)». No se pone en
+  el resto (el código y los datos de un programa van en las mismas páginas;
+  los cargadores de Windows ejecutan lo que ponen en la memoria de la 180):
+  queda anotado para cuando se separen.
+- **Las páginas grandes.** Con PAE son de 2 MB, no de 4 MB: la identidad del
+  núcleo sigue con páginas de 4 K (512 tablas, 2 MB de la baja, en vez de
+  1 MB); la pantalla, con páginas de 4 K y la PAT como siempre (PWT y PCD
+  están en el mismo sitio en los dos formatos); los registros de los
+  aparatos, con 4 K y sin caché.
+- **Lo que se ve.** `ARRANQUE.TXT` («memoria: PAE: sí, con NX; por encima de
+  los 4 GB se usan N MB…» y el mapa del firmware), la consola al arrancar
+  («paginación: PAE: …», «memoria superior (encima de 4 GB, con PAE): …»),
+  las órdenes `memoria` y `paginas` de la semilla, la orden **MEM** («PAE:
+  sí, con NX. Encima de los 4 GB: N MB (M MB libres).»), el **Administrador
+  de tareas** (Memoria: «PAE: sí, con NX; … encima de 4 GB»), «Acerca de» y
+  el Panel (toda la memoria). La llamada 15: `DATO_PAE` (23), `DATO_MIS_SUPER`
+  (22), `DATO_MARCOS_SUPER` (24) y `DATO_SUPER_LIBRES` (25).
+- **Lo que da QEMU** (i440fx): con 4 GB o más, 3 GB debajo y el resto
+  encima; el `qemu32` de QEMU tiene PAE (sin NX: `-cpu qemu32,+nx`);
+  `-cpu pentium` no tiene PAE (y QEMU no le deja más de 4 GB).
+- **Las pruebas**: la parte 89, `SOLO=pae` (`pruebas_pae.sh`): con -m 4096 y
+  8192, PAE y NX, dos programas que llenan, releen y releen con el patrón
+  contrario casi todo encima de los 4 GB (el código del programa también,
+  copiado por la ventana), la memoria que vuelve al acabar, NX en la pila,
+  «come» (el tope), sin NX, y sin PAE (`-cpu pentium`, `sinpae`, `termo`)
+  como hasta ahora; con 2 y 3 GB (nada encima), sin PAE e igual que con
+  `sinpae`, y con `conpae`, PAE; por UEFI (OVMF, -m 6G, como root). La parte 88
+  (`SOLO=memoria`) ve ahora 3584, 4096 y 8192 MB con -m 3584, 4096 y 8192.
+- **Sin PAE no va más lento**: «PRUEBA COME» (pedir 1,8 GB página a página
+  y devolverlo al acabar: el camino de las tablas) en QEMU con KVM, `-cpu
+  pentium` y 2 GB, seis veces cada uno con el PC cargado de pruebas: 4,0 s
+  de media con el núcleo de antes y 4,0 s con este (y 4,1 s con PAE). Con
+  PAE las tablas ocupan el doble de la memoria baja (las de un programa de
+  1,8 GB, unos 2,8 MB más); el núcleo, 2 marcos más.
+- **Los límites del asa** (P-2): el asa es `(marco << 1) | 1` en 32 bits,
+  así que solo caben marcos por debajo de 2^31 (8 TB): `mapear_64` no
+  acepta direcciones con la parte alta ≥ `0x800` ni más allá de lo que
+  alcanza el procesador (2^`bits_dirección`), y `marco_de` no da asa de una
+  entrada así (0). `física_64` lee la dirección entera, sin pasar por el
+  asa. `caras.cas` (las letras a la vista del programa) traduce la página y,
+  si le diera un asa (memoria superior: no debe pasar, son del montón),
+  falla (P-3).
+- **Pendiente.** Las zonas PCI de 64 bits por encima de los 4 GB (el xHCI
+  que OVMF pone ahí) se podrían poner a la vista con `mapear_64`; los
+  programas siguen teniendo 2 GB cada uno (la memoria de encima de los 4 GB
+  sirve para tener más programas grandes a la vez, como en XP con PAE).
 
 ## 4. El montón
 
