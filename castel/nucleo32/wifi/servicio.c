@@ -1543,6 +1543,43 @@ static int conectar(const struct pedido *p, const u8 *d)
 	return W_R_BIEN;
 }
 
+/* (FW-DESCARGA) el firmware de la Wi-Fi de Intel: si falta (el botón
+ * «Descargar el firmware de la Wi-Fi» de la ventana), de dónde se baja y con
+ * qué huella (firmware.c); y, cuando aparece (lo ha guardado la ventana, o
+ * alguien lo ha copiado), otra vez a por la tarjeta sin reiniciar */
+static int fw_falta;			/* una Intel de las que se llevan, sin ninguno de sus .ucode */
+static int fw_no_arranca;		/* el .ucode está, pero no vale o la tarjeta no arranca */
+static u32 fw_mirado;			/* el tic en que se miró la última vez si ya está */
+static int arranca(void);
+static int fw_intel_esta(void);
+
+static void estado_fw(struct w_fw_ui *s)
+{
+	const char *const *n = cond && cond->busca == iwl_busca ? iwl_nombres_fw() : NULL;
+
+	/* (si alguien lo ha copiado ya, el botón no sale aunque aún no se haya
+	 * vuelto a mirar: la vuelta lo pondrá en marcha) */
+	if (fw_falta && !listo && fw_intel_esta())
+		fw_llena_estado(s, FWS_NADA, n ? n[0] : NULL, nombre_tarjeta);
+	else
+		fw_llena_estado(s, fw_falta && !listo ? FWS_FALTA : fw_no_arranca && !listo ? FWS_NO_ARRANCA : FWS_NADA, n ? n[0] : NULL, nombre_tarjeta);
+}
+
+static void reintenta_fw(const char *por)
+{
+	hl_log(2, "---- el firmware de la Wi-Fi de Intel (%s): otra vez a por la tarjeta ----\n", por);
+	cada_linea = 1;
+	if (arranca() == 0) {
+		w80211_barrer();
+		if (con_red)
+			ponerse_en_red();	/* (ahora con la MAC) */
+		avisa("La Wi-Fi de Intel ya tiene su firmware: buscando redes.");
+		hl_log(2, "La Wi-Fi de Intel, en marcha con su firmware (sin reiniciar)\n");
+	}
+	cada_linea = 0;
+	vuelca_registro();
+}
+
 static void atiende(struct pedido *p, u8 *d)
 {
 	switch (p->cab[0]) {
@@ -1669,6 +1706,34 @@ static void atiende(struct pedido *p, u8 *d)
 			sim_vuelve = hl_pentium_tics() + p->cab[1] * hz;
 		}
 		hl_log(2, "SIM: el punto de acceso desaparece %u s; DHCP da la 192.168.77.%u\n", p->cab[1], sim_ip_otra ? 11 : 10);
+		contesta(p, 0, 0, NULL, 0);
+		return;
+	case WO_FW_ESTADO:
+	case WO_FW_REINTENTA: {
+		struct w_fw_ui s;
+		if (p->cab[0] == WO_FW_REINTENTA && fw_falta && !listo && fw_intel_esta())
+			reintenta_fw("lo pide la ventana");
+		estado_fw(&s);
+		contesta(p, 0, 0, &s, sizeof s);
+		return;
+	}
+	case WO_FW_EMPIEZA: {
+		const char *const *n = cond && cond->busca == iwl_busca ? iwl_nombres_fw() : NULL;
+		/* (solo lo que pide la tarjeta que hay: el primero de sus nombres) */
+		if (p->cab[1] == FWC_UCODE && (!fw_falta || listo || !n))
+			contesta(p, FWE_NO_HACE_FALTA, 0, NULL, 0);
+		else
+			contesta(p, fw_empieza(p->tarea, p->cab[1], p->cab[2], n ? n[0] : NULL), 0, NULL, 0);
+		return;
+	}
+	case WO_FW_TROZO:
+		contesta(p, fw_trozo(p->tarea, p->cab[1], d, p->largo), 0, NULL, 0);
+		return;
+	case WO_FW_ACABA:
+		contesta(p, fw_acaba(p->tarea), 0, NULL, 0);
+		return;
+	case WO_FW_CANCELA:
+		fw_cancela(p->tarea);
 		contesta(p, 0, 0, NULL, 0);
 		return;
 	case WO_REGISTRO: {
@@ -1943,14 +2008,17 @@ static int carga_fw_intel(void)
 	u32 m;
 	int i, k, v, j;
 	elige_carpetas_fw();
+	fw_falta = fw_no_arranca = 0;		/* (FW-DESCARGA) */
 
 	for (i = 0; nombres && nombres[i]; i++)
 		for (k = 0; carpetas_fw[k]; k++) {
 			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], nombres[i]);
 			v = prueba_fw(r, nombres[i], 0);
 			if (v) {
-				if (v < 0)
+				if (v < 0) {
 					avisa("El firmware de la Wi-Fi de Intel (%s) no vale o no se lee: mire WIFI.LOG.", nombres[i]);
+					fw_no_arranca = 1;
+				}
 				return v > 0 ? 0 : -1;
 			}
 		}
@@ -1968,8 +2036,10 @@ static int carga_fw_intel(void)
 			v = prueba_fw(r, nombres[0], 1);
 			if (v) {
 				sc(SC_CERRAR, m, 0, 0);
-				if (v < 0)
+				if (v < 0) {
 					avisa("El firmware de la Wi-Fi de Intel (%s) no vale o no se lee: mire WIFI.LOG.", e.nombre);
+					fw_no_arranca = 1;
+				}
 				return v > 0 ? 0 : -1;
 			}
 		}
@@ -1977,7 +2047,14 @@ static int carga_fw_intel(void)
 	}
 	/* (el Dell Chromebook 11 3120: se vivió como «no ha detectado Wi-Fi») lo
 	 * que pasa, a la vista en la ventana del Wi-Fi, no solo en WIFI.LOG */
-	avisa("Falta el firmware de la Wi-Fi de Intel: %s en \\FIRMWARE (mire WIFI.LOG).", nombres && nombres[0] ? nombres[0] : "?");
+	/* (FW-DESCARGA) y la ventana del Wi-Fi saca el botón «Descargar el
+	 * firmware de la Wi-Fi» (si es de los de la lista de firmware.c) */
+	fw_falta = 1;
+	fw_mirado = hl_pentium_tics();
+	if (nombres && nombres[0] && fw_conocido(nombres[0]))
+		avisa("Falta el firmware de la Wi-Fi de Intel (%s): pulse «Descargar el firmware».", nombres[0]);
+	else
+		avisa("Falta el firmware de la Wi-Fi de Intel: %s en \\FIRMWARE (mire WIFI.LOG).", nombres && nombres[0] ? nombres[0] : "?");
 	hl_log(0, "FALTA EL FIRMWARE de la tarjeta %s. Es de Intel (no es libre: no va con Hispa-DOS).\n", nombre_tarjeta);
 	{
 		static char t[400];
@@ -1993,7 +2070,43 @@ static int carga_fw_intel(void)
 	}
 	hl_log(0, "  (\\FIRMWARE y \\HISPA\\FIRMWARE, en la unidad del sistema). Póngalo en X:\\FIRMWARE\\%s de la memoria USB.\n", nombres && nombres[0] ? nombres[0] : "?");
 	hl_log(0, "  Se baja de linux-firmware: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel/iwlwifi\n");
+	hl_log(0, "  (O con la ventana del Wi-Fi: «Descargar el firmware de la Wi-Fi», que lo baja de kernel.org si usted acepta la licencia de Intel.)\n");
 	return -1;
+}
+
+/* (FW-DESCARGA) ¿está ya alguno de los .ucode de esta tarjeta (con su nombre
+ * largo, o un .UCO cualquiera) en las carpetas donde se busca? Solo mira si
+ * está: lo que vale lo dice carga_fw_intel */
+static int fw_intel_esta(void)
+{
+	const char *const *nombres = iwl_nombres_fw();
+	char r[112];
+	struct entrada_fat e;
+	u32 m;
+	int i, k, j, hay = 0;
+
+	for (i = 0; nombres && nombres[i] && !hay; i++)
+		for (k = 0; carpetas_fw[k] && !hay; k++) {
+			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], nombres[i]);
+			m = sc(SC_ABRIR, (u32)r, 0, 0);
+			if (!ES_ERROR(m)) {
+				sc(SC_CERRAR, m, 0, 0);
+				hay = 1;
+			}
+		}
+	for (k = 0; carpetas_fw[k] && !hay; k++) {
+		m = sc(SC_ABRIR, (u32)carpetas_fw[k], 0, 0);
+		if (ES_ERROR(m))
+			continue;
+		while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+			e.nombre[12] = 0;
+			j = strlen(e.nombre);
+			if (j >= 5 && !(e.atributos & 0x18) && e.nombre[j - 4] == '.' && (e.nombre[j - 3] | 0x20) == 'u' && (e.nombre[j - 2] | 0x20) == 'c' && (e.nombre[j - 1] | 0x20) == 'o')
+				hay = 1;
+		}
+		sc(SC_CERRAR, m, 0, 0);
+	}
+	return hay;
 }
 
 /* (RTL8723BS) el firmware de la Realtek: rtl8723bs_nic.bin de linux-firmware
@@ -2390,6 +2503,7 @@ int servicio_wifi(void)
 		hl_log(2, "---- WIFI.BIN otra vez en este arranque (lo de antes, arriba) ----\n");
 		rtl_relanzada = 1;	/* (0.8.15) la RTL8723BS, apagada de verdad antes de volver a encenderla */
 	}
+	fw_prepara(carpeta);		/* (FW-DESCARGA) */
 	if (!otra_vez && !simulada)
 		pon_en_lo_instalado();
 	/* el montón del controlador: 2 MB de memoria física seguida */
@@ -2475,6 +2589,16 @@ int servicio_wifi(void)
 				cada_linea = 0;
 				vuelca_registro();
 			}
+		}
+
+		/* (FW-DESCARGA) lo que llega del firmware a medias, y si lo que
+		 * faltaba ya está (guardado por la ventana o copiado): cada 5 s,
+		 * otra vez a por la tarjeta sin reiniciar */
+		fw_vigila(hl_pentium_tics(), hz);
+		if (fw_falta && !listo && hl_pentium_tics() - fw_mirado >= 5 * hz) {
+			fw_mirado = hl_pentium_tics();
+			if (fw_intel_esta())
+				reintenta_fw("ha aparecido en su carpeta");
 		}
 
 		mira_patilla();		/* (HPRADIO) */

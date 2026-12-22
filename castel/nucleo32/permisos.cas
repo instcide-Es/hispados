@@ -133,6 +133,7 @@ módulo Permisos
         secreto: bool                           ; solo lo leen los que lo escriben
         admin: bool                             ; (USUARIOS) y solo si quien lanza al que escribe es administrador (o el sistema)
         propio: bool                            ; (WIFIMEM) lo del equipo: ni PAQUETES ni INSTALAR (solo su programa y el modo administrador)
+        en_hispa: bool                          ; (FW-DESCARGA) solo dentro de \HISPA (no lo de la raíz que se llame igual)
     fin
 
     tipo Programa = estructura
@@ -169,6 +170,7 @@ módulo Permisos
         r.secreto := secreto
         r.admin := falso
         r.propio := falso
+        r.en_hispa := falso
         n_reglas := n_reglas + 1
     fin
 
@@ -185,6 +187,14 @@ módulo Permisos
     función regla_propia(p: puntero a byte, escriben: nat32, secreto: bool)
         regla(p, escriben, secreto)
         si n_reglas > 0 entonces reglas[n_reglas - 1].propio := cierto fin
+    fin
+
+    ; (FW-DESCARGA) un renglón propio (como regla_propia) que vale solo dentro
+    ; de \HISPA: \HISPA\FIRMWARE\ es de WIFI.BIN, pero el \FIRMWARE de la raíz
+    ; sigue libre (ahí lo puede copiar cualquiera, como antes)
+    función regla_propia_hispa(p: puntero a byte, escriben: nat32, secreto: bool)
+        regla_propia(p, escriben, secreto)
+        si n_reglas > 0 entonces reglas[n_reglas - 1].en_hispa := cierto fin
     fin
 
     función programa(ruta: puntero a byte, sello: nat32, servicio: bool)
@@ -287,6 +297,11 @@ módulo Permisos
         regla_propia("WIFI.FIR", B_WIFI, cierto)           ; (0.8.30, AP3-3) la marca de que van todas firmadas
         regla("WIFI.LOG", B_WIFI, falso)
         regla("WIFIANT.LOG", B_WIFI, falso)               ; (0.8.15) el WIFI.LOG de la vez anterior
+        ; (FW-DESCARGA) el firmware de la Wi-Fi de Intel: lo guarda WIFI.BIN (solo si
+        ; su huella SHA-256 es la de su lista: wifi/firmware.c) con la licencia al
+        ; lado; es de este equipo: ni PAQUETES ni INSTALAR (el firmware de Intel no
+        ; va nunca con el sistema). Solo el de \HISPA: el \FIRMWARE de la raíz, libre
+        regla_propia_hispa("FIRMWARE\\", B_WIFI, falso)
         regla_propia("BT.INI", B_BT, cierto)               ; (BLUETOOTH) los emparejados y sus claves (WIFIMEM: de este equipo)
         regla_propia("BT.LLV", B_BT, cierto)               ; la llave que las cifra
         regla("BT.LOG", B_BT, falso)
@@ -369,6 +384,7 @@ módulo Permisos
         regla("CLICGEST.BIN", NADIE, falso)
         regla("WIFI.BIN", NADIE, falso)
         regla("REDWIFI.BIN", NADIE, falso)
+        regla("FWINTEL.BIN", NADIE, falso)                 ; (FW-DESCARGA)
         regla("ESCUDO.BIN", NADIE, falso)
         regla("PROGRAMA.BIN", NADIE, falso)
         regla("SONIDO.BIN", NADIE, falso)
@@ -547,7 +563,7 @@ módulo Permisos
         fin
         i := 0
         mientras i < n_reglas hacer
-            si casa(dirección(reglas[i]), rel) entonces
+            si casa(dirección(reglas[i]), rel) y (en_hispa o no reglas[i].en_hispa) entonces
                 escriben := reglas[i].escriben
                 secreto := reglas[i].secreto
                 solo_admin := reglas[i].admin

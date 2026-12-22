@@ -34,6 +34,11 @@ if [ "${2:-}" = chip4313 ]; then O=build/wifi-pentium-chip4313; CHIP="-DHL_SIMUL
 # no tiene SDIO), en build/wifi-pentium-chiprtl/
 RTLSIM=
 if [ "${2:-}" = chiprtl ]; then O=build/wifi-pentium-chiprtl; CHIP="-DRTL_SIMULADO -Itests/wifi"; RTLSIM=tests/wifi/rtl_sim.c; fi
+# (FW-DESCARGA) «fwprueba»: el de las pruebas de «Descargar el firmware de la
+# Wi-Fi» (castel/pruebas_wififw.sh): una Intel 7260 de mentira (sin tocar el
+# PCI) y la base de las direcciones y las huellas de \FWPRUEBA.TXT (un archivo
+# de mentira; nunca el firmware de verdad), en build/wifi-pentium-fwprueba/
+if [ "${2:-}" = fwprueba ]; then O=build/wifi-pentium-fwprueba; CHIP="-DFW_PRUEBA"; fi
 mkdir -p $O
 BASEF="-m32 -std=gnu11 -march=i586 -Os -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
        -fno-strict-aliasing -fno-common -mno-80387 -nostdinc -isystem $(gcc -m32 -print-file-name=include)
@@ -67,8 +72,9 @@ for f in wifi/linux/brcmsmac/*.c wifi/linux/brcmsmac/phy/*.c wifi/linux/brcmutil
 done
 PROPIOS="wifi/compat/base.c wifi/nucleo/radio_brcm.c wifi/nucleo/w80211.c wifi/nucleo/wpa.c wifi/nucleo/sim.c castel/nucleo32/wifi/servicio.c
          wifi/nucleo/radio_iwl.c wifi/nucleo/radio_iwl_pc.c wifi/nucleo/iwl_fw.c
-         wifi/nucleo/sdio.c wifi/nucleo/radio_rtl.c wifi/nucleo/radio_rtl_pc.c wifi/linux/rtl8723bs/tablas_8723b.c"   # (INTEL) las Intel 7265; (RTL8723BS) la Realtek por SDIO
-[ -n "$CHIP" ] && [ -z "$RTLSIM" ] && PROPIOS="$PROPIOS tests/wifi/tarjeta_sim.c"
+         wifi/nucleo/sdio.c wifi/nucleo/radio_rtl.c wifi/nucleo/radio_rtl_pc.c wifi/linux/rtl8723bs/tablas_8723b.c
+         castel/nucleo32/wifi/firmware.c"   # (INTEL) las Intel 7265; (RTL8723BS) la Realtek por SDIO; (FW-DESCARGA) la lista del firmware de Intel
+[ -n "$CHIP" ] && [ -z "$RTLSIM" ] && [ "${2:-}" != fwprueba ] && PROPIOS="$PROPIOS tests/wifi/tarjeta_sim.c"
 [ -n "$RTLSIM" ] && PROPIOS="$PROPIOS $RTLSIM"
 for f in $PROPIOS; do
   # shellcheck disable=SC2086

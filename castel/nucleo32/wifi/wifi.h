@@ -60,6 +60,46 @@
 				 * segundos; con cab[2] = 1, DHCP da otra IP (192.168.77.11); con 2, la .10 */
 #define WO_AUTO 8		/* los octetos: el nombre; cab[1] = 1/0: conectar automáticamente */
 
+/* (FW-DESCARGA) el firmware de la Wi-Fi de Intel, que no va con el sistema:
+ * la ventana «Descargar el firmware de la Wi-Fi» (FWINTEL.BIN, ufwintel.cas)
+ * lo baja de kernel.org y se lo pasa a trozos; WIFI.BIN lo comprueba con la
+ * huella SHA-256 de su lista (firmware.c) y solo entonces lo guarda en su
+ * carpeta (\HISPA\FIRMWARE, donde solo escribe él) con la licencia al lado */
+#define WO_FW_ESTADO 20		/* -> struct w_fw_ui */
+#define WO_FW_EMPIEZA 21	/* cab[1] FWC_UCODE o FWC_LICENCIA; cab[2] los octetos que trae (0: no se sabe) -> 0, o FWE_... */
+#define WO_FW_TROZO 22		/* cab[1] desde dónde; los octetos, el trozo -> 0, o FWE_... (y se corta) */
+#define WO_FW_ACABA 23		/* -> 0: la huella cuadra y está guardado; o FWE_... (y se borra) */
+#define WO_FW_CANCELA 24
+#define WO_FW_REINTENTA 25	/* volver a buscar el firmware y poner la tarjeta en marcha -> struct w_fw_ui */
+#define FWC_UCODE 1
+#define FWC_LICENCIA 2
+#define FWE_OCUPADO 1		/* otra ventana lo está pasando */
+#define FWE_CLASE 2
+#define FWE_TAMANO 3		/* más grande que el tope, o no es el tamaño de la lista */
+#define FWE_ORDEN 4		/* un trozo fuera de su sitio, o sin empezar */
+#define FWE_DISCO 5		/* no se puede escribir en la carpeta */
+#define FWE_HUELLA 6		/* la huella SHA-256 no es la de la lista: borrado */
+#define FWE_NO_ES 7		/* no empieza como un firmware de iwlwifi (una página HTML...) */
+#define FWE_NO_HACE_FALTA 8
+#define FW_TOPE_UCODE (2u * 1024 * 1024)
+#define FW_TOPE_LICENCIA 64000u		/* (lo mismo que TOPE_LICENCIA de ufwintel.cas) */
+/* WO_FW_ESTADO (Estado_fw en ufwintel.cas y uredwifi.cas: todo de 4 en 4) */
+#define FWS_NADA 0		/* no hay una Intel que lo pida, o ya lo tiene */
+#define FWS_FALTA 1		/* una Intel de las que se llevan, sin su .ucode: el botón */
+#define FWS_NO_ARRANCA 2	/* el .ucode está, pero no vale o la tarjeta no arranca */
+struct w_fw_ui {
+	unsigned estado, tam, tope, lic_tam;
+	char nombre[40];		/* «iwlwifi-7260-17.ucode» */
+	char tarjeta[48];
+	char huella[68];		/* 64 cifras hexadecimales en minúsculas y un 0 */
+	char lic_huella[68];
+	char commit[44];
+	char carpeta[32];		/* «C:\HISPA\FIRMWARE» */
+	char url[208];			/* el .ucode, en kernel.org, del commit fijo */
+	char url_lic[208];		/* la licencia, igual */
+	char lic_nombre[28];		/* «LICENCE.iwlwifi_firmware» */
+};
+
 /* lo que contesta WO_CONECTAR (cab[0]) */
 #define W_R_BIEN 0
 #define W_R_FALTA_CLAVE 1	/* es WPA2 y no se sabe su contraseña */
@@ -108,6 +148,17 @@ struct w_red_ui {
 	unsigned char ssid[36];
 	unsigned char bssid[8];
 };
+
+/* (FW-DESCARGA) firmware.c */
+struct pedido;
+void fw_prepara(const char *carpeta_sistema);
+void fw_llena_estado(struct w_fw_ui *s, unsigned estado, const char *nombre, const char *tarjeta);
+unsigned fw_empieza(unsigned tarea, unsigned clase, unsigned total, const char *nombre);
+unsigned fw_trozo(unsigned tarea, unsigned desde, const unsigned char *d, unsigned n);
+unsigned fw_acaba(unsigned tarea);
+void fw_cancela(unsigned tarea);
+void fw_vigila(unsigned tics, unsigned hz);
+int fw_conocido(const char *nombre);
 
 static inline unsigned sc(unsigned n, unsigned a, unsigned b, unsigned c)
 {

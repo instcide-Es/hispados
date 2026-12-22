@@ -54,6 +54,16 @@ int iwl_busca(void)
 	d32 id, b0, cmd, p, v;
 	const char *m = NULL;
 
+#ifdef FW_PRUEBA
+	/* (FW-DESCARGA, solo el WIFI.BIN de las pruebas: hacer.sh «fwprueba») una
+	 * Wireless-AC 7260 de mentira, sin tocar el PCI: pide su firmware como la
+	 * de verdad (para probar «Descargar el firmware de la Wi-Fi» en QEMU) */
+	(void)bus, (void)df, (void)e, (void)i, (void)id, (void)b0, (void)cmd, (void)p, (void)v, (void)m;
+	id_pci = 0x08B18086;
+	rev_hw = 0x144;
+	hl_log(2, "FW-PRUEBA: una Intel Wireless-AC 7260 de mentira (8086:08B1), sin tarjeta de verdad\n");
+	return 0;
+#endif
 	for (bus = 0; bus < 256; bus++)
 		for (df = 0; df < 256; df++) {
 			id = hl_pci_lee(bus, df, 0);
@@ -141,6 +151,10 @@ int iwl_monta(struct radio **r)
 {
 	if (!fw_listo)
 		return -1;
+#ifdef FW_PRUEBA
+	hl_log(2, "FW-PRUEBA: el firmware está y se ha leído; la tarjeta de mentira no arranca\n");
+	return -1;
+#endif
 	return iwl_arranca(&plat, id_pci, &fw, r);
 }
 
