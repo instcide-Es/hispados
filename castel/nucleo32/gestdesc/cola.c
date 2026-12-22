@@ -145,6 +145,25 @@ int gd_destino_vale(const char *r)
 	return 0;
 }
 
+/* (J-2 de Claude 1) lo apartado de una descarga («mal») lo BORRA «Reintentar»:
+ * de la lista guardada solo se toma si es lo que el gestor habría puesto, un
+ * NOMBRE.MAL en la misma carpeta que el destino (nunca otra ruta cualquiera) */
+static int mal_vale(const char *destino, const char *mal)
+{
+	const char *bd = strrchr(destino, '\\'), *bm = strrchr(mal, '\\');
+	size_t l = strlen(mal);
+	if (!bd || !bm || bd - destino != bm - mal) return 0;
+	if (l < 5 || !iguales_sin_caja(mal + l - 4, ".MAL") || bm[1] == '.') return 0;
+	{
+		char a[DSC_RUTA], b[DSC_RUTA];
+		size_t n = (size_t)(bd - destino);
+		if (n >= sizeof a) return 0;
+		memcpy(a, destino, n); a[n] = 0;
+		memcpy(b, mal, n); b[n] = 0;
+		return iguales_sin_caja(a, b);
+	}
+}
+
 /* el campo k (desde 0) de una línea partida por tabuladores */
 static const char *campo(char **f, int n, int k) { return k < n ? f[k] : ""; }
 
@@ -214,6 +233,12 @@ int gd_carga(void)
 			}
 			cp(it->error, campo(f, nf, 13), sizeof it->error);
 			cp(it->mal, campo(f, nf, 14), sizeof it->mal);
+			/* (J-2) lo apartado: solo un NOMBRE.MAL de la carpeta del destino */
+			if (it->mal[0] && !mal_vale(it->destino, it->mal)) {
+				serie("gestdesc: de la lista guardada no se toma lo apartado de %s (no es un .MAL de su carpeta): %s", it->destino, it->mal);
+				it->mal[0] = 0;
+				gd_sucio = 1;
+			}
 			/* (GD-1) una lista de antes con «hecha» y la huella o el tamaño distintos: no es hecha */
 			if (it->est == GD_HECHA && (it->res == GD_R_HUELLA_MAL || it->res == GD_R_TAMANO_MAL)) { it->est = GD_COMPRUEBA; gd_sucio = 1; }
 			it->programa = dsc_es_programa(gd_nombre(it));
@@ -826,7 +851,7 @@ int gd_reintenta(int i)
 	if (!gd_se_puede(i, 'i')) return -1;
 	it = gd[i];
 	/* (GD-1) lo apartado por la huella o el tamaño, fuera: se baja entero otra vez */
-	if (it->mal[0]) { dsc_borra(it->mal); serie("gestdesc: borrado lo apartado %s", it->mal, 0); it->mal[0] = 0; it->hecho = 0; }
+	if (it->mal[0] && mal_vale(it->destino, it->mal)) { dsc_borra(it->mal); serie("gestdesc: borrado lo apartado %s", it->mal, 0); it->mal[0] = 0; it->hecho = 0; }
 	it->est = GD_COLA;
 	it->res = GD_R_NADA;
 	it->escudo = GD_E_NADA;

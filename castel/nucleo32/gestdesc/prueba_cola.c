@@ -269,7 +269,7 @@ int main(int argc, char **argv)
 				for (k = 0; k < 5; k++) gd_atiende();
 				snprintf(u, sizeof u, "(GD-2) Escudo acaba con el código %d (%s): «no revisado», nunca «limpio»", cod[j],
 					 cod[j] == 3 ? "no ha podido abrirlo" : cod[j] == 4 ? "no mirado entero" : cod[j] == 5 ? "apagado para las descargas" : "otro");
-				mira(gd[w]->est == GD_HECHA && gd[w]->escudo == GD_E_NO_REVISADO && gd[w]->escudo != GD_E_LIMPIO, u, "");
+				mira(gd[w]->est == GD_HECHA && gd[w]->escudo == (cod[j] == 5 ? GD_E_APAGADO : GD_E_NO_REVISADO) && gd[w]->escudo != GD_E_LIMPIO, u, "");
 				if (!j) mira(gd[w]->galleta == 0, "(GD-3) acabada: la galleta de la página, soltada", "");
 			}
 			w = gd_anade("http://s/limpio.bin", "C:\\DESCARGA", 0, 0, 0, 0, 0);
@@ -313,12 +313,28 @@ int main(int argc, char **argv)
 			strcat(d, "D\t1\t0\t0\t0\t0\t0\t0\t0\t\tC:\\DESCARGA\\con\x01" "control.bin\thttp://s/a3\t\t\t\r\n");
 			strcat(d, "D\t7\t0\t0\t3\t0\t0\t0\t0\t\tC:\\DESCARGA\\vale.bin\thttp://s/a4\t\t\t..\\..\\HISPA\\NUCLEO.BIN\r\n");
 			strcat(d, "D\t1\t0\t0\t0\t0\t0\t0\t0\t\tC:\\DESCARGA\\buena.bin\thttp://s/a5\t\t\t\r\n");
+			/* (J-2) «mal» con otra ruta (no un .MAL, o de otra carpeta): la descarga se toma, lo apartado no */
+			strcat(d, "D\t7\t0\t0\t3\t0\t0\t0\t0\t\tC:\\DESCARGA\\j2a.bin\thttp://s/j2a\t\t\tC:\\HISPA\\GESTDESC.BIN\r\n");
+			strcat(d, "D\t7\t0\t0\t3\t0\t0\t0\t0\t\tC:\\DESCARGA\\j2b.bin\thttp://s/j2b\t\t\tC:\\HISPA\\j2b.MAL\r\n");
+			strcat(d, "D\t7\t0\t0\t3\t0\t0\t0\t0\t\tC:\\DESCARGA\\j2c.bin\thttp://s/j2c\t\t\tC:\\DESCARGA\\ya.bin\r\n");
+			strcat(d, "D\t7\t0\t0\t3\t0\t0\t0\t0\t\tC:\\DESCARGA\\j2d.bin\thttp://s/j2d\t\t\tC:\\DESCARGA\\j2d.MAL\r\n");
+			escribe("C:\\HISPA\\j2b.MAL", "no se toca");
+			escribe("C:\\DESCARGA\\j2d.MAL", "apartado de verdad");
 			l = fopen(r2, "wb"); if (l) { fwrite(d, 1, strlen(d), l); fclose(l); }
 			for (j = 0; j < gd_n; j++) free(gd[j]->galleta), free(gd[j]);
 			gd_n = 0;
 			memset(gd_paq, 0, sizeof gd_paq);
-			mira(gd_carga() == 0 && gd_n == antes + 1 && busca("buena.bin") >= 0 && busca("sinunidad.bin") < 0 && busca("control.bin") < 0 && busca("vale.bin") < 0,
+			mira(gd_carga() == 0 && gd_n == antes + 5 && busca("buena.bin") >= 0 && busca("sinunidad.bin") < 0 && busca("control.bin") < 0 && busca("vale.bin") < 0,
 			     "(GD-5) gd_carga mira el destino como gd_anade: sin unidad, con comillas, con letras de control (o lo apartado sin unidad), fuera; la buena, sí", gd_error);
+			{
+				int a = busca("j2a.bin"), b = busca("j2b.bin"), c = busca("j2c.bin"), e = busca("j2d.bin");
+				mira(a >= 0 && b >= 0 && c >= 0 && e >= 0 && !gd[a]->mal[0] && !gd[b]->mal[0] && !gd[c]->mal[0] && !strcmp(gd[e]->mal, "C:\\DESCARGA\\j2d.MAL"),
+				     "(J-2) de la lista guardada, «lo apartado» solo si es un NOMBRE.MAL de la carpeta del destino: un programa del sistema, un .MAL de otra carpeta y un archivo que no es .MAL no se toman; el bueno, sí", "");
+				gd_reintenta(a); gd_reintenta(b); gd_reintenta(c); gd_reintenta(e);
+				mira(en_disco("C:\\HISPA\\GESTDESC.BIN") && en_disco("C:\\HISPA\\j2b.MAL") && en_disco("C:\\DESCARGA\\ya.bin") && !en_disco("C:\\DESCARGA\\j2d.MAL"),
+				     "(J-2) y «Reintentar» no borra nada de eso (GESTDESC.BIN, el .MAL de otra carpeta y ya.bin siguen en el disco); el apartado de verdad, sí", "");
+				gd[a]->est = gd[b]->est = gd[c]->est = gd[e]->est = GD_PAUSA;
+			}
 			mira(gd_destino_vale("C:\\DESCARGA\\x.bin") == 0 && gd_destino_vale("DESCARGA\\x.bin") && gd_destino_vale("C:\\a\"b"), "(GD-5) gd_destino_vale, la misma para los dos", "");
 			j = busca("mal.txt");
 			mira(j >= 0 && gd[j]->est == GD_FALLIDA && gd[j]->res == GD_R_HUELLA_MAL && !strcmp(gd[j]->mal, "C:\\DESCARGA\\mal.MAL"), "(GD-1) cargada, la de la huella mala sigue fallida y con lo apartado", "");
