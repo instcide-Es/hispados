@@ -28,6 +28,15 @@
 ;    ADMIN [NO]            (PROTEGE) el modo administrador: tocar los archivos
 ;                          del sistema (\HISPA); el núcleo lo pregunta en la
 ;                          pantalla. ADMIN NO lo deja
+;
+;  (ADMIN-SISTEMA, 22/12/2026) COPY, DEL, REN, MD y RD en \HISPA de un
+;  administrador (sin el modo administrador): «acceso denegado» no es el
+;  final, como en Windows XP. El núcleo avisa (qué carpeta es y que Hispa
+;  podría no arrancar) y pregunta «¿Continuar? (S/N; Intro solo: N)» (en el
+;  escritorio, su ventanita, con «Cancelar» por omisión); la primera vez de
+;  la sesión, también la contraseña. Con S, se hace esa orden (y solo esa:
+;  el permiso se suelta al acabarla); con N, nada. A un usuario normal no se
+;  le pregunta nada: acceso denegado, como siempre
 ;    SALIR                 acaba el intérprete (se vuelve a la consola del núcleo)
 ;
 ;  Cualquier otra cosa es el nombre de un programa (.BIN) o de un archivo de
@@ -74,6 +83,8 @@ módulo UOrdenes
     ; (TAB) las órdenes del intérprete, para completar la primera palabra
     variable internas: arreglo [300] de byte = "ADMIN|AYUDA|CD|CHDIR|CLS|COPY|DEL|DESCARGAR|DESMONTAR|DIR|ECHO|ESCRITORIO|EXPULSAR|FECHA|FORMATEAR|HORA|MD|MKDIR|MONTAR|PARTICIONES|PATH|PAUSE|RD|REM|REN|RENAME|RMDIR|SALIR|TECLADO|TYPE|VER"
     variable acabar: bool                           ; se ha dicho SALIR
+    variable avisado: bool                          ; (ADMIN-SISTEMA) esta orden tiene el permiso del aviso de \HISPA
+    variable no_avisar: bool                        ; (ADMIN-SISTEMA) se ha dicho «Cancelar» en esta orden: no se pregunta otra vez
     variable cortado: bool                          ; se ha pulsado Ctrl+C mientras se hacía una orden
 
     ; ---- el archivo de órdenes (.BAT) que se está haciendo ----
@@ -247,7 +258,60 @@ módulo UOrdenes
     fin
 
     función no_puedo(qué: puntero a byte, cuál: puntero a byte, error: nat32)
+        si error = DENEGADO y no_avisar entonces
+            imprimir2("No se %s %s: no se ha confirmado el aviso de la carpeta del sistema.\n", nat32(qué_se(qué)), nat32(cuál))
+            devolver
+        fin
         imprimir3("No puedo %s %s: %s.\n", nat32(qué), nat32(cuál), nat32(texto_error(error)))
+    fin
+
+    ; («abrir» → «abre»...: «No se crea \HISPA\X: se ha cancelado...»)
+    función qué_se(qué: puntero a byte): puntero a byte
+        si iguales(qué, "crear") entonces devolver "crea" fin
+        si iguales(qué, "borrar") entonces devolver "borra" fin
+        si iguales(qué, "hacer la carpeta") entonces devolver "hace la carpeta" fin
+        si iguales(qué, "borrar la carpeta") entonces devolver "borra la carpeta" fin
+        si iguales(qué, "escribir en") entonces devolver "escribe en" fin
+        devolver "toca"
+    fin
+
+    ; (ADMIN-SISTEMA) «acceso denegado» (r) al cambiar «cuál»: si es de
+    ; \HISPA y quien está es administrador (sin el modo administrador), el
+    ; aviso del núcleo, por la carpeta de «cuál». Cierto si ha dicho que sí
+    ; (y se vuelve a probar); falso si no (o no toca preguntar)
+    función con_aviso(r: nat32, cuál: puntero a byte): bool
+        si avisado entonces devolver falso fin
+        devolver pide_aviso(r, cuál)
+    fin
+
+    ; (REN a otra carpeta: la de destino también, aunque ya se tenga el de la otra)
+    función con_aviso_otra(r: nat32, cuál: puntero a byte): bool
+        devolver pide_aviso(r, cuál)
+    fin
+
+    ; ¿están «a» y «b» en carpetas distintas? (por su texto)
+    función otra_carpeta(a: puntero a byte, b: puntero a byte): bool
+        variable ca, cb, n: arreglo [LÍNEA] de byte
+        parte(a, ca, n, LÍNEA)
+        parte(b, cb, n, LÍNEA)
+        devolver no iguales_sin_caja(ca, cb)
+    fin
+
+    función pide_aviso(r: nat32, cuál: puntero a byte): bool
+        variable su_carpeta, su_nombre: arreglo [LÍNEA] de byte
+        variable z: nat32
+        si r <> DENEGADO o no_avisar entonces devolver falso fin
+        si es_admin() entonces devolver falso fin
+        si hay_usuarios() > 0 y no soy_administrador() entonces devolver falso fin
+        parte(cuál, su_carpeta, su_nombre, LÍNEA)
+        si su_carpeta[0] = 0 entonces copiar(su_carpeta, ".") fin
+        z := aviso_sistema(su_carpeta)
+        si z = 1 entonces
+            avisado := cierto
+            devolver cierto
+        fin
+        si z = 0 entonces no_avisar := cierto fin
+        devolver falso
     fin
 
     ; la petición de órdenes: la carpeta de trabajo
@@ -622,6 +686,7 @@ módulo UOrdenes
             devolver falso
         fin
         a := crear(destino)
+        si con_aviso(a, destino) entonces a := crear(destino) fin     ; (ADMIN-SISTEMA)
         si es_error(a) entonces
             no_puedo("crear", destino, a)
             cerrar(de)
@@ -725,6 +790,7 @@ módulo UOrdenes
         fin
         si no tiene_comodín(nombre_de(cuál)) entonces
             r := borrar(cuál)
+            si con_aviso(r, cuál) entonces r := borrar(cuál) fin     ; (ADMIN-SISTEMA)
             si es_error(r) entonces no_puedo("borrar", cuál, r) fin
             devolver
         fin
@@ -740,6 +806,7 @@ módulo UOrdenes
                 copiar(ruta, carpeta)
                 concatenar(ruta, largo)              ; (NTFS-ESCRITURA) por el largo: en NTFS el corto no es único
                 r := borrar(ruta)
+                si con_aviso(r, ruta) entonces r := borrar(ruta) fin     ; (ADMIN-SISTEMA)
                 si es_error(r) entonces no_puedo("borrar", ruta, r) sino hechos := hechos + 1 fin
             fin
         fin
@@ -768,7 +835,11 @@ módulo UOrdenes
             copiar(ruta, nuevo)
         fin
         r := renombrar(viejo, ruta)
-        si es_error(r) entonces
+        si con_aviso(r, viejo) entonces r := renombrar(viejo, ruta) fin     ; (ADMIN-SISTEMA) (la carpeta del viejo: la misma, o se pregunta otra vez)
+        si otra_carpeta(viejo, ruta) y con_aviso_otra(r, ruta) entonces r := renombrar(viejo, ruta) fin
+        si es_error(r) y r = DENEGADO y no_avisar entonces
+            imprimir1("No se cambia el nombre de %s: no se ha confirmado el aviso de la carpeta del sistema.\n", nat32(dirección(viejo[0])))
+        sino si es_error(r) entonces
             imprimir3("No puedo llamar %s a %s: %s.\n", nat32(dirección(nuevo[0])), nat32(dirección(viejo[0])), nat32(texto_error(r)))
         fin
     fin
@@ -780,6 +851,7 @@ módulo UOrdenes
             devolver
         fin
         r := crear_carpeta(cuál)
+        si con_aviso(r, cuál) entonces r := crear_carpeta(cuál) fin     ; (ADMIN-SISTEMA)
         si es_error(r) entonces no_puedo("hacer la carpeta", cuál, r) fin
     fin
 
@@ -790,6 +862,7 @@ módulo UOrdenes
             devolver
         fin
         r := borrar_carpeta(cuál)
+        si con_aviso(r, cuál) entonces r := borrar_carpeta(cuál) fin     ; (ADMIN-SISTEMA)
         si es_error(r) entonces no_puedo("borrar la carpeta", cuál, r) fin
     fin
 
@@ -1237,7 +1310,13 @@ módulo UOrdenes
             fin
             redirigir(m)
         fin
+        avisado := falso
+        no_avisar := falso
         haz_orden()
+        ; (ADMIN-SISTEMA) el permiso del aviso, solo para esa orden
+        si avisado entonces soltar_aviso_sistema() fin
+        avisado := falso
+        no_avisar := falso
         si m <> NINGUNO entonces
             redirigir(SIN_SALIDA)
             cerrar(m)
