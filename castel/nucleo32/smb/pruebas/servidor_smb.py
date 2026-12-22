@@ -11,6 +11,10 @@
 #
 #   python3 servidor_smb.py CARPETA_DE_CONTROL [opciones]
 #     --puerto N           (0: uno libre; se escribe en CARPETA/puerto)
+#     --escucha IP         dónde escucha: 127.0.0.1 si no se dice (solo este
+#                          equipo; QEMU llega igual, por 10.0.2.2). Nunca en
+#                          toda la red: lleva recursos con escritura y
+#                          usuarios de mentira
 #     --recurso NOMBRE=DIR (los que hagan falta)
 #     --usuario U:CLAVE    (los que hagan falta)
 #     --dialecto 202|210|300|302|311   el más alto que acepta
@@ -622,7 +626,7 @@ class Servidor:
 
     def sirve(self):
         s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(('0.0.0.0', self.a.puerto)); s.listen(8)
+        s.bind((self.a.escucha, self.a.puerto)); s.listen(8)
         open(os.path.join(self.a.control, 'puerto'), 'w').write('%d\n' % s.getsockname()[1])
         while True:
             c, _ = s.accept()
@@ -639,6 +643,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('control')
     p.add_argument('--puerto', type=int, default=0)
+    p.add_argument('--escucha', default='127.0.0.1')
     p.add_argument('--recurso', action='append', default=[])
     p.add_argument('--usuario', action='append', default=[])
     p.add_argument('--dialecto', type=lambda x: int(x, 16), default=0x311)
