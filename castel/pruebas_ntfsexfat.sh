@@ -184,7 +184,11 @@ else
 fi
 if [ $hay_ntfs = 1 ]; then
   sed -n '/fsmira arbol c:/,/fsmira arbol d:/p' $X/q.sal | tr -d '\r' > $X/qn.sal
-  if python3 -I $F/compara.py $X/espqn.txt $X/qn.sal > $X/cmpqn.txt; then ok "QEMU, NTFS: FSMIRA lo lee todo por las llamadas de siempre y cuadra ($(tail -1 $X/cmpqn.txt))"
+  # (NOMBRES-DISCO) «Querida María, ¿qué tal está usted?.txt» (ntfs-3g deja crearlo;
+  # Windows, no) lleva «?»: las llamadas ya no lo dan (pruebas_nombres.sh); el
+  # código de NTFS sí lo lee (arriba, con fsprueba). Si saliera, aquí sobraría
+  grep -v 'usted?\.txt|' $X/espqn.txt > $X/espqn2.txt
+  if python3 -I $F/compara.py $X/espqn2.txt $X/qn.sal > $X/cmpqn.txt && [ "$(grep -c 'usted?\.txt|' $X/espqn.txt)" = 1 ]; then ok "QEMU, NTFS: FSMIRA lo lee todo por las llamadas de siempre y cuadra ($(tail -1 $X/cmpqn.txt)); el de nombre con «?» no se da"
   else ko "QEMU, NTFS: no cuadra:"; head -5 $X/cmpqn.txt | sed 's/^/        /'; fi
 fi
 sed -n "/fsmira arbol $LX:/,/fsmira lee/p" $X/q.sal | tr -d '\r' > $X/qx.sal
