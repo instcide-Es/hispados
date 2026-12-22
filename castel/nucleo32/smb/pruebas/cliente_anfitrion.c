@@ -16,6 +16,7 @@
 #include <arpa/inet.h>
 #include "../smb2.h"
 #include "../nombres.h"
+#include "../rpc.h"
 #include "comun.h"
 
 static int t_conectar(void *ctx, u32 ip, u32 puerto, u32 espera)
@@ -57,6 +58,13 @@ static int t_recibir(void *ctx, int h, u8 *d, u32 cabe, u32 espera)
 	if (poll(&p, 1, (int)espera) <= 0)
 		return SMB_E_TIEMPO;
 	r = recv(h, d, cabe, 0);
+	if (r > 0 && getenv("SMB_GRABA")) {
+		FILE *f = fopen(getenv("SMB_GRABA"), "ab");
+		if (f) {
+			fwrite(d, 1, (size_t)r, f);
+			fclose(f);
+		}
+	}
 	return r < 0 ? SMB_E_RED : (int)r;
 }
 
@@ -112,6 +120,32 @@ int main(int argc, char **argv)
 	smb_prepara(&C, &TR);
 	r = smb_entra(&C);
 	printf("entrar: %d (%s) dialecto %x firma %d cifra %d/%d invitado %d\n", r, C.texto, C.dialecto, C.firmar, C.cifrar, C.cifra, C.invitado);
+	if (!strcmp(modo, "recursos")) {
+		static struct recurso rr[RPC_MAX];
+		int k;
+		if (r)
+			return -r;
+		k = rpc_recursos(&C, rr, RPC_MAX);
+		printf("recursos: %d\n", k);
+		for (r = 0; r < k; r++)
+			printf("  [%s] tipo %x «%s»\n", rr[r].nombre, rr[r].tipo, rr[r].comentario);
+		smb_sale(&C);
+		return k < 0;
+	}
+	if (!strcmp(modo, "graba")) {
+		/* lo mismo que hace fuzz_analizadores.c con la conversación grabada */
+		u32 l;
+		if (r)
+			return -r;
+		r = abre("a\\b.txt", ACC_LEER, DISP_ABRIR, 0, 0, fid);
+		smb_leer(&C, fid, 0, buf, 65536);
+		smb_escribir(&C, fid, 0, buf, 100);
+		smb_listar(&C, fid, 1, buf, sizeof buf, &l);
+		smb_info_fs(&C, fid, 7, buf, 64, &l);
+		smb_cerrar(&C, fid, 0);
+		smb_sale(&C);
+		return r != 0;
+	}
 	if (!strcmp(modo, "entrar")) {
 		if (!r)
 			smb_sale(&C);

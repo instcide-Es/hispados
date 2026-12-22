@@ -12,12 +12,9 @@ CC="gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wno
 BEAR="$B/aes_common.c $B/aes_big_enc.c $B/aes_big_ctr.c $B/ghash_ctmul32.c $B/sha2small.c $B/sha2big.c $B/hmac.c $B/dec32be.c $B/enc32be.c $B/dec64be.c $B/enc64be.c"
 BASE="$SMB/cripto.c $SMB/nombres.c $SMB/ntlm.c $AQUI/anfitrion.c $BEAR"
 $CC -o "$SAL/vectores" "$AQUI/vectores.c" $BASE
-$CC -o "$SAL/cliente" "$AQUI/cliente_anfitrion.c" "$SMB/smb2.c" $BASE
+$CC -o "$SAL/cliente" "$AQUI/cliente_anfitrion.c" "$SMB/smb2.c" "$SMB/rpc.c" $BASE
 for f in "$AQUI"/fuzz_*.c; do
 	[ -e "$f" ] || continue
 	n=$(basename "$f" .c)
-	extra=""
-	[ -e "$SMB/descubre.c" ] && extra="$extra $SMB/descubre.c"
-	[ -e "$SMB/rpc.c" ] && extra="$extra $SMB/rpc.c"
-	$CC -o "$SAL/$n" "$f" "$SMB/smb2.c" $extra $BASE
+	$CC -o "$SAL/$n" "$f" "$SMB/smb2.c" "$SMB/rpc.c" "$SMB/descubre.c" $BASE
 done
