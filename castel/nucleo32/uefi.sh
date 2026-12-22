@@ -54,7 +54,11 @@ efi_modulos() {
 # todo lo que GRUB mira. Si no se puede hacer, no hay GRUB EFI (falla)
 efi_mods() {
   local g=${W:-${TMPDIR:-/tmp}}/grubmods-$1
-  if [ ! -f "$g/relocator.mod" ]; then
+  # (GU-2, Claude 1) se rehace si falta o si algún módulo del sistema es más
+  # nuevo que la copia (grub actualizado entre construcciones con $W fijo):
+  # un relocator.mod viejo con un kernel.img nuevo no arranca
+  if [ ! -f "$g/relocator.mod" ] || [ -n "$(find /usr/lib/grub/$1 -name '*.mod' -newer "$g/relocator.mod" -print -quit 2>/dev/null)" ]; then
+    rm -rf "$g"
     python3 -I "$AQUI/grubmods.py" "$g" /usr/lib/grub/$1 > /dev/null || { echo "uefi.sh: no se puede hacer la carpeta de módulos de GRUB $1 (grubmods.py)" >&2; return 1; }
   fi
   printf '%s' "$g"
