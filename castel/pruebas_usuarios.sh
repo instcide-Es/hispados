@@ -147,6 +147,12 @@ módulo UEspia
         abre("ver la carpeta de Ana", abrir("\\USUARIOS\\ANA"))
         dice("los atributos del secreto de Ana (la 170)", atributos_de("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         abre("escribir en la carpeta de Ana", crear("\\USUARIOS\\ANA\\DOCUMENT\\MALO.TXT"))
+        ; (GD-6 de Claude 1) lo del gestor de descargas de otro: ni dejarle una
+        ; entrada (G*.ENT: una descarga en su cola) ni un límite (.VEL), ni
+        ; leerle la lista (GESTOR.LST: direcciones y galletas)
+        abre("dejar una entrada en las descargas de Ana (G0000001.ENT)", crear("\\USUARIOS\\ANA\\AJUSTES\\DESCARGAS\\G0000001.ENT"))
+        abre("dejar un límite en las descargas de Ana (T1.VEL)", crear("\\USUARIOS\\ANA\\AJUSTES\\DESCARGAS\\T1.VEL"))
+        abre("leer la lista de descargas de Ana (GESTOR.LST)", abrir("\\USUARIOS\\ANA\\AJUSTES\\DESCARGAS\\GESTOR.LST"))
         dice("borrar el secreto de Ana", borrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         dice("llevarse el secreto de Ana", renombrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT", "\\DOCUMENT\\S.TXT"))
         dice("hacer una carpeta en \\USUARIOS", crear_carpeta("\\USUARIOS\\OTRO"))
@@ -154,6 +160,9 @@ módulo UEspia
         abre("leer USUARIOS.TXT", abrir("\\HISPA\\USUARIOS.TXT"))
         abre("leer AZAR.SEM", abrir("\\HISPA\\AZAR.SEM"))
         abre("escribir en su carpeta", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\MIO.TXT"))
+        ; (GD-6) y tampoco llevándole allí un archivo propio con otro nombre
+        abre("hacer el archivo que se va a llevar", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\LLEVO.TXT"))
+        dice("llevar una entrada a las descargas de Ana", renombrar("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\LLEVO.TXT", "\\USUARIOS\\ANA\\AJUSTES\\DESCARGAS\\G0000002.ENT"))
         ; (AUDITORÍA 0.8.26, B4) el modo 4 de la 7: crear solo si no está (el
         ; CREATE_NEW de Windows), mirado y creado de una vez; el que ya está, ni
         ; se abre ni se vacía
@@ -317,6 +326,9 @@ mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
   "^espia: lanzar un programa de la carpeta de Ana: no (acceso denegado" "^espia: escribir en su carpeta: SE PUEDE$"
+mira "(GD-6) con cuentas, otro usuario no puede dejar un G*.ENT ni un .VEL en USUARIOS\\ANA\\AJUSTES\\DESCARGAS, ni leerle GESTOR.LST, ni llevarle allí un archivo: acceso denegado" \
+  "^espia: dejar una entrada en las descargas de Ana (G0000001.ENT): no (acceso denegado" "^espia: dejar un límite en las descargas de Ana (T1.VEL): no (acceso denegado" \
+  "^espia: leer la lista de descargas de Ana (GESTOR.LST): no (acceso denegado" "^espia: hacer el archivo que se va a llevar: SE PUEDE$" "^espia: llevar una entrada a las descargas de Ana: no (acceso denegado"
 mira "(auditoría 0.8.26, B4) la 7 con el modo 4 (crear solo si no está): el que ya está, no (ya existe) y no se vacía; uno nuevo, sí" \
   "^espia: crear solo si no está (modo 4), uno que ya está: no (" "^espia: crear solo si no está (modo 4), uno nuevo: SE PUEDE$"
 if saca $X/s2.img USUARIOS/BIBLIOTE/DOCUMENT/NUEVO4.TXT $X/n4.txt && [ "$(cat $X/n4.txt)" = dato ] && grep -q '^espia: crear solo si no está (modo 4), uno que ya está: no (.*[Yy]a ' $X/t2.txt; then
