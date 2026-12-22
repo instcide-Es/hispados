@@ -18,6 +18,9 @@
 #                     una entrada del menú para UEFI: multiboot2 y module2
 #   a_module2 TEXTO   los «module» de $MODULOS o $INSTALA, como «module2»
 #   leeme_uefi CARPETA  pone LEEME-UEFI.TXT (Secure Boot y lo demás)
+#   efi_mods PLATAFORMA dice la carpeta de módulos de GRUB con relocator.mod
+#                     arreglado (grubmods.py: el GRUB 2.14 y el firmware que
+#                     protege la memoria); efi_cd CARPETA lo deja para el CD
 #
 # Con UEFI: GRUB EFI arranca el núcleo por multiboot2 (la segunda cabecera
 # que pone Castel: ccastel.py, C_multiboot2) y le da la pantalla que deja el
@@ -40,23 +43,56 @@ efi_modulos() {
   for m in $EFI_MODULOS; do [ -f /usr/lib/grub/$1/$m.mod ] && printf '%s ' $m; done
 }
 
+# (GRUB 2.14, 22/12/2026) la carpeta de módulos de la plataforma $1 con la
+# que se hace el GRUB EFI (grub-mkimage -d): los del sistema, con
+# relocator.mod arreglado (grubmods.py). El GRUB 2.14 de Ubuntu deja de solo
+# leer el código de sus módulos si el firmware protege la memoria
+# (EFI_MEMORY_ATTRIBUTE_PROTOCOL: el coreboot/edk2 del Dell Chromebook 11, el
+# OVMF «secboot»), y relocator.mod escribe en el suyo al hacer «boot»: una
+# excepción del firmware antes de entrar en el núcleo (la pantalla en negro
+# con el cursor quieto). Con GRUB 2.12 la copia es igual que el original en
+# todo lo que GRUB mira. Si no se puede hacer, no hay GRUB EFI (falla)
+efi_mods() {
+  local g=${W:-${TMPDIR:-/tmp}}/grubmods-$1
+  if [ ! -f "$g/relocator.mod" ]; then
+    python3 -I "$AQUI/grubmods.py" "$g" /usr/lib/grub/$1 > /dev/null || { echo "uefi.sh: no se puede hacer la carpeta de módulos de GRUB $1 (grubmods.py)" >&2; return 1; }
+  fi
+  printf '%s' "$g"
+}
+
 haz_efi() {
-  local d=$1/EFI/BOOT p n
+  local d=$1/EFI/BOOT p n g
   mkdir -p "$d"
   for p in $EFI_PLAT; do
     case $p in x86_64-efi) n=BOOTX64.EFI ;; i386-efi) n=BOOTIA32.EFI ;; esac
+    g=$(efi_mods $p) || return 1
     # shellcheck disable=SC2086
-    grub-mkimage -O $p -o "$d/$n" -p /boot/grub $(efi_modulos $p) || return 1
+    grub-mkimage -d "$g" -O $p -o "$d/$n" -p /boot/grub $(efi_modulos $p) || return 1
+  done
+}
+
+# (GRUB 2.14) en el CD, grub-mkrescue hace él los GRUB de EFI, con lo
+# mínimo dentro: lo demás (relocator.mod también) lo cargan de
+# /boot/grub/PLATAFORMA del CD. Lo que haya en CARPETA va encima de lo que
+# pone grub-mkrescue: se deja ahí el relocator.mod arreglado
+efi_cd() {
+  local p g
+  for p in $EFI_PLAT; do
+    g=$(efi_mods $p) || return 1
+    mkdir -p "$1/boot/grub/$p"
+    cp "$g/relocator.mod" "$1/boot/grub/$p/relocator.mod" || return 1
   done
 }
 
 a_module2() { printf '%s' "$1" | sed 's/^  module /  module2 /'; }
 
+# (RASTRO, 22/12/2026) GRUB dice lo que va haciendo («echo»): si se queda
+# parado antes de entrar en el núcleo, en la pantalla se ve dónde
 menu_efi() {
-  printf 'menuentry "%s" {\n  multiboot2 /%s %s\n%s' "$1" "$2" "$3" "$4"
+  printf 'menuentry "%s" {\n  echo "Hispa-Pentium: GRUB lee el nucleo (/%s) y los programas..."\n  multiboot2 /%s %s\n%s' "$1" "$2" "$2" "$3" "$4"
   [ -n "${5:-}" ] && printf '  set gfxpayload=%s\n' "$5"
   [ -n "${6:-}" ] && printf '%s\n' "$6"
-  printf '  boot\n}\n'
+  printf '  echo "Hispa-Pentium: leido. GRUB entra en el nucleo (si se queda aqui, el fallo es del cargador)..."\n  boot\n}\n'
 }
 
 # (SDHCI) el arranque por UEFI del disco instalado (o de la tarjeta SD: las
@@ -66,14 +102,15 @@ menu_efi() {
 # dice a CARPETAS.TXT que van a \EFI\BOOT. INSTALAR, al verlos, escribe el
 # GRUB.CFG con las entradas de las dos maneras (multiboot y multiboot2).
 instala_efi() {
-  local p n
+  local p n g
   [ -n "$EFI_PLAT" ] || return 0
   mkdir -p "$1/EFI"
   printf 'configfile /HISPA/GRUB.CFG\n' > "$1/EFI/inicio.cfg"
   for p in $EFI_PLAT; do
     case $p in x86_64-efi) n=BOOTX64.EFI ;; i386-efi) n=BOOTIA32.EFI ;; esac
+    g=$(efi_mods $p) || return 1
     # shellcheck disable=SC2086
-    grub-mkimage -O $p -o "$1/EFI/$n" -p /HISPA -c "$1/EFI/inicio.cfg" $(efi_modulos $p) || return 1
+    grub-mkimage -d "$g" -O $p -o "$1/EFI/$n" -p /HISPA -c "$1/EFI/inicio.cfg" $(efi_modulos $p) || return 1
     INSTALA="$INSTALA  module /INSTALA/EFI/$n $n
 "
     printf '%s=EFI\\BOOT\r\n' $n >> "$1/CARPETAS.TXT"

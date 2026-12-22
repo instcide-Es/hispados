@@ -235,6 +235,7 @@ G
 # textouefi.cas). Sin él, solo la BIOS, como antes
 if [ -n "$EFI_PLAT" ]; then
   leeme_uefi $W/m
+  efi_cd $W/m                   # (GRUB 2.14) relocator.mod, el arreglado (uefi.sh)
   # (sin -d: todas las plataformas de /usr/lib/grub, la BIOS y las de EFI)
   grub-mkrescue -o $W/cd.iso $W/m -- -volid HISPA_PENTIUM_08 > $W/mkrescue.txt 2>&1 || { cat $W/mkrescue.txt; exit 1; }
   echo "cd.sh: (UEFI) arranca también por UEFI: $EFI_PLAT"
