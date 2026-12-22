@@ -238,6 +238,7 @@ módulo Ventanas
     ; y Ctrl+Alt+Supr (que no llega a ningún programa) la trae delante; la
     ; barra de tareas, oscura y con «El sistema pide la contraseña». 0: no está
     público variable segura: nat32
+    público variable segura_es_aviso: bool      ; (ADMIN-SISTEMA) la del aviso de la carpeta del sistema: la barra dice «El sistema avisa»
     variable tam_teclas: ent32 = -1             ; (MENÚ) la ventana que cambia de tamaño con las flechas
     ; (TABLETA) el modo tableta (tableta.cas): las ventanas de los programas,
     ; a pantalla completa y sin marco, entre la barra de arriba (arriba_tableta)

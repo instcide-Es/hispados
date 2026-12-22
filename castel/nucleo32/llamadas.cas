@@ -313,6 +313,21 @@ módulo Llamadas
         llamada(157, 1, 0, 0)
     fin
 
+    ; (ADMIN-SISTEMA) el aviso de la carpeta del sistema: Mi equipo o la
+    ; Consola van a cambiar algo de \HISPA (ruta: la carpeta). Lo enseña el
+    ; núcleo (y, la primera vez de la sesión, pide la contraseña): 1, sigue
+    ; (la tarea ya puede escribir ahí hasta soltar_aviso_sistema); 0,
+    ; «Cancelar»; DENEGADO, no se ha preguntado (no es administrador, o no es
+    ; Mi equipo ni la Consola del sistema); NO_VALE, no es de \HISPA
+    público función aviso_sistema(ruta: puntero a byte): nat32
+        devolver llamada(157, 4, nat32(ruta), 0)
+    fin
+
+    ; y se suelta (dice cuántos archivos se han tocado con él)
+    público función soltar_aviso_sistema(): nat32
+        devolver llamada(157, 5, 0, 0)
+    fin
+
     público función es_admin(): bool
         devolver llamada(157, 2, 0, 0) = 1
     fin

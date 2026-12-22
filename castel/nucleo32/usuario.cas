@@ -1200,7 +1200,7 @@ módulo Usuario
                 si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
                 ; (PROTEGE) la zona protegida y los secretos
                 si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
-                si b <> PARA_LEER y no puede_escribir(u, ruta) entonces devolver DENEGADO fin
+                si b <> PARA_LEER y no puede_escribir_y_apunta(u, ruta, "escribe") entonces devolver DENEGADO fin     ; (ADMIN-SISTEMA) y lo apunta, si es por el aviso
                 devolver abrir_archivo(u, ruta, b)
             caso 8:
                 si no puede(b, c, cierto) entonces devolver NO_VALE fin
@@ -1835,6 +1835,7 @@ módulo Usuario
             caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
             caso 4: devolver "Para terminar un servicio o un programa de otro"
             caso 5: devolver "Para volver a activar un driver desactivado por un fallo de arranque"
+            caso 6: devolver "Cambiar la carpeta del sistema pide su contraseña"      ; (ADMIN-SISTEMA)
         fin
         devolver "(cambiar y borrar los archivos del sistema)"
     fin
@@ -1900,6 +1901,10 @@ módulo Usuario
     función pide_admin(a: nat32, b: nat32): nat32
         variable sí, con_clave: bool
         variable c: puntero a Cuenta
+        ; (ADMIN-SISTEMA) 4: el aviso de la carpeta del sistema (b: la ruta);
+        ; 5: se suelta lo que ha dado
+        si a = 4 entonces devolver aviso_del_sistema(b) fin
+        si a = 5 entonces devolver suelta_aviso() fin
         si b > 3 entonces b := 0 fin
         según a
             caso 1:
@@ -2012,6 +2017,306 @@ módulo Usuario
     función motivo_para_el_registro(motivo: nat32): puntero a byte
         si motivo = 5 entonces devolver "volver a activar un driver" fin
         devolver "el Administrador de tareas"
+    fin
+
+    ; =========================================================================
+    ;  (ADMIN-SISTEMA, 22/12/2026) El aviso de la carpeta del sistema (la
+    ;  157, 4 y 5): como Windows XP, avisar a un administrador y no negárselo
+    ; =========================================================================
+    ; Mi equipo o la Consola (ORDENES), del sistema (su sello), de una persona
+    ; administradora, van a copiar, mover, borrar, cambiar el nombre o hacer
+    ; una carpeta en \HISPA (b: la carpeta). El NÚCLEO (no el programa: que no
+    ; pueda contestarse solo ni pintar otro texto) enseña el aviso: qué
+    ; carpeta es, que si se cambia Hispa puede no arrancar o no funcionar, y
+    ; «Continuar» / «Cancelar», con «Cancelar» por omisión (Intro, Esc,
+    ; cerrar o dos minutos sin nada: no). La primera vez de la sesión, después
+    ; la contraseña de quien ha entrado (como al instalar); luego, en esa
+    ; sesión, basta el aviso (cerrar la sesión o cambiar las cuentas lo
+    ; olvida). Por un terminal sin nadie delante (SSH), el aviso en texto y la
+    ; contraseña cada vez. Un usuario normal: DENEGADO, sin preguntar nada (lo
+    ; de siempre). Con «Continuar», el toque (permisos.cas): esa tarea, en esa
+    ; carpeta, hasta que lo suelte (157, 5) o 10 minutos sin usarlo.
+    ; Da 1 sí; 0 no; DENEGADO, ni se pregunta; NO_VALE, no es de \HISPA
+    variable aviso_uid: nat32                   ; quien ya ha puesto su contraseña en esta sesión
+    variable aviso_cambios: nat32 = 0xFFFFFFFF  ; (y Cuentas.cambios_cuentas entonces: entrar o salir lo cambia)
+    variable aviso_ruta: arreglo [MAX_RUTA + 4] de byte     ; «C:\HISPA\FIRMWARE», la que se enseña
+
+    función aviso_del_sistema(dir: nat32): nat32
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable vista: arreglo [MAX_RUTA + 4] de byte
+        variable forma: arreglo [320] de byte
+        variable u: nat32
+        variable c: puntero a Cuenta
+        variable sí, con_clave, pide_clave, de_la_sesión: bool
+        si no puede_pedir_aviso() entonces
+            imprimir2("permisos: el aviso de la carpeta del sistema no es para %s (la tarea %u): solo Mi equipo y la Consola del sistema\n", nat32(actual.nombre), actual.id)
+            devolver DENEGADO
+        fin
+        si no ruta_de_usuario(dir, ruta, u) entonces devolver NO_VALE fin
+        si no forma_en_hispa(u, ruta, forma, 320) entonces devolver NO_VALE fin
+        si hay_cuentas y no es_admin_uid(actual.uid) entonces
+            imprimir2("permisos: la carpeta del sistema, solo un administrador la cambia (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+            devolver DENEGADO
+        fin
+        vista[0] := unidades[u].letra
+        vista[1] := ':'
+        vista[2] := 0
+        pega_hasta(vista, ruta, MAX_RUTA + 4)
+        a_mayúsculas(vista)
+        c := nulo
+        si hay_cuentas entonces c := de_id(actual.uid) fin
+        con_clave := c <> nulo y c.clave[0] <> 0
+        ; la contraseña: la primera vez de la sesión (la de delante de la pantalla)
+        pide_clave := con_clave y no (aviso_uid = actual.uid y aviso_cambios = cambios_cuentas y actual.uid = sesión)
+        de_la_sesión := falso
+        tomar(cerrojo_admin)
+        motivo_admin := 6
+        copiar(aviso_ruta, vista)            ; (de todos: dentro del cerrojo)
+        si escritorio_en_marcha y hay_pantalla y (no hay_cuentas o actual.uid = sesión o actual.uid = 0) entonces
+            sí := aviso_en_pantalla()
+            si sí y pide_clave entonces sí := pide_clave_en_pantalla(c) fin
+            de_la_sesión := cierto
+        sino si actual.terminal = 0 entonces
+            sí := aviso_en_texto(0)
+            si sí y pide_clave entonces sí := pide_clave_en_texto(c, 0) fin
+            de_la_sesión := cierto
+        sino si con_clave entonces
+            sí := aviso_en_texto(actual.terminal)
+            si sí entonces sí := pide_clave_en_texto(c, actual.terminal) fin
+        sino
+            soltar(cerrojo_admin)
+            imprimir2("permisos: el aviso de la carpeta del sistema, sin nadie a quien preguntar (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+            devolver DENEGADO
+        fin
+        motivo_admin := 0
+        soltar(cerrojo_admin)
+        si no sí entonces
+            imprimir2("permisos: aviso de la carpeta del sistema %s: Cancelar (%s)\n", nat32(dirección(vista[0])), nat32(actual.nombre))
+            devolver 0
+        fin
+        si de_la_sesión y pide_clave entonces
+            aviso_uid := actual.uid
+            aviso_cambios := cambios_cuentas
+        fin
+        da_toque(u, forma)
+        apunta_aviso("acepta el aviso y puede cambiar", dirección(vista[0]))
+        devolver 1
+    fin
+
+    ; (157, 5) suelta el toque: cuántos archivos se han tocado con él
+    función suelta_aviso(): nat32
+        variable n: nat32
+        n := quita_toques()
+        si n > 0 entonces imprimir2("permisos: %s suelta el permiso de la carpeta del sistema (%u cambios)\n", nat32(actual.nombre), n) fin
+        devolver n
+    fin
+
+    ; el nombre que ve la persona del programa que lo pide
+    función quién_pide(): puntero a byte
+        si motivo_admin = 6 y actual.sello = SELLO_EQUIPO entonces devolver "Mi equipo" fin
+        si motivo_admin = 6 y actual.sello = SELLO_ORDENES entonces devolver "La Consola" fin
+        devolver actual.nombre
+    fin
+
+    ; quién lo ha hecho (el usuario y si es administrador), para el registro
+    función quién_es(destino: puntero a byte, cabe: nat32)
+        variable c: puntero a Cuenta
+        c := nulo
+        si hay_cuentas entonces c := de_id(actual.uid) fin
+        si c <> nulo entonces
+            copiar_hasta(destino, dirección(c.nombre[0]), cabe)
+            pega_hasta(destino, " (administrador)", cabe)
+        sino si hay_cuentas entonces
+            copiar_hasta(destino, "el sistema", cabe)
+        sino
+            copiar_hasta(destino, "el usuario del equipo (sin cuentas: administrador)", cabe)
+        fin
+    fin
+
+    ; una línea a \HISPA\USUARIOS.LOG y al registro: «2026-12-22 10:30
+    ; sistema: Carlos (administrador) <qué> C:\HISPA\FIRMWARE\X (Mi equipo)»
+    función apunta_aviso(qué: puntero a byte, ruta: puntero a byte)
+        variable l: arreglo [480] de byte
+        quién_es(l, 480)
+        pega_hasta(l, " ", 480)
+        pega_hasta(l, qué, 480)
+        pega_hasta(l, " ", 480)
+        pega_hasta(l, ruta, 480)
+        pega_hasta(l, " (", 480)
+        pega_hasta(l, quién_pide_siempre(), 480)
+        pega_hasta(l, ")", 480)
+        apunta_log_sistema(l)
+    fin
+
+    ; (concatenar sin pasar de «cabe», con su 0)
+    función pega_hasta(destino: puntero a byte, añadido: puntero a byte, cabe: nat32)
+        variable n: nat32
+        n := longitud(destino)
+        si n + 1 >= cabe entonces devolver fin
+        copiar_hasta(destino + n, añadido, cabe - n)
+    fin
+
+    función quién_pide_siempre(): puntero a byte
+        si actual.sello = SELLO_EQUIPO entonces devolver "Mi equipo" fin
+        si actual.sello = SELLO_ORDENES entonces devolver "la Consola" fin
+        devolver actual.nombre
+    fin
+
+    ; ¿puede la tarea que corre escribir en la ruta entera «ruta» de la unidad
+    ; u (Permisos.puede_escribir)? Si es por el toque del aviso, se apunta
+    ; (quién y qué: «qué», lo que hace)
+    función puede_escribir_y_apunta(u: nat32, ruta: puntero a byte, qué: puntero a byte): bool
+        variable forma: arreglo [320] de byte
+        variable r: arreglo [MAX_RUTA + 4] de byte
+        si no puede_escribir(u, ruta) entonces devolver falso fin
+        si saca_pendiente(forma, 320) entonces
+            r[0] := 0
+            si u < MAX_UNIDADES entonces
+                r[0] := unidades[u].letra
+                r[1] := ':'
+                r[2] := 0
+            fin
+            pega_hasta(r, ruta, MAX_RUTA + 4)
+            a_mayúsculas(r)
+            apunta_aviso(qué, r)
+        fin
+        devolver cierto
+    fin
+
+    ; el aviso, en una ventanita del núcleo (como la de la contraseña: segura,
+    ; solo el teclado y el ratón de verdad). «Cancelar», el de por omisión
+    constante AV_AN = 600
+    constante AV_AL = 236
+    variable av_v: nat32
+    variable av_foco: nat32                     ; 0 Continuar; 1 Cancelar
+
+    función pinta_av()
+        variable l: puntero a Lienzo
+        variable r: arreglo [120] de byte
+        l := lienzo_de(av_v)
+        si l = nulo entonces devolver fin
+        degradado(valor(l), 0, 0, AV_AN, AV_AL, 0xFFF8E8, 0xF6E2B4)
+        ; el triángulo de aviso: un círculo ámbar con «!» (con su borde: no solo el color)
+        círculo(valor(l), 36, 36, 21, 0x7A4A00)
+        círculo(valor(l), 36, 36, 19, 0xE8A317)
+        texto_negrita(valor(l), 36 - ancho_texto("!") div 2, 28, "!", 0x1A1000)
+        texto_negrita(valor(l), 70, 14, "Esta carpeta es del sistema:", 0x3A2400)
+        texto_negrita(valor(l), 70, 34, dirección(aviso_ruta[0]), 0x14294A)
+        texto(valor(l), 70, 60, "Aquí están los archivos con los que Hispa-DOS arranca y", 0x3A2400)
+        texto(valor(l), 70, 78, "funciona. Si se cambian, se borran o se ponen otros,", 0x3A2400)
+        texto(valor(l), 70, 96, "puede que Hispa-DOS no arranque o deje de funcionar bien.", 0x3A2400)
+        copiar_hasta(r, quién_pide(), 120)
+        concatenar(r, " lo quiere hacer. ¿Continuar? Solo si sabe qué es.")
+        texto_negrita(valor(l), 70, 122, r, 0x3A2400)
+        ; los botones, con su borde y su nombre; el que tiene el foco, con el recuadro gordo
+        si av_foco = 0 entonces rectángulo(valor(l), 196, 154, 112, 44, 0x1D4ED8) fin
+        rectángulo(valor(l), 200, 158, 104, 36, 0x14294A)
+        redondeado(valor(l), 202, 160, 100, 32, 5, 0xF2A65A, 0xC0661E, TODAS)
+        texto_negrita(valor(l), 252 - ancho_texto("Continuar") div 2, 168, "Continuar", 0xFFFFFF)
+        si av_foco = 1 entonces rectángulo(valor(l), 312, 154, 112, 44, 0x1D4ED8) fin
+        rectángulo(valor(l), 316, 158, 104, 36, 0x14294A)
+        redondeado(valor(l), 318, 160, 100, 32, 5, 0x5C8FD6, 0x2E5FA8, TODAS)
+        texto_negrita(valor(l), 368 - ancho_texto("Cancelar") div 2, 168, "Cancelar", 0xFFFFFF)
+        texto(valor(l), (AV_AN - ancho_texto("Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.")) div 2, 210, "Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.", 0x7A5A20)
+        repintada(av_v, 0, 0, AV_AN, AV_AL)
+    fin
+
+    función aviso_en_pantalla(): bool
+        variable e: Evento
+        variable k, antes_teclas: nat32
+        variable x, yy: ent32
+        variable sí, fuera: bool
+        x := ent32(pantalla.ancho div 2) - AV_AN div 2
+        yy := ent32(pantalla.alto div 2) - 130
+        si x < 0 entonces x := 0 fin
+        si yy < 0 entonces yy := 0 fin
+        av_v := crear_ventana("Carpeta del sistema", x, yy, AV_AN, AV_AL, FIJA ob ENCIMA, 0)
+        si av_v = 0 entonces devolver falso fin
+        segura_es_aviso := cierto
+        pon_segura(av_v)
+        imprimir2("permisos: el aviso de la carpeta del sistema %s, en la ventana segura del núcleo (la tarea %u)\n", nat32(dirección(aviso_ruta[0])), actual.id)
+        antes_teclas := teclas_a
+        teclas_a := av_v
+        av_foco := 1
+        pinta_av()
+        k := 0
+        sí := falso
+        fuera := falso
+        mientras no fuera y k < 120 * HZ y no actual.matar hacer
+            mientras saca_evento(av_v, 0, e) hacer
+                si e.clase = EV_CERRAR o (e.clase = EV_TECLA y e.a = 27) entonces
+                    fuera := cierto
+                sino si e.clase = EV_TECLA y (e.a = '\n' o e.a = ' ') entonces
+                    sí := av_foco = 0
+                    fuera := cierto
+                sino si e.clase = EV_TECLA y (e.a = '\t' o e.a = TECLA_MAYÚS_TAB o e.a = TECLA_IZQUIERDA o e.a = TECLA_DERECHA) entonces
+                    av_foco := 1 - av_foco
+                sino si e.clase = EV_RATÓN_BAJA y ent32(e.b) >= 158 y ent32(e.b) < 194 entonces
+                    si ent32(e.a) >= 200 y ent32(e.a) < 304 entonces
+                        sí := cierto
+                        fuera := cierto
+                    sino si ent32(e.a) >= 316 y ent32(e.a) < 420 entonces
+                        fuera := cierto
+                    fin
+                fin
+                si no fuera entonces pinta_av() fin
+            fin
+            dormir(2)
+            k := k + 2
+        fin
+        si teclas_a = av_v entonces teclas_a := antes_teclas fin
+        pon_segura(0)
+        segura_es_aviso := falso
+        cerrar_ventana(av_v, 0)
+        av_v := 0
+        devolver sí
+    fin
+
+    ; en la consola de texto (term = 0) o en un terminal (el de SSH): S y
+    ; Intro, sí; lo demás (Intro solo, N, Esc), no
+    función aviso_en_texto(term: nat32): bool
+        variable r: arreglo [640] de byte
+        variable c, n: nat32
+        variable primera: nat32
+        copiar_hasta(r, "\r\nEl núcleo avisa: ", 640)
+        pega_hasta(r, quién_pide(), 640)
+        pega_hasta(r, " quiere cambiar una carpeta del sistema: ", 640)
+        pega_hasta(r, dirección(aviso_ruta[0]), 640)
+        pega_hasta(r, "\r\n  Ahí están los archivos con los que Hispa-DOS arranca y funciona: si se\r\n", 640)
+        pega_hasta(r, "  cambian, se borran o se ponen otros, puede que Hispa-DOS no arranque o deje\r\n", 640)
+        pega_hasta(r, "  de funcionar bien. ¿Continuar? (S/N; Intro solo: N): ", 640)
+        si term <> 0 entonces
+            escribir_terminal(term, r, longitud(r))
+        sino
+            tomar_consola()
+            escribir(r)
+            soltar_consola()
+        fin
+        primera := 0
+        n := 0
+        mientras cierto hacer
+            si term <> 0 entonces c := tecla_terminal(term) sino c := leer_tecla() fin
+            si c = 0 o c = 27 o c = 3 entonces
+                primera := 0
+                romper
+            fin
+            si c = '\n' o c = '\r' entonces romper fin
+            si c = 8 entonces
+                si n > 0 entonces
+                    n := n - 1
+                    si n = 0 entonces primera := 0 fin
+                    si term <> 0 entonces escribir_terminal(term, "\x08 \x08", 3) sino escribir("\x08 \x08") fin
+                fin
+            sino si c >= ' ' y c < 0x100 y n < 8 entonces
+                si n = 0 entonces primera := c fin
+                n := n + 1
+                r[0] := byte(c)
+                r[1] := 0
+                si term <> 0 entonces escribir_terminal(term, r, 1) sino escribir(r) fin
+            fin
+        fin
+        si term <> 0 entonces escribir_terminal(term, "\r\n", 2) sino escribir("\n") fin
+        devolver primera = 's' o primera = 'S'
     fin
 
     ; =========================================================================
@@ -2215,7 +2520,7 @@ módulo Usuario
         degradado(valor(l), 0, 0, CL_AN, cl_al, 0xF4F8FE, 0xD6E6FA)
         disquete(valor(l), 16, 14, 40)
         copiar_hasta(r, quién, 60)
-        concatenar(r, " pide el modo administrador")
+        si motivo_admin = 6 entonces concatenar(r, " quiere cambiar la carpeta del sistema") sino concatenar(r, " pide el modo administrador") fin     ; (ADMIN-SISTEMA)
         texto_negrita(valor(l), 70, 14, r, 0x14294A)
         texto(valor(l), 70, 34, texto_del_motivo(), 0x5A7396)
         copiar_hasta(r, "Contraseña de ", 96)
@@ -2276,7 +2581,7 @@ módulo Usuario
         teclas_a := cl_v
         cl_n := 0
         aviso := nulo
-        pinta_cl(c, actual.nombre, aviso)
+        pinta_cl(c, quién_pide(), aviso)
         k := 0
         intentos := 0
         sí := falso
@@ -2321,7 +2626,7 @@ módulo Usuario
                     cl_clave[cl_n] := byte(e.a)
                     cl_n := cl_n + 1
                 fin
-                si no fuera entonces pinta_cl(c, actual.nombre, aviso) fin
+                si no fuera entonces pinta_cl(c, quién_pide(), aviso) fin
             fin
             dormir(2)
             k := k + 2
@@ -2346,8 +2651,8 @@ módulo Usuario
         sí := falso
         mientras no sí y intentos < 3 hacer
             copiar_hasta(r, "\r\nEl núcleo pregunta: ", 160)
-            concatenar(r, actual.nombre)
-            concatenar(r, " pide el MODO ADMINISTRADOR.\r\n")
+            concatenar(r, quién_pide())
+            si motivo_admin = 6 entonces concatenar(r, " quiere cambiar la carpeta del sistema.\r\n") sino concatenar(r, " pide el MODO ADMINISTRADOR.\r\n") fin     ; (ADMIN-SISTEMA)
             si motivo_admin <> 0 entonces
                 concatenar(r, texto_del_motivo())
                 concatenar(r, ".\r\n")
@@ -2675,8 +2980,18 @@ módulo Usuario
 
     ; una línea a \HISPA\USUARIOS.LOG (con la fecha y la hora), y al registro
     función apunta_usuarios_log(t: puntero a byte)
+        apunta_en_usuarios_log("cuentas", t)
+    fin
+
+    ; (ADMIN-SISTEMA) lo mismo, con «sistema: » (lo cambiado tras el aviso
+    ; de la carpeta del sistema; en el registro del núcleo, «permisos: »)
+    función apunta_log_sistema(t: puntero a byte)
+        apunta_en_usuarios_log("sistema", t)
+    fin
+
+    función apunta_en_usuarios_log(de: puntero a byte, t: puntero a byte)
         variable m, f, h: nat32
-        variable l: arreglo [200] de byte
+        variable l: arreglo [600] de byte
         ahora(f, h)
         dd_ra[0] := (f >> 9) + 1980
         dd_ra[1] := (f >> 5) yb 15
@@ -2684,8 +2999,13 @@ módulo Usuario
         dd_ra[3] := h >> 11
         dd_ra[4] := (h >> 5) yb 63
         dd_ra[5] := nat32(t)
-        formatear(l, 200, "%04u-%02u-%02u %02u:%02u %s\r\n", dirección(dd_ra[0]))
-        imprimir1("cuentas: %s\n", nat32(t))
+        si iguales(de, "sistema") entonces
+            formatear(l, 600, "%04u-%02u-%02u %02u:%02u sistema: %s\r\n", dirección(dd_ra[0]))
+            imprimir1("permisos: %s\n", nat32(t))
+        sino
+            formatear(l, 600, "%04u-%02u-%02u %02u:%02u %s\r\n", dirección(dd_ra[0]))
+            imprimir1("cuentas: %s\n", nat32(t))
+        fin
         si del_sistema = NINGUNA entonces devolver fin
         m := abrir_archivo(del_sistema, "\\HISPA\\USUARIOS.LOG", PARA_AÑADIR)
         si m >= PRIMER_ERROR entonces devolver fin
@@ -3522,6 +3842,16 @@ módulo Usuario
         devolver 0
     fin
 
+    ; (ADMIN-SISTEMA) lo que hace cada una, para el registro
+    función qué_carpetas(n: nat32): puntero a byte
+        según n
+            caso 21: devolver "borra"
+            caso 22: devolver "cambia el nombre de"
+            caso 23: devolver "hace la carpeta"
+        fin
+        devolver "borra la carpeta"
+    fin
+
     ; borrar, cambiar de nombre y las carpetas (21 a 24)
     función atender_carpetas(n: nat32, a: nat32, b: nat32): nat32
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
@@ -3531,7 +3861,8 @@ módulo Usuario
         ; (en la unidad en memoria no se borra ni se crea nada)
         si en_memoria(u) entonces devolver PROTEGIDO fin
         ; (PROTEGE) en la zona protegida, solo quien tiene permiso
-        si no puede_escribir(u, ruta) entonces devolver DENEGADO fin
+        ; ((ADMIN-SISTEMA) lo hecho por el aviso de la carpeta del sistema, apuntado)
+        si no puede_escribir_y_apunta(u, ruta, qué_carpetas(n)) entonces devolver DENEGADO fin
         ; (AUDITORÍA FABLE A5) las carpetas con secretos sellados: ni cambiarles
         ; el nombre ni borrarlas (salvo el modo administrador)
         si n <> 23 y no actual.admin y carpeta_con_sellos(u, ruta) entonces
@@ -3543,7 +3874,7 @@ módulo Usuario
             caso 22:
                 si no ruta_de_usuario(b, ruta2, u2) entonces devolver NO_VALE fin
                 si u2 <> u entonces devolver NO_VALE fin       ; (de una unidad a otra no se cambia de nombre: se copia)
-                si no puede_escribir(u2, ruta2) entonces devolver DENEGADO fin     ; (PROTEGE) y adonde va
+                si no puede_escribir_y_apunta(u2, ruta2, "le pone el nombre") entonces devolver DENEGADO fin     ; (PROTEGE) y adonde va
                 devolver renombrar(u, ruta, ruta2)
             caso 23: devolver crear_carpeta(u, ruta)
         fin
@@ -3566,7 +3897,7 @@ módulo Usuario
                 si b <> 0xFFFFFFFF entonces devolver PROTEGIDO fin
                 devolver SOLO_LECTURA
             fin
-            si b <> 0xFFFFFFFF y no puede_escribir(u, ruta) entonces devolver DENEGADO fin     ; (PROTEGE)
+            si b <> 0xFFFFFFFF y no puede_escribir_y_apunta(u, ruta, "cambia los atributos de") entonces devolver DENEGADO fin     ; (PROTEGE)
             ; (AUDITORÍA V3) la visita: ni si existe. (auditoría 02/12/2026,
             ; BAJO) ni otro usuario: si un archivo está en la carpeta privada de
             ; otro, y sus atributos (antes, solo a la visita)
