@@ -909,3 +909,22 @@ int main(int argc, char **argv)
 		fclose(guion);
 	return r;
 }
+
+/* (MENÚ-IMAGEN) la imagen del portapapeles del sistema: aquí, aún no */
+int so_imagen_al_portapapeles(const u8 *d, u32 n)
+{
+	(void)d;
+	(void)n;
+	return -1;
+}
+
+u8 *so_imagen_del_portapapeles(u32 *n)
+{
+	*n = 0;
+	return NULL;
+}
+
+int so_portapapeles_es_imagen(void)
+{
+	return 0;
+}

@@ -64,6 +64,10 @@ compila "$AQUI/hoy_clasica.c" "$O/hoy_clasica.o"
 compila "$AQUI/ruta_original.c" "$O/ruta_original.o"
 if [ "$MODO" = pentium ]; then
   compila "$AQUI/libc/libc_pentium.c" "$O/libc_pentium.o"
+  # (ABRIR-URL) el cuadro de Abrir acepta direcciones web: el motor de las
+  # descargas y su ventana de avance (descargas/, solo en Hispa-Pentium)
+  compila "$OFI/../descargas/motor.c" "$O/descargas_motor.o"
+  compila "$OFI/../descargas/abre_url.c" "$O/descargas_abre_url.o"
 fi
 unos() {   # PREFIJO...: los objetos de AQUI/PREFIJO*.c
   local p c

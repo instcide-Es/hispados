@@ -627,6 +627,7 @@
 #   SOLO=cd ./pruebas.sh          la primera y la decimosexta (el CD y las actualizaciones por Internet)
 #   SOLO=pantalla ./pruebas.sh    la primera y la decimoséptima (la medida de la pantalla)
 #   SOLO=navegador ./pruebas.sh   la primera y la decimoctava (el Navegador: NAVEGA.BIN)
+#   SOLO=navzoom ./pruebas.sh     (NAVEGADOR-ZOOM) el zoom del Navegador, sus menús de imagen y enlace, el motor de las descargas y Abrir con una dirección web
 #   SOLO=dispositivos ./pruebas.sh  la primera y la 19 (el Administrador de dispositivos) y la 19 bis
 #   SOLO=informe ./pruebas.sh     la primera y la 19 bis (INFORME-DISP: «Enviar informe de los dispositivos que fallan»)
 #   SOLO=ssh ./pruebas.sh         la primera y la 20 (SSH, WireGuard y Tailscale; con HEADSCALE=binario, también Tailscale)
@@ -915,7 +916,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6665,7 +6666,7 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   mira "el formulario: lo tecleado (con eñe) va por POST" "^POST /eco | .* | nombre=Pe%C3%B1a$"
   miracap "y la respuesta del servidor, pintada" nv4 rgb 300 150 daa520
   miracap "Atrás: la página de antes, con su JavaScript otra vez" nv5 rgb 300 140 2e8b57 rgb 77 222 c71585
-  miracap "el botón derecho sobre un enlace: su menú (abrirlo en otra pestaña, copiar su dirección, descargarlo)" nv6 texto 100 310 140 340 Abrir
+  miracap "el botón derecho sobre un enlace: su menú (abrirlo en otra pestaña, guardarlo, copiar su dirección)" nv6 texto 100 310 140 340 Abrir
   S=$Q/e.txt
   mira "«Abrir el enlace en otra pestaña»: la segunda página, en una pestaña nueva" "^navega: hecho https://10.0.2.2:$HS/pagina2.html "
   mira "F6 y una dirección sin http:// (por HTTP, sin cifrar)" "^navega: ir a http://10.0.2.2:$HP/pagina2.html$" "^navega: hecho http://10.0.2.2:$HP/pagina2.html "
@@ -6681,12 +6682,12 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
     ko "(contenido mixto) desde una página HTTPS se ha pedido por HTTP algo activo:"; grep -E "^GET /(mixto|api\?mixta|pagina2\.html\?mixta)" $S | cut -c1-60 | sed 's/^/        /'
   else ok "(contenido mixto) desde una página HTTPS no se pide por HTTP ni el guion, ni la hoja de estilo, ni el iframe, ni el fetch"; fi
   S=$Q/e.txt
-  mira "una descarga (Content-Disposition: attachment): a C:\\DESCARGA, con su nombre en 8+3" \
-    "^navega: descarga: Informe anual 2026.zip -> C:.DESCARGA.INFORMEA.ZIP$" "^navega: descarga: hecha C:.DESCARGA.INFORMEA.ZIP, 50000 octetos$"
+  mira "una descarga (Content-Disposition: attachment): a C:\\DESCARGA, con su nombre largo (MENÚ-IMAGEN: antes, en 8+3)" \
+    "^navega: descarga: Informe anual 2026.zip -> C:.DESCARGA.Informe anual 2026.zip$" "^navega: descarga: hecha C:.DESCARGA.Informe anual 2026.zip, 50000 octetos$"
   mira "y al cerrar la ventana, se acaba" "^navega: adiós$"
   if ! grep -q "excepción\|\*\*\*" $S; then ok "ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
   sano $Q/e.img
-  if saca $Q/e.img DESCARGA/INFORMEA.ZIP $Q/x.zip && cmp -s $Q/x.zip $Q/srv/descarga.bin && grep -q "^$Q/e.img: [0-9]* files" $P/fsck.txt; then
+  if saca $Q/e.img "DESCARGA/Informe anual 2026.zip" $Q/x.zip && cmp -s $Q/x.zip $Q/srv/descarga.bin && grep -q "^$Q/e.img: [0-9]* files" $P/fsck.txt; then
     ok "lo descargado es igual octeto a octeto que lo del servidor, y el disco queda sano"
   else ko "lo descargado no está, no es igual o el disco no queda sano"; sed 's/^/        /' $P/fsck.txt | head -4; fi
   if saca $Q/e.img NAVEGA/SURFGAL.TXT $Q/gal.txt && grep -q "recuerda" $Q/gal.txt && ! grep -q "sesion" $Q/gal.txt && saca $Q/e.img NAVEGA/NAVEGA2.ALM $Q/alm.txt; then
@@ -6817,6 +6818,153 @@ kill $NPID 2> /dev/null; wait $NPID 2> /dev/null
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin el Navegador)"
 fi   # el Navegador
+
+# ------- 23 ter. (NAVEGADOR-ZOOM, MENÚ-IMAGEN, MOTOR y ABRIR-URL, 22/12/2026)
+# El zoom del Navegador (Ctrl con +, - y 0 del núcleo nuevo, el botón del
+# porcentaje con su menú, por sitio), su menú del botón derecho sobre una
+# imagen (Guardar imagen como..., Copiar imagen, que Pintura pega) y sobre un
+# enlace (Guardar enlace como..., con el nombre de Content-Disposition), lo
+# grande al motor de las descargas (DESCARGA /TRABAJO=, suelto), el motor
+# solo desde la consola (redirecciones, tamaño, https->http, 404, galletas,
+# file://) y Abrir con una dirección web en Pluma (con su ventana de avance:
+# se abre la imagen; un programa no; un 404 lo dice; Cancelar).
+if parte08 navzoom; then
+echo "== Hispa-Pentium: el zoom del Navegador, sus menús de imagen y enlace, el motor de las descargas y Abrir con una dirección web =="
+Q=$P/navz
+rm -rf $Q; mkdir -p $Q $G
+# el motor de las descargas en el anfitrión (con ASan y UBSan): los nombres
+# saneados, los programas, la cola y los .TRA (descargas/prueba_motor.c)
+if gcc -g -fsanitize=address,undefined -DDSC_ANFITRION $AQUI/nucleo32/descargas/motor.c $AQUI/nucleo32/descargas/prueba_motor.c -o $Q/pm > $Q/pm_gcc.txt 2>&1; then
+  $Q/pm $Q/pmd > $Q/pm.txt 2>&1
+  n_bien=$(grep -c "^BIEN " $Q/pm.txt); n_mal=$(grep -c "^MAL " $Q/pm.txt)
+  if [ "$n_mal" = 0 ] && [ "$n_bien" -gt 20 ] && grep -q "^prueba_motor: todo bien" $Q/pm.txt; then ok "(MOTOR) descargas/motor.c en el anfitrión, con ASan y UBSan: $n_bien comprobaciones bien (nombres saneados, programas, la cola y los trabajos)"
+  else ko "(MOTOR) descargas/prueba_motor.c: $(grep '^MAL ' $Q/pm.txt | head -3 | tr '\n' ' ') $(tail -n 2 $Q/pm.txt | tr '\n' ' ')"; fi
+else ko "(MOTOR) descargas/prueba_motor.c no compila: $(grep -m 2 -i error $Q/pm_gcc.txt | tr '\n' ' ')"; fi
+python3 -I $AQUI/nucleo32/navega/servidor_pruebas.py $Q/srv > $Q/srv.txt 2>&1 &
+NPID=$!
+for _ in $(seq 150); do [ -s $Q/srv/puertos ] && break; sleep 0.1; done
+HP=$(sed -n 's/^http=//p' $Q/srv/puertos); HS=$(sed -n 's/^https=//p' $Q/srv/puertos)
+export MTOOLS_SKIP_CHECK=1
+if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/disco.txt 2>&1 && mmd -i $Q/d.img ::RAICES \
+   && mcopy -i $Q/d.img $Q/srv/RAIZ.CER ::RAICES/PRUEBA.CER && bash $AQUI/nucleo32/oficina/pluma/hacer.sh $Q/PLUMA.BIN > $Q/pluma.txt 2>&1 \
+   && bash $AQUI/nucleo32/oficina/pintura/hacer.sh $Q/PINTURA.BIN > $Q/pintura.txt 2>&1 && mcopy -i $Q/d.img $Q/PLUMA.BIN $Q/PINTURA.BIN :: \
+   && python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Q/semilla.asm > /dev/null && nasm -f bin $Q/semilla.asm -o $Q/SEMILLA.BIN; then
+  ok "el disco con el Navegador, Pluma y Pintura (con el motor de las descargas y abre_url.c dentro)"
+  # ---- 1. el Navegador: el zoom, el menú de las imágenes y de los enlaces, el motor ----
+  printf 'Inicio=http://10.0.2.2:%s/zoom.html\r\nMotorDesde=1\r\n' $HP > $Q/NAVEGA.INI
+  cp $Q/d.img $Q/e.img
+  mcopy -o -i $Q/e.img $Q/NAVEGA.INI ::NAVEGA/
+  CAPTURAS=$G ESCRIBE=1 DISCO=$Q/e.img ARRANQUE=escritorio MODULOS= MEMORIA=160 QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN \
+    ":pausa 3" ":doble 62 260" ":pausa 14" ":captura nz0" \
+    ":tecla ctrl-kp_add" ":pausa 2" ":tecla ctrl-kp_add" ":pausa 2" ":tecla ctrl-kp_add" ":pausa 3" ":captura nz1" \
+    ":tecla ctrl-kp_subtract" ":pausa 2" ":tecla ctrl-0" ":pausa 3" ":captura nz2" \
+    ":tecla ctrl-bracket_right" ":pausa 2" ":tecla ctrl-slash" ":pausa 2" \
+    ":clic 713 89" ":pausa 2" ":captura nz3" ":busca Z 300 90 800 590 200 %" ":clic @Z" ":pausa 4" ":captura nz4" \
+    ":tecla f6" ":escribe http://10.0.2.2:$HP/zoom.html?otra" ":tecla ret" ":pausa 5" ":captura nz5" ":tecla ctrl-0" ":pausa 2" \
+    ":tecla f6" ":escribe http://10.0.2.2:$HP/imagen.html" ":tecla ret" ":pausa 5" ":captura nz6" \
+    ":clicd 100 180" ":pausa 2" ":captura nz7" ":busca G 0 90 800 590 Guardar imagen como" ":clic @G" ":pausa 3" ":captura nz8" ":tecla ret" ":pausa 3" \
+    ":clicd 100 180" ":pausa 2" ":busca C 0 90 800 590 Copiar imagen" ":clic @C" ":pausa 2" \
+    ":clicd 60 281" ":pausa 2" ":captura nz9" ":busca E 0 90 800 590 Guardar enlace como" ":clic @E" ":pausa 5" ":captura nz10" ":tecla ret" ":pausa 4" \
+    ":clic 45 326" ":pausa 6" ":captura nz11" ":pausa 15" ":tecla ctrl-kp_add" ":pausa 2" ":clic 765 26" ":pausa 4" \
+    ":doble 60 186" ":pausa 4" ":escribe PINTURA" ":tecla ret" ":hasta 120 1 pintura: lista" ":pausa 2" ":tecla ctrl-v" ":pausa 3" ":captura nz12" > $Q/e.sal 2>&1
+  tr -d '\r' < $Q/e.sal > $Q/e.txt
+  S=$Q/e.txt
+  mirabuscas "(ZOOM y MENÚ-IMAGEN) el Navegador"
+  miracap "(ZOOM) al 100 %: la caja roja de 300 puntos no pasa de 330" nz0 rgb 200 150 c03030 nrgb 400 150 c03030
+  mira "(ZOOM) Ctrl y el + del teclado numérico, tres veces: 110, 125 y 150 %, del sitio" "^navega: zoom 110 % (10.0.2.2)$" "^navega: zoom 125 % (10.0.2.2)$" "^navega: zoom 150 % (10.0.2.2)$"
+  miracap "(ZOOM) al 150 %: la página se vuelve a maquetar, la caja roja mide 450 (llega a 400) y el botón dice 150 %" nz1 rgb 400 150 c03030 nrgb 520 150 c03030
+  mira "(ZOOM) Ctrl - (el del teclado numérico) y Ctrl 0: 125 y otra vez el 100 %" "^navega: zoom 125 % (10.0.2.2)$" "^navega: zoom 100 % (10.0.2.2)$"
+  miracap "(ZOOM) al 100 % otra vez" nz2 rgb 200 150 c03030 nrgb 400 150 c03030
+  if [ "$(grep -c '^navega: zoom 110 % (10.0.2.2)$' $S)" -ge 2 ] && [ "$(grep -c '^navega: zoom 100 % (10.0.2.2)$' $S)" -ge 2 ]; then
+    ok "(ZOOM) Ctrl con el + y el - del teclado español (los de la fila de letras): 110 % y otra vez 100 %"
+  else ko "(ZOOM) Ctrl + y Ctrl - del teclado español no hacen zoom: $(grep '^navega: zoom' $S | tr '\n' ' ')"; fi
+  miracap "(ZOOM) el botón del porcentaje abre su menú con los pasos (del 25 % al 300 %)" nz3 texto 300 90 800 590 "25 %" texto 300 90 800 590 "300 %"
+  mira "(ZOOM) y «200 %» del menú lo pone" "^navega: zoom 200 % (10.0.2.2)$"
+  miracap "(ZOOM) al 200 %: la caja roja, 600 de ancho" nz4 rgb 550 150 c03030
+  miracap "(ZOOM) se recuerda por sitio: otra página del mismo servidor, también al 200 %" nz5 rgb 550 150 c03030
+  miracap "(MENÚ-IMAGEN) la imagen de la página (verde, 200 x 150)" nz6 rgb 100 180 20a060
+  miracap "(MENÚ-IMAGEN) el botón derecho sobre la imagen: su menú" nz7 texto 0 90 800 590 "Guardar imagen como" texto 0 90 800 590 "Copiar imagen" \
+    texto 0 90 800 590 "Abrir imagen en otra pesta" texto 0 90 800 590 "Copiar la direcci"
+  mira "(MENÚ-IMAGEN) «Guardar imagen como...»: el cuadro (en la carpeta de las descargas, con el nombre de la dirección) y guardada con lo que ya tenía el Navegador" \
+    "^navega: menú de una imagen$" "^navega: guardar como: verde.png en C:.DESCARGA$" "^navega: guardar como: elegido C:.DESCARGA.verde.png$" "^navega: imagen: guardada C:.DESCARGA.verde.png, [0-9]* octetos$"
+  mira "(MENÚ-IMAGEN) «Copiar imagen»: al portapapeles del sistema (la llamada 40, de 4 a 7)" "^navega: imagen: copiada, [0-9]* octetos$"
+  miracap "(MENÚ-IMAGEN) el botón derecho sobre un enlace: «Guardar enlace como...»" nz9 texto 0 90 800 590 "Guardar enlace como" texto 0 90 800 590 "Copiar la direcci"
+  if grep -q "^navega: guardar como: Cuentas año.csv en C:.DESCARGA$" $S && grep -q "^navega: descarga: hecha C:.DESCARGA.Cuentas año.csv, [0-9]* octetos$" $S; then
+    ok "(MENÚ-IMAGEN) «Guardar enlace como...»: el cuadro, con el nombre de Content-Disposition (filename*= en UTF-8: «Cuentas año.csv», que manda sobre filename=), y guardado"
+  else ko "(MENÚ-IMAGEN) «Guardar enlace como...»: $(grep -a 'guardar como\|descarga:' $S | tr '\n' '|' | cut -c1-300)"; fi
+  mira "(MOTOR) lo grande (más de MotorDesde=1 MB): al motor de las descargas (DESCARGA suelta), y el Navegador no lo baja" \
+    "^navega: descarga: al motor http://10.0.2.2:$HP/grande.bin -> C:.DESCARGA.grande.bin (2097152 octetos)$"
+  if grep -q "^navega: descarga: hecha C:.DESCARGA.grande.bin" $S; then ko "(MOTOR) el Navegador ha bajado él lo grande"; fi
+  mira "(ZOOM) y Ctrl + al final: 110 % (se guarda en NAVEGA2.INI al cerrar)" "^navega: adiós$"
+  mira "(MENÚ-IMAGEN) Pintura pega con Ctrl+V la imagen copiada en el Navegador (el portapapeles del sistema lleva imágenes)" "^pintura: pegado del portapapeles 200 x 150$"
+  if ! grep -q "excepción\|\*\*\*" $S; then ok "ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
+  sano $Q/e.img
+  if grep -q "^$Q/e.img: [0-9]* files" $P/fsck.txt; then ok "el disco queda sano"; else ko "el disco no queda sano:"; sed 's/^/        /' $P/fsck.txt | head -4; fi
+  if saca $Q/e.img DESCARGA/verde.png $Q/v.png && cmp -s $Q/v.png $Q/srv/verde.png; then ok "(MENÚ-IMAGEN) verde.png, en C:\\DESCARGA, igual octeto a octeto que la del servidor"
+  else ko "(MENÚ-IMAGEN) verde.png no está en C:\\DESCARGA o no es igual"; fi
+  if saca $Q/e.img "DESCARGA/Cuentas año.csv" $Q/c.csv && cmp -s $Q/c.csv $Q/srv/informe2.csv; then ok "(MENÚ-IMAGEN) «Cuentas año.csv», con su nombre largo (la eñe), igual que el del servidor"
+  else ko "(MENÚ-IMAGEN) «Cuentas año.csv» no está o no es igual: $(mdir -i $Q/e.img ::DESCARGA 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300)"; fi
+  if saca $Q/e.img DESCARGA/grande.bin $Q/g.bin && cmp -s $Q/g.bin $Q/srv/grande.bin; then ok "(MOTOR) grande.bin (2 MB), bajado por el motor (DESCARGA suelta, sin el Navegador), igual que el del servidor"
+  else ko "(MOTOR) grande.bin no está o no es igual ($(stat -c %s $Q/g.bin 2> /dev/null) octetos)"; fi
+  if saca $Q/e.img DESCARGA/TRABAJOS/REGISTRO.TXT $Q/reg.txt && grep -q " 0 2097152 http://10.0.2.2:$HP/grande.bin -> " $Q/reg.txt; then ok "(MOTOR) y apuntado en el registro del motor (C:\\DESCARGA\\TRABAJOS\\REGISTRO.TXT)"
+  else ko "(MOTOR) el registro del motor: $(tr '\n' '|' < $Q/reg.txt 2> /dev/null)"; fi
+  if saca $Q/e.img NAVEGA/NAVEGA2.INI $Q/n2.ini && grep -q "^Zoom=10.0.2.2 110" $Q/n2.ini; then ok "(ZOOM) el zoom del sitio, en NAVEGA2.INI (Zoom=10.0.2.2 110)"
+  else ko "(ZOOM) NAVEGA2.INI: $(tr '\r\n' '||' < $Q/n2.ini 2> /dev/null)"; fi
+  # ---- 2. el motor desde la consola: DESCARGA /TRABAJO= ----
+  cp $Q/d.img $Q/m.img
+  mmd -i $Q/m.img ::T
+  tra() { printf 'url=%s\r\ndestino=%s\r\n%s' "$2" "$3" "${4:-}" > $Q/$1.TRA; mcopy -i $Q/m.img $Q/$1.TRA ::T/; }
+  tra T1 "https://10.0.2.2:$HS/redir1" 'C:\T\uno.txt'
+  tra T2 "https://10.0.2.2:$HS/grande.bin" 'C:\T\dos.bin' $'max=1000\r\n'
+  tra T3 "https://10.0.2.2:$HS/ahttp" 'C:\T\tres.txt'
+  tra T4 "https://10.0.2.2:$HS/nohay" 'C:\T\cuatro.txt'
+  tra T5 "http://10.0.2.2:$HP/galleta" 'C:\T\cinco.txt' $'galleta=sesion=xyz\r\n'
+  tra T6 "file:///C:/HISPA/NUCLEO.BIN" 'C:\T\seis.bin'
+  ESCRIBE=1 DISCO=$Q/m.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN \
+    "descarga /trabajo=c:\\t\\t1.tra" ":pausa 6" "descarga /trabajo=c:\\t\\t2.tra" ":pausa 4" "descarga /trabajo=c:\\t\\t3.tra" ":pausa 4" \
+    "descarga /trabajo=c:\\t\\t4.tra" ":pausa 4" "descarga /trabajo=c:\\t\\t5.tra" ":pausa 4" "descarga /trabajo=c:\\t\\t6.tra" ":pausa 2" "apagar" > $Q/m.sal 2>&1
+  inf() { saca $Q/m.img "T/$1.INF" $Q/$1.inf && tr -d '\r' < $Q/$1.inf > $Q/$1.i && grep -q -- "$2" $Q/$1.i; }
+  if inf T1 "^codigo=0$" && grep -q "^nombre=Final 1.txt$" $Q/T1.i && saca $Q/m.img T/uno.txt $Q/uno.txt && cmp -s $Q/uno.txt $Q/srv/fin.txt; then
+    ok "(MOTOR) dos redirecciones (una relativa, «sub/redir2», y otra sin esquema, «//10.0.2.2:...»): bajado, con el nombre de Content-Disposition en el .INF"
+  else ko "(MOTOR) las redirecciones: $(tr '\n' '|' < $Q/T1.i 2> /dev/null)"; fi
+  if inf T2 "^codigo=7$" && ! saca $Q/m.img T/dos.bin $Q/dos.bin && ! saca $Q/m.img T/DOS.PAR $Q/dos.par; then ok "(MOTOR) max=1000 con 2 MB: no se baja (código 7, «es más grande...»), y no queda nada a medias"
+  else ko "(MOTOR) el límite de tamaño: $(tr '\n' '|' < $Q/T2.i 2> /dev/null)"; fi
+  if inf T3 "^codigo=1$" && LC_ALL=C grep -q "^error=.*(http)" $Q/T3.i && ! saca $Q/m.img T/tres.txt $Q/tres.txt; then ok "(MOTOR) de https a http no se sigue (código 1, y dice por qué)"
+  else ko "(MOTOR) https -> http: $(tr '\n' '|' < $Q/T3.i 2> /dev/null)"; fi
+  if inf T4 "^codigo=4$"; then ok "(MOTOR) un 404: código 4"; else ko "(MOTOR) el 404: $(tr '\n' '|' < $Q/T4.i 2> /dev/null)"; fi
+  if inf T5 "^codigo=0$" && saca $Q/m.img T/cinco.txt $Q/cinco.txt && grep -q "^galleta=sesion=xyz" $Q/cinco.txt; then ok "(MOTOR) la galleta del trabajo llega a su servidor"
+  else ko "(MOTOR) la galleta: $(cat $Q/cinco.txt 2> /dev/null)"; fi
+  if inf T6 "^codigo=1$" && ! saca $Q/m.img T/seis.bin $Q/seis.bin; then ok "(MOTOR) file:// no se acepta (solo http:// y https://)"
+  else ko "(MOTOR) file://: $(tr '\n' '|' < $Q/T6.i 2> /dev/null)"; fi
+  if saca $Q/m.img T/REGISTRO.TXT $Q/mreg.txt && [ "$(grep -c ' -> C:' $Q/mreg.txt)" -ge 5 ]; then ok "(MOTOR) cada trabajo, en el registro (REGISTRO.TXT, junto a los .TRA): $(grep -c ' -> C:' $Q/mreg.txt) líneas"
+  else ko "(MOTOR) el registro: $(tr '\r\n' '||' < $Q/mreg.txt 2> /dev/null)"; fi
+  tr -d '\r' < $Q/m.sal > $Q/m.txt
+  if ! grep -q "excepción\|\*\*\*" $Q/m.txt; then ok "(MOTOR) ni una excepción del núcleo"; else ko "(MOTOR) el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $Q/m.txt | head -3 | sed 's/^/        /'; fi
+  # ---- 3. Abrir con una dirección web: en Pluma (Insertar imagen) ----
+  cp $Q/d.img $Q/p.img
+  CAPTURAS=$G ESCRIBE=1 DISCO=$Q/p.img ARRANQUE=escritorio MODULOS= MEMORIA=160 QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN \
+    ":pausa 3" ":doble 60 186" ":pausa 4" ":escribe PLUMA" ":tecla ret" ":hasta 180 1 pluma: lista" ":pausa 2" \
+    ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/verde.png" ":tecla ret" ":pausa 6" ":captura nzp1" ":tecla ret" ":pausa 4" ":captura nzp2" \
+    ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/prog.bin" ":tecla ret" ":pausa 6" ":captura nzp3" ":tecla ret" ":pausa 2" ":tecla esc" ":pausa 1" \
+    ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/nohay" ":tecla ret" ":pausa 5" ":captura nzp4" ":tecla ret" ":pausa 2" ":tecla esc" ":pausa 1" \
+    ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/lento.bin" ":tecla ret" ":pausa 2" ":captura nzp5" ":tecla esc" ":pausa 3" ":tecla esc" ":pausa 1" > $Q/p.sal 2>&1
+  tr -d '\r' < $Q/p.sal > $Q/p.txt
+  S=$Q/p.txt
+  mira "(ABRIR-URL) Pluma, Insertar imagen con una dirección web: se baja a la carpeta de paso (C:\\WEB.TMP), sin Escudo se pregunta, y se inserta" \
+    "^abre_url: bajando http://10.0.2.2:$HP/verde.png$" "^abre_url: sin Escudo: se pregunta si se abre igual$" "^abre_url: listo C:.WEB.TMP.verde.png$" "Imagen insertada"
+  mira "(ABRIR-URL) un programa (empieza por MZ) no se abre nunca: a Descargas, y se dice" "^abre_url: es un programa: no se abre: C:.WEB.TMP.prog.bin$"
+  mira "(ABRIR-URL) un 404: lo dice, en español" "^abre_url: no se ha podido: "
+  mira "(ABRIR-URL) Esc mientras baja: se cancela" "^abre_url: cancelado$"
+  if ! grep -q "excepción\|\*\*\*" $S; then ok "(ABRIR-URL) ni una excepción del núcleo"; else ko "(ABRIR-URL) el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
+  if saca $Q/p.img DESCARGA/prog.bin $Q/prog.bin && ! saca $Q/p.img WEB.TMP/prog.bin $Q/prog2.bin && ! saca $Q/p.img WEB.TMP/lento.bin $Q/lento.bin \
+     && ! mdir -i $Q/p.img ::WEB.TMP 2> /dev/null | grep -qi "\.par"; then ok "(ABRIR-URL) el programa, guardado en C:\\DESCARGA (no en la carpeta de paso); lo cancelado, sin restos"
+  else ko "(ABRIR-URL) lo que queda: $(mdir -i $Q/p.img ::WEB.TMP 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300)"; fi
+  [ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/nz*.ppm "$GUARDA_CAPTURAS/"
+else ko "no se puede poner en marcha el sitio de prueba o hacer el disco: $(tail -n 1 $Q/srv.txt) $(tail -n 3 $Q/disco.txt) $(tail -n 2 $Q/pluma.txt) $(tail -n 2 $Q/pintura.txt)"; fi
+kill $NPID 2> /dev/null; wait $NPID 2> /dev/null
+else
+  echo "  (SOLO=${SOLO08:-$SOLO}: sin el zoom ni el motor de las descargas)"
+fi   # (NAVEGADOR-ZOOM)
 
 # ------------------------------------- 23 bis. (RUEDA) la rueda en los programas
 if parte08 rueda; then

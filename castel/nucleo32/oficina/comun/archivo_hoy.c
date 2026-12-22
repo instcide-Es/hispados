@@ -4,6 +4,9 @@
 #include <string.h>
 #include "archivo_hoy.h"
 #include "texto.h"
+#ifdef OFI_PENTIUM
+#include "../../descargas/abre_url.h"	/* (ABRIR-URL) */
+#endif
 
 enum { ID_SITIOS = 1, ID_LISTA, ID_ROT, ID_SUBIR, ID_ROT_NOMBRE, ID_NOMBRE, ID_ROT_TIPO, ID_TIPO, ID_OK, ID_CANCELAR };
 
@@ -360,6 +363,19 @@ int ah_cerrado(ah_dialogo *d, int id)
 	if (id != ID_OK)
 		return 0;
 	copia(nom, d->nombre, sizeof nom);
+#ifdef OFI_PENTIUM
+	/* (ABRIR-URL) una dirección web en el nombre: se baja (con su ventana de
+	 * avance) a la carpeta de paso del usuario y se abre como un archivo; si
+	 * no se ha podido (ya se ha dicho por qué), otra vez el cuadro */
+	if (!d->guardar && au_es_url(nom)) {
+		char r[600];
+
+		if (!au_baja(nom, r, sizeof r, 0))
+			return 2;
+		copia(d->ruta, r, sizeof d->ruta);
+		return 1;
+	}
+#endif
 	if (!nom[0] && l && l->elegida >= 0 && l->elegida < d->n_ent) {
 		if (d->es_carpeta[l->elegida]) {
 			u32 k = largo(d->carpeta);

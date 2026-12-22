@@ -5,7 +5,9 @@ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 Lo que hay en \HISPA\NAVEGA (el paquete «navegador»):
   NAVEGA.BIN    el programa (un programa del anillo 3, en C)
-  NAVEGA.INI    sus opciones: Inicio=, Idioma=, Descargas=
+  NAVEGA.INI    sus opciones: Inicio=, Idioma=, Descargas=, MotorDesde= (desde
+                cuántos MB una descarga la sigue el motor de las descargas;
+                16 de serie, 0 nunca)
   RECURSOS\     las hojas de estilo de NetSurf, sus textos en español, la
                 página de inicio sin red (resource:inicio.htm) y el
                 diccionario de Brotli (para las letras WOFF2 de la web)
@@ -15,13 +17,23 @@ Lo que hay en \HISPA\NAVEGA (el paquete «navegador»):
   NAVEGA2.INI   los sitios en los que se ha pedido la versión para móvil
                 («Movil=servidor»: menú ≡ o botón derecho, «Ver la versión
                 para móvil» / «Ver la versión de escritorio»; lo escribe él)
+                y el zoom de cada sitio («Zoom=servidor 125»)
 Con un archivo SURF.LOG (aunque esté vacío) en esta carpeta, apunta ahí lo que
-hace (y NetSurf en NS.LOG). Las descargas van a C:\DESCARGA.
+hace (y NetSurf en NS.LOG). Las descargas van a Mis documentos\Descargas del
+usuario (sin usuarios, C:\DESCARGA), con su nombre largo.
+
+El zoom (navega 0.3.0): Ctrl +, Ctrl -, Ctrl 0, Ctrl y la rueda (o el
+touchpad), el botón del porcentaje de la barra y el menú ≡; de 25 % a 300 %,
+por sitio. El botón derecho sobre una imagen: Guardar imagen como...,
+Copiar imagen (Pintura la pega), Abrir imagen en otra pestaña y Copiar la
+dirección de la imagen; sobre un enlace: Guardar enlace como... (pregunta
+dónde, con el nombre que da el servidor).
 
 Cómo está hecho (castel/nucleo32/navega/):
   frontal.c     la ventana: pestañas, barra, dirección, desplazamiento, estado,
                 ratón, rueda, teclado, portapapeles, menús y cuadros
-  descarga.c    las descargas
+  descarga.c    las descargas (lo grande, al motor de las descargas:
+                ../descargas/motor.c y DESCARGA.BIN /TRABAJO=)
   sistema.c     lo de Windows que piden los fuentes de Hispa-486 (KERNEL32,
                 WSOCK32, HSPTLS), con las llamadas de Hispa-Pentium
   entrada.asm   la cabecera HPU3; pentium.ld, enlazado para 0x40000000

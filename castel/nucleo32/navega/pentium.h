@@ -154,6 +154,9 @@ struct pide_menu {
 #define T_LOGO 0x15B
 #define T_ATRAS 0x11A		/* (CHROMEBOOK) las teclas «atrás» y «adelante» de la fila de arriba (consola.cas) */
 #define T_ADELANTE 0x11B
+#define T_CTRL_MAS 0x123		/* (NAVEGADOR-ZOOM) Ctrl con + (o =, o el + del teclado numérico): acercar (consola.cas) */
+#define T_CTRL_MENOS 0x124		/* Ctrl con -: alejar */
+#define T_CTRL_CERO 0x125		/* Ctrl con 0: el tamaño normal */
 
 /* ---- la red (redes.cas): las órdenes y los errores ---- */
 #define O_RESOLVER 2

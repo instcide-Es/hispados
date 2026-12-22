@@ -4048,6 +4048,14 @@ módulo Usuario
     variable en_portapapeles: nat32
     variable sello_portapapeles: nat32          ; (AUDITORÍA 0.8.26) el sello del programa que lo ha puesto
     variable cerrojo_portapapeles: Cerrojo
+    ; (MENÚ-IMAGEN, 22/12/2026) y una imagen: los octetos de su archivo tal
+    ; cual (un PNG, un JPEG, un GIF, un BMP...: el que la pega la reconoce por
+    ; lo de dentro). La última copiada gana: con a = 7 se sabe si lo último
+    ; que se ha copiado es la imagen (1) o el texto (0)
+    constante MAX_PORTAIMAGEN = 0x600000        ; 6 MB
+    variable portaimagen: puntero a byte
+    variable en_portaimagen: nat32
+    variable última_imagen: bool
 
     ; a = 0: guarda los c octetos de b; a = 1: copia lo que hay a b (hasta
     ; c octetos) y dice cuántos; a = 2: cuántos hay; (AUDITORÍA 0.8.26) a = 3:
@@ -4076,6 +4084,7 @@ módulo Usuario
                 portapapeles := m
                 en_portapapeles := c
                 sello_portapapeles := actual.sello
+                última_imagen := falso
                 soltar(cerrojo_portapapeles)
                 devolver c
             caso 1:
@@ -4090,6 +4099,34 @@ módulo Usuario
                 devolver en_portapapeles
             caso 3:
                 devolver sello_portapapeles
+            ; (MENÚ-IMAGEN) a = 4: guarda la imagen (los c octetos de b, su
+            ; archivo); a = 5: la copia a b (hasta c) y dice cuántos; a = 6:
+            ; cuántos octetos tiene; a = 7: 1 si lo último copiado es ella
+            caso 4:
+                si c = 0 o c > MAX_PORTAIMAGEN o no puede(b, c, falso) entonces devolver NO_VALE fin
+                m := reservar(c)
+                si m = nulo entonces devolver SIN_MEMORIA fin
+                copiar_memoria(m, puntero(b), c)
+                tomar(cerrojo_portapapeles)
+                si portaimagen <> nulo entonces liberar(portaimagen) fin
+                portaimagen := m
+                en_portaimagen := c
+                última_imagen := cierto
+                soltar(cerrojo_portapapeles)
+                devolver c
+            caso 5:
+                si no puede(b, c, cierto) entonces devolver NO_VALE fin
+                tomar(cerrojo_portapapeles)
+                r := en_portaimagen
+                si r > c entonces r := c fin
+                si r > 0 entonces copiar_memoria(puntero(b), portaimagen, r) fin
+                soltar(cerrojo_portapapeles)
+                devolver r
+            caso 6:
+                devolver en_portaimagen
+            caso 7:
+                si última_imagen y en_portaimagen > 0 entonces devolver 1 fin
+                devolver 0
         fin
         devolver NO_VALE
     fin
