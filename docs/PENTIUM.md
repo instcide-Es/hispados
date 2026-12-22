@@ -8979,6 +8979,9 @@ dice en una línea; `FWINTEL /ESTADO` da el archivo, la dirección y la huella.
    «Reintentar».
 Sin escritorio, lo mismo en texto: `FWINTEL` (escriba `SI` para aceptar;
 Intro solo es «no»), `FWINTEL /COPIAR` y `FWINTEL /ESTADO`.
+(El servicio de red se pone en marcha con el primer pedido y él lanza
+`WIFI.BIN`: FWINTEL lo despierta y le espera hasta 8 s, y si la red está
+pidiendo la IP, hasta 12 s más, antes de decir que no hay.)
 
 **De dónde** (`nucleo32/wifi/firmware.c`): **solo de kernel.org**, de
 linux-firmware en un **commit fijo**
