@@ -1292,6 +1292,17 @@ módulo Llamadas
         devolver llamada(68, 2, 0, 0) = 1
     fin
 
+    ; (ACCESOS-MUCHOS, 22/12/2026) cuántos accesos de programas (los .MNU de
+    ; \HISPA\MENU y los del usuario) caben en el menú Inicio y en el tapiz: los
+    ; que pasen de ahí no salen (accesos.cas). Un núcleo de antes (no conoce
+    ; la llamada 68, 4) tenía sitio para 32
+    público función caben_accesos(): nat32
+        variable r: nat32
+        r := llamada(68, 4, 0, 0)
+        si es_error(r) o r = 0 entonces devolver 32 fin
+        devolver r
+    fin
+
     ; ---- el USB en caliente (desde la 0.8) ----
     público constante QUITADA = 0               ; lo que da quitar_memoria(): ya se puede quitar
     público constante NO_HAY_UNIDAD = 1

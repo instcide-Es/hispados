@@ -3429,6 +3429,112 @@ módulo UPaquetes
 
     ; hace el plan: comprueba que todo cabe junto, las sumas de todo, y
     ; luego instala uno a uno (lo que se necesita, antes)
+    ; -------------------------------------------------------------------------
+    ;  (ACCESOS-MUCHOS, 22/12/2026) Los accesos que deja un paquete: ¿saldrán?
+    ;  Carlos instaló ClicGest en el Chromebook (con todo lo demás del catálogo
+    ;  ya puesto): «instalado clicgest», y ni en el menú Inicio ni en el tapiz.
+    ;  El escritorio tenía sitio para 32 accesos y el suyo era el 35; nadie lo
+    ;  dijo. Ahora caben los que diga el núcleo (Llamadas.caben_accesos) y,
+    ;  tras instalar, PAQUETES mira cada .MNU que el paquete deja en
+    ;  \HISPA\MENU como lo mirará el escritorio (accesos.cas): que esté, que
+    ;  diga «nombre=» y «programa=», que su programa esté y que, por su puesto
+    ;  en la carpeta, quepa. Si no, lo dice («paquetes: aviso: ...», una línea
+    ;  sin «|» por acceso: la ventana la enseña en un cuadro): el programa
+    ;  queda instalado, pero se sabe que el acceso no va a salir y por qué.
+    ; -------------------------------------------------------------------------
+    variable mnu_texto: arreglo [604] de byte
+    variable mnu_nombre: arreglo [84] de byte
+    variable mnu_programa: arreglo [84] de byte
+
+    ; el valor de «clave=» (con su «=») en el .MNU leído; falso si no está o está vacío
+    función valor_mnu(clave: puntero a byte, destino: puntero a byte, cabe: nat32): bool
+        variable p: puntero a byte
+        variable x: arreglo [256] de byte
+        destino[0] := 0
+        p := mnu_texto
+        mientras valor(p) <> 0 hacer
+            p := línea(p, x, 256)
+            si empieza_por(x, clave) entonces
+                copiar_hasta(destino, dirección(x[longitud(clave)]), cabe)
+                devolver destino[0] <> 0
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; el puesto (desde 0) de ese .MNU entre los .MNU de su carpeta, en el
+    ; orden en que los lee el escritorio; NINGUNO si no está
+    función puesto_del_acceso(carpeta: puntero a byte, nombre: puntero a byte): nat32
+        variable m, n: nat32
+        variable e: Entrada
+        m := abrir(carpeta)
+        si es_error(m) entonces devolver NINGUNO fin
+        n := 0
+        mientras entrada(m, e) hacer
+            si e.atributos yb CARPETA = 0 y acaba_en(e.nombre, ".MNU") entonces
+                si iguales_sin_caja(e.nombre, nombre) entonces
+                    cerrar(m)
+                    devolver n
+                fin
+                n := n + 1
+            fin
+        fin
+        cerrar(m)
+        devolver NINGUNO
+    fin
+
+    ; mira los accesos del paquete número k del plan, recién instalado
+    función mira_accesos(k: nat32)
+        variable n, a, m, r, i, puesto, caben: nat32
+        variable c: arreglo [84] de byte
+        variable prog: arreglo [90] de byte
+        variable nombre: puntero a byte
+        n := lee_archivos(plan_cab[k], nuevos)
+        para a desde 1 hasta n hacer
+            si acaba_en(nuevos[a - 1].destino, ".MNU") entonces
+                carpeta_de(nuevos[a - 1].destino, c)
+                si acaba_en(c, "\\HISPA\\MENU") entonces
+                    i := longitud(c) + 1
+                    nombre := dirección(nuevos[a - 1].destino[i])
+                    m := abrir(nuevos[a - 1].destino)
+                    r := NINGUNO
+                    si no es_error(m) entonces
+                        r := leer(m, mnu_texto, 599)
+                        cerrar(m)
+                    fin
+                    si es_error(r) entonces
+                        escribir("paquetes: aviso: el acceso de ", plan_nombre[k], " (", nuevos[a - 1].destino, ") no se puede leer: no saldrá en el menú Inicio ni en el escritorio. El programa sí está instalado.\n")
+                    sino
+                        mnu_texto[r] := 0
+                        si no valor_mnu("nombre=", mnu_nombre, 84) o no valor_mnu("programa=", mnu_programa, 84) entonces
+                            escribir("paquetes: aviso: el acceso de ", plan_nombre[k], " (", nuevos[a - 1].destino, ") no dice «nombre=» o «programa=»: no saldrá en el menú Inicio ni en el escritorio. El programa sí está instalado.\n")
+                        sino
+                            ; su programa: sin letra, de la unidad del sistema
+                            prog[0] := 0
+                            si mnu_programa[0] = '\\' entonces
+                                prog[0] := sis
+                                prog[1] := ':'
+                                prog[2] := 0
+                            fin
+                            concatenar(prog, mnu_programa)
+                            puesto := puesto_del_acceso(c, nombre)
+                            caben := caben_accesos()
+                            si puesto = NINGUNO entonces
+                                escribir("paquetes: aviso: el acceso de ", plan_nombre[k], " (", nuevos[a - 1].destino, ") no aparece en su carpeta: no saldrá en el menú Inicio ni en el escritorio. El programa sí está instalado.\n")
+                            sino si puesto >= caben entonces
+                                i := puesto + 1
+                                escribir("paquetes: aviso: «", mnu_nombre, "» está instalado, pero su acceso no cabe en el menú Inicio ni en el escritorio: es el número ", i, " y caben ", caben)
+                                escribir(". Se abre con Inicio, Ejecutar: ", prog, " (o quite algún programa que no use y saldrá).\n")
+                            sino si no existe(prog) entonces
+                                escribir("paquetes: aviso: el acceso «", mnu_nombre, "» apunta a ", prog, ", que no está: saldrá en el menú Inicio, pero no abrirá nada.\n")
+                            fin
+                        fin
+                    fin
+                fin
+            fin
+        fin
+    fin
+
     función hace_plan(): bool
         variable i, k, j: nat32
         si orden_n = 0 entonces
@@ -3477,6 +3583,7 @@ módulo UPaquetes
             sino
                 imprimir2("  instalado %s %s\n", pt(plan_nombre[k]), pt(plan_versión[k]))
             fin
+            mira_accesos(k)                     ; (ACCESOS-MUCHOS) si su acceso no va a salir, se dice
         fin
         di_avance(orden_n, orden_n, "Hecho", "")
         si núcleo_nuevo entonces prepara_arranque() fin

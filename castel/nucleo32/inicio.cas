@@ -114,7 +114,10 @@ módulo Inicio
     constante C_NINGUNA = 11                    ; lo que no va en «Todos los programas» (Ayuda, Apagar...)
 
     ; ---- lo que hay: cada programa (o cosa del menú) ----
-    constante MAX_PROGRAMAS = 72
+    ; (ACCESOS-MUCHOS) eran 72 (con 32 accesos): los de los paquetes que caben
+    ; (accesos.cas) y los fijos (unos 30: los accesorios, la oficina de
+    ; Hispa-386, los de Windows de ejemplo, el sistema y lo de abajo)
+    constante MAX_PROGRAMAS = 40 + MAX_ACCESOS
     constante SIN_RANGO = 0xFFFF
     tipo Programa = estructura
         nombre: arreglo [32] de byte
