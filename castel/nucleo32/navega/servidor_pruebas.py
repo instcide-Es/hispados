@@ -59,6 +59,23 @@ Lo que sirve:
                  abre (translateX(0)), con un fondo rgba() que lo cierra; el
                  botón, bajo la cinta con body:has(.cinta) y calc(); sus
                  enlaces van a /eco?lateral-N
+  (NAVEGADOR-ZOOM, MENÚ-IMAGEN, MOTOR y ABRIR-URL, 22/12/2026)
+  /zoom.html     una caja roja de 300 x 100 (para ver que el zoom vuelve a
+                 maquetar: con 150 %, 450 de ancho) y una azul de 50vw
+  /imagen.html   /verde.png (200 x 150) arriba a la izquierda; los enlaces
+                 «El informe 2» (/informe2) y «Grande» (/grande.bin)
+  /verde.png     un PNG verde de 200 x 150
+  /informe2      un CSV con Content-Disposition: attachment y filename*=
+                 UTF-8 (Cuentas año.csv)
+  /grande.bin    2 MB (para el motor de las descargas, con MotorDesde=1)
+  /lento.bin     256 KB, a trozos de 8 KB cada 1/10 s (para Cancelar)
+  /prog.bin      un «programa» (empieza por MZ): nunca se abre
+  /redir1        302 a «sub/redir2» (relativa) -> 302 a «//10.0.2.2:PUERTO/fin»
+                 (sin esquema) -> /fin, con Content-Disposition «Final 1.txt»
+  /ahttp         (por https) 302 a http://: el motor no la sigue
+  /galleta       dice la galleta que le llega (la del trabajo)
+  Los archivos que se comparan van a la carpeta: verde.png, informe2.csv,
+  grande.bin, fin.txt.
 Lo pone en marcha pruebas.sh y lo para por su PID.
 """
 import http.server
@@ -70,6 +87,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import zlib
 import struct
@@ -99,6 +117,20 @@ def jpeg(color, an=80, al=60):
 
 
 ROJO = png(0xD0, 0x20, 0x20)
+VERDE = png(0x20, 0xA0, 0x60, 200, 150)
+INFORME2 = 'concepto;importe\r\ncuota;30\r\nlotería;20\r\n'.encode()
+GRANDE = bytes(rnd.getrandbits(8) for _ in range(2 * 1024 * 1024))
+PROG = b'MZ' + bytes(1000)
+FIN = b'el final de las redirecciones\r\n'
+ZOOM = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Zoom</title></head>
+<body style="margin:0"><div style="width:300px;height:100px;background:#c03030"></div>
+<div style="width:50vw;height:60px;background:#3050c0"></div><p style="font-size:16px">Un texto para el zoom.</p></body></html>
+"""
+IMAGEN = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Imagen</title></head>
+<body style="margin:0"><img src="/verde.png" width="200" height="150" alt="verde">
+<p style="font-size:20px;margin:10px"><a href="/informe2">El informe 2</a></p>
+<p style="font-size:20px;margin:10px"><a href="/grande.bin">Grande</a></p></body></html>
+"""
 AZUL = jpeg((0x20, 0x40, 0xD0))
 
 ESTILO = b""":root { --verde: #2e8b57; --borde: #14294a; }
@@ -372,6 +404,40 @@ class Pedidos(http.server.BaseHTTPRequestHandler):
         elif camino == '/eco' and self.path.startswith('/eco?lateral'):
             self.da(200, 'text/html; charset=utf-8', ('<!DOCTYPE html><html><body style="margin:0;background:#6a5acd">'
                     '<p>%s</p></body></html>' % self.path[5:]).encode())
+        elif camino == '/zoom.html':
+            self.da(200, 'text/html; charset=utf-8', ZOOM.encode())
+        elif camino == '/imagen.html':
+            self.da(200, 'text/html; charset=utf-8', IMAGEN.encode())
+        elif camino == '/verde.png':
+            self.da(200, 'image/png', VERDE)
+        elif camino == '/informe2':
+            self.da(200, 'text/csv', INFORME2, [('Content-Disposition', "attachment; filename=\"Cuentas.csv\"; filename*=UTF-8''Cuentas%20a%C3%B1o.csv")])
+        elif camino == '/grande.bin':
+            self.da(200, 'application/octet-stream', GRANDE)
+        elif camino == '/prog.bin':
+            self.da(200, 'application/octet-stream', PROG)
+        elif camino == '/lento.bin':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(256 * 1024))
+            self.end_headers()
+            try:
+                for _ in range(32):
+                    self.wfile.write(b'L' * 8192)
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except OSError:
+                pass
+        elif camino == '/redir1':
+            self.da(302, 'text/plain', b'', [('Location', 'sub/redir2')])
+        elif camino == '/sub/redir2':
+            self.da(302, 'text/plain', b'', [('Location', '//10.0.2.2:%d/fin' % self.server.server_address[1])])
+        elif camino == '/fin':
+            self.da(200, 'text/plain', FIN, [('Content-Disposition', 'attachment; filename="Final 1.txt"')])
+        elif camino == '/ahttp':
+            self.da(302, 'text/plain', b'', [('Location', 'http://10.0.2.2:%d/fin' % HTTP_PUERTO)])
+        elif camino == '/galleta':
+            self.da(200, 'text/plain', ('galleta=%s\n' % self.headers.get('Cookie', '')).encode())
         elif camino == '/descarga':
             self.da(200, 'application/zip', DESCARGA, [('Content-Disposition', 'attachment; filename="Informe anual 2026.zip"')])
         else:
@@ -417,6 +483,9 @@ def principal():
     os.makedirs(CARPETA, exist_ok=True)
     with open(os.path.join(CARPETA, 'descarga.bin'), 'wb') as f:
         f.write(DESCARGA)                       # (para comparar lo descargado)
+    for n, d in (('verde.png', VERDE), ('informe2.csv', INFORME2), ('grande.bin', GRANDE), ('fin.txt', FIN)):
+        with open(os.path.join(CARPETA, n), 'wb') as f:
+            f.write(d)
     certificados()
     http_s = Servidor(('127.0.0.1', 0), Pedidos)
     https_s = Servidor(('127.0.0.1', 0), Pedidos)

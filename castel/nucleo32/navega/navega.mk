@@ -17,7 +17,7 @@ SURF_T = terceros/netsurf
 SURF_LIBS = libcss libparserutils libwapcaplet libnsutils libnsfb libnspsl libsvgtiny libnsgif libnsbmp libhubbub libdom
 # los fuentes del Navegador completo, menos su ventana (surf.c)
 SURF_SRC := $(filter-out w32/surf/surf.c,$(shell cat w32/surf/fuentes.txt)) $(AQUI)/frontal.c $(AQUI)/sistema.c $(AQUI)/descarga.c
-SURF_OBJ = $(patsubst %.c,$(O)/surf/%.o,$(SURF_SRC)) $(O)/surf/http.o $(O)/surf/red_http.o
+SURF_OBJ = $(patsubst %.c,$(O)/surf/%.o,$(SURF_SRC)) $(O)/surf/http.o $(O)/surf/red_http.o $(O)/surf/motor.o
 GCCINC := $(shell gcc -m32 -print-file-name=include)
 SURF_CF = -m32 -march=i586 -Os -std=gnu99 -ffreestanding -fbuiltin -nostdinc -isystem $(GCCINC) -DHISPA_PENTIUM \
   -Iw32/surf/inc $(foreach l,$(SURF_LIBS),-I$(SURF_T)/$(l)/include) -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
@@ -54,6 +54,12 @@ $(O)/surf/http.o: w32/navega/http.c w32/navega/nav.h $(AQUI)/navega.mk
 $(O)/surf/red_http.o: w32/surf/red_http.c w32/surf/rh.h w32/navega/nav.h $(AQUI)/navega.mk
 	@mkdir -p $(O)/surf
 	$(CC32) $(SURF_UA) -c $< -o $@
+# (MOTOR) el motor de las descargas (descargas/motor.c: la cola de DESCARGA
+# /TRABAJO=; el mismo para la oficina y el futuro gestor de descargas)
+$(O)/surf/motor.o: castel/nucleo32/descargas/motor.c castel/nucleo32/descargas/motor.h $(AQUI)/navega.mk
+	@mkdir -p $(O)/surf
+	$(CC32) -c $< -o $@
+$(O)/surf/$(AQUI)/frontal.o $(O)/surf/$(AQUI)/descarga.o: castel/nucleo32/descargas/motor.h
 
 # ---- la biblioteca de C (la MSVCRT.DLL de Hispa-486, tal cual): su malloc,
 # con otro nombre (el de todos es el de w32/surf/memoria.c; su HeapAlloc

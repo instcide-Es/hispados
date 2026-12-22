@@ -1,12 +1,19 @@
 /* =============================================================================
  *  descarga.c - NAVEGA.BIN, el Navegador de Hispa-Pentium: las descargas
  *  (gui_download_table de NetSurf). Lo que no se puede enseñar (un .ZIP, un
- *  .PDF, lo que el servidor manda como «attachment») o lo que se pide con
- *  «Descargar el enlace» va a la carpeta de las descargas (C:\DESCARGA, o la
- *  de «Descargas=» en NAVEGA.INI), con un nombre de 8+3 sacado del suyo
- *  (el disco no sabe hacer nombres largos): «Informe anual 2026.pdf» queda
- *  INFORMEA.PDF, y si ya hay uno, INFORM~1.PDF... La línea de estado dice lo
- *  que lleva y, al acabar, dónde está.
+ *  .PDF, lo que el servidor manda como «attachment») va a la carpeta de las
+ *  descargas (la del usuario, Mis documentos\Descargas; sin usuarios,
+ *  C:\DESCARGA; o la de «Descargas=» en NAVEGA.INI), y lo de «Guardar enlace
+ *  como...», adonde se haya elegido. (MENÚ-IMAGEN, 22/12/2026) Con su nombre
+ *  largo saneado (dm_nombre_seguro del motor de las descargas: sin carpetas,
+ *  sin letras que no valen, sin los nombres del DOS): «Informe anual
+ *  2026.zip», y si ya hay uno, «Informe anual 2026 (2).zip». Antes, 8+3 (el
+ *  disco no hacía nombres largos hasta la 0.8.18).
+ *  (MOTOR) Lo grande (más de «MotorDesde=» MB, 16 de serie) se deja al motor
+ *  de las descargas (descargas/motor.c y DESCARGA.BIN /TRABAJO=): sigue
+ *  aunque se cierre el Navegador, se puede pausar y reanudar, y se reintenta
+ *  si se corta la red. La línea de estado dice lo que lleva y, al acabar,
+ *  dónde está. Nada de lo bajado se ejecuta nunca.
  *  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * ============================================================================= */
 #include <stdio.h>
@@ -23,6 +30,11 @@
 #include "pentium.h"
 #include "../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 #include "frontal.h"
+#include "../descargas/motor.h"
+char *http_galleta_de_url(const char *url);   /* (MOTOR) w32/navega/http.c */
+int frontal_pregunta;
+unsigned frontal_pregunta_t;
+unsigned frontal_motor_desde = 16;
 
 int __attribute__((stdcall)) CreateDirectoryA(const char *, void *);
 uint32_t __attribute__((stdcall)) GetFileAttributesA(const char *);
@@ -31,100 +43,95 @@ int __attribute__((stdcall)) DeleteFileA(const char *);
 struct gui_download_window {
   FILE *f;
   char ruta[300];
-  char nombre[16];
+  char nombre[220];
   unsigned long long total, hecho;
   uint32_t t_ult;
 };
 
-/* una letra que vale en un nombre 8+3 (sin tilde; en mayúsculas), o 0 */
-static int letra_83(uint32_t c)
-{
-  static const char *const tildes[] = { "\xc3\xa1" "A", "\xc3\xa0" "A", "\xc3\xa2" "A", "\xc3\xa4" "A", "\xc3\xa9" "E", "\xc3\xa8" "E", "\xc3\xaa" "E",
-    "\xc3\xab" "E", "\xc3\xad" "I", "\xc3\xac" "I", "\xc3\xaf" "I", "\xc3\xb3" "O", "\xc3\xb2" "O", "\xc3\xb4" "O", "\xc3\xb6" "O", "\xc3\xba" "U",
-    "\xc3\xb9" "U", "\xc3\xbc" "U", "\xc3\xb1" "N", "\xc3\xa7" "C", NULL };
-  int k;
-  if (c >= 'a' && c <= 'z') return (int)(c - 32);
-  if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') return (int)c;
-  if (c >= 0xC0 && c < 0x100) {
-    char u[4];
-    int n;
-    c |= 0x20;                  /* (las mayúsculas acentuadas, como las minúsculas) */
-    u[0] = (char)(0xC0 | c >> 6); u[1] = (char)(0x80 | (c & 63)); n = 2;
-    for (k = 0; tildes[k]; k++) if (!memcmp(tildes[k], u, n)) return tildes[k][2];
-  }
-  return 0;
-}
-/* el nombre 8+3 de «largo» (UTF-8): BASE (hasta 8) y EXT (hasta 3) */
-static void nombre_83(const char *largo, char *base, char *ext)
-{
-  const char *p = strrchr(largo, '/'), *punto;
-  size_t n, k;
-  int nb = 0, ne = 0;
-  if (p) largo = p + 1;
-  if ((p = strrchr(largo, '\\'))) largo = p + 1;
-  n = strlen(largo);
-  punto = strrchr(largo, '.');
-  for (k = 0; k < n && nb < 8;) {
-    uint32_t c = utf8_to_ucs4(largo + k, n - k);
-    int l;
-    if (punto && largo + k >= punto) break;
-    k = utf8_next(largo, n, k);
-    if ((l = letra_83(c))) base[nb++] = (char)l;
-  }
-  if (punto) {
-    size_t m = strlen(punto + 1);
-    for (k = 0; k < m && ne < 3;) {
-      uint32_t c = utf8_to_ucs4(punto + 1 + k, m - k);
-      int l;
-      k = utf8_next(punto + 1, m, k);
-      if ((l = letra_83(c))) ext[ne++] = (char)l;
-    }
-  }
-  if (!nb) { memcpy(base, "DESCARGA", 8); nb = 8; }
-  base[nb] = 0;
-  ext[ne] = 0;
-}
 static void kb(char *d, size_t cabe, unsigned long long n)
 {
   if (n < 1024 * 1024) snprintf(d, cabe, "%u KB", (unsigned)((n + 1023) / 1024));
   else snprintf(d, cabe, "%u,%u MB", (unsigned)(n >> 20), (unsigned)((n & 0xFFFFF) * 10 >> 20));
 }
 
+/* (MOTOR) lo grande, al motor de las descargas: 1 si se lo ha quedado */
+static int al_motor(struct download_context *ctx, const char *ruta437, unsigned long long total)
+{
+  nsurl *u = download_context_get_url(ctx);
+  char r8[600], t[700], *gal;
+  unsigned max;
+  int k;
+  if (!u || !frontal_motor_desde || total <= (unsigned long long)frontal_motor_desde << 20) return 0;
+  /* lo que se deja bajar: lo que dice el servidor y un poco más (no más de 4 GB) */
+  max = total >= 0xF0000000ull ? 0xFFFFFFFFu : (unsigned)(total + (total >> 4) + 65536);
+  dm_437_a_utf8(ruta437, r8, sizeof r8);
+  gal = http_galleta_de_url(nsurl_access(u));
+  k = dm_nueva(nsurl_access(u), r8, max, gal, DM_ESCUDO);
+  free(gal);
+  if (k < 0 || dm_suelta(k) != 0) {
+    pent_serie("navega: descarga: el motor no la quiere (%s): la sigue el Navegador", k < 0 ? dm_ultimo_error() : "no arranca");
+    if (k >= 0) dm_olvida(k);
+    return 0;
+  }
+  dm_olvida(k);                /* (la sigue DESCARGA suelta: su trabajo se queda en la carpeta del motor) */
+  snprintf(t, sizeof t, "Es grande: la descarga de %s la sigue el motor de las descargas (aunque se cierre el Navegador).", r8);
+  frontal_aviso_estado(t);
+  pent_serie("navega: descarga: al motor %s -> %s (%u octetos)", nsurl_access(u), ruta437, (unsigned)total);
+  return 1;
+}
 static struct gui_download_window *d_crea(struct download_context *ctx, struct gui_window *padre)
 {
   struct gui_download_window *d = calloc(1, sizeof *d);
   const char *n = download_context_get_filename(ctx);
-  char base[12], ext[4], t[400];
-  int k;
+  char t[700], n8[260], r8[600], *b;
   (void)padre;
   if (!d) return NULL;
-  nombre_83(n ? n : "descarga", base, ext);
-  CreateDirectoryA(frontal_descargas, NULL);
-  /* si ya hay uno con ese nombre: NOMBR~1, NOMBR~2... */
-  for (k = 0; k < 100; k++) {
-    char b[12];
-    if (!k) snprintf(b, sizeof b, "%s", base);
-    else {
-      char num[8];
-      int ln = snprintf(num, sizeof num, "~%d", k), lb = (int)strlen(base);
-      if (lb > 8 - ln) lb = 8 - ln;
-      snprintf(b, sizeof b, "%.*s%s", lb, base, num);
+  if (frontal_pregunta && (int)(pent_tics() - frontal_pregunta_t) < 30 * (int)pent_hz()) {
+    /* (MENÚ-IMAGEN) «Guardar enlace como...»: dónde, con el nombre que da el
+     * servidor (Content-Disposition) o el de la dirección (NetSurf). Mientras
+     * se elige, no se baja nada (la red espera) */
+    char p8[260];
+    const char *ext;
+    frontal_pregunta = 0;
+    snprintf(p8, sizeof p8, "%s", n && n[0] ? n : "descarga");
+    if (!strchr(p8, '.') && (ext = dm_ext_de_tipo(download_context_get_mime_type(ctx))))
+      snprintf(p8 + strlen(p8), sizeof p8 - strlen(p8), ".%s", ext);
+    if (!frontal_guardar_como("Guardar enlace como", p8, d->ruta, sizeof d->ruta)) {
+      frontal_aviso_estado("No se ha guardado el enlace.");
+      free(d);
+      return NULL;                      /* (NetSurf deja de bajarlo) */
     }
-    snprintf(d->nombre, sizeof d->nombre, "%s%s%s", b, ext[0] ? "." : "", ext);
-    snprintf(d->ruta, sizeof d->ruta, "%s\\%s", frontal_descargas, d->nombre);
-    if (GetFileAttributesA(d->ruta) == 0xFFFFFFFFu) break;
+  } else {
+    frontal_pregunta = 0;
+    /* a la carpeta de las descargas, con su nombre (saneado) y sin pisar otro */
+    const char *ext;
+    dm_nombre_seguro(n && n[0] ? n : "descarga", n8, sizeof n8);
+    if (!strchr(n8, '.') && (ext = dm_ext_de_tipo(download_context_get_mime_type(ctx))))
+      snprintf(n8 + strlen(n8), sizeof n8 - strlen(n8), ".%s", ext);
+    CreateDirectoryA(frontal_descargas, NULL);
+    dm_437_a_utf8(frontal_descargas, r8, sizeof r8);
+    snprintf(r8 + strlen(r8), sizeof r8 - strlen(r8), "\\%s", n8);
+    if (dm_unico(r8, sizeof r8) != 0 || dm_utf8_a_437(r8, d->ruta, sizeof d->ruta) < 0) {
+      frontal_aviso_estado("No se puede guardar la descarga: ya hay demasiados archivos con ese nombre.");
+      free(d);
+      return NULL;
+    }
   }
+  b = strrchr(d->ruta, '\\');
+  dm_437_a_utf8(b ? b + 1 : d->ruta, d->nombre, sizeof d->nombre);
+  d->total = download_context_get_total_length(ctx);
+  if (al_motor(ctx, d->ruta, d->total)) { free(d); return NULL; }   /* (NetSurf deja de bajarla) */
   d->f = fopen(d->ruta, "wb");
   if (!d->f) {
-    snprintf(t, sizeof t, "No se puede guardar la descarga en %s.", d->ruta);
+    dm_437_a_utf8(d->ruta, r8, sizeof r8);
+    snprintf(t, sizeof t, "No se puede guardar la descarga en %s.", r8);
     frontal_aviso_estado(t);
     pent_serie("navega: descarga: no se puede crear %s", d->ruta);
     free(d);
     return NULL;
   }
-  d->total = download_context_get_total_length(ctx);
   d->t_ult = pent_tics();
-  snprintf(t, sizeof t, "Descargando %s en %s\xe2\x80\xa6", n ? n : d->nombre, d->ruta);
+  snprintf(t, sizeof t, "Descargando %s\xe2\x80\xa6", d->nombre);
   frontal_aviso_estado(t);
   pent_serie("navega: descarga: %s -> %s", n ? n : "", d->ruta);
   return d;
@@ -160,7 +167,7 @@ static void d_error(struct gui_download_window *d, const char *m)
  * propio ESCUDO.BIN, y se ejecutaba); y si no está o no se puede lanzar, se
  * dice (antes la descarga quedaba sin analizar en silencio). 1 si se le ha
  * dado; 0 si no */
-static int a_escudo(const char *ruta)
+int frontal_escudo(const char *ruta)
 {
   static const char *const sitios[] = { "\\HISPA\\ESCUDO.BIN", "\\ESCUDO.BIN" };
   char p[40], a[320];
@@ -183,15 +190,18 @@ static int a_escudo(const char *ruta)
 
 static void d_hecha(struct gui_download_window *d)
 {
-  char t[400], a[32];
+  char t[900], a[32], r8[600];
   if (d->f) {
     fclose(d->f);
+    dm_437_a_utf8(d->ruta, r8, sizeof r8);
     kb(a, sizeof a, d->hecho);
     pent_serie("navega: descarga: hecha %s, %u octetos", d->ruta, (unsigned)d->hecho);
-    if (a_escudo(d->ruta))                              /* (ESCUDO) */
-      snprintf(t, sizeof t, "Descargado: %s (%s)", d->ruta, a);
+    if (!frontal_escudo(d->ruta))                             /* (ESCUDO) */
+      snprintf(t, sizeof t, "Descargado: %s (%s), SIN ANALIZAR: falta Escudo, el antivirus (Programas y actualizaciones)", d->nombre, a);
+    else if (dm_es_programa(d->nombre))                 /* (MENÚ-IMAGEN) se guarda, nunca se ejecuta */
+      snprintf(t, sizeof t, "Descargado: %s (%s). Es un programa: no se abre solo; \xc3\xa1" "bralo solo si se f\xc3\xad" "a de quien lo da.", d->nombre, a);
     else
-      snprintf(t, sizeof t, "Descargado: %s (%s), SIN ANALIZAR: falta Escudo, el antivirus (Programas y actualizaciones)", d->ruta, a);
+      snprintf(t, sizeof t, "Descargado: %s (%s), en %s", d->nombre, a, r8);
     frontal_aviso_estado(t);
   }
   free(d);

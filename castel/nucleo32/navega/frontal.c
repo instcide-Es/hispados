@@ -70,11 +70,12 @@ struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h)
 #include "woff.h"
 #include "pentium.h"
 #include "frontal.h"
+#include "../descargas/motor.h"
 
 typedef uint32_t u32;
 typedef uint8_t u8;
 
-#define VERSION_NAVEGADOR "0.2.10"
+#define VERSION_NAVEGADOR "0.3.0"
 
 /* ---- medidas (puntos) ---- */
 #define PEST_H 30              /* las pestañas */
@@ -83,6 +84,7 @@ typedef uint8_t u8;
 #define ESTADO_H 22
 #define DESP_W 14              /* la barra de desplazamiento */
 #define PEST_MAX 220           /* lo más ancha que es una pestaña */
+#define ZOOM_W 54              /* (ZOOM) el botón del zoom, con su «125 %» */
 #define N_PESTANAS 12
 
 /* ---- los colores (0xRRGGBB: los del escritorio, azules y verdes) ---- */
@@ -116,6 +118,7 @@ extern int guion_memoria_kb;
 char *__attribute__((stdcall)) GetCommandLineA(void);
 u32 __attribute__((stdcall)) GetModuleFileNameA(void *, char *, u32);
 int __attribute__((stdcall)) CreateDirectoryA(const char *, void *);
+int __attribute__((stdcall)) DeleteFileA(const char *);
 
 /* =============================================================================
  *  La página 437 (la del núcleo: el teclado, el portapapeles, los títulos)
@@ -479,7 +482,7 @@ static int cargando(void) { return actual && actual->cargando; }
 /* =============================================================================
  *  La barra de arriba: pestañas, botones, la dirección y el menú
  * ============================================================================= */
-enum { B_ATRAS, B_ADELANTE, B_RECARGA, B_INICIO, B_MENU, B_N };
+enum { B_ATRAS, B_ADELANTE, B_RECARGA, B_INICIO, B_ZOOM, B_MENU, B_N };
 #define S_PEST 100             /* (sobre: 100 + k la pestaña k; 200 + k su «×»; 300 la «+») */
 static struct { int x, y, w, h; } b_r[B_N], dir_r, pest_r[N_PESTANAS], cierra_r[N_PESTANAS], mas_r;
 static int b_activo(int k)
@@ -490,13 +493,17 @@ static int b_activo(int k)
   return 1;
 }
 static int dentro(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry && y < ry + rh; }
+static float escala_de(struct gui_window *g);
+static int zoom_pc_de(struct gui_window *g);
 static void coloca(void)
 {
   int k, x = 6, w, n = n_pest ? n_pest : 1;
+  float z = escala_de(actual);
   pw = an - DESP_W; ph = al - ARRIBA_H - ESTADO_H;
   if (pw < 64) pw = 64;
   if (ph < 32) ph = 32;
-  cssvar_ancho = pw; cssvar_alto = ph;          /* (vw y vh en clamp(), cssvar.c) */
+  /* (vw y vh en clamp(), cssvar.c); (ZOOM) en puntos de la página: con zoom, la ventana mide menos */
+  cssvar_ancho = (int)(pw / z); cssvar_alto = (int)(ph / z);
   /* las pestañas */
   w = (an - 6 - 40) / n;
   if (w > PEST_MAX) w = PEST_MAX;
@@ -509,12 +516,14 @@ static void coloca(void)
   mas_r.x = x + 4; mas_r.y = 7; mas_r.w = 24; mas_r.h = 22;
   /* los botones */
   x = 6;
-  for (k = 0; k < B_MENU; k++) {
+  for (k = 0; k < B_ZOOM; k++) {
     b_r[k].x = x; b_r[k].y = PEST_H + 4; b_r[k].w = 30; b_r[k].h = 30;
     x += 32;
   }
   b_r[B_MENU].x = an - 6 - 30; b_r[B_MENU].y = PEST_H + 4; b_r[B_MENU].w = 30; b_r[B_MENU].h = 30;
-  dir_r.x = x + 6; dir_r.y = PEST_H + 5; dir_r.w = b_r[B_MENU].x - 6 - dir_r.x; dir_r.h = 28;
+  /* (ZOOM) el botón del zoom, con el porcentaje, junto al menú */
+  b_r[B_ZOOM].x = b_r[B_MENU].x - 4 - ZOOM_W; b_r[B_ZOOM].y = PEST_H + 4; b_r[B_ZOOM].w = ZOOM_W; b_r[B_ZOOM].h = 30;
+  dir_r.x = x + 6; dir_r.y = PEST_H + 5; dir_r.w = b_r[B_ZOOM].x - 6 - dir_r.x; dir_r.h = 28;
 }
 /* los dibujos de los botones (en 1/16 de punto: g16 es el grosor) */
 static void icono(Pl *p, int k, int x, int y, u32 c)
@@ -626,6 +635,16 @@ static void pinta_barra(void)
   caja(&p, 0, ARRIBA_H - 1, an, 1, C_RAYA);
   for (k = 0; k < B_N; k++) {
     int act = b_activo(k);
+    if (k == B_ZOOM) {
+      /* (ZOOM) el porcentaje: en negrita y con fondo si no es el 100 % */
+      char z[16];
+      int pc = zoom_pc_de(actual);
+      snprintf(z, sizeof z, "%d %%", pc);
+      if (sobre == k) redondo(&p, b_r[k].x, b_r[k].y, b_r[k].w, b_r[k].h, 8, C_BOTON_SOBRE, 1, 1);
+      else if (pc != 100) redondo(&p, b_r[k].x, b_r[k].y + 3, b_r[k].w, b_r[k].h - 6, 8, 0xE1ECFA, 1, 1);
+      texto(arriba, b_r[k].x + (b_r[k].w - ancho_de(z, -1, 12, pc != 100)) / 2, b_r[k].y, b_r[k].h, z, -1, 12, pc != 100, C_TINTA);
+      continue;
+    }
     if (sobre == k && act) redondo(&p, b_r[k].x, b_r[k].y, b_r[k].w, b_r[k].h, 8, C_BOTON_SOBRE, 1, 1);
     icono(&p, k, b_r[k].x, b_r[k].y, !act ? 0xB4BFCE : k == B_RECARGA && cargando() ? C_OCRE : C_TINTA);
   }
@@ -962,8 +981,10 @@ static void v_titulo(struct gui_window *g, const char *t)
   if (g == actual) pon_titulo();
   if (vent) pinta_barra();
 }
+static void zoom_del_sitio(struct gui_window *g, nsurl *u);
 static nserror v_url(struct gui_window *g, struct nsurl *u)
 {
+  zoom_del_sitio(g, u);              /* (ZOOM) el de ese sitio, si se ha cambiado alguna vez */
   if (g != actual || foco_dir) return NSERROR_OK;
   dir_de(nsurl_access(u));
   if (vent) pinta_barra();
@@ -1018,8 +1039,15 @@ static void v_consola(struct gui_window *g, browser_window_console_source src, c
 
 /* [JS] lo que pide guion.c a la ventana */
 void *surf_ventana(void) { return (void *)vent; }
-void surf_desp(int *x, int *y) { *x = actual ? actual->sx : 0; *y = actual ? actual->sy : 0; }
-void surf_ve_a(int x, int y) { desplaza_a(x, y); }
+/* (ZOOM) lo que ve el JavaScript (scrollX, scrollTo...) va en puntos de la
+ * página (CSS), y el desplazamiento de la ventana, en puntos de la pantalla */
+void surf_desp(int *x, int *y)
+{
+  float z = escala_de(actual);
+  *x = actual ? (int)(actual->sx / z + 0.5f) : 0;
+  *y = actual ? (int)(actual->sy / z + 0.5f) : 0;
+}
+void surf_ve_a(int x, int y) { float z = escala_de(actual); desplaza_a((int)(x * z + 0.5f), (int)(y * z + 0.5f)); }
 void surf_pon_dir(const char *u8)
 {
   if (foco_dir) return;
@@ -1112,6 +1140,221 @@ static int cuadro(const char *t8, const char *titulo8, int con_cancelar)
   nsfb_free(fb);
   ensucia_todo();
   return r;
+}
+/* =============================================================================
+ *  (MENÚ-IMAGEN, 22/12/2026) «Guardar como»: otra ventana, como los cuadros.
+ *  Arriba, la carpeta (con «Subir» y «Descargas»); en medio, sus carpetas
+ *  (un clic entra) y, en gris, sus archivos (un clic toma el nombre); abajo,
+ *  el nombre y Guardar / Cancelar. Empieza en la carpeta de las descargas
+ *  (la del usuario). Los permisos los pone el núcleo: si no se puede escribir
+ *  ahí, se dice al guardar. El nombre se sanea siempre (dm_nombre_seguro).
+ *  Lo mismo que el cuadro de Abrir de la oficina (archivo_hoy.c), hecho aquí
+ *  porque el Navegador no lleva la biblioteca de la oficina.
+ * ============================================================================= */
+typedef struct { uint32_t atrib; uint32_t ft[6]; uint32_t tam_hi, tam_lo, r0, r1; char nombre[260]; char alt[14]; } FINDNV;
+void *__attribute__((stdcall)) FindFirstFileA(const char *, FINDNV *);
+int __attribute__((stdcall)) FindNextFileA(void *, FINDNV *);
+int __attribute__((stdcall)) FindClose(void *);
+uint32_t __attribute__((stdcall)) GetFileAttributesA(const char *);
+#define GC_MAX 200
+#define GC_W 560
+#define GC_H 430
+#define GC_FILA 22
+#define GC_LISTA_Y 74
+#define GC_LISTA_H (GC_FILA * 11)
+static char gc_dir[300];                       /* la carpeta (437) */
+static char gc_ent[GC_MAX][100];               /* sus entradas (437) */
+static uint8_t gc_carpeta[GC_MAX];
+static int gc_n, gc_desp;
+static void gc_lee(void)
+{
+  char p[320];
+  FINDNV f;
+  void *h;
+  int k, j, nc = 0;
+  gc_n = gc_desp = 0;
+  snprintf(p, sizeof p, "%s\\*.*", gc_dir);
+  h = FindFirstFileA(p, &f);
+  if (h == (void *)-1 || !h) return;
+  do {
+    int es = (f.atrib & 0x10) != 0;
+    if (f.nombre[0] == '.' || (f.atrib & 0x0E) || strlen(f.nombre) >= sizeof gc_ent[0]) continue;   /* (ocultos, del sistema, etiquetas: fuera) */
+    if (gc_n == GC_MAX) break;
+    /* las carpetas delante, en orden; luego los archivos */
+    if (es) {
+      memmove(gc_ent[nc + 1], gc_ent[nc], (size_t)(gc_n - nc) * sizeof gc_ent[0]);
+      memmove(&gc_carpeta[nc + 1], &gc_carpeta[nc], (size_t)(gc_n - nc));
+      for (k = nc; k > 0 && strcasecmp(gc_ent[k - 1], f.nombre) > 0; k--) ;
+      memmove(gc_ent[k + 1], gc_ent[k], (size_t)(nc - k) * sizeof gc_ent[0]);
+      memmove(&gc_carpeta[k + 1], &gc_carpeta[k], (size_t)(nc - k));
+      strcpy(gc_ent[k], f.nombre); gc_carpeta[k] = 1;
+      nc++;
+    } else {
+      for (j = gc_n; j > nc && strcasecmp(gc_ent[j - 1], f.nombre) > 0; j--) ;
+      memmove(gc_ent[j + 1], gc_ent[j], (size_t)(gc_n - j) * sizeof gc_ent[0]);
+      memmove(&gc_carpeta[j + 1], &gc_carpeta[j], (size_t)(gc_n - j));
+      strcpy(gc_ent[j], f.nombre); gc_carpeta[j] = 0;
+    }
+    gc_n++;
+  } while (FindNextFileA(h, &f));
+  FindClose(h);
+}
+int frontal_guardar_como(const char *titulo8, const char *nombre8, char *ruta, int cabe)
+{
+  char nom[200], tit[120], t8[700], san8[260], n8[260];
+  int nn, w = GC_W, h = GC_H, sobre_b = -1, r = -1, k;
+  u32 v;
+  nsfb_t *fb;
+  struct suceso s;
+  struct { int x, y, w, h; } bt[4];       /* Guardar, Cancelar, Subir, Descargas */
+  static const char *const et[4] = { "Guardar", "Cancelar", "Subir", "Descargas" };
+  if (!gc_dir[0]) snprintf(gc_dir, sizeof gc_dir, "%s", frontal_descargas);
+  CreateDirectoryA(gc_dir, NULL);
+  if (GetFileAttributesA(gc_dir) == 0xFFFFFFFFu) snprintf(gc_dir, sizeof gc_dir, "%s", frontal_descargas);
+  dm_nombre_seguro(nombre8 && nombre8[0] ? nombre8 : "descarga", san8, sizeof san8);
+  nn = (int)frontal_utf8_a_437(san8, strlen(san8), nom, sizeof nom);
+  nom[nn] = 0;
+  gc_lee();
+  frontal_utf8_a_437(titulo8, strlen(titulo8), tit, sizeof tit);
+  v = sc(SC_VENTANA, (u32)tit, w, h);
+  if (ES_ERROR(v)) return 0;
+  sc(SC_COLOCAR, v, 0xFFFFFFFFu, 0);
+  fb = nuevo_fb(NULL, w, h);
+  if (!fb) { sc(SC_CERRAR_VENTANA, v, 0, 0); return 0; }
+  bt[0].w = bt[1].w = 100; bt[0].h = bt[1].h = 30; bt[0].y = bt[1].y = h - 44;
+  bt[1].x = w - 20 - 100; bt[0].x = bt[1].x - 10 - 100;
+  bt[2].x = w - 20 - 76 - 8 - 96; bt[2].y = 34; bt[2].w = 76; bt[2].h = 28;
+  bt[3].x = w - 20 - 96; bt[3].y = 34; bt[3].w = 96; bt[3].h = 28;
+  pent_serie("navega: guardar como: %s en %s", nom, gc_dir);
+  for (;;) {
+    Pl pl;
+    fb_entero(fb);
+    pl = pl_de(fb);
+    caja(&pl, 0, 0, w, h, 0xFFFFFF);
+    texto(fb, 20, 8, 22, "Carpeta:", -1, 13, 1, C_TINTA);
+    frontal_437_a_utf8(gc_dir, strlen(gc_dir), t8, sizeof t8);
+    texto_cortado(fb, 20, 36, 24, t8, bt[2].x - 30, 13, 0, C_TINTA);
+    /* la lista */
+    caja(&pl, 20, GC_LISTA_Y - 1, w - 40, GC_LISTA_H + 2, C_CAMPO_BORDE);
+    caja(&pl, 21, GC_LISTA_Y, w - 42, GC_LISTA_H, 0xFFFFFF);
+    if (!gc_n) texto(fb, 32, GC_LISTA_Y, GC_FILA, "(vac\xc3\xad" "a)", -1, 13, 0, C_GRIS);
+    for (k = 0; k < GC_LISTA_H / GC_FILA && gc_desp + k < gc_n; k++) {
+      int i = gc_desp + k, y = GC_LISTA_Y + k * GC_FILA;
+      if (sobre_b == 10 + k) caja(&pl, 22, y, w - 44, GC_FILA, C_BOTON_SOBRE);
+      if (gc_carpeta[i]) { redondo(&pl, 30, y + 6, 16, 11, 2, 0xE8B64C, 1, 1); caja(&pl, 30, y + 4, 7, 3, 0xE8B64C); }
+      frontal_437_a_utf8(gc_ent[i], strlen(gc_ent[i]), t8, sizeof t8);
+      texto_cortado(fb, 54, y, GC_FILA, t8, w - 100, 13, 0, gc_carpeta[i] ? C_TINTA : C_GRIS);
+    }
+    if (gc_n > GC_LISTA_H / GC_FILA) {
+      int alto = GC_LISTA_H - 4, th = alto * (GC_LISTA_H / GC_FILA) / gc_n, ty;
+      if (th < 16) th = 16;
+      ty = GC_LISTA_Y + 2 + (alto - th) * gc_desp / (gc_n - GC_LISTA_H / GC_FILA);
+      redondo(&pl, w - 30, ty, 6, th, 3, C_PULGAR, 1, 1);
+    }
+    /* el nombre */
+    texto(fb, 20, GC_LISTA_Y + GC_LISTA_H + 8, 28, "Nombre:", -1, 13, 1, C_TINTA);
+    redondo(&pl, 90, GC_LISTA_Y + GC_LISTA_H + 8, w - 110, 28, 8, C_FOCO, 1, 1);
+    redondo(&pl, 92, GC_LISTA_Y + GC_LISTA_H + 10, w - 114, 24, 7, 0xFFFFFF, 1, 1);
+    frontal_437_a_utf8(nom, strlen(nom), t8, sizeof t8);
+    {
+      int wt = ancho_de(t8, -1, 13, 0), cabe2 = w - 134, x0 = 102;
+      if (wt > cabe2) x0 -= wt - cabe2;        /* (lo último, a la vista) */
+      texto(fb, x0, GC_LISTA_Y + GC_LISTA_H + 8, 28, t8, -1, 13, 0, C_TINTA);
+      caja(&pl, x0 + wt + 1, GC_LISTA_Y + GC_LISTA_H + 14, 2, 16, C_FOCO);
+      caja(&pl, 90, GC_LISTA_Y + GC_LISTA_H + 10, 10, 24, 0xFFFFFF);
+    }
+    caja(&pl, 0, h - 60, w, 60, C_ESTADO);
+    caja(&pl, 0, h - 60, w, 1, 0xDCE5F2);
+    for (k = 0; k < 4; k++) {
+      u32 c = k == 0 ? (sobre_b == 0 ? 0x2563B8 : 0x2F6FD0) : (sobre_b == k ? 0xC8D9F0 : 0xDCE7F6);
+      redondo(&pl, bt[k].x, bt[k].y, bt[k].w, bt[k].h, 8, c, 1, 1);
+      texto(fb, bt[k].x + (bt[k].w - ancho_de(et[k], -1, 13, 1)) / 2, bt[k].y, bt[k].h, et[k], -1, 13, 1, k == 0 ? 0xFFFFFF : C_TINTA);
+    }
+    sube_a(v, fb, 0, 0, w, h, 0, 0);
+    if (r == 1) {
+      /* el nombre, saneado; si ya hay uno, se pregunta */
+      char ruta8[700];
+      frontal_437_a_utf8(nom, strlen(nom), n8, sizeof n8);
+      dm_nombre_seguro(n8, san8, sizeof san8);
+      frontal_437_a_utf8(gc_dir, strlen(gc_dir), ruta8, sizeof ruta8);
+      if (strlen(ruta8) + strlen(san8) + 2 >= sizeof ruta8) { r = -1; continue; }
+      strcat(ruta8, ruta8[strlen(ruta8) - 1] == '\\' ? "" : "\\");
+      strcat(ruta8, san8);
+      if (dm_utf8_a_437(ruta8, ruta, cabe) < 0) { r = -1; continue; }
+      if (GetFileAttributesA(ruta) != 0xFFFFFFFFu) {
+        char q[800];
+        if (GetFileAttributesA(ruta) & 0x10) { snprintf(q, sizeof q, "\xc2\xab%s\xc2\xbb es una carpeta: elija otro nombre.", san8); cuadro(q, "Guardar como", 0); r = -1; continue; }
+        snprintf(q, sizeof q, "Ya hay un archivo que se llama \xc2\xab%s\xc2\xbb en esta carpeta.\n\xc2\xbfSustituirlo?", san8);
+        if (cuadro(q, "Guardar como", 1) != 1) { r = -1; continue; }
+      }
+      break;
+    }
+    if (r == 0) break;
+    if (sc(SC_SUCESO, v, (u32)&s, 1) != 1) { r = 0; break; }
+    switch (s.clase) {
+    case EV_CERRAR: r = 0; break;
+    case EV_TECLA:
+      if (s.a == '\n' || s.a == '\r') { if (nn) r = 1; }
+      else if (s.a == 27) r = 0;
+      else if (s.a == 8) { if (nn) nom[--nn] = 0; }
+      else if (s.a == T_ARRIBA || s.a == T_RE_PAG) { gc_desp -= s.a == T_ARRIBA ? 1 : 10; if (gc_desp < 0) gc_desp = 0; }
+      else if (s.a == T_ABAJO || s.a == T_AV_PAG) {
+        int mx = gc_n - GC_LISTA_H / GC_FILA;
+        gc_desp += s.a == T_ABAJO ? 1 : 10;
+        if (gc_desp > mx) gc_desp = mx > 0 ? mx : 0;
+      } else if (s.a >= 32 && s.a < 256 && s.a != 127 && nn < (int)sizeof nom - 1) { nom[nn++] = (char)s.a; nom[nn] = 0; }
+      break;
+    case EV_RUEDA: {
+      int mx = gc_n - GC_LISTA_H / GC_FILA;
+      gc_desp -= (int8_t)(s.c & 0xFF) * 3;
+      if (gc_desp > mx) gc_desp = mx;
+      if (gc_desp < 0) gc_desp = 0;
+      break;
+    }
+    case EV_RATON_MUEVE: {
+      int nuevo = -1;
+      for (k = 0; k < 4; k++) if (dentro((int)s.a, (int)s.b, bt[k].x, bt[k].y, bt[k].w, bt[k].h)) nuevo = k;
+      if (dentro((int)s.a, (int)s.b, 22, GC_LISTA_Y, w - 44, GC_LISTA_H) && gc_desp + ((int)s.b - GC_LISTA_Y) / GC_FILA < gc_n)
+        nuevo = 10 + ((int)s.b - GC_LISTA_Y) / GC_FILA;
+      if (nuevo == sobre_b) continue;
+      sobre_b = nuevo;
+      break;
+    }
+    case EV_RATON_SUBE: {
+      int x = (int)s.a, y = (int)s.b;
+      if (dentro(x, y, bt[0].x, bt[0].y, bt[0].w, bt[0].h)) { if (nn) r = 1; }
+      else if (dentro(x, y, bt[1].x, bt[1].y, bt[1].w, bt[1].h)) r = 0;
+      else if (dentro(x, y, bt[2].x, bt[2].y, bt[2].w, bt[2].h)) {
+        char *b = strrchr(gc_dir, '\\');
+        if (b && b > gc_dir + 2) { *b = 0; gc_lee(); }
+        else if (b && b == gc_dir + 2 && b[1]) { b[1] = 0; gc_lee(); }       /* «C:\» */
+      } else if (dentro(x, y, bt[3].x, bt[3].y, bt[3].w, bt[3].h)) {
+        snprintf(gc_dir, sizeof gc_dir, "%s", frontal_descargas);
+        gc_lee();
+      } else if (dentro(x, y, 22, GC_LISTA_Y, w - 44, GC_LISTA_H)) {
+        int i = gc_desp + (y - GC_LISTA_Y) / GC_FILA;
+        if (i < gc_n) {
+          if (gc_carpeta[i]) {
+            size_t l = strlen(gc_dir);
+            if (l + strlen(gc_ent[i]) + 2 < sizeof gc_dir) {
+              if (gc_dir[l - 1] != '\\') strcat(gc_dir, "\\");
+              strcat(gc_dir, gc_ent[i]);
+              gc_lee();
+              sobre_b = -1;
+            }
+          } else { snprintf(nom, sizeof nom, "%s", gc_ent[i]); nn = (int)strlen(nom); }
+        }
+      }
+      break;
+    }
+    }
+  }
+  sc(SC_CERRAR_VENTANA, v, 0, 0);
+  nsfb_free(fb);
+  ensucia_todo();
+  if (r == 1) pent_serie("navega: guardar como: elegido %s", ruta);
+  else pent_serie("navega: guardar como: cancelado");
+  return r == 1;
 }
 /* MessageBoxA (los textos, en la 1252): 1 Aceptar, 2 Cancelar */
 int frontal_aviso(const char *texto1252, const char *titulo1252, uint32_t tipo)
@@ -1281,6 +1524,34 @@ static const char *agente_de(const char *servidor)
 {
   return es_movil(servidor) ? AGENTE_MOVIL : AGENTE_ESCRITORIO;
 }
+/* ---- (ZOOM) el zoom de la página, como en los navegadores de hoy ----
+ * Ctrl + y Ctrl - (o Ctrl y la rueda, también la del touchpad), Ctrl 0, el
+ * botón del porcentaje de la barra (con sus pasos) y el menú ≡. Es el de
+ * NetSurf (browser_window_set_scale): la página se vuelve a maquetar con la
+ * ventana medida en puntos de la página (con 200 %, la mitad de ancha), y
+ * las letras, las imágenes y los anchos de CSS se pintan a escala: no se
+ * agrandan los puntos. Se recuerda por sitio (el servidor) en NAVEGA2.INI
+ * («Zoom=servidor 125», como «Movil=»); lo que no es de un servidor (las
+ * páginas del disco, resource:), con «-» */
+static const int zooms[] = { 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300 };
+#define N_ZOOMS ((int)(sizeof zooms / sizeof zooms[0]))
+#define N_ZOOM_SITIOS 64
+static struct { char servidor[128]; int pc; } zoom_sitio[N_ZOOM_SITIOS];
+static int n_zoom_sitio;
+static int zoom_vale(int pc) { return pc >= zooms[0] && pc <= zooms[N_ZOOMS - 1]; }
+static void zoom_lee_linea(const char *l)
+{
+  char sv[128];
+  int pc = 0, k;
+  const char *e = strrchr(l, ' ');
+  if (!e || e == l || e - l >= (int)sizeof sv || n_zoom_sitio == N_ZOOM_SITIOS) return;
+  pc = atoi(e + 1);
+  if (!zoom_vale(pc) || pc == 100) return;
+  memcpy(sv, l, e - l); sv[e - l] = 0;
+  for (k = 0; k < n_zoom_sitio; k++) if (!strcasecmp(zoom_sitio[k].servidor, sv)) return;
+  snprintf(zoom_sitio[n_zoom_sitio].servidor, sizeof zoom_sitio[0].servidor, "%s", sv);
+  zoom_sitio[n_zoom_sitio++].pc = pc;
+}
 static void movil_ruta(char *n, size_t cabe) { snprintf(n, cabe, "%s\\NAVEGA2.INI", surf_carpeta); }
 static void movil_lee(void)
 {
@@ -1295,6 +1566,7 @@ static void movil_lee(void)
     *e = 0;
     if (!strncasecmp(l, "Movil=", 6) && l[6] && strlen(l + 6) < sizeof movil[0] && n_movil < N_MOVIL && !es_movil(l + 6))
       snprintf(movil[n_movil++], sizeof movil[0], "%s", l + 6);
+    else if (!strncasecmp(l, "Zoom=", 5)) zoom_lee_linea(l + 5);     /* (ZOOM) «Zoom=servidor 125» */
   }
   fclose(f);
 }
@@ -1310,7 +1582,7 @@ static void movil_guarda(void)
     while (fgets(l, sizeof l, f)) {
       size_t m = strlen(l);
       char *q;
-      if (!strncasecmp(l, "Movil=", 6)) continue;
+      if (!strncasecmp(l, "Movil=", 6) || !strncasecmp(l, "Zoom=", 5)) continue;
       if (!(q = realloc(otras, lo + m + 1))) break;
       otras = q; memcpy(otras + lo, l, m); lo += m; otras[lo] = 0;
     }
@@ -1319,14 +1591,14 @@ static void movil_guarda(void)
   if ((f = fopen(n, "w"))) {
     if (otras) fwrite(otras, 1, lo, f);
     for (k = 0; k < n_movil; k++) fprintf(f, "Movil=%s\n", movil[k]);   /* (en modo texto: \r\n) */
+    for (k = 0; k < n_zoom_sitio; k++) fprintf(f, "Zoom=%s %d\n", zoom_sitio[k].servidor, zoom_sitio[k].pc);   /* (ZOOM) */
     fclose(f);
   } else pent_serie("navega: no se puede guardar %s", n);
   free(otras);
 }
-/* el servidor de la página de ahora (en s, vacío si no es http ni https) */
-static void servidor_actual(char *s, size_t cabe)
+/* el servidor de una dirección (en s, vacío si no es http ni https) */
+static void servidor_de_url(nsurl *u, char *s, size_t cabe)
 {
-  nsurl *u = actual ? browser_window_access_url(actual->bw) : NULL;
   lwc_string *esq, *h;
   s[0] = 0;
   if (!u) return;
@@ -1336,6 +1608,11 @@ static void servidor_actual(char *s, size_t cabe)
     snprintf(s, cabe, "%.*s", (int)lwc_string_length(h), lwc_string_data(h));
   if (esq) lwc_string_unref(esq);
   if (h) lwc_string_unref(h);
+}
+/* el servidor de la página de ahora (en s, vacío si no es http ni https) */
+static void servidor_actual(char *s, size_t cabe)
+{
+  servidor_de_url(actual ? browser_window_access_url(actual->bw) : NULL, s, cabe);
 }
 /* el texto de la opción del menú (página 437) para el sitio de ahora */
 static const char *texto_version(void)
@@ -1364,9 +1641,74 @@ static void cambia_version(void)
   browser_window_reload(actual->bw, true);
 }
 
+/* ---- (ZOOM) ---- */
+static float escala_de(struct gui_window *g) { float z = g ? browser_window_get_scale(g->bw) : 1.0f; return z > 0.05f ? z : 1.0f; }
+static int zoom_pc_de(struct gui_window *g) { return (int)(escala_de(g) * 100.0f + 0.5f); }
+static int zoom_guardado(const char *sv)
+{
+  int k;
+  for (k = 0; k < n_zoom_sitio; k++) if (!strcasecmp(zoom_sitio[k].servidor, sv)) return zoom_sitio[k].pc;
+  return 100;
+}
+/* lo pone en la pestaña g (lo que se veía, a la misma altura de la página) */
+static void zoom_aplica(struct gui_window *g, int pc)
+{
+  float antes = escala_de(g), z = pc / 100.0f;
+  if (!g || zoom_pc_de(g) == pc) return;
+  browser_window_set_scale(g->bw, z, true);
+  g->sx = (int)(g->sx * z / antes); g->sy = (int)(g->sy * z / antes);
+  if (g == actual) { coloca(); ensucia_todo(); repinta_barras(); }
+}
+static void zoom_del_sitio(struct gui_window *g, nsurl *u)
+{
+  char sv[128];
+  servidor_de_url(u, sv, sizeof sv);
+  zoom_aplica(g, zoom_guardado(sv[0] ? sv : "-"));
+}
+static void zoom_pon(int pc)
+{
+  char sv[128], t[200];
+  int k;
+  if (!actual) return;
+  if (pc < zooms[0]) pc = zooms[0];
+  if (pc > zooms[N_ZOOMS - 1]) pc = zooms[N_ZOOMS - 1];
+  servidor_actual(sv, sizeof sv);
+  if (!sv[0]) strcpy(sv, "-");
+  /* lo de ese sitio, en la lista (el 100 %, fuera: es el de siempre) */
+  for (k = 0; k < n_zoom_sitio && strcasecmp(zoom_sitio[k].servidor, sv); k++) ;
+  if (k < n_zoom_sitio) { memmove(&zoom_sitio[k], &zoom_sitio[k + 1], (size_t)(n_zoom_sitio - k - 1) * sizeof zoom_sitio[0]); n_zoom_sitio--; }
+  if (pc != 100) {
+    if (n_zoom_sitio == N_ZOOM_SITIOS) { memmove(&zoom_sitio[0], &zoom_sitio[1], (N_ZOOM_SITIOS - 1) * sizeof zoom_sitio[0]); n_zoom_sitio--; }
+    snprintf(zoom_sitio[n_zoom_sitio].servidor, sizeof zoom_sitio[0].servidor, "%s", sv);
+    zoom_sitio[n_zoom_sitio++].pc = pc;
+  }
+  movil_guarda();
+  /* las demás pestañas del mismo sitio, igual (como los navegadores) */
+  for (k = 0; k < n_pest; k++)
+    if (pest[k] != actual) {
+      char s2[128];
+      servidor_de_url(browser_window_access_url(pest[k]->bw), s2, sizeof s2);
+      if (!strcasecmp(s2[0] ? s2 : "-", sv)) zoom_aplica(pest[k], pc);
+    }
+  zoom_aplica(actual, pc);
+  pent_serie("navega: zoom %d %% (%s)", pc, sv);
+  snprintf(t, sizeof t, "Zoom: %d %%%s%s (Ctrl 0: el tama\xc3\xb1o normal)", pc, strcmp(sv, "-") ? " en " : "", strcmp(sv, "-") ? sv : "");
+  frontal_aviso_estado(t);
+  repinta_barras();
+}
+/* el paso siguiente (d = 1, más grande) o el de antes */
+static void zoom_paso(int d)
+{
+  int pc = zoom_pc_de(actual), k;
+  if (d > 0) { for (k = 0; k < N_ZOOMS && zooms[k] <= pc; k++) ; if (k < N_ZOOMS) zoom_pon(zooms[k]); }
+  else { for (k = N_ZOOMS - 1; k >= 0 && zooms[k] >= pc; k--) ; if (k >= 0) zoom_pon(zooms[k]); }
+}
+
 /* ---- los menús (llamada 39; los textos en la página 437: «á» es \xa0...) ---- */
-enum { MENU_PRINCIPAL = 1, MENU_PAGINA = 2 };
+enum { MENU_PRINCIPAL = 1, MENU_PAGINA = 2, MENU_ZOOM = 3 };
 static char menu_enlace[2048];  /* el enlace de debajo del ratón, para el menú de la página */
+static char menu_imagen[2048];  /* (MENÚ-IMAGEN) y la imagen */
+static int menu_px, menu_py;    /* dónde (en la página: con el desplazamiento) */
 static void menu(int x, int y, const char *opciones, u32 grises, u32 etiqueta)
 {
   struct pide_menu m;
@@ -1410,12 +1752,29 @@ static void lee_inicio_propio(void)
 }
 static void menu_principal(void)
 {
-  char op[400], s[128];
+  char op[500], s[128];
+  int pc = zoom_pc_de(actual);
   servidor_actual(s, sizeof s);
+  /* (ZOOM) Acercar, Alejar y el tamaño normal, con el de ahora */
   snprintf(op, sizeof op, "Nueva pesta\xa4" "a (Ctrl+T)|Cerrar la pesta\xa4" "a (Ctrl+W)|-|Copiar la direcci\xa2n|Ver las descargas|"
-           "%s|-|P\xa0gina de inicio|Usar esta como p\xa0gina de inicio|Acerca del Navegador|-|Salir", texto_version());
-  menu(b_r[B_MENU].x + b_r[B_MENU].w - 230, b_r[B_MENU].y + b_r[B_MENU].h, op,
-       (s[0] ? 0 : 1u << 5) | (se_puede_inicio() ? 0 : 1u << 8), MENU_PRINCIPAL);
+           "%s|-|Acercar (Ctrl +)|Alejar (Ctrl -)|Tama\xa4o normal (Ctrl 0): ahora, %d %%|-|"
+           "P\xa0gina de inicio|Usar esta como p\xa0gina de inicio|Acerca del Navegador|-|Salir", texto_version(), pc);
+  menu(b_r[B_MENU].x + b_r[B_MENU].w - 260, b_r[B_MENU].y + b_r[B_MENU].h, op,
+       (s[0] ? 0 : 1u << 5) | (pc >= zooms[N_ZOOMS - 1] ? 1u << 7 : 0) | (pc <= zooms[0] ? 1u << 8 : 0) | (pc == 100 ? 1u << 9 : 0)
+       | (se_puede_inicio() ? 0 : 1u << 12), MENU_PRINCIPAL);
+}
+/* (ZOOM) el menú del botón del porcentaje: los pasos (el de ahora, en gris) */
+static void menu_zoom(void)
+{
+  char op[400];
+  int k, pc = zoom_pc_de(actual), l;
+  u32 grises = (pc >= zooms[N_ZOOMS - 1] ? 1u : 0) | (pc <= zooms[0] ? 2u : 0) | (pc == 100 ? 4u : 0);
+  l = snprintf(op, sizeof op, "Acercar (Ctrl +)|Alejar (Ctrl -)|Tama\xa4o normal (Ctrl 0)|-");
+  for (k = 0; k < N_ZOOMS && l < (int)sizeof op - 24; k++) {
+    l += snprintf(op + l, sizeof op - l, "|%d %%%s", zooms[k], zooms[k] == pc ? " (el de ahora)" : "");
+    if (zooms[k] == pc) grises |= 1u << (4 + k);
+  }
+  menu(b_r[B_ZOOM].x + b_r[B_ZOOM].w - 200, b_r[B_ZOOM].y + b_r[B_ZOOM].h, op, grises, MENU_ZOOM);
 }
 static void copia_texto(const char *u8)
 {
@@ -1431,6 +1790,90 @@ static void acerca(void)
            "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n"
            "Memoria: %u KB en uso (lo m\xc3\xa1s, %u KB); %u KB pedidos al sistema.", VERSION_NAVEGADOR, a, m, (unsigned)pent_memoria_kb());
   cuadro(t, "Acerca del Navegador", 0);
+}
+/* ---- (MENÚ-IMAGEN) guardar y copiar lo de debajo del ratón ---- */
+/* la imagen del menú (la de menu_px, menu_py), si sigue ahí */
+static struct hlcache_handle *imagen_del_menu(void)
+{
+  struct browser_window_features f;
+  memset(&f, 0, sizeof f);
+  if (!actual || browser_window_get_features(actual->bw, menu_px, menu_py, &f) != NSERROR_OK) return NULL;
+  if (!f.object || content_get_type(f.object) != CONTENT_IMAGE || !hlcache_handle_get_url(f.object)) return NULL;
+  if (strcmp(nsurl_access(hlcache_handle_get_url(f.object)), menu_imagen)) return NULL;
+  return f.object;
+}
+/* el nombre que se propone para una imagen: el de su dirección, con la
+ * extensión de su tipo si no la trae (o si trae otra: «foto.php» -> «foto.php.jpg») */
+static void nombre_de_imagen(struct hlcache_handle *o, char *d, int cabe)
+{
+  lwc_string *m = content_get_mime_type(o);
+  const char *ext = m ? dm_ext_de_tipo(lwc_string_data(m)) : NULL, *p;
+  if (!strncmp(menu_imagen, "data:", 5)) snprintf(d, cabe, "imagen");
+  else dm_nombre_de_url(menu_imagen, d, cabe);
+  if (m) lwc_string_unref(m);
+  p = strrchr(d, '.');
+  if (ext && (!p || strcasecmp(p + 1, ext)) && !(p && !strcasecmp(ext, "jpg") && !strcasecmp(p + 1, "jpeg")))
+    snprintf(d + strlen(d), cabe - strlen(d), ".%s", ext);
+}
+static void guarda_imagen(void)
+{
+  struct hlcache_handle *o = imagen_del_menu();
+  const uint8_t *datos;
+  size_t n = 0;
+  char nom8[260], ruta[300], t[700], r8[600];
+  FILE *f;
+  if (!o || !(datos = content_get_source_data(o, &n)) || !n) {
+    frontal_aviso_estado("No se puede guardar la imagen: a\xc3\xban no se ha cargado.");
+    return;
+  }
+  nombre_de_imagen(o, nom8, sizeof nom8);
+  if (!frontal_guardar_como("Guardar imagen como", nom8, ruta, sizeof ruta)) return;
+  /* (lo que ya tiene el Navegador: no se vuelve a bajar) */
+  f = fopen(ruta, "wb");
+  frontal_437_a_utf8(ruta, strlen(ruta), r8, sizeof r8);
+  if (!f || fwrite(datos, 1, n, f) != n) {
+    if (f) { fclose(f); DeleteFileA(ruta); }
+    snprintf(t, sizeof t, "No se ha podido guardar %s (\xc2\xbftiene permiso para escribir ah\xc3\xad? \xc2\xbf" "est\xc3\xa1 lleno el disco?)", r8);
+    cuadro(t, "Guardar imagen", 0);
+    pent_serie("navega: imagen: no se puede guardar %s", ruta);
+    return;
+  }
+  fclose(f);
+  pent_serie("navega: imagen: guardada %s, %u octetos", ruta, (unsigned)n);
+  frontal_escudo(ruta);
+  snprintf(t, sizeof t, "Imagen guardada: %s", r8);
+  frontal_aviso_estado(t);
+}
+static void copia_imagen(void)
+{
+  struct hlcache_handle *o = imagen_del_menu();
+  const uint8_t *datos;
+  size_t n = 0;
+  u32 r;
+  if (!o || !(datos = content_get_source_data(o, &n)) || !n) {
+    frontal_aviso_estado("No se puede copiar la imagen: a\xc3\xban no se ha cargado.");
+    return;
+  }
+  r = sc(SC_PORTAPAPELES, 4, (u32)datos, (u32)n);
+  if (ES_ERROR(r)) {
+    frontal_aviso_estado(n > 0x600000 ? "La imagen es demasiado grande para el portapapeles (6 MB como mucho)." : "No se ha podido copiar la imagen.");
+    pent_serie("navega: imagen: no se puede copiar (%u octetos)", (unsigned)n);
+    return;
+  }
+  pent_serie("navega: imagen: copiada, %u octetos", (unsigned)n);
+  frontal_aviso_estado("Imagen copiada: P\xc3\xa9guela en Pintura con Ctrl+V.");
+}
+/* «Guardar enlace como...»: se baja como una descarga; el nombre se pregunta
+ * cuando llegan las cabeceras (con el de Content-Disposition, si lo da) */
+static void guarda_enlace(const char *u8)
+{
+  nsurl *u;
+  if (!dm_es_url(u8)) { frontal_aviso_estado("Solo se pueden guardar los enlaces http:// y https://."); return; }
+  if (nsurl_create(u8, &u) != NSERROR_OK) return;
+  frontal_pregunta = 1;
+  frontal_pregunta_t = pent_tics();
+  browser_window_navigate(actual->bw, u, browser_window_access_url(actual->bw), BW_NAVIGATE_DOWNLOAD, NULL, NULL, NULL);
+  nsurl_unref(u);
 }
 static void elegido(u32 etiqueta, u32 op)
 {
@@ -1449,26 +1892,34 @@ static void elegido(u32 etiqueta, u32 op)
       break;
     }
     case 5: cambia_version(); break;
-    case 7: ir(inicio); break;
-    case 8: pon_inicio(); break;
-    case 9: acerca(); break;
-    case 11: salir = 1; break;
+    case 7: zoom_paso(1); break;          /* (ZOOM) */
+    case 8: zoom_paso(-1); break;
+    case 9: zoom_pon(100); break;
+    case 11: ir(inicio); break;
+    case 12: pon_inicio(); break;
+    case 13: acerca(); break;
+    case 15: salir = 1; break;
     }
+  } else if (etiqueta == MENU_ZOOM) {
+    if (op == 0) zoom_paso(1);
+    else if (op == 1) zoom_paso(-1);
+    else if (op == 2) zoom_pon(100);
+    else if (op >= 4 && op - 4 < (u32)N_ZOOMS) zoom_pon(zooms[op - 4]);
   } else if (etiqueta == MENU_PAGINA) {
-    int hay = menu_enlace[0] != 0;
-    /* con enlace: Abrir en otra pestaña | Copiar la dirección del enlace | Descargar el enlace | - | ... */
-    if (hay) {
+    /* con enlace: Abrir el enlace en otra pestaña | Guardar enlace como... | Copiar la dirección del enlace | - | ...
+     * (MENÚ-IMAGEN) con imagen: Abrir imagen en otra pestaña | Guardar imagen como... | Copiar imagen | Copiar la dirección de la imagen | - | ... */
+    if (menu_enlace[0]) {
       if (op == 0) { nueva_pestana(menu_enlace, 0); return; }
-      if (op == 1) { copia_texto(menu_enlace); return; }
-      if (op == 2) {
-        nsurl *u;
-        if (nsurl_create(menu_enlace, &u) == NSERROR_OK) {
-          browser_window_navigate(actual->bw, u, browser_window_access_url(actual->bw), BW_NAVIGATE_DOWNLOAD, NULL, NULL, NULL);
-          nsurl_unref(u);
-        }
-        return;
-      }
+      if (op == 1) { guarda_enlace(menu_enlace); return; }
+      if (op == 2) { copia_texto(menu_enlace); return; }
       op -= 4;
+    }
+    if (menu_imagen[0]) {
+      if (op == 0) { nueva_pestana(menu_imagen, 0); return; }
+      if (op == 1) { guarda_imagen(); return; }
+      if (op == 2) { copia_imagen(); return; }
+      if (op == 3) { copia_texto(menu_imagen); frontal_aviso_estado("Copiada la direcci\xc3\xb3n de la imagen."); return; }
+      op -= 5;
     }
     switch (op) {
     case 0: boton(B_ATRAS); break;
@@ -1484,18 +1935,28 @@ static void elegido(u32 etiqueta, u32 op)
 static void menu_pagina(int x, int y)
 {
   struct browser_window_features f;
-  char op[600];
+  char op[700];
   u32 grises = 0;
   int base = 0;
   memset(&f, 0, sizeof f);
-  menu_enlace[0] = 0;
-  if (browser_window_get_features(actual->bw, x - 0 + actual->sx, y - ARRIBA_H + actual->sy, &f) == NSERROR_OK && f.link)
-    snprintf(menu_enlace, sizeof menu_enlace, "%s", nsurl_access(f.link));
+  menu_enlace[0] = menu_imagen[0] = 0;
+  menu_px = x + actual->sx; menu_py = y - ARRIBA_H + actual->sy;
+  if (browser_window_get_features(actual->bw, menu_px, menu_py, &f) == NSERROR_OK) {
+    if (f.link) snprintf(menu_enlace, sizeof menu_enlace, "%s", nsurl_access(f.link));
+    /* (MENÚ-IMAGEN) una imagen (un <img>, un objeto de imagen) */
+    if (f.object && content_get_type(f.object) == CONTENT_IMAGE && hlcache_handle_get_url(f.object))
+      snprintf(menu_imagen, sizeof menu_imagen, "%s", nsurl_access(hlcache_handle_get_url(f.object)));
+  }
   op[0] = 0;
   if (menu_enlace[0]) {
-    strcat(op, "Abrir el enlace en otra pesta\xa4" "a|Copiar la direcci\xa2n del enlace|Descargar el enlace|-|");
+    strcat(op, "Abrir el enlace en otra pesta\xa4" "a|Guardar enlace como...|Copiar la direcci\xa2n del enlace|-|");
     base = 4;
   }
+  if (menu_imagen[0]) {
+    strcat(op, "Abrir imagen en otra pesta\xa4" "a|Guardar imagen como...|Copiar imagen|Copiar la direcci\xa2n de la imagen|-|");
+    base += 5;
+  }
+  if (menu_enlace[0] || menu_imagen[0]) pent_serie("navega: men\xa3 de %s%s%s", menu_enlace[0] ? "un enlace" : "", menu_enlace[0] && menu_imagen[0] ? " y " : "", menu_imagen[0] ? "una imagen" : "");
   strcat(op, "Atr\xa0s|Adelante|Recargar|-|Copiar|Pegar|Seleccionar todo|-|");
   strcat(op, texto_version());
   {
@@ -1524,6 +1985,7 @@ static void clic(int x, int y, u32 c)
       if (dentro(x, y, b_r[k].x, b_r[k].y, b_r[k].w, b_r[k].h)) {
         foco_dir = 0;
         if (k == B_MENU) { pinta_barra(); menu_principal(); }
+        else if (k == B_ZOOM) { pinta_barra(); menu_zoom(); }     /* (ZOOM) */
         else boton(k);
         return;
       }
@@ -1596,7 +2058,14 @@ static void mueve(int x, int y, u32 botones)
 static void rueda(int pasos, int x, int y, u32 m)
 {
   int dy = -pasos * 60;
+  static u32 zoom_t;
   if (!actual) return;
+  /* (ZOOM) Ctrl y la rueda (o el touchpad, con dos dedos): el zoom, un paso
+   * cada vez (el touchpad manda muchos sucesos pequeños: uno cada 1/6 s) */
+  if (m & CON_CONTROL) {
+    if (!zoom_t || (int)(pent_tics() - zoom_t) > (int)pent_hz() / 6) { zoom_t = pent_tics(); zoom_paso(pasos > 0 ? 1 : -1); }
+    return;
+  }
   if (m & CON_MAYUS) { desplaza(dy, 0); return; }
   if (x < pw && y >= ARRIBA_H && y < ARRIBA_H + ph &&
       browser_window_scroll_at_point(actual->bw, x + actual->sx, y - ARRIBA_H + actual->sy, 0, dy)) return;
@@ -1704,6 +2173,9 @@ static void tecla(u32 k, u32 con_mayus)
     return;
   }
   if (k == T_F5 || k == 18) { boton(B_RECARGA); return; }         /* F5, Ctrl+R */
+  if (k == T_CTRL_MAS) { zoom_paso(1); return; }                   /* (ZOOM) Ctrl +, Ctrl -, Ctrl 0 */
+  if (k == T_CTRL_MENOS) { zoom_paso(-1); return; }
+  if (k == T_CTRL_CERO) { zoom_pon(100); return; }
   if (k == T_ATRAS) { boton(B_ATRAS); return; }                   /* (CHROMEBOOK) las teclas «atrás» y «adelante» */
   if (k == T_ADELANTE) { boton(B_ADELANTE); return; }
   if (k == 20) { nueva_pestana(inicio, 1); return; }               /* Ctrl+T */
@@ -1827,6 +2299,7 @@ static void lee_ini(void)
     if (!strncasecmp(l, "Inicio=", 7) && l[7]) snprintf(inicio, sizeof inicio, "%s", l + 7);
     if (!strncasecmp(l, "Idioma=", 7) && l[7]) snprintf(idioma, sizeof idioma, "%s", l + 7);
     if (!strncasecmp(l, "Descargas=", 10) && l[10]) snprintf(frontal_descargas, sizeof frontal_descargas, "%s", l + 10);
+    if (!strncasecmp(l, "MotorDesde=", 11)) frontal_motor_desde = (unsigned)atoi(l + 11);   /* (MOTOR) en MB; 0: nunca */
   }
   fclose(f);
 }
@@ -1867,7 +2340,13 @@ int navega_principal(void)
   p = strrchr(surf_carpeta, '\\');
   if (p) *p = 0; else strcpy(surf_carpeta, ".");
   datos_del_usuario();                 /* (AUDITORÍA P6) */
-  snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
+  /* (MENÚ-IMAGEN) la carpeta de las descargas: la del usuario (Mis
+   * documentos\\Descargas) o, sin usuarios, X:\\DESCARGA; NAVEGA.INI manda */
+  {
+    char c8[300];
+    if (dm_carpeta_descargas(c8, sizeof c8) != 0 || dm_utf8_a_437(c8, frontal_descargas, sizeof frontal_descargas) < 0)
+      snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
+  }
   lee_ini();
   lee_inicio_propio();            /* (10/12/2026) la de «Usar esta como página de inicio» */
   movil_lee();
@@ -1911,7 +2390,7 @@ int navega_principal(void)
   if (an < 400) an = 400;
   if (al < 300) al = 300;
   vent = sc(SC_VENTANA, (u32)"Navegador", an, al);
-  if (ES_ERROR(vent)) { vent = 0; muere("No se puede abrir la ventana (\xc2\xbfest\xc3\xa1 en marcha el escritorio?)."); }
+  if (ES_ERROR(vent)) { vent = 0; muere("No se puede abrir la ventana (\xc2\xbf" "est\xc3\xa1 en marcha el escritorio?)."); }
   sc(SC_COLOCAR, vent, 0xFFFFFFFFu, 0);
   coloca();
   nuevos_buferes();
