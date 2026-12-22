@@ -105,7 +105,8 @@
 # escritorio con «diteclado»: «Teclado: español» a la vista; sin el touchpad
 # de Elan; sin el modo ACPI; como una tableta, como antes; el intérprete de
 # órdenes; la fila de arriba como F1 a F10; (CHROMEBOOK-SONIDO) sin el
-# sonido) y RED.INI con el registro. Para probar su sonido, además:
+# sonido; (PAE) sin PAE y sin NX: la 1 usa PAE sola si hay memoria por
+# encima de los 4 GB) y RED.INI con el registro. Para probar su sonido, además:
 # FIRMWARE_DIR con SOF-BYT.RI y su licencia (tools/firmware_sof.sh).
 # (PAE) Con PRUEBA_PAE=1, la de la memoria de encima de los 4 GB con PAE
 # (el Dell Chromebook 11 con 4 GB: 2 GB están por encima de los 4 GB): sus
@@ -409,6 +410,10 @@ G
       menu_efi "7. Chromebook: el Termometro (la temperatura del procesador, con carga): mirela un rato" ESCRIT8.BIN "escritorio $N diteclado termo" "$M2" auto
       # (CHROMEBOOK-SONIDO) por si el sonido (el LPE con su firmware SOF y el MAX98090) dejara el equipo parado
       menu_efi "8. Chromebook: como la 1, SIN el sonido (si con la 1 el equipo se queda parado al arrancar)" ESCRIT8.BIN "escritorio $N diteclado sinsonido" "$M2" auto
+      # (PAE, la junta de la 0.8.31) la 1 usa PAE sola si hay memoria por encima de los 4 GB (el de 4 GB: 2 GB
+      # están ahí); por si con PAE algo fuera mal: sin PAE (como hasta ahora) y con PAE pero sin NX
+      menu_efi "9. Chromebook: como la 1, SIN PAE (solo la memoria de debajo de los 4 GB, como hasta ahora; si la 1 falla)" ESCRIT8.BIN "escritorio $N diteclado sinpae" "$M2" auto
+      menu_efi "10. Chromebook: como la 1, con PAE pero SIN NX (si con la 1 falla al abrir algun programa)" ESCRIT8.BIN "escritorio $N diteclado sinnx" "$M2" auto
     fi
     # (NTFS-EXFAT) NTFS y exFAT, primero (los discos de dentro y la SD, de solo lectura)
     if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then
