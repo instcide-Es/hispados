@@ -49,7 +49,7 @@ echo "bueno licmala html grande trozos huella bueno" > $X/srv/modos
 : > $X/srv/pedidos
 cp $X/d.img $X/a.img
 MEMORIA=128 ESCRIBE=1 DISCO=$X/a.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 4" \
-  "redwifi /estado" ":pausa 2" "fwintel /estado" ":pausa 1" \
+  ":hasta 90 1 FALTA EL FIRMWARE de la tarjeta" ":pausa 1" "redwifi /estado" ":pausa 2" "fwintel /estado" ":pausa 1" \
   "fwintel" ":hasta 60 1 Escriba SI y pulse Intro" ":tecla ret" ":pausa 2" \
   "fwintel" ":hasta 60 1 no se sigue" ":pausa 1" \
   "fwintel" ":hasta 60 2 Escriba SI y pulse Intro" "SI" ":hasta 60 1 se ha rechazado" ":pausa 1" \
@@ -75,10 +75,10 @@ mira "(FW-DESCARGA) una página web en vez del archivo, un tamaño de más (dici
   "^Ha llegado una página web en vez del archivo: se ha rechazado y no se ha guardado nada\.$" \
   "^.*El archivo no tiene el tamaño que debe (o pasa del tope): se ha cortado y no se ha guardado nada\.$" \
   "^.*La huella SHA-256 no es la que tiene que ser (ha dado [0-9a-f]\{64\}): lo llegado se ha borrado\.$" \
-  "^wifi: Firmware: $N, [0-9]* octetos, huella SHA-256 [0-9a-f]*: NO es la de la lista ([0-9]* octetos, [0-9a-f]*): se borra$"
+  "^wifi: \(ERROR: \)\{0,1\}Firmware: $N, [0-9]* octetos, huella SHA-256 [0-9a-f]*: NO es la de la lista ([0-9]* octetos, [0-9a-f]*): se borra$"
 if [ "$(grep -c "El archivo no tiene el tamaño que debe" $S)" = 2 ]; then ok "(FW-DESCARGA) los dos de 3 MB (con Content-Length y en trozos) se cortan"
 else ko "(FW-DESCARGA) los de 3 MB no se cortan los dos: $(grep -c "El archivo no tiene el tamaño que debe" $S)"; fi
-if sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/p' $S | grep -qi "\.uco\|ucode\|FWINTEL.TMP"; then ko "(FW-DESCARGA) tras los rechazos queda algo en \\FIRMWARE:"; sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/p' $S | head -12 | sed 's/^/        /'
+if sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/{p;/^C:.>fwintel$/q}' $S | grep -qi "\.uco\|ucode\|FWINTEL.TMP"; then ko "(FW-DESCARGA) tras los rechazos queda algo en \\FIRMWARE:"; sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/{p;/^C:.>fwintel$/q}' $S | head -12 | sed 's/^/        /'
 else ok "(FW-DESCARGA) tras los rechazos no queda nada en \\FIRMWARE (ni el temporal)"; fi
 mira "(FW-DESCARGA) aceptado: guardado (el .ucode y la licencia al lado) y la Wi-Fi lo lee sin reiniciar" \
   "^Hecho: $N está en C:.FIRMWARE, con la licencia de Intel al lado\. La Wi-Fi se pone en marcha\.$" \

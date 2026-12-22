@@ -178,6 +178,23 @@ módulo UfwIntel
         devolver lee_fw_con(WO_FW_ESTADO)
     fin
 
+    ; el servicio de red se pone en marcha al primer pedido (la llamada 90), y
+    ; él pone en marcha WIFI.BIN: si aún no contesta, se le espera (hasta 8 s)
+    variable despierto: bool
+    función lee_fw_esperando(): bool
+        variable info: Info_red
+        variable i: nat32
+        si lee_fw() entonces devolver cierto fin
+        si despierto entonces devolver falso fin
+        despierto := cierto
+        estado_red(info)
+        para i desde 1 hasta 40 hacer
+            dormir(20)
+            si lee_fw() entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; ¿hay red? (la IP de RED.BIN: por el cable, el móvil por USB...)
     función hay_red(): bool
         variable ip: nat32
@@ -515,7 +532,7 @@ módulo UfwIntel
     fin
 
     función escribe_estado()
-        si no lee_fw() entonces
+        si no lee_fw_esperando() entonces
             escribir("El servicio Wi-Fi (WIFI.BIN) no está en marcha.\n")
             devolver
         fin
@@ -580,7 +597,7 @@ módulo UfwIntel
 
     función de_consola(copiar_: bool): byte
         variable f: nat32
-        si no lee_fw() entonces
+        si no lee_fw_esperando() entonces
             escribir("El servicio Wi-Fi (WIFI.BIN) no está en marcha.\n")
             devolver 1
         fin
@@ -635,6 +652,7 @@ módulo UfwIntel
     constante P_RESULTADO = 3
     constante P_SIN_RED = 4
     constante P_BUSCANDO = 5                    ; bajando la licencia (antes de enseñarla)
+    constante P_ESPERA = 6                      ; esperando a que el servicio Wi-Fi conteste
 
     constante ID_ACEPTAR = 1
     constante ID_CANCELAR = 2
@@ -746,7 +764,7 @@ módulo UfwIntel
             an := ancho - 2 * LA
             negrita(LA, yy, "Descargar el firmware de la Wi-Fi", C_TINTA)
             yy := yy + LT + 4 * E
-            si pantalla <> P_NADA entonces
+            si pantalla <> P_NADA y pantalla <> P_ESPERA entonces
                 ; qué es, en llano
                 dd[0] := nat32(dirección(fw.tarjeta[0]))
                 dd[1] := nat32(dirección(fw.nombre[0]))
@@ -769,6 +787,8 @@ módulo UfwIntel
                     fin
                     yy := yy + párrafo(LA, yy, an, t, C_TINTA, falso, cierto) + 4 * E
                     botón(ID_CERRAR, ancho - LA - ancho_botón("Cerrar"), alto - LA - alto_botón(), "Cerrar", cierto, falso)
+                caso P_ESPERA:
+                    Controles.texto(LA, yy, "Mirando la Wi-Fi...", C_SUAVE)
                 caso P_BUSCANDO:
                     Controles.texto(LA, yy, "Bajando la licencia de Intel de kernel.org para enseñársela...", C_SUAVE)
                 caso P_LICENCIA:
@@ -828,21 +848,23 @@ módulo UfwIntel
                 caso P_SIN_RED:
                     copiar(t, "No hay red (ni cable, ni el móvil por USB, ni un adaptador USB-Ethernet). Desde otro equipo o con el móvil, baje estos dos archivos de kernel.org y cópielos, con este nombre exacto, en la carpeta FIRMWARE de una memoria USB; luego pulse «Copiar desde una memoria USB».")
                     yy := yy + párrafo(LA, yy, an, t, C_TINTA, falso, cierto) + 2 * E
-                    ; los dos, cada uno con su código QR
-                    k := (an - LA) div 2
+                    ; los dos, cada uno con su código QR; debajo, sus direcciones
+                    ; enteras (partidas en líneas: en texto, para copiarlas a mano) y la huella
+                    dd[0] := nat32(dirección(fw.huella[0]))
+                    formatear(t, 400, "Huella SHA-256 del firmware: %s", dd)
+                    k := párrafo(LA, 0, an, dirección(fw.url[0]), C_SUAVE, falso, falso) + párrafo(LA, 0, an, dirección(fw.url_lic[0]), C_SUAVE, falso, falso) + párrafo(LA, 0, an, t, C_SUAVE, falso, falso)
+                    k := alto - yy - alto_botón() - LA - LT - 6 * E - k
+                    si k > (an - LA) div 2 entonces k := (an - LA) div 2 fin
                     si k > 15 * LT entonces k := 15 * LT fin
-                    si k > alto - yy - alto_botón() - 9 * LT entonces k := alto - yy - alto_botón() - 9 * LT fin
                     x := LA
                     negrita(x, yy, dirección(fw.nombre[0]), C_TINTA)
                     negrita(x + (an + LA) div 2, yy, dirección(fw.lic_nombre[0]), C_TINTA)
                     pinta_qr(x, yy + LT + 2 * E, qr1, qr1_lado, k)
                     pinta_qr(x + (an + LA) div 2, yy + LT + 2 * E, qr2, qr2_lado, k)
                     yy := yy + LT + 2 * E + k + 2 * E
-                    texto_corto(LA, yy, dirección(fw.url[0]), an, C_SUAVE, falso)
-                    texto_corto(LA, yy + LT + 2, dirección(fw.url_lic[0]), an, C_SUAVE, falso)
-                    dd[0] := nat32(dirección(fw.huella[0]))
-                    formatear(t, 400, "Huella SHA-256 del firmware: %s", dd)
-                    texto_corto(LA, yy + 2 * LT + 4, t, an, C_SUAVE, falso)
+                    yy := yy + párrafo(LA, yy, an, dirección(fw.url[0]), C_SUAVE, falso, cierto)
+                    yy := yy + párrafo(LA, yy, an, dirección(fw.url_lic[0]), C_SUAVE, falso, cierto)
+                    párrafo(LA, yy, an, t, C_SUAVE, falso, cierto)
                     yy := alto - LA - alto_botón()
                     x := LA
                     x := x + botón(ID_COPIAR, x, yy, "Copiar desde una memoria USB", falso, falso) + LA
@@ -885,7 +907,7 @@ módulo UfwIntel
         variable f: nat32
         copiando := falso
         primera_línea := 0
-        si no lee_fw() o fw.estado <> FWS_FALTA entonces
+        si no lee_fw_esperando() o fw.estado <> FWS_FALTA entonces
             pantalla := P_NADA
             foco := ID_CERRAR
             devolver
@@ -1007,6 +1029,8 @@ módulo UfwIntel
         variable visto: nat32
         si no preparar_medida("Descargar el firmware de la Wi-Fi", 760, 580, tamaño_) entonces devolver 2 fin
         en_ventana := cierto
+        pantalla := P_ESPERA
+        pinta()
         empieza()
         pinta()
         visto := tics()
