@@ -52,8 +52,21 @@ efi_modulos() {
 # excepción del firmware antes de entrar en el núcleo (la pantalla en negro
 # con el cursor quieto). Con GRUB 2.12 la copia es igual que el original en
 # todo lo que GRUB mira. Si no se puede hacer, no hay GRUB EFI (falla)
+# (GU-2, nota de Claude 1) sin $W (la carpeta de trabajo del guion que nos
+# lee), la copia va a una carpeta PROPIA hecha con mktemp -d bajo $TMPDIR
+# (EFI_MODS_TMP), no a un nombre fijo en /tmp que otro usuario de la máquina
+# pudiera haber puesto antes. La prepara efi_mods_tmp en el guion (no en el
+# $(...) de efi_mods, que es otro proceso); quien no tenga $W la borra al acabar
+efi_mods_tmp() {
+  [ -n "${W:-}" ] && return 0
+  [ -n "${EFI_MODS_TMP:-}" ] && [ -d "$EFI_MODS_TMP" ] && return 0
+  EFI_MODS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/grubmods.XXXXXX") || { echo "uefi.sh: no se puede hacer una carpeta de trabajo (mktemp -d)" >&2; return 1; }
+}
 efi_mods() {
-  local g=${W:-${TMPDIR:-/tmp}}/grubmods-$1
+  local g
+  if [ -n "${W:-}" ]; then g=$W/grubmods-$1
+  elif [ -n "${EFI_MODS_TMP:-}" ] && [ -d "$EFI_MODS_TMP" ]; then g=$EFI_MODS_TMP/grubmods-$1
+  else echo "uefi.sh: efi_mods sin carpeta de trabajo (ni \$W ni efi_mods_tmp)" >&2; return 1; fi
   # (GU-2, Claude 1) se rehace si falta o si algún módulo del sistema es más
   # nuevo que la copia (grub actualizado entre construcciones con $W fijo):
   # un relocator.mod viejo con un kernel.img nuevo no arranca
@@ -69,6 +82,7 @@ haz_efi() {
   mkdir -p "$d"
   for p in $EFI_PLAT; do
     case $p in x86_64-efi) n=BOOTX64.EFI ;; i386-efi) n=BOOTIA32.EFI ;; esac
+    efi_mods_tmp || return 1
     g=$(efi_mods $p) || return 1
     # shellcheck disable=SC2086
     grub-mkimage -d "$g" -O $p -o "$d/$n" -p /boot/grub $(efi_modulos $p) || return 1
@@ -82,6 +96,7 @@ haz_efi() {
 efi_cd() {
   local p g
   for p in $EFI_PLAT; do
+    efi_mods_tmp || return 1
     g=$(efi_mods $p) || return 1
     mkdir -p "$1/boot/grub/$p"
     cp "$g/relocator.mod" "$1/boot/grub/$p/relocator.mod" || return 1
@@ -112,6 +127,7 @@ instala_efi() {
   printf 'configfile /HISPA/GRUB.CFG\n' > "$1/EFI/inicio.cfg"
   for p in $EFI_PLAT; do
     case $p in x86_64-efi) n=BOOTX64.EFI ;; i386-efi) n=BOOTIA32.EFI ;; esac
+    efi_mods_tmp || return 1
     g=$(efi_mods $p) || return 1
     # shellcheck disable=SC2086
     grub-mkimage -d "$g" -O $p -o "$1/EFI/$n" -p /HISPA -c "$1/EFI/inicio.cfg" $(efi_modulos $p) || return 1
