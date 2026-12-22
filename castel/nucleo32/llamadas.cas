@@ -61,6 +61,9 @@ módulo Llamadas
     público constante TECLA_MAYÚS_TAB = 0x10F   ; Mayús+Tab (en una ventana del escritorio): el control de antes
     público constante TECLA_CTRL_TAB = 0x110    ; Ctrl+Tab (en una ventana del escritorio): la pestaña siguiente
     público constante TECLA_CTRL_MAYÚS_TAB = 0x111  ; Ctrl+Mayús+Tab: la pestaña de antes
+    público constante TECLA_CTRL_MÁS = 0x123    ; (NAVEGADOR-ZOOM) Ctrl con + (o =): acercar
+    público constante TECLA_CTRL_MENOS = 0x124  ; Ctrl con -: alejar
+    público constante TECLA_CTRL_CERO = 0x125   ; Ctrl con 0: el tamaño normal
     público constante TECLA_ALT = 0x180         ; Alt+letra: TECLA_ALT + (la letra - 'a'), de la a a la z (los menús)
     público constante TECLA_F2 = 0x13C
     público constante TECLA_F4 = 0x13E

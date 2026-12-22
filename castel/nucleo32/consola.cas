@@ -63,6 +63,13 @@ módulo Consola
     público constante TECLA_SILENCIO = 0x120
     público constante TECLA_VOL_MENOS = 0x121
     público constante TECLA_VOL_MÁS = 0x122
+    ; (NAVEGADOR-ZOOM, 22/12/2026) Ctrl con +, - y 0 (las de la fila de las
+    ; cifras, las del teclado numérico y, en el inglés, el «=»): el zoom de
+    ; los programas (el Navegador). Antes, Ctrl con una tecla que no es letra
+    ; no daba nada. Van a la ventana activa (no son del escritorio)
+    público constante TECLA_CTRL_MÁS = 0x123
+    público constante TECLA_CTRL_MENOS = 0x124
+    público constante TECLA_CTRL_CERO = 0x125
     público constante TECLA_LOGO_LETRA = 0x1A0   ; el logo y una letra: TECLA_LOGO_LETRA + (la letra - 'a')
     público constante MOD_MAYÚS = 1              ; lo que da modificadores()
     público constante MOD_CONTROL = 2
@@ -337,6 +344,20 @@ módulo Consola
         devolver cierto
     fin
 
+    ; (NAVEGADOR-ZOOM) la tecla de zoom de un código (con Control), o 0
+    función zoom_de(código: nat32): nat32
+        variable c: nat32
+        si código = 0x4E entonces devolver TECLA_CTRL_MÁS fin         ; el + del teclado numérico
+        si código = 0x4A entonces devolver TECLA_CTRL_MENOS fin       ; y el -
+        si código = 0x52 y bloq_num entonces devolver TECLA_CTRL_CERO fin
+        si código > 0x39 entonces devolver 0 fin
+        c := letra_de(código)
+        si c = '+' o c = '=' entonces devolver TECLA_CTRL_MÁS fin
+        si c = '-' entonces devolver TECLA_CTRL_MENOS fin
+        si c = '0' entonces devolver TECLA_CTRL_CERO fin
+        devolver 0
+    fin
+
     función llega_código(código: nat32)
         variable c: nat32
         variable era_extendida, g, ctrl_de_verdad: bool
@@ -439,6 +460,9 @@ módulo Consola
         sino si desviado y código = 0x39 y alt entonces
             muerta := 0
             a_la_cola(TECLA_ALT_ESPACIO)                ; (MENÚ) Alt+Espacio: el menú de la ventana
+        sino si desviado y control y no alt y no alt_gr y zoom_de(código) <> 0 entonces
+            muerta := 0
+            a_la_cola(zoom_de(código))                  ; (NAVEGADOR-ZOOM) Ctrl +, Ctrl -, Ctrl 0
         sino si bloq_num y no mayúsculas y código >= 0x47 y código <= 0x53 y código <> 0x4A y código <> 0x4E entonces
             muerta := 0
             llega(cifra_numérica(código))               ; el teclado numérico con Bloq Num: 7 8 9 4 5 6 1 2 3 0 y el punto
