@@ -52,8 +52,9 @@ cli() { ASAN_OPTIONS=detect_leaks=0 timeout 90 $B/cliente "$@" 2>&1; }
 # los cinco dialectos, firmando (el servidor lo exige)
 for d in 202 210 300 302 311; do
   srv d$d --dialecto $d --exige-firma; cli $PU carlos 'Contraseña1' intercambio $d > $Y/d$d.txt; para
-  if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/d$d.txt && grep -q "firma 1" $Y/d$d.txt && ! grep -q "Sanitizer\|runtime error" $Y/d$d.txt; then
-    ok "Linux: SMB $(case $d in 202) echo 2.0.2 ;; 210) echo 2.1 ;; 300) echo 3.0 ;; 302) echo 3.0.2 ;; *) echo 3.1.1 ;; esac) firmando (el servidor lo exige): crear, escribir, leer, listar, «canción ñandú.txt», cambiar de nombre, 1 MB, borrar ($(grep -o '[0-9]* bien' $Y/d$d.txt))"
+  # (por debajo de 3.1.1, además, el dialecto comprobado con el servidor: «validado 1»)
+  if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/d$d.txt && grep -q "firma 1" $Y/d$d.txt && { [ $d = 311 ] || grep -q "validado 1" $Y/d$d.txt; } && ! grep -q "Sanitizer\|runtime error" $Y/d$d.txt; then
+    ok "Linux: SMB $(case $d in 202) echo 2.0.2 ;; 210) echo 2.1 ;; 300) echo 3.0 ;; 302) echo 3.0.2 ;; *) echo 3.1.1 ;; esac) firmando (el servidor lo exige)$([ $d = 311 ] || echo ', con el dialecto comprobado'): crear, escribir, leer, listar, «canción ñandú.txt», cambiar de nombre, 1 MB, borrar ($(grep -o '[0-9]* bien' $Y/d$d.txt))"
   else ko "Linux: SMB $d: $(grep -m 3 'FAIL\|entrar:\|Sanitizer\|runtime' $Y/d$d.txt | tr '\n' ' ')"; fi
 done
 # cifrado
@@ -81,6 +82,12 @@ caso "un recurso que no existe" "-106" "--dialecto|311" carlos 'Contraseña1' no
 caso "la firma del servidor mala (3.1.1): no se sigue" "-103" "--mal-firma" carlos 'Contraseña1' intercambio 311
 caso "la firma del servidor mala (2.0.2): no se sigue" "-103" "--mal-firma|--dialecto|202" carlos 'Contraseña1' intercambio 202
 caso "VALIDATE_NEGOTIATE que no cuadra (3.0.2: un intermediario que rebaja el dialecto)" "-116" "--dialecto|302|--mal-validar" carlos 'Contraseña1' intercambio 302
+caso "VALIDATE_NEGOTIATE que no cuadra en 2.0.2 (antes no se preguntaba)" "-116 (la comprobación del dialecto no cuadra" "--dialecto|202|--mal-validar" carlos 'Contraseña1' intercambio 311
+caso "VALIDATE_NEGOTIATE que no cuadra en 2.1" "-116 (la comprobación del dialecto no cuadra" "--dialecto|210|--mal-validar" carlos 'Contraseña1' intercambio 311
+caso "un intermediario quita los dialectos 3.x del NEGOTIATE (el servidor sabe 3.1.1; se queda en 2.0.2): se nota y no se entra" "-116 (el servidor corta la conexión al comprobar el dialecto" "--dialecto|311|--rebaja|202" carlos 'Contraseña1' intercambio 311
+caso "lo mismo, rebajando a 2.1" "-116 (el servidor corta la conexión al comprobar el dialecto" "--dialecto|311|--rebaja|210" carlos 'Contraseña1' intercambio 311
+caso "un servidor 2.0.2 que se niega a comprobar (ACCESS_DENIED): no se entra" "-116 (el servidor se niega a comprobar el dialecto" "--dialecto|202|--niega-validar" carlos 'Contraseña1' intercambio 311
+caso "un servidor 2.0.2 de verdad que no sabe la comprobación (error firmado): se entra" "0 .* dialecto 202 firma 1 .* validado 0" "--dialecto|202|--sin-validar" carlos 'Contraseña1' intercambio 311
 caso "un servidor que solo sabe SMB1: no se usa (inseguro)" "-109" "--solo-smb1" carlos 'Contraseña1' intercambio 311
 caso "con usuario dado, el servidor ofrece entrar como invitado (usuario desconocido): es un ERROR, no una conexión" "-117 (el servidor no ha aceptado su usuario: ha ofrecido entrar como invitado)" "--invitado" visita x intercambio 311
 caso "lo mismo con el usuario y la contraseña buenos (alguien en medio que contesta «invitado»), en 3.1.1" "-117 (el servidor no ha aceptado su usuario" "--todos-invitados" carlos 'Contraseña1' intercambio 311

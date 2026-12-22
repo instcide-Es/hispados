@@ -113,7 +113,7 @@ struct smb_conex {
 	u32 estado;			/* el último NTSTATUS */
 	u32 espera_ms;			/* lo que se espera cada respuesta */
 	int listo;			/* con sesión y árbol */
-	int validado;
+	int validado;			/* el servidor ha contestado a la comprobación del dialecto, y cuadra (< 3.1.1) */
 	char texto[160];		/* el detalle del último fallo (para el registro y la ventana) */
 	/* el pedido y la respuesta (la respuesta, ya descifrada) */
 	u8 tx[SMB_TAM_BUF + 64];

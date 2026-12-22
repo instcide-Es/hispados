@@ -612,6 +612,18 @@ void smb_suelta_arbol(struct smb_conex *c, u32 num)
 	c->arbol = viejo;
 }
 
+/* FSCTL_VALIDATE_NEGOTIATE_INFO ([MS-SMB2] 3.2.5.5 y 3.2.5.14.12): se
+ * pregunta al servidor, ya con firma, qué negoció de verdad. (SM-2) En
+ * todos los dialectos menores que 3.1.1 (que lleva la preautenticación),
+ * también en 2.0.2 y 2.1: alguien en medio puede quitar del NEGOTIATE (sin
+ * firma) los dialectos 3.x de un servidor que los sabe, y la sesión se
+ * quedaría en 2.x, sin cifrado posible, sin que nadie lo notara. El
+ * pedido va firmado con la lista que el cliente ofreció de verdad: un
+ * servidor que sabe la comprobación y ve otra lista corta la conexión; el
+ * que contesta, dice lo que eligió y aquí se compara. Un servidor 2.x que
+ * no la sabe contesta un error FIRMADO (lo ha mirado recibe(): en una
+ * sesión firmada no se acepta nada sin firma), y con eso vale: ese no
+ * tiene 3.x que quitar. */
 static int valida(struct smb_conex *c)
 {
 	u8 ent[64], sal[64], f[16];
@@ -627,8 +639,12 @@ static int valida(struct smb_conex *c)
 	p16(ent + 22, nd);
 	memset(f, 0xFF, 16);
 	r = smb_ioctl(c, f, 0x00140204u, ent, 24 + 2 * nd, sal, sizeof sal, &ns);
-	if (r == SMB_E_ESTADO && (c->estado == ST_NO_SOPORTADO || c->estado == 0xC0000010u || c->estado == ST_CERRADO))
-		return 0;	/* (no la sabe; la respuesta de error iba firmada: vale) */
+	if (r == SMB_E_RED || r == SMB_E_DESCONECTADO)
+		return falla(c, SMB_E_VALIDAR, "el servidor corta la conexión al comprobar el dialecto: puede haber alguien en medio");
+	if (r == SMB_E_ESTADO && c->estado == ST_DENEGADO)	/* (3.2.5.14.12: STATUS_ACCESS_DENIED, se corta) */
+		return falla(c, SMB_E_VALIDAR, "el servidor se niega a comprobar el dialecto: puede haber alguien en medio");
+	if (r == SMB_E_ESTADO && !smb_caida(c, r))
+		return 0;	/* (no la sabe: FILE_CLOSED, NOT_SUPPORTED, INVALID_DEVICE_REQUEST...; el error iba firmado: vale) */
 	if (r)
 		return r;
 	if (ns < 24 || le32(sal) != c->capacidades || memcmp(sal + 4, c->guid_servidor, 16) ||
@@ -645,6 +661,7 @@ int smb_entra(struct smb_conex *c)
 	smb_corta(c);
 	c->texto[0] = 0;
 	c->estado = 0;
+	c->validado = 0;
 	r = c->t->conectar(c->t->ctx, c->ip, c->puerto, 8000);
 	if (r < 0) {
 		if (r == SMB_E_RECHAZADA)
@@ -665,7 +682,7 @@ int smb_entra(struct smb_conex *c)
 		else
 			c->cifrar = 1;
 	}
-	if (!r && c->firmar && c->dialecto < 0x311 && c->dialecto >= 0x300)
+	if (!r && c->firmar && c->dialecto < 0x311)	/* (sin firma, de invitado, no se puede comprobar nada) */
 		r = valida(c);
 	if (r) {
 		u32 e = c->estado;

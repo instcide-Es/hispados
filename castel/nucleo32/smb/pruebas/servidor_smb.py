@@ -23,6 +23,13 @@
 #     --cifrado ccm|gcm    (3.1.1) el que prefiere
 #     --corta N            corta la conexión al pedido número N (una vez)
 #     --mal-firma          (pruebas) firma mal las respuestas
+#     --mal-validar        (pruebas) VALIDATE_NEGOTIATE dice otro dialecto
+#     --sin-validar        no sabe VALIDATE_NEGOTIATE (error firmado)
+#     --niega-validar      contesta STATUS_ACCESS_DENIED a VALIDATE_NEGOTIATE
+#     --rebaja D           (pruebas) como si alguien en medio hubiera quitado
+#                          del NEGOTIATE los dialectos mayores que D: el
+#                          servidor solo «ve» esos, elige entre ellos, y al
+#                          comprobar ve que la lista firmada es otra y corta
 #     --solo-smb1          contesta como un servidor que solo sabe SMB1
 # En CARPETA/registro: una línea por pedido («orden estado ...»).
 import os, sys, socket, struct, threading, hmac, hashlib, time, argparse, uuid, errno
@@ -329,6 +336,7 @@ class Conexion:
         n = struct.unpack('<H', b[2:4])[0]
         ofrece = [struct.unpack('<H', b[36 + 2 * i:38 + 2 * i])[0] for i in range(n)]
         self.cguid = b[12:28]; self.cmodo = struct.unpack('<H', b[4:6])[0]; self.ccap = struct.unpack('<I', b[8:12])[0]
+        if a.rebaja: ofrece = [x for x in ofrece if x <= a.rebaja]
         self.cofrece = ofrece
         d = max([x for x in ofrece if x <= a.dialecto] or [0])
         if not d: raise Fallo(NO_SOP)
@@ -563,12 +571,15 @@ class Conexion:
         ioff, ilen = struct.unpack('<II', b[24:32]); ent = m[ioff:ioff + ilen]
         if ctl == 0x00140204:
             if self.srv.a.sin_validar: raise Fallo(NO_SOP)
+            if self.srv.a.niega_validar: raise Fallo(DENEG)
             caps, guid, modo, nd = struct.unpack('<I16sHH', ent[:24])
             ds = [struct.unpack('<H', ent[24 + 2 * i:26 + 2 * i])[0] for i in range(nd)]
             if guid != self.cguid or modo != self.cmodo or caps != self.ccap or ds != self.cofrece:
-                self.srv.apunta('validar: lo del cliente no cuadra'); return Conexion.corta()
+                # [MS-SMB2] 3.3.5.15.12: se corta la conexión
+                self.srv.apunta('validar: lo del cliente no cuadra'); raise EOFError
             out = struct.pack('<I16sHH', self.scaps, self.guid, self.smodo, self.dialecto)
-            if self.srv.a.mal_validar: out = struct.pack('<I16sHH', self.scaps, self.guid, self.smodo, 0x202)
+            if self.srv.a.mal_validar: out = struct.pack('<I16sHH', self.scaps, self.guid, self.smodo, 0x302 if self.dialecto < 0x300 else 0x202)
+            self.srv.apunta('validar: contestado (dialecto %x)' % self.dialecto)
             return OK, struct.pack('<HHI16sIIIIII', 49, 0, ctl, fid, 112, 0, 112, len(out), 0, 0) + out
         if ctl == 0x0011C017:
             x = self.fid(fid); r = self.rpc(ent)
@@ -641,5 +652,7 @@ if __name__ == '__main__':
     p.add_argument('--mal-firma', action='store_true')
     p.add_argument('--mal-validar', action='store_true')
     p.add_argument('--sin-validar', action='store_true')
+    p.add_argument('--niega-validar', action='store_true')
+    p.add_argument('--rebaja', type=lambda x: int(x, 16), default=0)
     p.add_argument('--solo-smb1', action='store_true')
     Servidor(p.parse_args()).sirve()

@@ -120,7 +120,7 @@ int main(int argc, char **argv)
 	}
 	smb_prepara(&C, &TR);
 	r = smb_entra(&C);
-	printf("entrar: %d (%s) dialecto %x firma %d cifra %d/%d invitado %d\n", r, C.texto, C.dialecto, C.firmar, C.cifrar, C.cifra, C.invitado);
+	printf("entrar: %d (%s) dialecto %x firma %d cifra %d/%d invitado %d validado %d\n", r, C.texto, C.dialecto, C.firmar, C.cifrar, C.cifra, C.invitado, C.validado);
 	if (!strcmp(modo, "recursos")) {
 		static struct recurso rr[RPC_MAX];
 		int k;
