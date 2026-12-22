@@ -25,7 +25,7 @@
 #define SC_DISPOSITIVO 156	/* (dispositivos) EBX struct pe_dispositivo, ECX 0 apuntar / 1 olvidar los suyos */
 #define SC_I2CHID 159		/* (I2CHID) EBX struct pe_i2chid; 0: ya están todas */
 #define SC_SDHCI 160		/* (SDHCI) EBX struct pe_sdhci; 0: ya están todas */
-#define SC_AVISO 161		/* (TÁCTIL 2) EBX un texto (página 437; «\n» parte las líneas): en grande en la pantalla */
+#define SC_AVISO 161		/* (TÁCTIL 2) EBX un texto (página 437; «\n» parte las líneas, hasta 4 y 199 letras): en grande en la pantalla. ECX = 1: es el de «aprendido, apague y encienda»: en un portátil con ACPI en marcha no hace falta y no se pinta (da 2) */
 #define SC_ACPITEXTO 162	/* (INFORME-TODO) EBX 0, ECX el texto de todo lo de ACPI, EDX su largo: el núcleo lo guarda para DISPOSIT.BIN */
 #define ES_ESCRIBE 0x100
 #define ES_CMOS 0x200		/* (0.8.29) SC_PUERTO: EBX el índice de la CMOS; se lee o escribe su dato de una vez */

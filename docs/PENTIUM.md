@@ -778,7 +778,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 158 | (PROTEGE; **solo los servicios**) el sello de la tarea EBX (los de `permisos.cas`; con el bit 31, es un servicio) | `sello_de_tarea` | el sello, o `NO_VALE` |
 | 159 | (I2CHID; **solo el servicio de ACPI**) un touchpad HID sobre I2C (PNP0C50): EBX, una `Ficha_i2c` (versión 1, 196 octetos; (TÁCTIL) versión 2, 224, con la I2C de modo ACPI: sus zonas, IRQ, `_UID`, reloj, `_SEM` y la patilla de la GpioInt; la `struct pe_i2chid` de `acpi/pentium/pentium.h`); 0, ya están todos (sección 14 duodetricies) | — | 0 |
 | 160 | (SDHCI; **solo el servicio de ACPI**) una controladora SD/eMMC de «modo ACPI»: EBX, una `Ficha_sdhci` (108 octetos: la `struct pe_sdhci` de `acpi/pentium/pentium.h`); 0, ya están todas (se guardan `ARRANQUE.TXT` y `\SDHCI.TXT`) | — | 0 |
-| 161 | (TÁCTIL 2; **solo los servicios**) **un aviso en grande**: EBX, un texto (página 437, «\n» parte las líneas, hasta 127 letras) en letras grandes en el centro de la pantalla, otra vez cada 2 s (la entrada 2 de la memoria del Acer: «Ya está aprendido: apague con el botón de encendido») | `Video.aviso_grande` | 0, o `NO_VALE` |
+| 161 | (TÁCTIL 2; **solo los servicios**) **un aviso en grande**: EBX, un texto (página 437, «\n» parte las líneas, hasta 4 líneas y 199 letras; ECX = 1: el cartel de «aprendido, apague y encienda», que en un portátil con ACPI en marcha no se pinta y da 2) en letras grandes en el centro de la pantalla, otra vez cada 2 s (la entrada 2 de la memoria del Acer: «Ya está aprendido: apague con el botón de encendido») | `Video.aviso_grande` | 0, o `NO_VALE` |
 | 100 | (WIFI) **pedir al servicio Wi-Fi** (`WIFI.BIN`), como la 90 (sección 14 octies) | — | la primera palabra de la respuesta (`SIN_WIFI` si no hay servicio) |
 
 Desde la 0.8.4 (PROTEGE), **lo que toca archivos del sistema pasa por
@@ -1306,8 +1306,13 @@ verdad** el 28/11 (sus tablas, desensambladas con iasl):
   `\I2C.TXT` qué orden es qué («bateria=»): sin ACPI, `i2cacpi.cas` lo lee
   cada 30 s y lo da a la pila de la bandeja (`Energia.pon_pila_i2c`).
 - **La entrada 2 de la memoria** (con ACPI) deja al Acer sin USB: en cuanto
-  guarda `\I2C.TXT` y `\EQUIPO`, dice en grande «**Ya está aprendido: apague
-  con el botón de encendido**» (la llamada 161).
+  guarda `\I2C.TXT` y `\EQUIPO`, dice en grande, en cuatro líneas, «**Primera
+  vez en este equipo: / ya he aprendido sus aparatos. / Apague con el botón de
+  encendido y encienda. / Solo hay que hacerlo esta vez.**» (la llamada 161;
+  antes, «Ya está aprendido: apague con el botón de encendido», que no se
+  entendía). En un **portátil con ACPI en marcha** (el Chromebook) lo
+  aprendido se usa en ese mismo arranque y no hay nada que apagar: con ECX = 1
+  el núcleo no pinta el cartel (22/12/2026).
 
 Las pruebas (parte 61, `castel/pruebas_tactil.sh`): **`tests/acpi/acer-real.asl`**,
 una SSDT sacada de la DSDT de verdad (la GPO1, las I2C1 a I2C5 con sus
@@ -18631,6 +18636,7 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
 | SO-3, SO-4, SO-5 | `max_altavoz=` con tope en 0 dB salvo `max_altavoz_fuerte=1`; el jack, con dos cambios; si el códec no se puede apagar, se dice | `sonido/lpe.c`, `max98090.c`; `lpe_sim` candytope, candyfuerte, candyapaga |
 | SO-6 | sin cambio: `\LPE.TXT` ya tiene su regla (`permisos.cas`, como `\I2C.TXT`): con cuentas lo escriben ACPI.BIN, INSTALAR al copiarlo y el modo administrador | |
 | GU-2 | `efi_mods` sin `$W` usa una carpeta propia (`mktemp -d` bajo `$TMPDIR`) | `uefi.sh` |
+| (añadidos) | el cartel de «aprendido» dice qué ha pasado y qué hacer («Primera vez en este equipo: ya he aprendido sus aparatos. Apague con el botón de encendido y encienda. Solo hay que hacerlo esta vez.») y en un portátil con ACPI en marcha, donde no hace falta apagar, no sale | `acpi/pentium/servicio.c`, `usuario.cas`, `pruebas_tactil.sh` |
 | (añadidos) | sin el firmware SOF se dice qué falta, dónde ponerlo y que es software libre; el Administrador de tareas (Memoria), si el equipo tiene más memoria de la que se usa: «N instalados; en uso, M» y por qué (el resto, por encima de los 4 GB, solo con PAE) | `sonido/lpe.c`, `admtareas.cas` |
 
 **La memoria de prueba del Chromebook («todo junto»)** se hace con

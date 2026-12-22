@@ -1479,10 +1479,21 @@ int servicio_principal(void)
 
 				i2c_lista();
 				/* (TÁCTIL 2) la entrada 2 de la memoria del Acer deja el equipo
-				 * sin USB: que diga, en grande, que ya se puede apagar */
+				 * sin USB: que diga, en grande, que ya se puede apagar.
+				 * (22/12/2026, visto por Carlos en el Chromebook) el cartel decía
+				 * «Ya está aprendido: apague con el botón de encendido» y no se
+				 * entendía: ahora dice QUÉ ha pasado y QUÉ hacer, en cuatro
+				 * líneas cortas (caben con letras de 2 x 2 hasta en 800 puntos
+				 * de ancho). Y con ECX = 1 se le dice al núcleo que es el cartel
+				 * de «aprendido»: en un portátil con ACPI en marcha (el
+				 * Chromebook) lo aprendido se usa ya en este arranque (i2cacpi:
+				 * recuerda_portátil; lpe.cas) y no hay nada que apagar: el
+				 * núcleo no lo pinta (da 2) */
 				if (aprendido && tablas) {
-					sc(SC_AVISO, (u32)"Ya est\xA0 aprendido:\napague con el bot\xA2n de encendido", 0, 0);
-					reg("ACPI: \\I2C.TXT y \\EQUIPO guardados: «Ya está aprendido: apague con el botón de encendido», en la pantalla\n");
+					if (sc(SC_AVISO, (u32)"Primera vez en este equipo:\nya he aprendido sus aparatos.\nApague con el bot\xA2n de encendido y encienda.\nSolo hay que hacerlo esta vez.", 1, 0) == 2)
+						reg("ACPI: \\I2C.TXT y \\EQUIPO guardados; es un portátil con ACPI en marcha: lo aprendido se usa ya, sin apagar ni reiniciar (no se pinta el cartel)\n");
+					else
+						reg("ACPI: \\I2C.TXT y \\EQUIPO guardados: «Primera vez en este equipo: ya he aprendido sus aparatos. Apague con el botón de encendido y encienda. Solo hay que hacerlo esta vez.», en la pantalla\n");
 				}
 			}
 			/* (SDHCI) las controladoras SD/eMMC de «modo ACPI», para el núcleo

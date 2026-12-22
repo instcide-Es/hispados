@@ -889,7 +889,7 @@ módulo Usuario
     ; local recién hecho), antes se le ponen esas páginas
     ; (TÁCTIL 2) el aviso en grande de un servicio (la llamada 161): se pinta
     ; ya y, cada dos segundos, otra vez (el escritorio puede pintar encima)
-    variable aviso_texto: arreglo [128] de byte
+    variable aviso_texto: arreglo [200] de byte
     variable aviso_puesto: bool
     función repinta_aviso(nada: nat32)
         mientras cierto hacer
@@ -898,13 +898,23 @@ módulo Usuario
         fin
     fin
 
-    función aviso_grande_de(a: nat32): nat32
+    ; (22/12/2026) b = 1: es el cartel de «ya he aprendido los aparatos: apague
+    ; y encienda» del servicio de ACPI. Hace falta en las tabletas (el Acer: el
+    ; arranque con ACPI lo deja sin USB y el siguiente va sin ACPI). En un
+    ; portátil con ACPI en marcha (el Chromebook) lo aprendido se usa en este
+    ; mismo arranque: no hay que apagar ni reiniciar, y un cartel encima del
+    ; escritorio solo confundía (lo vio Carlos en el Candy): no se pinta. Da 2
+    función aviso_grande_de(a: nat32, b: nat32): nat32
         variable i: nat32
         variable p: puntero a byte
         si no puede(a, 1, falso) entonces devolver NO_VALE fin
+        si b = 1 y Sdacpi.es_portátil() entonces
+            escribir("aviso: lo aprendido se usa ya en este arranque (un portátil con ACPI en marcha): no hace falta apagar ni reiniciar, y no se pinta el cartel\n")
+            devolver 2
+        fin
         p := puntero(a)
         i := 0
-        mientras i < 127 y puede(a + i, 1, falso) y p[i] <> 0 hacer
+        mientras i < 199 y puede(a + i, 1, falso) y p[i] <> 0 hacer
             aviso_texto[i] := p[i]
             i := i + 1
         fin
@@ -1449,7 +1459,7 @@ módulo Usuario
                 ; (TÁCTIL 2) el servicio de ACPI pide un aviso en grande (la
                 ; memoria del Acer: «Ya está aprendido: apague con el botón...»)
                 si no actual.servicio entonces devolver NO_VALE fin
-                devolver aviso_grande_de(a)
+                devolver aviso_grande_de(a, b)
             caso 162:
                 ; (INFORME-TODO) los textos del informe de los dispositivos: lo de
                 ; ACPI (lo da ACPI.BIN: la orden 0, solo él) y lo del USB (informe.cas)

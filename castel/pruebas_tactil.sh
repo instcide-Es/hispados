@@ -239,14 +239,29 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/d.img MODULOS= ARRANQUE="escritorio escritura reg
 tr -d '\r' < $X/a.sal > $X/a.txt
 S=$X/a.txt
 mira "QEMU con la SSDT del Acer: \\I2C.TXT y \\EQUIPO guardados, y lo dice en grande en la pantalla" \
-  "^ACPI: LPSS: lo aprendido, en .I2C\.TXT" "^ACPI: .I2C\.TXT y .EQUIPO guardados: «Ya está aprendido: apague con el botón de encendido», en la pantalla$"
-miracap "el aviso en grande: la franja azul con sus rayas amarillas en el centro de la pantalla (letras de 3 x 3 puntos)" ta1 \
-  rgb 4 217 FFD43B rgb 4 230 123F85 rgb 796 300 123F85 rgb 4 382 FFD43B
+  "^ACPI: LPSS: lo aprendido, en .I2C\.TXT" "^ACPI: .I2C\.TXT y .EQUIPO guardados: «Primera vez en este equipo: ya he aprendido sus aparatos\. Apague con el botón de encendido y encienda\. Solo hay que hacerlo esta vez\.», en la pantalla$"
+miracap "el aviso en grande, con el texto nuevo (qué ha pasado y qué hacer, en cuatro líneas): la franja azul con sus rayas amarillas en el centro de la pantalla (letras de 2 x 2 puntos, a 800 x 600)" ta1 \
+  rgb 4 197 FFD43B rgb 4 210 123F85 rgb 796 300 123F85 rgb 4 402 FFD43B
 if saca $X/d.img I2C.TXT $X/i2c.txt && tr -d '\r' < $X/i2c.txt > $X/i2c2.txt && grep -q "^hid=4 38 400000 0 00000000 0 FTSC9999 " $X/i2c2.txt && grep -q "^aparato=3 F 400000 F SMO8500 " $X/i2c2.txt; then
   ok "\\I2C.TXT en el disco: la pantalla (descriptor en 0000h) y el acelerómetro"
 else ko "\\I2C.TXT no está o no es como debe: $(head -c 400 $X/i2c2.txt 2> /dev/null)"; fi
 if mdir -i $X/d.img ::EQUIPO 2> /dev/null | grep -q "SSDT"; then ok "\\EQUIPO en el disco, con las SSDT"; else ko "no está \\EQUIPO"; fi
 if mdir -i $X/d.img ::EQUIPO 2> /dev/null | grep -qi "MSDM\|SLIC"; then ko "\\EQUIPO lleva MSDM o SLIC"; else ok "(\\EQUIPO sin MSDM ni SLIC)"; fi
+# (22/12/2026) y como un portátil con ACPI en marcha («equipo=portatil», el Chromebook): lo aprendido se usa ya,
+# no hay que apagar, y el cartel no se pinta (lo vio Carlos en el Candy encima del escritorio y no se entendía)
+cp $X/d.img $X/p.img
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/p.img MODULOS= ARRANQUE="escritorio escritura registro fichaequipo equipo=portatil" QEMU_MAS="-acpitable file=$A" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 25" ":captura ta2" > $X/p.sal 2>&1
+tr -d '\r' < $X/p.sal > $X/p.txt
+S=$X/p.txt
+if grep -q "^ACPI: .I2C\.TXT y .EQUIPO guardados" $S; then
+  mira "como un portátil con ACPI en marcha: lo aprendido se usa ya y no se pide apagar (el cartel no se pinta)" \
+    "^aviso: lo aprendido se usa ya en este arranque (un portátil con ACPI en marcha): no hace falta apagar ni reiniciar, y no se pinta el cartel$" \
+    "^ACPI: .I2C\.TXT y .EQUIPO guardados; es un portátil con ACPI en marcha: lo aprendido se usa ya, sin apagar ni reiniciar (no se pinta el cartel)$"
+else
+  # (si como portátil no se llega a aprender aquí, no hay cartel que mirar: basta con que no salga)
+  if ! grep -q "en la pantalla$" $S; then ok "como un portátil con ACPI en marcha: no sale ningún cartel de apagar"; else ko "como portátil sale el cartel: $(grep 'en la pantalla$' $S | head -1)"; fi
+fi
 # \I2C.TXT con la batería (en QEMU la I2C1 no contesta: la línea, la del acpi_sim)
 if [ -f $X/sim.txt ] && ! grep -q "^bateria=" $X/i2c2.txt; then
   sed -n 's/^\(bateria=.*\)$/\1\r/p' $X/sim.txt >> $X/i2c.txt
