@@ -1344,7 +1344,11 @@ módulo Escritorio
         si segura <> 0 entonces
             rectángulo(valor(l), 0, 0, an, ALTO_BARRA, 0x101418)
             rectángulo(valor(l), 0, 0, an, 2, 0xE0A030)
-            texto_negrita(valor(l), (an - ancho_texto("El sistema pide la contraseña")) div 2, 9, "El sistema pide la contraseña", 0xFFD27A)
+            si segura_es_aviso entonces     ; (ADMIN-SISTEMA)
+                texto_negrita(valor(l), (an - ancho_texto("El sistema avisa")) div 2, 9, "El sistema avisa", 0xFFD27A)
+            sino
+                texto_negrita(valor(l), (an - ancho_texto("El sistema pide la contraseña")) div 2, 9, "El sistema pide la contraseña", 0xFFD27A)
+            fin
             cambios_vistos := Ventanas.cambios
             repintada(v_barra, 0, 0, an, ALTO_BARRA)
             devolver

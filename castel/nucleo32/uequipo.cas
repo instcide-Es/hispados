@@ -1146,7 +1146,12 @@ módulo UEquipo
         si l = L_CD y vistos() = 0 entonces copiar(aviso, texto_cd_vacío()) fin     ; (CD-MÚSICA)
         ; (PROTEGE) la carpeta del sistema: se ve, pero no se cambia
         si l = L_CARPETA y es_del_sistema(ruta) y no es_admin() entonces
-            copiar(aviso, "Carpeta del sistema: solo se puede mirar (para cambiarla: Herramientas > Modo administrador).")
+            ; (ADMIN-SISTEMA) a un administrador, el aviso antes de cambiarla
+            si soy_administrador() entonces
+                copiar(aviso, "Carpeta del sistema: si cambia algo, antes le saldr\xA0 un aviso.")
+            sino
+                copiar(aviso, "Carpeta del sistema: solo se puede mirar (la cambia un administrador).")
+            fin
         fin
         devolver cierto
     fin
@@ -1157,6 +1162,65 @@ módulo UEquipo
         si r[0] = 0 o r[1] <> ':' entonces devolver falso fin
         si no empieza_por(dirección(r[2]), "\\HISPA") entonces devolver falso fin
         devolver r[8] = 0 o r[8] = '\\'
+    fin
+
+    ; (ADMIN-SISTEMA, 22/12/2026) «como Windows XP: avisar, pero no negar
+    ; actualizar el sistema a un administrador». Antes de copiar, mover,
+    ; borrar, cambiar el nombre o hacer una carpeta en \HISPA (sin el modo
+    ; administrador): a un administrador, el aviso del NÚCLEO (su ventanita:
+    ; qué carpeta es, que Hispa podría no arrancar, «Continuar» / «Cancelar»
+    ; con «Cancelar» por omisión; la primera vez de la sesión, también la
+    ; contraseña) y, con «Continuar», el núcleo deja a ESTA ventana escribir
+    ; en esa carpeta mientras dura el trabajo (suelta_sistema, al acabarlo).
+    ; A uno normal, nada: su aviso de siempre. Cierto si se sigue
+    variable con_permiso_sis: bool
+    función aviso_de_sistema(r: puntero a byte): bool
+        variable z: nat32
+        si r[0] = 0 o no es_del_sistema(r) o es_admin() entonces devolver cierto fin
+        si no soy_administrador() entonces
+            copiar(aviso, "Carpeta del sistema: solo un administrador la puede cambiar. No se ha tocado nada.")
+            devolver falso
+        fin
+        z := aviso_sistema(r)
+        si z = 1 entonces
+            con_permiso_sis := cierto
+            devolver cierto
+        fin
+        si z = 0 entonces
+            copiar(aviso, "No se ha confirmado el aviso de la carpeta del sistema: no se ha tocado nada.")
+            pinta()
+            devolver falso
+        fin
+        ; (DENEGADO o NO_VALE: no se ha preguntado; lo de siempre, el núcleo dir\xA0 si se puede)
+        devolver cierto
+    fin
+
+    ; la carpeta de la ruta r (sin su último trozo), en «destino»
+    función carpeta_de(r: puntero a byte, destino: puntero a byte)
+        variable i, k: nat32
+        copiar(destino, r)
+        k := 0
+        i := 0
+        mientras destino[i] <> 0 hacer
+            si destino[i] = '\\' entonces k := i fin
+            i := i + 1
+        fin
+        si k = 2 entonces destino[3] := 0 sino destino[k] := 0 fin
+    fin
+
+    ; ¿y la carpeta de lo elegido (para mover o borrar)?
+    función aviso_de_lo_elegido(): bool
+        variable k: ent32
+        variable c: arreglo [MAX_RUTA] de byte
+        k := primero_marcado()
+        si k < 0 entonces devolver cierto fin
+        carpeta_de(dirección(item(k).ruta[0]), c)
+        devolver aviso_de_sistema(c)
+    fin
+
+    función suelta_sistema()
+        si con_permiso_sis entonces soltar_aviso_sistema() fin
+        con_permiso_sis := falso
     fin
 
     ; (PROTEGE) Herramientas > Modo administrador: lo pregunta el núcleo en
@@ -2558,6 +2622,11 @@ módulo UEquipo
         variable cortar: bool
         variable r: arreglo [MAX_RUTA] de byte
         cortar := empieza_por(dirección(porta[10]), "CORTAR")
+        si no aviso_de_sistema(ruta) entonces devolver fin           ; (ADMIN-SISTEMA) adonde va
+        si cortar y no aviso_de_porta() entonces
+            suelta_sistema()
+            devolver
+        fin
         si cortar entonces empieza(TR_MOVER) sino empieza(TR_COPIAR) fin
         i := 10
         mientras porta[i] <> 0 y porta[i] <> '\n' hacer i := i + 1 fin
@@ -2575,6 +2644,28 @@ módulo UEquipo
         ; lo cortado, una vez pegado, ya no está en el portapapeles
         si cortar entonces al_portapapeles("", 0) fin
         trabaja()
+        suelta_sistema()                    ; (ADMIN-SISTEMA)
+    fin
+
+    ; (ADMIN-SISTEMA) lo cortado sale de su carpeta: la del primero de la lista
+    función aviso_de_porta(): bool
+        variable i, j: nat32
+        variable r, c: arreglo [MAX_RUTA] de byte
+        i := 10
+        mientras porta[i] <> 0 y porta[i] <> '\n' hacer i := i + 1 fin
+        si porta[i] = 0 entonces devolver cierto fin
+        i := i + 1
+        j := 0
+        mientras porta[i] <> 0 y porta[i] <> '\n' y j < MAX_RUTA - 1 hacer
+            r[j] := porta[i]
+            i := i + 1
+            j := j + 1
+        fin
+        r[j] := 0
+        si j = 0 entonces devolver cierto fin
+        carpeta_de(r, c)
+        si iguales_sin_caja(c, ruta) entonces devolver cierto fin
+        devolver aviso_de_sistema(c)
     fin
 
     ; a la Papelera (o, «del_todo», sin ella) lo elegido
@@ -2587,6 +2678,7 @@ módulo UEquipo
             devolver
         fin
         n := 0
+        si lugar <> L_PAPELERA y no aviso_de_lo_elegido() entonces devolver fin     ; (ADMIN-SISTEMA)
         si del_todo o lugar = L_PAPELERA entonces empieza(TR_BORRAR) sino empieza(TR_PAPELERA) fin
         i := 0
         mientras i < vistos() hacer
@@ -2605,6 +2697,7 @@ módulo UEquipo
             i := i + 1
         fin
         trabaja()
+        suelta_sistema()                    ; (ADMIN-SISTEMA)
     fin
 
     ; Supr: a la Papelera; del todo (o en la Papelera), preguntando antes
@@ -2669,6 +2762,11 @@ módulo UEquipo
             copiar(aviso, "Ah\xA1 no se puede escribir.")
             devolver
         fin
+        si no aviso_de_sistema(a) entonces devolver fin               ; (ADMIN-SISTEMA) adonde va
+        si no copia y no aviso_de_lo_elegido() entonces             ; y de donde sale
+            suelta_sistema()
+            devolver
+        fin
         si copia entonces empieza(TR_COPIAR) sino empieza(TR_MOVER) fin
         i := 0
         mientras i < vistos() hacer
@@ -2676,6 +2774,7 @@ módulo UEquipo
             i := i + 1
         fin
         trabaja()
+        suelta_sistema()                    ; (ADMIN-SISTEMA)
     fin
 
     ; hace el trabajo apuntado, con su barra de progreso (sale cuando acaba)
@@ -2870,12 +2969,17 @@ módulo UEquipo
         variable e: nat32
         si nombre_nuevo[0] = 0 entonces devolver fin
         une(n, ruta, nombre_nuevo)
+        si no aviso_de_sistema(ruta) entonces                       ; (ADMIN-SISTEMA)
+            cuadro := D_NADA
+            devolver
+        fin
         si es_nueva entonces
             e := crear_carpeta(n)
         sino
             copiar(r, dirección(item(de_quién).ruta[0]))
             e := renombrar(r, n)
         fin
+        suelta_sistema()
         si es_error(e) entonces
             copiar(aviso, "No se puede: ")
             concatenar(aviso, texto_error(e))

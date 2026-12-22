@@ -56,7 +56,7 @@
 ; =============================================================================
 módulo Permisos
 
-    importar Tareas, Fat, Unidades, Textos32, Formato, Cuentas
+    importar Cpu, Tareas, Fat, Unidades, Textos32, Formato, Cuentas     ; (ADMIN-SISTEMA) Cpu: HZ y las interrupciones (la tabla de los avisos)
 
     ; ---- los sellos: los programas del sistema (Tarea.sello) ----
     público constante SELLO_NINGUNO = 0         ; un programa normal
@@ -87,6 +87,7 @@ módulo Permisos
     público constante SELLO_USUARIOS = 24       ; (USUARIOS) Configuración › Usuarios (USUARIOS.BIN)
     público constante SELLO_CORREO = 25         ; (CORREO) Correo: sus cuentas y sus mensajes (\HISPA\CORREO, secreto)
     público constante SELLO_BT = 26             ; (BLUETOOTH) el servicio Bluetooth (BT.BIN): BT.INI y BT.LLV
+    público constante SELLO_ORDENES = 27        ; (ADMIN-SISTEMA) el intérprete de órdenes (ORDENES.BIN): solo para pedir el aviso de la carpeta del sistema (no escribe nada en la zona)
     ; (hasta 31)
 
     ; un bit por sello, para las listas de quién escribe
@@ -243,6 +244,7 @@ módulo Permisos
         regla("AZAR.SEM", NADIE, cierto)                   ; la semilla del pozo del azar (pozo.cas)
         programa("CORREO.BIN", SELLO_CORREO, falso)        ; (CORREO)
         programa("BT.BIN", SELLO_BT, cierto)                ; (BLUETOOTH) el servicio Bluetooth
+        programa("ORDENES.BIN", SELLO_ORDENES, falso)      ; (ADMIN-SISTEMA) el de la Consola: pide el aviso de \HISPA
         ; ---- el arranque ----
         regla_admin("GRUB.CFG", B_ASISTE, falso)           ; (y el escritorio, que es el núcleo: la medida de la pantalla)
         regla_admin("GRUBENV", B_ACTUALIZ, falso)          ; (lo pone PAQUETES; ACTUALIZ da el núcleo nuevo por bueno)
@@ -724,9 +726,192 @@ módulo Permisos
         ; (WIFIMEM) lo del equipo (las redes Wi-Fi, el Bluetooth), nunca: ni con el catálogo firmado
         si z = PROTEGIDA y no propio y bit(actual.sello) yb TODO_EL_SISTEMA <> 0 y (admin_elevado(actual) o (actual.firmada y actual.sello = SELLO_PAQUETES)) entonces devolver cierto fin
         si z = PROTEGIDA y bit(actual.sello) yb escriben <> 0 y ((bit(actual.sello) yb SOLO_ADMIN = 0 y no solo) o persona_admin(actual)) entonces devolver cierto fin
+        ; (ADMIN-SISTEMA) lo que una persona administradora ha confirmado con
+        ; el aviso de la carpeta del sistema (Mi equipo o la Consola): esa
+        ; tarea, en esa carpeta de \HISPA; nunca los secretos
+        si z = PROTEGIDA y no secreto y toque_casa(u, ruta) entonces devolver cierto fin
         denegados := denegados + 1
         imprimir2("permisos: acceso denegado a %s para escribir (%s)\n", nat32(ruta), nat32(actual.nombre))
         devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (ADMIN-SISTEMA, 22/12/2026) El aviso de la carpeta del sistema
+    ; -------------------------------------------------------------------------
+    ; Carlos: «La unidad C:\HISPA está protegida. Estaría genial hacer como
+    ; Windows XP y avisar pero no negar actualizar el sistema a un
+    ; administrador» (quería copiar el firmware de la Wi-Fi de una memoria
+    ; USB a C:\HISPA\FIRMWARE con Mi equipo, y no le dejaba). Ahora, una
+    ; PERSONA administradora que en Mi equipo o en la Consola (ORDENES) quiere
+    ; copiar, mover, borrar, cambiar el nombre o hacer una carpeta en \HISPA
+    ; ve el aviso del NÚCLEO (usuario.cas, aviso_del_sistema: «Continuar» o
+    ; «Cancelar», Cancelar por omisión; la primera vez de la sesión, con su
+    ; contraseña) y, si sigue, ESA tarea (su número, su usuario y su sello)
+    ; puede escribir en ESA carpeta de \HISPA y en lo de dentro mientras la
+    ; usa (el «toque»; lo suelta ella al acabar, o solo, a los 10 minutos sin
+    ; usarlo). Lo de los programas, igual que antes: ninguno escribe en \HISPA
+    ; por su cuenta (sin el aviso confirmado por la persona no hay toque, y el
+    ; aviso solo lo piden Mi equipo y ORDENES del sistema, por su sello). Los
+    ; secretos (las llaves, las contraseñas, WIFI.INI...), ni así: para eso,
+    ; el modo administrador. Cada archivo tocado así queda en el registro y
+    ; en \HISPA\USUARIOS.LOG (quién, qué y desde dónde: usuario.cas)
+    constante MAX_TOQUES = 8
+    constante TOQUE_PLAZO = 10 * 60 * HZ
+
+    tipo Toque = estructura
+        tarea: nat32                            ; el número de la tarea (0: libre)
+        uid: nat32
+        sello: nat32
+        u: nat32
+        tics: nat32                             ; la última vez que se usó
+        usos: nat32
+        carpeta: arreglo [MAX_FORMA] de byte    ; «\HISPA\FIRMWARE», como la entiende el disco (Fat.forma_de_ruta)
+        pendiente: arreglo [MAX_FORMA] de byte  ; lo último que ha tocado, para el registro (lo saca usuario.cas)
+    fin
+    variable toques: arreglo [MAX_TOQUES] de Toque
+
+    ; ¿puede la tarea que corre pedir el aviso? Mi equipo y ORDENES del
+    ; sistema (su sello: cargados de \HISPA), de una persona (no la visita
+    ; de la consola remota)
+    público función puede_pedir_aviso(): bool
+        si actual = nulo o no actual.usuario o actual.visita <> 0 entonces devolver falso fin
+        devolver actual.sello = SELLO_EQUIPO o actual.sello = SELLO_ORDENES
+    fin
+
+    ; la ruta entera «ruta» de la unidad u, como la entiende el disco, si es
+    ; \HISPA de la unidad del sistema (la carpeta misma o lo de dentro), en
+    ; «destino» (sin la barra del final); falso si no lo es o no se sabe
+    público función forma_en_hispa(u: nat32, ruta: puntero a byte, destino: puntero a byte, cabe: nat32): bool
+        variable i: nat32
+        si u >= MAX_UNIDADES o u <> del_sistema entonces devolver falso fin
+        si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        si tiene_puntos(ruta) entonces devolver falso fin
+        mira_sistema()
+        si no con_hispa entonces devolver falso fin
+        si no forma_sin_disco(ruta, destino, cabe) entonces
+            si no forma_de_ruta(u, ruta, destino, cabe) entonces devolver falso fin
+        fin
+        si tiene_puntos(destino) entonces devolver falso fin
+        i := longitud(destino)
+        mientras i > 1 y destino[i - 1] = '\\' hacer
+            destino[i - 1] := 0
+            i := i - 1
+        fin
+        devolver empieza_por(destino, "\\HISPA") y (destino[6] = 0 o destino[6] = '\\')
+    fin
+
+    ; da el toque a la tarea que corre para la carpeta «forma» (de
+    ; forma_en_hispa) de la unidad u: el hueco libre, el caducado o el más viejo
+    público función da_toque(u: nat32, forma: puntero a byte)
+        variable i, k, b: nat32
+        si actual = nulo entonces devolver fin
+        b := sin_interrupciones()
+        k := MAX_TOQUES
+        i := 0
+        mientras i < MAX_TOQUES hacer
+            si toques[i].tarea = actual.id y iguales(dirección(toques[i].carpeta[0]), forma) entonces k := i fin
+            i := i + 1
+        fin
+        si k = MAX_TOQUES entonces
+            i := 0
+            mientras i < MAX_TOQUES hacer
+                si toques[i].tarea = 0 o tics - toques[i].tics >= TOQUE_PLAZO entonces
+                    k := i
+                    romper
+                fin
+                i := i + 1
+            fin
+        fin
+        si k = MAX_TOQUES entonces
+            k := 0
+            i := 1
+            mientras i < MAX_TOQUES hacer
+                si toques[i].tics - toques[k].tics > 0x7FFFFFFF entonces k := i fin       ; (el más viejo)
+                i := i + 1
+            fin
+        fin
+        toques[k].tarea := actual.id
+        toques[k].uid := actual.uid
+        toques[k].sello := actual.sello
+        toques[k].u := u
+        toques[k].tics := tics
+        toques[k].usos := 0
+        copiar_hasta(dirección(toques[k].carpeta[0]), forma, MAX_FORMA)
+        toques[k].pendiente[0] := 0
+        reponer(b)
+    fin
+
+    ; suelta los toques de la tarea que corre: los archivos que ha tocado con ellos
+    público función quita_toques(): nat32
+        variable i, n, b: nat32
+        n := 0
+        si actual = nulo entonces devolver 0 fin
+        b := sin_interrupciones()
+        i := 0
+        mientras i < MAX_TOQUES hacer
+            si toques[i].tarea = actual.id entonces
+                n := n + toques[i].usos
+                toques[i].tarea := 0
+                toques[i].pendiente[0] := 0
+            fin
+            i := i + 1
+        fin
+        reponer(b)
+        devolver n
+    fin
+
+    ; ¿tiene la tarea que corre un toque que valga para la ruta entera «ruta»
+    ; de la unidad u? Si lo tiene, se apunta como usado (y lo tocado, para el
+    ; registro). Solo si sigue siendo una persona administradora
+    función toque_casa(u: nat32, ruta: puntero a byte): bool
+        variable forma: arreglo [MAX_FORMA] de byte
+        variable i, n, b: nat32
+        variable sí: bool
+        si actual = nulo o actual.visita <> 0 o sin_sello_de_aviso() entonces devolver falso fin
+        si no persona_admin(actual) entonces devolver falso fin
+        si no forma_en_hispa(u, ruta, forma, MAX_FORMA) entonces devolver falso fin
+        sí := falso
+        b := sin_interrupciones()
+        i := 0
+        mientras i < MAX_TOQUES y no sí hacer
+            si toques[i].tarea = actual.id y toques[i].uid = actual.uid y toques[i].sello = actual.sello y toques[i].u = u y tics - toques[i].tics < TOQUE_PLAZO entonces
+                n := longitud(dirección(toques[i].carpeta[0]))
+                si n > 0 y empieza_por(forma, dirección(toques[i].carpeta[0])) y (forma[n] = 0 o forma[n] = '\\') entonces
+                    toques[i].tics := tics
+                    toques[i].usos := toques[i].usos + 1
+                    copiar_hasta(dirección(toques[i].pendiente[0]), forma, MAX_FORMA)
+                    sí := cierto
+                fin
+            fin
+            i := i + 1
+        fin
+        reponer(b)
+        devolver sí
+    fin
+
+    función sin_sello_de_aviso(): bool
+        devolver actual.sello <> SELLO_EQUIPO y actual.sello <> SELLO_ORDENES
+    fin
+
+    ; lo último que ha tocado con el toque la tarea que corre (y se quita):
+    ; para que usuario.cas lo apunte en el registro, con quién y qué
+    público función saca_pendiente(destino: puntero a byte, cabe: nat32): bool
+        variable i, b: nat32
+        variable sí: bool
+        sí := falso
+        si actual = nulo entonces devolver falso fin
+        b := sin_interrupciones()
+        i := 0
+        mientras i < MAX_TOQUES y no sí hacer
+            si toques[i].tarea = actual.id y toques[i].pendiente[0] <> 0 entonces
+                copiar_hasta(destino, dirección(toques[i].pendiente[0]), cabe)
+                toques[i].pendiente[0] := 0
+                sí := cierto
+            fin
+            i := i + 1
+        fin
+        reponer(b)
+        devolver sí
     fin
 
     ; ¿y leerla? (solo los secretos tienen dueño)

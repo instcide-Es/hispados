@@ -770,7 +770,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 154 | **la batería**: lo último que ha leído el servicio de ACPI (una `Energía`, `energia.cas`) a EBX | — | 1, o 0 si no hay servicio |
 | 155 | (dispositivos) **la lista de los dispositivos** y qué los lleva: hasta ECX fichas `Dispositivo` (320 octetos, `dispositivos.cas`) a EBX. Solo lee | `lista_dispositivos` | cuántos hay (aunque no quepan) |
 | 156 | (dispositivos; **solo los servicios**: `ACPI.BIN`, `RED.BIN`) apuntar la ficha de EBX (ECX = 0) u olvidar las suyas (ECX = 1) | — | 0 |
-| 157 | (PROTEGE) **el modo administrador**: EBX = 0, pedirlo (lo pregunta el núcleo en la pantalla: sección 14 sexies); 1, dejarlo (y, en la ventana de «Programas y actualizaciones», salir de su modo administrador); 2, ¿se tiene?; 3 (0.8.18, ADMIN-VENTANA), ¿está la ventana de «Programas y actualizaciones» en modo administrador? | `pedir_admin`, `dejar_admin`, `es_admin`, `ventana_en_admin` | 1 o 0 (`DENEGADO` si no hay a quién preguntar) |
+| 157 | (PROTEGE) **el modo administrador**: EBX = 0, pedirlo (lo pregunta el núcleo en la pantalla: sección 14 sexies); 1, dejarlo (y, en la ventana de «Programas y actualizaciones», salir de su modo administrador); 2, ¿se tiene?; 3 (0.8.18, ADMIN-VENTANA), ¿está la ventana de «Programas y actualizaciones» en modo administrador?; 4 (ADMIN-SISTEMA), **el aviso de la carpeta del sistema** para la carpeta de `\HISPA` de ECX (solo Mi equipo y ORDENES del sistema; sección 14 sexies, «El aviso de la carpeta del sistema»); 5, soltar lo que ha dado el aviso | `pedir_admin`, `dejar_admin`, `es_admin`, `ventana_en_admin`, `aviso_sistema`, `soltar_aviso_sistema` | 1 o 0 (`DENEGADO` si no hay a quién preguntar o no toca; con 4, `NO_VALE` si no es de `\HISPA`; con 5, los archivos tocados) |
 | 173 | (BLOC, REPRODUCTOR; la 0.8.7) **lo soltado desde Mi equipo** en una ventana suya (tras `EV_SOLTADO` = 14, que lleva el punto, visto desde dentro): la ruta, a EBX (caben ECX, con su 0). Una sola para todos: el Bloc de notas la abre en una pestaña, el Reproductor la pone en la lista. Se da una vez | `lo_soltado` | su largo; `NO_HAY` (nada para ella) o `NO_VALE` |
 | 174 | (PANEL) **un ajuste del Panel de control**: EBX la clave, ECX el valor nuevo (0xFFFFFFFF: leerlo). Cambiarlo, el Panel de control o el modo administrador (sección 14 quattuordecies) | `ajuste`, `poner_ajuste` (`panelaj.cas`) | el que queda, o `DENEGADO` |
 | 175 | (PANEL, NTP) **la hora exacta**: EBX = 0, el reloj del PC en segundos desde el 1/1/2000; EBX = 1, ponerlo a ECX (como la 67, y HORARED.BIN sin atrasarlo más de 2 horas) | `hora_exacta`, `poner_hora_exacta` | el reloj, o 0 / `DENEGADO` |
@@ -8413,6 +8413,70 @@ el HTTPS de todos en claro.
   lance (el Bloc de notas abierto desde una Consola en modo administrador
   guarda en `\HISPA`); con él se puede todo, también leer los secretos y los
   sectores en crudo.
+
+### El aviso de la carpeta del sistema, como Windows XP (ADMIN-SISTEMA)
+
+*22/12/2026, rama `admin-carpetas-sistema`. Carlos: «La unidad C:\HISPA está
+protegida. Estaría genial hacer como Windows XP y avisar pero no negar
+actualizar el sistema a un administrador» (en su Chromebook instalado, con
+cuentas, no le dejaba copiar `iwlwifi-7260-17.ucode` de una memoria USB a
+`C:\HISPA\FIRMWARE` con Mi equipo). Marca «(ADMIN-SISTEMA)»: `permisos.cas`
+(el toque), `usuario.cas` (el aviso y el registro), `uequipo.cas` y
+`uordenes.cas`.*
+
+- **Un usuario normal:** como antes. Ni Mi equipo ni la Consola le preguntan
+  nada: «Carpeta del sistema: solo un administrador la puede cambiar» /
+  «acceso denegado».
+- **Una persona administradora** (o, sin cuentas, quien está: lo es), sin el
+  modo administrador, que en **Mi equipo** copia, mueve, pega, borra, cambia
+  el nombre o hace una carpeta en `\HISPA` (Mi equipo, al entrar, ya dice
+  «Carpeta del sistema: si cambia algo, antes le saldrá un aviso»), o que en
+  la **Consola** hace `COPY`, `DEL`, `REN`, `MD` o `RD` ahí: **el aviso del
+  núcleo** (la 157, 4; no lo pinta el programa: no puede contestarse solo ni
+  poner otro texto). Con el escritorio, una ventanita segura del núcleo
+  («Carpeta del sistema»): «Esta carpeta es del sistema:», cuál
+  (`C:\HISPA\FIRMWARE`), que ahí están los archivos con los que Hispa-DOS
+  arranca y funciona y que, si se cambian, se borran o se ponen otros, puede
+  que no arranque o deje de funcionar bien; quién lo quiere hacer (Mi equipo,
+  la Consola); y **«Continuar» / «Cancelar», con «Cancelar» por omisión**
+  (Intro, Espacio, Esc, cerrar o dos minutos sin nada: no; Tab y las flechas
+  cambian de botón). Sin escritorio, en la consola de texto: «¿Continuar?
+  (S/N; Intro solo: N)». **La primera vez de la sesión**, después del aviso,
+  **la contraseña** de quien ha entrado (la misma ventanita que al instalar:
+  «Mi equipo quiere cambiar la carpeta del sistema»); luego, en esa sesión,
+  basta el aviso (cerrar la sesión o cambiar las cuentas lo olvida). Por un
+  terminal sin nadie delante (SSH), el aviso en texto y la contraseña cada
+  vez; sin contraseña ni nadie delante, no.
+- **Con «Continuar»:** el núcleo da a **esa tarea** (su número, su usuario y
+  su sello) **el toque** para **esa carpeta de `\HISPA`** y lo de dentro: lo
+  que la zona protegida no deja, se deja (menos **los secretos**: las llaves,
+  las contraseñas, `WIFI.INI`... siguen siendo solo del modo administrador).
+  Mi equipo lo suelta al acabar el trabajo (la 157, 5); ORDENES, al acabar
+  **esa orden** (cada orden vuelve a avisar); solo, a los 10 minutos sin
+  usarlo. Mi equipo avisa antes de empezar (por la carpeta de destino y, al
+  mover o borrar, por la de lo elegido); ORDENES, cuando la orden se
+  encuentra «acceso denegado» en `\HISPA` (pregunta por su carpeta y lo
+  vuelve a probar; con N, «no se ha confirmado el aviso de la carpeta del
+  sistema» y nada).
+- **Lo de los programas, igual que antes.** Un programa cualquiera (sin
+  interfaz, de un USB, uno bajado) no escribe en `\HISPA` por su cuenta: el
+  aviso **solo lo piden Mi equipo y ORDENES del sistema** (por su sello:
+  `SELLO_EQUIPO` y, desde ahora, `SELLO_ORDENES`, que no escribe nada en la
+  zona; una copia de ORDENES en otra carpeta no lo pide), sin la persona no
+  hay «Continuar» y el toque no pasa a lo que lancen. **`\HISPA\FIRMWARE`**
+  sigue siendo solo de `WIFI.BIN` para los programas (que otro no cuele un
+  `.ucode`); la persona administradora, con el aviso, sí lo pone, y al
+  cargarlo `WIFI.BIN` comprueba el tamaño y la cabecera.
+- **El registro.** El aviso aceptado y **cada archivo tocado así** quedan en
+  el registro del núcleo («permisos: Carlos (administrador) escribe
+  C:\HISPA\FIRMWARE\IWLWIFI-7260-17.UCODE (Mi equipo)») y en
+  **`\HISPA\USUARIOS.LOG`**, con la fecha y la hora («2026-12-22 10:30 sistema:
+  Carlos (administrador) acepta el aviso y puede cambiar C:\HISPA\FIRMWARE
+  (la Consola)»); un «Cancelar», solo en el registro del núcleo.
+- **El modo administrador** sigue como era (Herramientas › Modo
+  administrador, `ADMIN`): con él no sale el aviso y se puede todo.
+- **Las pruebas:** `SOLO=admsis ./pruebas.sh` (`pruebas_admsis.sh`, la parte
+  91).
 
 ### Quién puede escribir qué
 

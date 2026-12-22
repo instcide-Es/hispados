@@ -368,6 +368,11 @@
 #      CBPRUEBA.BIN: por el SMBIOS, Chromebook (un portátil: ACPI en marcha) o tableta (clasequipo.cas), y
 #      los informes y las órdenes del touchpad de Elan por I2C (elan.cas); y sinfwintel.sh: usb.sh y los
 #      demás guiones de imágenes y paquetes fallan si llevan el firmware de Intel.
+#  91. (ADMIN-SISTEMA, SOLO=admsis) La carpeta del sistema como Windows XP (pruebas_admsis.sh): un
+#      usuario normal, acceso denegado; un administrador, el aviso del núcleo (S/N en la Consola,
+#      «Continuar» / «Cancelar» en Mi equipo, Cancelar por omisión; la contraseña la primera vez de
+#      la sesión); un programa sin interfaz y una copia de ORDENES, negados; ni los secretos;
+#      USUARIOS.LOG; el .ucode puesto así lo carga WIFI.BIN.
 #  93. (ACCESOS-MUCHOS, SOLO=accesos) Más de 32 accesos de programas (pruebas_accesos.sh): con 40
 #      en \HISPA\MENU, el del paquete recién instalado (el 41) sale en el menú Inicio y en el tapiz
 #      y abre su programa; PAQUETES avisa si el acceso no vale, si su programa no está o si no cabe
@@ -681,6 +686,7 @@
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
 #   SOLO=chromebook ./pruebas.sh  la primera y la 89 (CHROMEBOOK: el Dell Chromebook 11: Chromebook o tableta por el SMBIOS y el touchpad de Elan; pruebas_chromebook.sh)
 #   SOLO=wififw ./pruebas.sh      la primera y la 90 (FW-DESCARGA: «Descargar el firmware de la Wi-Fi» contra un kernel.org de mentira; pruebas_wififw.sh)
+#   SOLO=admsis ./pruebas.sh      la primera y la 91 (ADMIN-SISTEMA: el aviso de la carpeta del sistema a un administrador; pruebas_admsis.sh)
 #   SOLO=accesos ./pruebas.sh     la primera y la 93 (ACCESOS-MUCHOS: más de 32 accesos de programas y los avisos de PAQUETES; pruebas_accesos.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
@@ -866,6 +872,7 @@ PY
 . $AQUI/pruebas_wifimem.sh         # (WIFIMEM) la parte 70, como parte_wifimem
 . $AQUI/pruebas_wifitcp.sh         # (WIFI-TCP) la parte 71, como parte_wifitcp
 . $AQUI/pruebas_wififw.sh          # (FW-DESCARGA) la parte 90, como parte_wififw
+. $AQUI/pruebas_admsis.sh          # (ADMIN-SISTEMA) la parte 91, como parte_admsis
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_componer.sh        # (COMPONER-FIRMA) la parte 85, como parte_componer
 . $AQUI/pruebas_latencia.sh        # (LATENCIA) la parte 86, como parte_latencia
@@ -908,7 +915,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -7164,11 +7171,11 @@ if [ $hechos = 1 ]; then
   cp $X/sis.img $X/s1.img
   ESCRIBE=1 SATA=$X/s1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000 -device usb-ehci,id=u -drive id=mu,file=$X/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
-    "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
+    "copy \\document\\leeme.txt \\hispa\\nucleo.bin" ":pausa 1" "n" "del \\hispa\\red.bin" ":pausa 1" "n" "type \\hispa\\wifi.ini" "md \\hispa\\otra" ":pausa 1" "n" "type \\hispa\\hispa.ini" \
     "\\otra\\paquetes instala d:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala d:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
     "ipconfig" ":pausa 8" "\\hispa\\sshd.bin /servicio" ":pausa 4" "sshd /encender" ":pausa 2" \
     "admin" ":pausa 1" "s" "sshd /encender" ":pausa 25" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" \
-    "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
+    "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" "del \\hispa\\admin.txt" ":pausa 1" "n" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt
   S=$X/t.txt
   mira "un programa que se llama RED.BIN (o TLS.BIN), lanzado de C:\\OTRA, no es un servicio: ni se apunta (91), ni memoria de DMA (94), ni dispositivos (156), ni ACPI (151), ni el sello de otro (158)" \
@@ -7192,9 +7199,11 @@ if [ $hechos = 1 ]; then
   mira "ni leer los secretos (WIFI.INI, TLS.SEM) ni el disco en crudo (64); lo que no es secreto (HISPA.INI) sí se lee, y los datos del usuario (C:\\DOCUMENT) se escriben" \
     "^falso: leer \\\\HISPA\\\\WIFI.INI: no (acceso denegado" "^falso: leer \\\\HISPA\\\\TLS.SEM: no (acceso denegado" "^falso: leer el disco en crudo (la 64): no (acceso denegado" \
     "^falso: leer \\\\HISPA\\\\HISPA.INI: SE PUEDE$" "^falso: escribir \\\\DOCUMENT\\\\NOTA.TXT: SE PUEDE$"
-  mira "y desde el intérprete de órdenes (COPY, DEL, TYPE, MD): el mismo «acceso denegado», con lo que hay que hacer (ADMIN)" \
-    "^No puedo .*nucleo.bin: acceso denegado: es del sistema (para cambiarlo a mano: ADMIN)" "^No puedo borrar .*red.bin: acceso denegado" \
-    "acceso denegado" "^usuario=Ana$"
+  # ((ADMIN-SISTEMA) sin cuentas, quien está es administrador: COPY, DEL y MD en
+  # \HISPA sacan el aviso del núcleo; con N, nada: pruebas_admsis.sh)
+  mira "y desde el intérprete de órdenes (COPY, DEL, TYPE, MD): sin cuentas (administrador), el aviso de la carpeta del sistema; con N, nada; TYPE de un secreto, acceso denegado" \
+    "El núcleo avisa: La Consola quiere cambiar una carpeta del sistema: C:.HISPA$" "^No se crea .*nucleo.bin: no se ha confirmado el aviso de la carpeta del sistema\.$" \
+    "^No se borra .*red.bin: no se ha confirmado el aviso" "^No se hace la carpeta .*otra: no se ha confirmado el aviso" "^No puedo .*wifi.ini: acceso denegado" "^usuario=Ana$"
   mira "una copia de PAQUETES en C:\\OTRA no instala nada (acceso denegado); el de C:\\HISPA, sí (NOTA, en \\HISPA)" \
     "^paquetes: acceso denegado a C:.HISPA.PAQUETES: solo instala el PAQUETES del sistema" "^  instalado nota 1\.0$"
   mira "los servicios siguen: la red (el RED.BIN de C:\\HISPA, aunque haya otro en la raíz) y SSHD (su llave, nueva, en C:\\HISPA\\SSH; escucha en el 22)" \
@@ -7206,7 +7215,7 @@ if [ $hechos = 1 ]; then
     "^Eso solo lo puede hacer un administrador\.$"
   mira "ADMIN: el núcleo pregunta (S o N) y, con S, se pueden cambiar los archivos del sistema y leer los secretos; ADMIN NO lo deja" \
     "El núcleo pregunta: ORDENES.BIN pide el MODO ADMINISTRADOR" "^permisos: modo administrador para ORDENES.BIN" "^Modo administrador: puede cambiar los archivos del sistema" \
-    "^Red=AUTO,4361736100,secreto-de-la-wifi$" "^Modo administrador: dejado" "^No puedo borrar .*admin.txt: acceso denegado"
+    "^Red=AUTO,4361736100,secreto-de-la-wifi$" "^Modo administrador: dejado" "^No se borra .*admin.txt: no se ha confirmado el aviso"
   if sano $X/s1.img && saca $X/s1.img HISPA/NUCLEO.BIN $X/n.bin && cmp -s $X/n.bin $X/NUCLEO.BIN && saca $X/s1.img HISPA/RED.BIN $X/r.bin && cmp -s $X/r.bin $X/v/RED.BIN \
     && saca $X/s1.img HISPA/NOTA.TXT $X/nota.txt && cmp -s $X/nota.txt $X/f/NOTA.TXT && saca $X/s1.img HISPA/ADMIN.TXT $X/a.txt && saca $X/s1.img DOCUMENT/NOTA.TXT $X/d.txt \
     && saca $X/s1.img HISPA/SSH/LLAVE.SSH $X/l.bin && ! mdir -i $X/s1.img ::HISPA/NUEVA > /dev/null 2>&1 && ! mdir -i $X/s1.img ::HISPA/OTRA > /dev/null 2>&1 && ! saca $X/s1.img ORDENES.BIN $X/o.bin; then
@@ -7253,8 +7262,9 @@ if [ $hechos = 1 ]; then
   mira "(auditoría 02/12/2026) en la memoria de arranque, sin el modo administrador, ni \\PANEL.BIN, ni \\HORARED.BIN, ni \\REPRODUC.BIN (darían su sello: el Panel, poner la hora...)" \
     "permisos: acceso denegado a .*[Pp][Aa][Nn][Ee][Ll]\.[Bb][Ii][Nn] para escribir" "permisos: acceso denegado a .*[Hh][Oo][Rr][Aa][Rr][Ee][Dd]\.[Bb][Ii][Nn] para escribir" \
     "permisos: acceso denegado a .*[Rr][Ee][Pp][Rr][Oo][Dd][Uu][Cc]\.[Bb][Ii][Nn] para escribir"
-  miracap "Mi equipo, en C:\\HISPA: avisa de que la carpeta del sistema solo se mira (y de cómo cambiarla: Herramientas > Modo administrador)" ad3 \
-    texto 0 300 800 600 "Carpeta del sistema: solo se puede mirar"
+  # ((ADMIN-SISTEMA) sin cuentas, quien está es administrador: el aviso antes de cambiarla)
+  miracap "Mi equipo, en C:\\HISPA (sin cuentas: administrador): avisa de que es la carpeta del sistema y de que antes de cambiarla saldrá un aviso" ad3 \
+    texto 0 300 800 600 "Carpeta del sistema: si cambia algo"
   if mdir -i $X/e.img ::HISPA > /dev/null 2>&1; then ok "y entonces, solo entonces, puede hacer C:\\HISPA (antes: acceso denegado)"
   else ko "con el modo administrador no se ha hecho \\HISPA"; fi
   if ! cat $X/t.txt $X/e.txt | grep -q "excepción\|\*\*\*"; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
@@ -8169,6 +8179,8 @@ if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-F
 # ------------------------- 70. (WIFIMEM) las redes Wi-Fi recordadas en un sistema instalado (pruebas_wifimem.sh)
 if parte08 wifimem; then parte_wifimem; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las redes Wi-Fi recordadas en un sistema instalado)"; fi
 if parte08 wififw; then parte_wififw; else echo "  (SOLO=${SOLO08:-$SOLO}: sin «Descargar el firmware de la Wi-Fi»)"; fi
+# ------------------------- 91. (ADMIN-SISTEMA) el aviso de la carpeta del sistema a un administrador (pruebas_admsis.sh)
+if parte08 admsis; then parte_admsis; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el aviso de la carpeta del sistema)"; fi
 # ------------------------- 71. (WIFI-TCP) una descarga larga por el Wi-Fi (pruebas_wifitcp.sh)
 if parte08 wifitcp; then parte_wifitcp; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la descarga larga por el Wi-Fi)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)
