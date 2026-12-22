@@ -292,7 +292,7 @@ static int letras(int c) { int n = (cols_x[c + 1] - cols_x[c] - 8) / ANCHO_LETRA
 static uint32_t color_estado(const gd_item *it)
 {
 	switch (it->est) {
-	case GD_HECHA: return it->res == GD_R_HUELLA_MAL || it->res == GD_R_TAMANO_MAL ? C_ROJO : C_VERDE;
+	case GD_HECHA: return C_VERDE;
 	case GD_FALLIDA: return C_ROJO;
 	case GD_PAUSA: return C_NARANJA;
 	case GD_CANCELADA: return C_SUAVE;
@@ -1032,7 +1032,14 @@ static void mira_entradas(void)
 	if (!t) return;
 	for (i = 0; i < n; i++) {
 		snprintf(r, sizeof r, "%s\\%s", carpeta_motor, nombres[i]);
-		if (dsc_lee_todo(r, t, DSC_URL * 3 + 2000) > 0) {
+		/* (GD-7) una entrada mayor que el búfer no se lee cortada (sería otra
+		 * dirección u otra ruta): se rechaza, y se dice */
+		int largo = dsc_largo(r);
+		if (largo >= DSC_URL * 3 + 2000 - 1) {
+			snprintf(aviso_txt, sizeof aviso_txt, "No se ha podido poner en la cola lo que han mandado: la entrada es demasiado grande");
+			aviso_t = ui_tics();
+			gd_serie("gestdesc: una entrada (.ENT) demasiado grande: rechazada, no se lee cortada");
+		} else if (largo > 0 && dsc_lee_todo(r, t, DSC_URL * 3 + 2000) > 0) {
 			int k = gd_entrada(t);
 			if (k >= 0) snprintf(aviso_txt, sizeof aviso_txt, "Nueva descarga en la cola: %s", gd_nombre(gd[k]));
 			else snprintf(aviso_txt, sizeof aviso_txt, "No se ha podido poner en la cola lo que han mandado: %s", gd_error);

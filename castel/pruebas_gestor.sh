@@ -90,6 +90,10 @@ mira "(GESTOR) las siete, a la cola, en el paquete «Prueba uno», en C:\\DESCAR
   "^gestdesc: a la cola $U/chico.txt -> C:.DESCARGA.chico.txt$" "^gestdesc: a la cola $U/eicar.com -> C:.DESCARGA.eicar.com$"
 mira "(GESTOR) chico.txt con su huella buena: «huella bien»" "^gestdesc: huella bien C:.DESCARGA.chico.txt$"
 mira "(GESTOR) otro.txt con una huella que no es la suya: «huella mal», y lo que da" "^gestdesc: huella mal C:.DESCARGA.otro.txt (da "
+# (GD-1 de Claude 1) con la huella distinta ya no queda «hecha» ni con su nombre: fallida, y apartada como otro.MAL; Escudo ni la mira
+mira "(GD-1) y no queda hecha ni con su nombre: se aparta como otro.MAL" "^gestdesc: apartado C:.DESCARGA.otro.txt -> C:.DESCARGA.otro.MAL$"
+if grep -q "^gestdesc: hecha C:.DESCARGA.otro\|^escudo: descarga C:.DESCARGA.otro" $S; then ko "(GD-1) la de la huella mala ha quedado como hecha (o la ha mirado Escudo): $(grep 'DESCARGA.otro' $S | tr '\n' '|' | cut -c1-300)"
+else ok "(GD-1) la de la huella mala no pasa a «hecha»"; fi
 mira "(GESTOR) el 404: «no se ha podido», con el porqué" "^gestdesc: no se ha podido C:.DESCARGA.nohay: "
 mira "(GESTOR) la redirección: con el nombre que da el servidor (Content-Disposition)" "^gestdesc: con el nombre del servidor: C:.DESCARGA.redir -> C:.DESCARGA.Final del servidor.txt$"
 mira "(GESTOR) Escudo revisa cada una al acabar, sin esperarla: limpio, y aparta EICAR" "^gestdesc: hecha C:.DESCARGA.chico.txt (Escudo: limpio)$" \
@@ -101,7 +105,7 @@ if [ "$(grep -c "^/corte.bin range=- .* cortado$" $K/srv/pedidos.txt)" = 1 ] && 
   ok "(GESTOR) corte.bin: el servidor corta a los 600 KB y DESCARGA sigue con Range (bytes=614400-)"
 else ko "(GESTOR) corte.bin: $(grep '^/corte' $K/srv/pedidos.txt | tr '\n' '|')"; fi
 miracap "(GESTOR) la lista: el paquete con su total y los estados con palabras (nunca solo un color)" gd3 \
-  negrita 90 140 500 400 "Prueba uno (7)" negrita 600 140 1200 400 "Hecha: huella correcta" negrita 600 140 1200 400 "¡Huella SHA-256 distinta!" \
+  negrita 90 140 500 400 "Prueba uno (7)" negrita 600 140 1200 400 "Hecha: huella correcta" negrita 600 140 1200 400 "Fallida: huella distinta" \
   negrita 600 140 1200 400 "No se ha podido" negrita 600 140 1200 400 "Hecha (programa: no se abre)" negrita 600 140 1200 400 "¡Escudo: algo malo!" \
   texto 90 140 500 400 "Final del servidor.txt" texto 300 140 500 400 "0,6 KB"
 miracap "(GESTOR) lo grande, bajando: el estado, la barra y el %" gd4 texto 90 140 500 600 "grande.bin" texto 600 140 1200 600 "Bajando"
@@ -125,10 +129,12 @@ if ! grep -q "excepción\|\*\*\*" $S; then ok "(GESTOR) ni una excepción ni una
 sano $K/a.img
 if grep -q "^$K/a.img: [0-9]* files" $P/fsck.txt; then ok "(GESTOR) el disco queda sano"; else ko "(GESTOR) el disco no queda sano:"; sed 's/^/        /' $P/fsck.txt | head -4; fi
 local f mal=
-for f in chico.txt otro.txt prog.exe corte.bin grande.bin mediano.bin; do
+for f in chico.txt prog.exe corte.bin grande.bin mediano.bin; do
   saca $K/a.img "DESCARGA/$f" $K/x.bin && cmp -s $K/x.bin $K/srv/$f || mal="$mal $f"
 done
 saca $K/a.img "DESCARGA/Final del servidor.txt" $K/x.bin && cmp -s $K/x.bin $K/srv/destino.txt || mal="$mal «Final del servidor.txt»"
+if ! saca $K/a.img DESCARGA/otro.txt $K/x.bin && saca $K/a.img DESCARGA/otro.MAL $K/x.bin && cmp -s $K/x.bin $K/srv/otro.txt; then ok "(GD-1) en el disco no hay otro.txt: lo bajado está apartado como otro.MAL"
+else ko "(GD-1) lo de la huella mala, en el disco: $(mdir -i $K/a.img ::DESCARGA 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300)"; fi
 if [ -z "$mal" ]; then ok "(GESTOR) lo bajado, en C:\\DESCARGA, igual octeto a octeto que lo del servidor (y «Final del servidor.txt» con su nombre largo)"
 else ko "(GESTOR) no está o no es igual:$mal ($(mdir -i $K/a.img ::DESCARGA 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300))"; fi
 if ! saca $K/a.img DESCARGA/eicar.com $K/x.bin && ! saca $K/a.img DESCARGA/nohay $K/x.bin && ! saca $K/a.img DESCARGA/lento.bin $K/x.bin \
@@ -141,7 +147,8 @@ else ko "(GESTOR) GESTOR.LST: $(tr '\r\n\t' '|| ' < $K/a.lst 2> /dev/null | cut 
 # ---- 2. la orden DESCARGA de la consola (sin escritorio) ----
 cp $K/d.img $K/b.img
 ESCRIBE=1 DISCO=$K/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" \
-  "md otra" ":pausa 1" "descarga $U/lento.bin c:\\otra" ":pausa 3" "descarga $U/chico.txt c:\\nohay\\x" ":pausa 3" "descarga" ":pausa 2" "apagar" > $K/b.sal 2>&1
+  "md otra" ":pausa 1" "descarga $U/lento.bin c:\\otra" ":pausa 3" "descarga $U/chico.txt c:\\nohay\\x" ":pausa 3" "descarga" ":pausa 2" \
+  "escudo /descarga \"c:\\otra\\no esta.bin\"" ":pausa 4" "apagar" > $K/b.sal 2>&1
 tr -d '\r' < $K/b.sal  > $K/b.txt
 S=$K/b.txt
 mira "(GESTOR) consola: «DESCARGA dirección carpeta» la pone en la cola del gestor" "^Puesta en la cola del gestor de descargas: $U/lento.bin$" "^  -> C:.otra$" "^(El gestor no está abierto"
@@ -150,6 +157,14 @@ else ko "(GESTOR) no hay .ENT: $(mdir -i $K/b.img ::DESCARGA/TRABAJOS 2>&1 | tr 
 if grep -q "no existe" $S && ! grep -q "chico.txt -> C:.NOHAY" $S; then ok "(GESTOR) consola: una carpeta que no existe se dice (y no se pone en la cola)"
 else ko "(GESTOR) consola, carpeta que no existe: $(grep -i 'nohay\|existe' $S | head -3 | tr '\n' '|')"; fi
 mira "(GESTOR) «DESCARGA» sola: cómo se usa" "^Uso: DESCARGA http.s.://servidor/camino .carpeta.$" "^  (DESCARGAR dirección .archivo. la baja aquí, sin el gestor.)$"
+
+# (GD-2 de Claude 1, la mitad de Escudo) un archivo que Escudo no puede abrir: acaba con su código propio (3), no con 0
+mira "(GD-2) «ESCUDO /DESCARGA» con un archivo que no puede abrir: lo dice y acaba con el código 3 (no con 0, que es «limpio»)" \
+  "^escudo: descarga c:.otra.no esta.bin: no se puede abrir o leer: sin revisar$" "ESCUDO.BIN ha acabado con el código 3"
+# (GD-2, la mitad del gestor) y con Escudo acabando con un código que no es 0 ni 1 (aquí el 5: «descargas=no» en
+# ESCUDO.INI), el gestor dice «no ha podido revisarlo», nunca «limpio» (los códigos 3, 4, 5 y otros, uno a uno, en prueba_cola.c)
+printf 'descargas=no\r\n' > $K/ESCUDO.INI
+mmd -i $K/b.img ::ESCUDO 2> /dev/null; mcopy -o -i $K/b.img $K/ESCUDO.INI ::ESCUDO/ESCUDO.INI
 
 # ---- 3. a 1024 x 768: el gestor la recoge y baja; se cierra a mitad ----
 CAPTURAS=$G ESCRIBE=1 DISCO=$K/b.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
@@ -165,10 +180,13 @@ mira "(GESTOR) al cerrar a mitad, se para (y se guarda)" "^gestdesc: parada al c
 # ---- 4. otro arranque: sigue donde iba ----
 CAPTURAS=$G ESCRIBE=1 DISCO=$K/b.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh "" ":pausa 4" ":tecla meta_l-r" ":pausa 1" ":escribe gestdesc" ":tecla ret" ":hasta 40 1 gestdesc: lista" \
-  ":hasta 60 1 gestdesc: hecha C:.otra.lento.bin" ":pausa 2" ":captura gd12" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/e.sal 2>&1
+  ":hasta 60 1 gestdesc: hecha C:.otra.lento.bin" ":pausa 2" ":tecla down" ":pausa 1" ":captura gd12" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/e.sal 2>&1
 tr -d '\r' < $K/e.sal  > $K/e.txt
 S=$K/e.txt
 mira "(GESTOR) tras «reiniciar», la lista guardada sigue" "^gestdesc: lista cargada, 1 descargas$" "^gestdesc: empieza C:.otra.lento.bin$" "^gestdesc: hecha C:.otra.lento.bin"
+mira "(GD-2) Escudo acaba con un código que no es 0: el gestor dice que NO ha podido revisarlo" "^gestdesc: hecha C:.otra.lento.bin (Escudo no ha podido revisarlo: código 5)$"
+if grep -q "lento.bin (Escudo: limpio)\|descarga C:.otra.lento.bin: limpio" $S; then ko "(GD-2) se ha dado por limpio lo que Escudo no ha revisado"; else ok "(GD-2) y no lo da por «limpio»"; fi
+miracap "(GD-2) y en la ventana, con palabras: «Escudo NO ha podido revisarlo: ábralo con cuidado»" gd12 texto 0 600 1024 768 "Escudo NO ha podido revisarlo"
 if grep -q "^/lento.bin range=bytes=[1-9][0-9]*- .* bien$" $K/srv/pedidos.txt; then ok "(GESTOR) y sigue donde iba: lento.bin, con Range ($(grep -o '^/lento.bin range=bytes=[0-9]*-' $K/srv/pedidos.txt | tail -1 | cut -d= -f3))"
 else ko "(GESTOR) lento.bin no sigue con Range: $(grep '^/lento' $K/srv/pedidos.txt | tr '\n' '|')"; fi
 if saca $K/b.img otra/lento.bin $K/x.bin && cmp -s $K/x.bin $K/srv/lento.bin; then ok "(GESTOR) lento.bin (3 MB, en dos arranques), igual que el del servidor"

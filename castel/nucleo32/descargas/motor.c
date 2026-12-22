@@ -916,6 +916,10 @@ int dsc_al_gestor(const char *url, const char *destino, const char *carpeta, uns
 	if (con_control(url) || con_control(destino) || con_control(carpeta) || con_control(paquete)) { error_ult = "lleva letras de control"; return -1; }
 	if ((destino && lg(destino) >= DSC_RUTA - 12) || (carpeta && lg(carpeta) >= DSC_RUTA - 12)) { error_ult = "la ruta es demasiado larga"; return -1; }
 	if (galleta && lg(galleta) >= DSC_URL - 1) { error_ult = "la galleta es demasiado larga"; return -1; }
+	/* (GD-8) el nombre del paquete tiene su tope aquí arriba, con su error
+	 * (el del gestor: 95 letras); así pon_valor no recorta nada en silencio */
+	if (paquete && lg(paquete) > 95) { error_ult = "el nombre del paquete es demasiado largo (95 letras como mucho)"; return -1; }
+	if (sha && lg(sha) > 64) { error_ult = "la huella es demasiado larga"; return -1; }
 	if (dsc_carpeta(c, sizeof c)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
 	while (*url == ' ') url++;
 	t[0] = 0;

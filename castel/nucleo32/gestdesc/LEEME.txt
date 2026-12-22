@@ -47,8 +47,28 @@ Al cerrar y al volver
 
 Seguridad
   Nada de lo bajado se abre ni se ejecuta solo. Si hay Escudo, revisa cada
-  archivo al acabar y lo dice en el estado. Una huella o un tamaño que no
-  coinciden se dicen en el estado («¡Huella SHA-256 distinta!»).
+  archivo al acabar y lo dice en el estado: «Escudo: limpio» solo si lo ha
+  mirado entero y no ha encontrado nada; si no ha podido abrirlo o mirarlo
+  entero, si está apagado para las descargas o si no se ha podido lanzar,
+  dice «Escudo NO ha podido revisarlo: ábralo con cuidado» (nunca «limpio»).
+  Una huella o un tamaño que no coinciden NO dejan la descarga como hecha:
+  queda «Fallida: huella distinta» (o «tamaño distinto») y lo bajado se
+  aparta con otro nombre, NOMBRE.MAL (deja de ser un .EXE, por ejemplo, con
+  su nombre en la carpeta); abajo se dice cómo se llama. «Reintentar» lo
+  borra y la baja otra vez; «Quitar» la quita de la lista y deja el .MAL en
+  el disco, por si se quiere mirar.
+  La galleta de la página (la sesión de una web, que manda el Navegador
+  para poder bajar) se guarda con la descarga solo mientras hace falta: se
+  olvida en cuanto la descarga acaba, se cancela o Escudo encuentra algo, y
+  entonces tampoco queda en GESTOR.LST. Mientras espera, baja o se puede
+  reintentar, está en esa lista, en la carpeta del usuario (con cuentas,
+  otro usuario no puede leerla ni dejar nada en ella).
+
+Límites
+  Los tamaños se cuentan con 32 bits: un archivo de 4 GB o más no se baja
+  bien (la cuenta da la vuelta; las unidades FAT32 tampoco guardan archivos
+  de 4 GB). El nombre de un paquete, 95 letras como mucho. La lista, 256
+  descargas y 64 paquetes.
 
 Desde la Consola
   DESCARGA dirección [carpeta]    la pone en la cola (y abre el gestor)

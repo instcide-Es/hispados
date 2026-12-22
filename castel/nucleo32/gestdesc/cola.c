@@ -117,6 +117,34 @@ static void suelta_item(gd_item *it)
 	free(it);
 }
 
+/* (GD-3) la galleta de la página (la sesión de una web, en claro) solo hace
+ * falta para bajar: se suelta en cuanto la descarga acaba, falla sin reintento
+ * posible (Escudo) o se cancela; así tampoco se queda en GESTOR.LST */
+static void suelta_galleta(gd_item *it)
+{
+	if (!it->galleta) return;
+	memset(it->galleta, 0, strlen(it->galleta));
+	free(it->galleta);
+	it->galleta = 0;
+	gd_sucio = 1;
+}
+static int sin_galleta(const gd_item *it)
+{
+	return it->est == GD_HECHA || it->est == GD_CANCELADA || (it->est == GD_FALLIDA && it->res == GD_R_VIRUS);
+}
+
+/* (GD-5) el archivo de destino: con su unidad, sin letras de control ni
+ * comillas (va entre comillas a Escudo) y sin pasarse de largo */
+int gd_destino_vale(const char *r)
+{
+	int i;
+	if (!r || !r[0]) { gd_error = "falta el archivo de destino"; return -1; }
+	if (strlen(r) >= DSC_RUTA - 12) { gd_error = "la ruta del archivo es demasiado larga"; return -1; }
+	if (!(((r[0] >= 'A' && r[0] <= 'Z') || (r[0] >= 'a' && r[0] <= 'z')) && r[1] == ':' && r[2] == '\\' && r[3])) { gd_error = "el archivo tiene que ir con su unidad (C:\\...)"; return -1; }
+	for (i = 0; r[i]; i++) if ((unsigned char)r[i] < ' ' || r[i] == 0x7F || r[i] == '"') { gd_error = "la ruta del archivo lleva letras que no valen"; return -1; }
+	return 0;
+}
+
 /* el campo k (desde 0) de una línea partida por tabuladores */
 static const char *campo(char **f, int n, int k) { return k < n ? f[k] : ""; }
 
@@ -162,6 +190,11 @@ int gd_carga(void)
 			gd_item *it;
 			unsigned e = a_num(campo(f, nf, 1)), pq = a_num(campo(f, nf, 2));
 			if (!dsc_es_url(campo(f, nf, 11)) || !campo(f, nf, 10)[0] || strlen(campo(f, nf, 11)) >= DSC_URL - 1) continue;
+			/* (GD-5) el destino, como al añadir (y lo apartado, igual) */
+			if (gd_destino_vale(campo(f, nf, 10)) || (campo(f, nf, 14)[0] && gd_destino_vale(campo(f, nf, 14)))) {
+				serie("gestdesc: de la lista guardada no se toma una descarga: %s", gd_error, 0);
+				continue;
+			}
 			if (!(it = nuevo_item())) break;
 			it->est = e == GD_BAJANDO ? GD_COLA : e == GD_ESCUDO ? GD_COMPRUEBA : e >= GD_COLA && e <= GD_CANCELADA ? (int)e : GD_COLA;
 			it->paq = pq <= (unsigned)GD_PAQ ? mapa[pq] : 0;
@@ -174,8 +207,15 @@ int gd_carga(void)
 			cp(it->sha, campo(f, nf, 9), sizeof it->sha);
 			cp(it->destino, campo(f, nf, 10), sizeof it->destino);
 			cp(it->url, campo(f, nf, 11), sizeof it->url);
-			if (campo(f, nf, 12)[0]) { it->galleta = malloc(strlen(campo(f, nf, 12)) + 1); if (it->galleta) strcpy(it->galleta, campo(f, nf, 12)); }
+			/* (GD-3) la galleta, solo si aún hace falta (las listas de antes la guardaban siempre) */
+			if (campo(f, nf, 12)[0]) {
+				if (sin_galleta(it)) gd_sucio = 1;
+				else { it->galleta = malloc(strlen(campo(f, nf, 12)) + 1); if (it->galleta) strcpy(it->galleta, campo(f, nf, 12)); }
+			}
 			cp(it->error, campo(f, nf, 13), sizeof it->error);
+			cp(it->mal, campo(f, nf, 14), sizeof it->mal);
+			/* (GD-1) una lista de antes con «hecha» y la huella o el tamaño distintos: no es hecha */
+			if (it->est == GD_HECHA && (it->res == GD_R_HUELLA_MAL || it->res == GD_R_TAMANO_MAL)) { it->est = GD_COMPRUEBA; gd_sucio = 1; }
 			it->programa = dsc_es_programa(gd_nombre(it));
 			if (it->est == GD_COMPRUEBA) it->c_hecho = 0;
 			gd[gd_n++] = it;
@@ -201,7 +241,7 @@ int gd_guarda(void)
 	char r[DSC_RUTA], nue[DSC_RUTA], err[260], *t;
 	size_t cabe = 200, l = 0;
 	int i, k, num[GD_PAQ + 1], np = 0, e;
-	for (i = 0; i < gd_n; i++) cabe += strlen(gd[i]->url) + strlen(gd[i]->destino) + (gd[i]->galleta ? strlen(gd[i]->galleta) : 0) + 420;
+	for (i = 0; i < gd_n; i++) cabe += strlen(gd[i]->url) + strlen(gd[i]->destino) + strlen(gd[i]->mal) + (gd[i]->galleta ? strlen(gd[i]->galleta) : 0) + 420;
 	cabe += GD_PAQ * 110;
 	t = malloc(cabe);
 	if (!t) { gd_error = "no hay memoria para guardar la lista"; return -1; }
@@ -217,9 +257,10 @@ int gd_guarda(void)
 		limpio(err, it->error, sizeof err);
 		/* (lo que estaba bajando, como en la cola: al abrir, sigue) */
 		e = it->est == GD_BAJANDO ? GD_COLA : it->est == GD_ESCUDO ? GD_COMPRUEBA : it->est;
-		l += (size_t)snprintf(t + l, cabe - l, "D\t%d\t%d\t%d\t%d\t%d\t%u\t%u\t%u\t%s\t%s\t%s\t%s\t%s\r\n", e,
+		l += (size_t)snprintf(t + l, cabe - l, "D\t%d\t%d\t%d\t%d\t%d\t%u\t%u\t%u\t%s\t%s\t%s\t%s\t%s\t%s\r\n", e,
 				      it->paq >= 1 && it->paq <= GD_PAQ ? num[it->paq] : 0, it->fijo, it->res, it->escudo,
-				      it->hecho, it->total, it->max, it->sha, it->destino, it->url, it->galleta ? it->galleta : "", err);
+				      it->hecho, it->total, it->max, it->sha, it->destino, it->url,
+				      it->galleta && !sin_galleta(it) ? it->galleta : "", err, it->mal);
 	}
 	if (l >= cabe) l = cabe - 1;
 	ruta_lista(nue, sizeof nue, "NUE");
@@ -338,9 +379,8 @@ int gd_anade(const char *url, const char *carpeta, const char *destino, const ch
 		if (r[l - 1] != '\\') cat(r, "\\", sizeof r);
 		cat(r, n, sizeof r);
 	}
-	if (strlen(r) >= DSC_RUTA - 12) { gd_error = "la ruta del archivo es demasiado larga"; return -1; }
+	if (gd_destino_vale(r)) return -1;	/* (GD-5) la misma que mira la lista guardada */
 	if (r[0] >= 'a' && r[0] <= 'z' && r[1] == ':') r[0] = (char)(r[0] - 32);	/* (la unidad, en mayúscula) */
-	for (i = 0; r[i]; i++) if ((unsigned char)r[i] < ' ' || r[i] == 0x7F || r[i] == '"') { gd_error = "la ruta del archivo lleva letras que no valen"; return -1; }
 	if (libre(r, sizeof r)) { gd_error = "ya hay demasiados archivos con ese nombre"; return -1; }
 	if (!(it = nuevo_item())) { gd_error = "no hay memoria"; return -1; }
 	it->est = GD_COLA;
@@ -366,7 +406,7 @@ int gd_anade(const char *url, const char *carpeta, const char *destino, const ch
 int gd_entrada(const char *texto)
 {
 	static char url[DSC_URL], gal[DSC_URL];
-	char destino[DSC_RUTA], carpeta[DSC_RUTA], sha[80], paq[100], v[40];
+	char destino[DSC_RUTA], carpeta[DSC_RUTA], sha[80], paq[300], v[40];
 	const char *p = texto;
 	unsigned max = 0;
 	int k, n;
@@ -389,7 +429,7 @@ int gd_entrada(const char *texto)
 		if (!d) continue;
 		n = (int)(q - l);
 		/* (nada se recorta en silencio: una dirección o una ruta cortada sería otra) */
-		if (n >= cabe) { gd_error = d == url ? "la dirección es demasiado larga" : "un valor de la entrada es demasiado largo"; return -1; }
+		if (n >= cabe) { gd_error = d == url ? "la dirección es demasiado larga" : d == paq ? "el nombre del paquete es demasiado largo (95 letras como mucho)" : "un valor de la entrada es demasiado largo"; return -1; }
 		memcpy(d, l, (size_t)n);
 		d[n] = 0;
 		if (d == v) max = a_num(v);
@@ -400,6 +440,8 @@ int gd_entrada(const char *texto)
 	}
 	if (!destino[0] && !carpeta[0] && dsc_carpeta_descargas(carpeta, sizeof carpeta)) { gd_error = "no se puede hacer la carpeta de las descargas"; return -1; }
 	k = 0;
+	/* (GD-8) el nombre del paquete: lo que cabe en la lista, y si no, se dice (nada se recorta en silencio) */
+	if (strlen(paq) >= sizeof gd_paq[0].nombre) { gd_error = "el nombre del paquete es demasiado largo (95 letras como mucho)"; return -1; }
 	if (paq[0]) {
 		int j;
 		for (j = 1; j <= GD_PAQ; j++) if (gd_paq[j].usado && iguales_sin_caja(gd_paq[j].nombre, paq)) k = j;
@@ -453,6 +495,34 @@ static void empieza_comprobar(gd_item *it)
 	sha256_empieza(&it->c_sha);
 }
 
+/* (GD-1) lo bajado no es lo que se pidió (la huella o el tamaño): se aparta
+ * con otro nombre, NOMBRE.MAL (sin su extensión: ya no es un .EXE con su
+ * nombre en la carpeta de descargas), sin pisar nada; si no se puede cambiar
+ * el nombre, se borra. La descarga queda FALLIDA; «Reintentar» lo borra */
+static void aparta(gd_item *it)
+{
+	char base[DSC_RUTA + 8], m[DSC_RUTA + 48], n[DSC_RUTA + 80];
+	int k;
+	it->mal[0] = 0;
+	/* (un nombre que no esté en el disco: «X.MAL», «X (2).MAL»...) */
+	dsc_a_medias(it->destino, "", base, sizeof base);
+	snprintf(m, sizeof m, "%s.MAL", base);
+	for (k = 2; k < 100 && dsc_existe(m); k++) snprintf(m, sizeof m, "%s (%d).MAL", base, k);
+	if (k < 100 && strlen(m) < DSC_RUTA - 12 && !dsc_renombra(it->destino, m)) {
+		cp(it->mal, m, sizeof it->mal);
+		snprintf(n, sizeof n, ": apartado como %s (no lo abra)", strrchr(m, '\\') ? strrchr(m, '\\') + 1 : m);
+		serie("gestdesc: apartado %s -> %s", it->destino, m);
+	} else {
+		dsc_borra(it->destino);
+		snprintf(n, sizeof n, ": lo bajado se ha borrado");
+		serie("gestdesc: no se puede apartar %s: borrado", it->destino, 0);
+	}
+	cat(it->error, n, sizeof it->error);
+	it->est = GD_FALLIDA;
+	it->escudo = GD_E_NADA;
+	gd_sucio = 1;
+}
+
 static void acaba_comprobar(gd_item *it)
 {
 	char t[40], u[40];
@@ -479,16 +549,21 @@ static void acaba_comprobar(gd_item *it)
 	} else it->res = GD_R_BIEN;
 	if (!it->total) it->total = it->c_hecho;
 	it->hecho = it->c_hecho;
+	/* (GD-1) con la huella o el tamaño distintos NO es «hecha» ni se queda con
+	 * su nombre: fallida y apartada (antes seguía, y quedaba como hecha) */
+	if (it->res == GD_R_HUELLA_MAL || it->res == GD_R_TAMANO_MAL) { aparta(it); return; }
 	/* Escudo, si está (sin esperar: se mira en gd_atiende) */
 	e = gd_escudo_lanza(it->destino);
 	if (e == -1) {
 		it->escudo = GD_E_SIN;
 		it->est = GD_HECHA;
+		suelta_galleta(it);
 		serie("gestdesc: hecha %s (sin Escudo)", it->destino, 0);
 	} else if (e < 0) {
-		it->escudo = GD_E_NO_REVISADO;	/* (JUNTA-0831) Escudo está, pero no se ha revisado: no es «no está instalado» */
+		it->escudo = GD_E_NO_REVISADO;	/* (JUNTA-0831, GD-4) Escudo está, pero no se ha revisado: no es «no está instalado» */
 		it->est = GD_HECHA;
-		serie("gestdesc: hecha %s (Escudo no se ha podido lanzar)", it->destino, 0);
+		suelta_galleta(it);
+		serie("gestdesc: hecha %s (Escudo no se ha podido lanzar: NO revisada)", it->destino, 0);
 	} else {
 		it->esc_t = e;
 		it->est = GD_ESCUDO;
@@ -510,6 +585,11 @@ static int comprueba(gd_item *it, int *presupuesto)
 			gd_sucio = 1;
 			return 1;
 		}
+		/* (GD-1) al abrirlo se empieza siempre de cero: una descarga que se
+		 * estaba comprobando al cerrar (o al cargar la lista) no traía la
+		 * huella empezada, y daría «distinta» una que es buena */
+		it->c_hecho = 0;
+		sha256_empieza(&it->c_sha);
 	}
 	while (*presupuesto > 0) {
 		n = gd_lee(it->c_m, trozo, sizeof trozo);
@@ -583,6 +663,7 @@ int gd_atiende(void)
 				it->vel = 0;
 				it->est = GD_CANCELADA;
 				it->hecho = 0;
+				suelta_galleta(it);	/* (GD-3) */
 				serie("gestdesc: cancelada %s", it->destino, 0);
 				cambio = gd_sucio = 1;
 				break;
@@ -601,6 +682,7 @@ int gd_atiende(void)
 			int r = gd_escudo_acabado(it->esc_t);
 			if (r < 0) continue;
 			it->esc_t = -1;
+			suelta_galleta(it);	/* (GD-3) acabada (o con algo malo: no se reintenta) */
 			if (r == 1) {
 				it->est = GD_FALLIDA;
 				it->res = GD_R_VIRUS;
@@ -626,6 +708,7 @@ int gd_atiende(void)
 	for (i = 0; i < gd_n && act < gd_simultaneas; i++) {
 		gd_item *it = gd[i];
 		if (it->est != GD_COLA || it->motor >= 0) continue;
+		it->res = GD_R_NADA;	/* (se baja otra vez: lo de la comprobación de antes ya no vale) */
 		it->motor = dsc_nueva(it->url, it->destino, it->max, it->galleta, 0);
 		if (it->motor < 0) {
 			it->est = GD_FALLIDA;
@@ -700,8 +783,7 @@ int gd_se_puede(int i, int que)
 	case 'p': return it->est == GD_COLA || (it->est == GD_BAJANDO && it->motor >= 0);
 	case 'r': return it->est == GD_PAUSA;
 	case 'c': return it->est == GD_COLA || it->est == GD_BAJANDO || it->est == GD_PAUSA || (it->est == GD_FALLIDA && it->res != GD_R_VIRUS);
-	case 'i': return (it->est == GD_FALLIDA && it->res != GD_R_VIRUS) || it->est == GD_CANCELADA
-			 || (it->est == GD_HECHA && (it->res == GD_R_HUELLA_MAL || it->res == GD_R_TAMANO_MAL));
+	case 'i': return (it->est == GD_FALLIDA && it->res != GD_R_VIRUS) || it->est == GD_CANCELADA;
 	}
 	return 0;
 }
@@ -732,6 +814,7 @@ int gd_cancela(int i)
 		a_medias_fuera(it);
 		it->est = GD_CANCELADA;
 		it->hecho = 0;
+		suelta_galleta(it);	/* (GD-3) */
 		serie("gestdesc: cancelada %s", it->destino, 0);
 	}
 	gd_sucio = 1;
@@ -742,7 +825,8 @@ int gd_reintenta(int i)
 	gd_item *it;
 	if (!gd_se_puede(i, 'i')) return -1;
 	it = gd[i];
-	if (it->est == GD_HECHA) { dsc_borra(it->destino); it->hecho = 0; }
+	/* (GD-1) lo apartado por la huella o el tamaño, fuera: se baja entero otra vez */
+	if (it->mal[0]) { dsc_borra(it->mal); serie("gestdesc: borrado lo apartado %s", it->mal, 0); it->mal[0] = 0; it->hecho = 0; }
 	it->est = GD_COLA;
 	it->res = GD_R_NADA;
 	it->escudo = GD_E_NADA;
@@ -861,13 +945,13 @@ void gd_texto_estado(const gd_item *it, char *d, int cabe)
 	case GD_HECHA:
 		switch (it->res) {
 		case GD_R_HUELLA_BIEN: cp(d, "Hecha: huella correcta", cabe); break;
-		case GD_R_HUELLA_MAL: cp(d, "¡Huella SHA-256 distinta!", cabe); break;
-		case GD_R_TAMANO_MAL: cp(d, "¡Tamaño distinto!", cabe); break;
 		default: cp(d, it->programa ? "Hecha (programa: no se abre)" : "Hecha", cabe); break;
 		}
 		break;
 	case GD_FALLIDA:
 		if (it->res == GD_R_VIRUS) cp(d, "¡Escudo: algo malo!", cabe);
+		else if (it->res == GD_R_HUELLA_MAL) cp(d, "Fallida: huella distinta", cabe);	/* (GD-1; el porqué y dónde queda apartada, abajo: it->error) */
+		else if (it->res == GD_R_TAMANO_MAL) cp(d, "Fallida: tamaño distinto", cabe);
 		else { cp(d, "No se ha podido: ", cabe); cat(d, it->error[0] ? it->error : "error", cabe); }
 		break;
 	case GD_CANCELADA: cp(d, "Cancelada", cabe); break;

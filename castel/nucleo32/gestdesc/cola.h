@@ -29,7 +29,9 @@ enum {
 	GD_FALLIDA,		/* no se ha podido (el porqué, en error) */
 	GD_CANCELADA
 };
-/* lo que ha dado comprobarla (en GD_HECHA y GD_FALLIDA) */
+/* lo que ha dado comprobarla (en GD_HECHA y GD_FALLIDA). (GD-1) con la huella
+ * o el tamaño distintos NO queda hecha: GD_FALLIDA, y el archivo se aparta
+ * (NOMBRE.MAL: ya no es un .EXE con su nombre en la carpeta) */
 enum { GD_R_NADA = 0, GD_R_BIEN, GD_R_HUELLA_BIEN, GD_R_HUELLA_MAL, GD_R_TAMANO_MAL, GD_R_VIRUS };
 /* Escudo: sin mirar, limpio, no está instalado */
 enum { GD_E_NADA = 0, GD_E_LIMPIO, GD_E_SIN, GD_E_NO_REVISADO };	/* (NO_REVISADO: Escudo ha acabado con otro código: nunca «limpio») */
@@ -52,6 +54,7 @@ typedef struct {
 	char *galleta;		/* la de la página (del Navegador) o NULL */
 	char texto[200];	/* lo que dice el motor («Bajando», «Reintentando (2 de 5)»...) */
 	char error[260];	/* por qué no se ha podido */
+	char mal[DSC_RUTA];	/* (GD-1) lo bajado con la huella o el tamaño distintos, apartado con este nombre (NOMBRE.MAL) o «» */
 	/* comprobar */
 	int c_m;		/* el archivo abierto (-1) */
 	unsigned c_hecho;
@@ -107,6 +110,10 @@ int gd_anade(const char *url, const char *carpeta, const char *destino, const ch
 	     const char *galleta, unsigned max, int paq);
 /* lo que deja otro programa (un .ENT: «clave=valor» por línea) */
 int gd_entrada(const char *texto);
+/* (GD-5) ¿vale como archivo de destino? Con su unidad («C:\\...»), sin letras
+ * de control ni comillas y sin pasarse de largo; 0 si vale (si no, gd_error).
+ * La misma para lo que se añade y para la lista guardada */
+int gd_destino_vale(const char *r);
 
 /* sin esperar: el motor, lo que acaba, lo que toca empezar, comprobar.
  * Da 1 si ha cambiado algo que se vea */
@@ -119,7 +126,7 @@ int gd_pausa(int i);
 int gd_reanuda(int i);
 int gd_cancela(int i);
 int gd_reintenta(int i);
-int gd_quita(int i);		/* (lo bajado a medias se borra; lo acabado se queda en el disco) */
+int gd_quita(int i);		/* (lo bajado a medias se borra; lo acabado, y lo apartado como .MAL, se queda en el disco) */
 int gd_se_puede(int i, int que);	/* ¿se puede? que: 'p' pausar, 'r' reanudar, 'c' cancelar, 'i' reintentar */
 void gd_quita_paquete(int p);
 /* el orden: sube o baja un bloque (una descarga sin paquete o un paquete
