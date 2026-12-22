@@ -2052,6 +2052,14 @@ módulo Fat
     ; de qué carpeta abierta (su «serie») se ha dicho ya que tiene nombres
     ; que no valen: una vez por carpeta abierta
     variable malos_dichos: arreglo [MAX_ABIERTOS] de nat32
+    ; (ND-1) y cuántas entradas se le han saltado ya a esa carpeta abierta
+    ; (vale mientras malos_dichos sea su serie): Mi equipo y DIR lo dicen, que
+    ; si no parece que el disco está vacío, o que faltan fotos
+    variable saltadas: arreglo [MAX_ABIERTOS] de nat32
+    ; (ND-3) el bucle que las salta va con el cerrojo tomado: con más de
+    ; estas en una carpeta (un disco preparado con cientos de miles de
+    ; entradas malas pararía a los demás), se deja de leer: MAL
+    constante MAX_SALTADAS = 65536
 
     ; la entrada siguiente de la carpeta abierta m, tal como viene del disco
     ; (con el cerrojo tomado): en e, y su nombre largo (el corto si no tiene)
@@ -2159,7 +2167,15 @@ módulo Fat
             si entrada_se_da(m, e) entonces romper fin
             si malos_dichos[m] <> abiertos[m].serie entonces
                 malos_dichos[m] := abiertos[m].serie
+                saltadas[m] := 0
                 imprimir2("nombres: una carpeta del volumen %u (la lee %s) trae entradas con nombres que no valen: no se dan\n", abiertos[m].vol, nat32(actual.nombre))
+            fin
+            saltadas[m] := saltadas[m] + 1
+            si saltadas[m] >= MAX_SALTADAS entonces
+                si saltadas[m] = MAX_SALTADAS entonces imprimir2("nombres: una carpeta del volumen %u trae %u entradas o más con nombres que no valen: se deja de leer\n", abiertos[m].vol, MAX_SALTADAS) fin
+                saltadas[m] := MAX_SALTADAS
+                r := MAL
+                romper
             fin
         fin
         si r = 1 y nombre_largo <> nulo y cabe > 0 entonces
@@ -2176,6 +2192,19 @@ módulo Fat
 
     público función leer_entrada(m: nat32, e: puntero a Entrada): nat32
         devolver leer_entrada_larga(m, e, nulo, 0)
+    fin
+
+    ; (ND-1) cuántas entradas de la carpeta abierta m se han saltado hasta
+    ; ahora porque sus nombres no valen (0 si ninguna, o no es una carpeta)
+    público función saltadas_de(m: nat32): nat32
+        variable r: nat32
+        tomar(cerrojo)
+        r := 0
+        si vale(m) entonces
+            si abiertos[m].carpeta y malos_dichos[m] = abiertos[m].serie entonces r := saltadas[m] fin
+        fin
+        soltar(cerrojo)
+        devolver r
     fin
 
     ; (NOMBRES-DISCO 2) ¿se calculan del nombre largo los nombres cortos del

@@ -1360,6 +1360,10 @@ módulo Usuario
                         si no puede(b, 12, falso) entonces devolver NO_VALE fin
                         p := puntero(b)
                         devolver atender_carpetas(22, p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24), p[4] ob (nat32(p[5]) << 8) ob (nat32(p[6]) << 16) ob (nat32(p[7]) << 24), p[8] ob (nat32(p[9]) << 8) ob (nat32(p[10]) << 16) ob (nat32(p[11]) << 24))
+                    caso 5:
+                        ; (ND-1) cuántas entradas de la carpeta abierta no se han dado (sus nombres no valen)
+                        si es_de_módulo(b) entonces devolver 0 fin
+                        devolver saltadas_de(b)
                 fin
                 devolver NO_VALE
             caso 170, 171:

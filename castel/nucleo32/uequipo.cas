@@ -906,11 +906,15 @@ módulo UEquipo
         fin
     fin
 
+    ; (ND-1) cuántos de la carpeta que se ve no se enseñan (sus nombres no
+    ; valen aquí: un disco preparado): se dice en la barra de estado
+    variable sin_enseñar: nat32
     función lee_carpeta()
         variable m: nat32
         variable e: Entrada
         variable largo: arreglo [MAX_LARGO] de byte
         n_items := 0
+        sin_enseñar := 0
         m := abrir(ruta)
         si es_error(m) entonces
             copiar(aviso, "No se puede leer la carpeta: ")
@@ -922,6 +926,7 @@ módulo UEquipo
                 si iguales(dirección(e.nombre[0]), "MINIAT.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.LST") entonces seguir fin
                 si item_de_entrada(e, largo, ruta, sitio_entrada(m)) < 0 entonces romper fin
             fin
+            sin_enseñar := no_enseñadas(m)      ; (ND-1)
             cerrar(m)
             rutas_seguras()                     ; (NOMBRES-DISCO 2)
         fin
@@ -2162,6 +2167,11 @@ módulo UEquipo
             d[0] := n
             d[1] := nat32(dirección(t[0]))
             si lugar = L_EQUIPO entonces formatear(dirección(texto_[longitud(texto_)]), 100, "%u elegidos", d) sino formatear(dirección(texto_[longitud(texto_)]), 100, "%u elegidos (%s)", d) fin
+        sino si lugar = L_CARPETA y sin_enseñar = 1 entonces
+            concatenar(texto_, "1 archivo de esta carpeta no se ense\xA4a: su nombre no vale aqu\xA1")
+        sino si lugar = L_CARPETA y sin_enseñar > 1 entonces
+            d[0] := sin_enseñar
+            formatear(dirección(texto_[longitud(texto_)]), 120, "%u archivos de esta carpeta no se ense\xA4an: sus nombres no valen aqu\xA1", d)
         sino
             concatenar(texto_, "Nada elegido")
         fin

@@ -622,7 +622,7 @@ módulo UOrdenes
     fin
 
     función orden_dir(dónde: puntero a byte)
-        variable m, archivos, carpetas, octetos, libres, cluster, mía, r: nat32
+        variable m, archivos, carpetas, octetos, libres, cluster, mía, r, malos: nat32
         variable punto: bool
         patrón[0] := 0
         copiar_hasta(ruta, dónde, LÍNEA)
@@ -671,8 +671,14 @@ módulo UOrdenes
             fin
             r := entrada_larga_r(m, e, largo)
         fin
+        malos := no_enseñadas(m)                 ; (ND-1) que se vea: si no, parece que el disco está vacío
         cerrar(m)
         si es_error(r) entonces escribir("Carpeta no válida (o el disco falla): se deja de leer aquí.\n") fin
+        si malos = 1 entonces
+            escribir("1 archivo de esta carpeta no se enseña: su nombre no vale aquí.\n")
+        sino si malos > 1 entonces
+            imprimir1("%u archivos de esta carpeta no se enseñan: sus nombres no valen aquí.\n", malos)
+        fin
         imprimir2("%8u archivos  %12u octetos\n", archivos, octetos)
         imprimir1("%8u carpetas", carpetas)
         libres := dato(DATO_CLUSTERS_LIBRES)

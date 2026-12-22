@@ -826,6 +826,17 @@ módulo Llamadas
 
     ; el sitio de la última entrada que ha dado la carpeta abierta m (con
     ; entrada o entrada_larga); SIN_SITIO si no lo hay (o el núcleo es de antes)
+    ; (ND-1) cuántas entradas de la carpeta abierta m no se han dado hasta
+    ; ahora porque sus nombres no valen aquí (\ / : * ? " < > |, letras de
+    ; control, acabados en punto o en espacio: un disco preparado); 0 si
+    ; ninguna (o el núcleo es de antes). Se pregunta al acabar de leerla
+    público función no_enseñadas(m: nat32): nat32
+        variable r: nat32
+        r := llamada(266, 5, m, 0)
+        si es_error(r) entonces devolver 0 fin
+        devolver r
+    fin
+
     público función sitio_entrada(m: nat32): nat32
         variable r: nat32
         r := llamada(266, 0, m, 0)
