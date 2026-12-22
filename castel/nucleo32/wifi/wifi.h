@@ -159,6 +159,7 @@ unsigned fw_acaba(unsigned tarea);
 void fw_cancela(unsigned tarea);
 void fw_vigila(unsigned tics, unsigned hz);
 int fw_conocido(const char *nombre);
+void fw_apunta_huella(const char *nombre, const unsigned char *d, unsigned n);	/* (F-2) solo WIFI.LOG */
 
 static inline unsigned sc(unsigned n, unsigned a, unsigned b, unsigned c)
 {

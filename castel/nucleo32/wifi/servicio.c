@@ -1997,6 +1997,7 @@ static int prueba_fw(const char *r, const char *nombre, int con_cabecera)
 		return 0;
 	}
 	hl_log(2, "Firmware de Intel: %s, %u octetos\n", r, l);
+	fw_apunta_huella(nombre, b, l);		/* (F-2) la huella, en WIFI.LOG */
 	return iwl_pon_fw(b, l, nombre) == 0 ? 1 : -1;
 }
 

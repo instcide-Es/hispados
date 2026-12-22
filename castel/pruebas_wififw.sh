@@ -107,6 +107,21 @@ S=$X/b.txt
 if grep -q "^wifi: FW-PRUEBA: el firmware está y se ha leído" $S && ! grep -q "Falta el firmware" $S && grep -q "^No hace falta descargar ningún firmware de la Wi-Fi" $S && [ ! -s $X/srv/pedidos ]; then
   ok "(FW-DESCARGA) con el firmware ya puesto, al arrancar: se lee, ni REDWIFI ni FWINTEL lo ofrecen y no se pide nada a nadie"
 else ko "(FW-DESCARGA) con el firmware ya puesto se ofrece o se pide algo:"; grep -i "firmware" $S | head -6 | sed 's/^/        /'; cat $X/srv/pedidos | head -3; fi
+if grep -q "^wifi: Firmware: $N, huella: la de la lista (linux-firmware, commit prueba)$" $S && ! grep -q "huella: OTRA" $S; then
+  ok "(F-2) al cargarlo, WIFI.LOG dice «huella: la de la lista»"
+else ko "(F-2) al cargar el bueno no dice «huella: la de la lista»:"; grep -i "huella" $S | head -4 | sed 's/^/        /'; fi
+# (F-2) otro .ucode con el mismo nombre (de otra versión de linux-firmware, o
+# copiado a mano): se carga igual y WIFI.LOG dice «OTRA», con su huella
+cp $X/d.img $X/e.img
+{ cat $X/srv/FALSO.UCO; printf 'X'; } > $X/otro.ucode
+mmd -i $X/e.img ::FIRMWARE && mcopy -i $X/e.img $X/otro.ucode "::FIRMWARE/$N" || ko "(F-2) no se puede poner el .ucode distinto"
+MEMORIA=128 DISCO=$X/e.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 6" "redwifi /estado" ":pausa 2" > $X/e.sal 2>&1
+tr -d '\r' < $X/e.sal > $X/e.txt
+S=$X/e.txt
+mira "(F-2) otro .ucode con el mismo nombre: se carga igual y WIFI.LOG dice «huella: OTRA (no es la de kernel.org commit …)» con la suya y la de la lista" \
+  "^wifi: \(AVISO: \)\{0,1\}Firmware: $N, huella: OTRA (no es la de kernel.org commit prueba): $(stat -c %s $X/otro.ucode) octetos, SHA-256 $(sha256sum $X/otro.ucode | cut -c1-64)$" \
+  "^wifi: \(AVISO: \)\{0,1\}Firmware:   (la de la lista: $(stat -c %s $X/srv/FALSO.UCO) octetos, [0-9a-f]\{64\}; se carga igual)$" \
+  "^wifi: FW-PRUEBA: el firmware está y se ha leído"
 
 # ---- 3. sin red: las instrucciones; y desde una memoria USB ----
 mkfs.fat -C -n MEMORIA $X/usb.img 8192 > /dev/null && mmd -i $X/usb.img ::FIRMWARE && mcopy -i $X/usb.img $X/srv/FALSO.UCO "::FIRMWARE/$N" \

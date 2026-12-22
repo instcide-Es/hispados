@@ -229,6 +229,29 @@ static const struct fw_modelo *busca(const char *nombre)
 
 int fw_conocido(const char *nombre) { return busca(nombre) != NULL; }
 
+/* (F-2 de Claude 1) solo para el diagnóstico, al CARGAR el .ucode (venga de
+ * donde venga: descargado, copiado a mano o de otra versión de
+ * linux-firmware): si es de un modelo de la lista, WIFI.LOG dice si su huella
+ * es la de la lista u OTRA. No cambia nada: se carga igual */
+void fw_apunta_huella(const char *nombre, const unsigned char *d, unsigned n)
+{
+	const struct fw_modelo *m = busca(nombre);
+	struct sha256 s;
+	char hex[65];
+
+	if (!m || !d)
+		return;
+	sha_empieza(&s);
+	sha_anade(&s, d, n);
+	sha_acaba(&s, hex);
+	if (n == m->tam && !strcmp(hex, m->huella))
+		hl_log(2, "Firmware: %s, huella: la de la lista (linux-firmware, commit %s)\n", nombre, commit);
+	else {
+		hl_log(1, "Firmware: %s, huella: OTRA (no es la de kernel.org commit %s): %u octetos, SHA-256 %s\n", nombre, commit, n, hex);
+		hl_log(1, "Firmware:   (la de la lista: %u octetos, %s; se carga igual)\n", m->tam, m->huella);
+	}
+}
+
 /* lo que pide la ventana: si falta, cuál, de dónde y con qué huella */
 void fw_llena_estado(struct w_fw_ui *s, unsigned estado, const char *nombre, const char *tarjeta)
 {
