@@ -1781,7 +1781,7 @@ módulo Exfat
     ; el conjunto de h_set, en e (una Entrada de fat.cas)
     función da_entrada(e: puntero a byte)
         variable ts: nat32
-        de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
+        de_utf16_de_disco(dirección(h_nombre[0]), h_largo, n437, 256)     ; (NOMBRES-DISCO) las letras de control, marcadas: no se da (fat.cas)
         hazcorto(n437, corto)
         llenar(e, 32, 0)
         copiar_hasta(e, corto, 13)

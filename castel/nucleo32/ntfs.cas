@@ -1747,7 +1747,7 @@ módulo Ntfs
             ; (sin los nombres de DOS, ni los archivos del sistema: $MFT...)
             si h_espacio <> 2 y (h_mft >= 24 o h_mft_alto <> 0) entonces
                 pos := pos + 1
-                de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
+                de_utf16_de_disco(dirección(h_nombre[0]), h_largo, n437, 256)     ; (NOMBRES-DISCO) las letras de control, marcadas: no se da (fat.cas)
                 hazcorto(n437, corto)
                 llenar(e, 32, 0)
                 copiar_hasta(e, corto, 13)

@@ -169,6 +169,66 @@ módulo Nombres
     fin
 
     ; -------------------------------------------------------------------------
+    ;  (NOMBRES-DISCO) Los nombres que vienen de un disco, antes de darlos
+    ; -------------------------------------------------------------------------
+    ; Un disco preparado a mano (una FAT con nombres largos, exFAT, NTFS, un
+    ; CD con Joliet o Rock Ridge) puede traer una entrada que se llame
+    ; «..\..\HISPA\X.BIN», «A\B», «c:d»... Quien copia la carpeta pega ese
+    ; nombre detrás de la de destino: escribiría FUERA de ella. Esos nombres
+    ; no se dan (fat.cas, leer_entrada_larga: por ahí pasan los cuatro
+    ; sistemas de archivos, las llamadas 12 y 28 y lo que lee el propio
+    ; núcleo); la regla, la misma del cliente SMB (smb/nombres.c).
+
+    ; la marca de «aquí había una letra de control» en un nombre que viene
+    ; de un disco: con ella el nombre no vale (nombre_de_disco_vale)
+    público constante DE_CONTROL = 0x7F
+
+    ; una letra de Unicode de un nombre que viene de un disco, en la 437:
+    ; como a_437, pero las de control no se cambian por «_»: quedan marcadas
+    público función a_437_de_disco(u: nat32): byte
+        si u < 0x20 o u = 0x7F entonces devolver DE_CONTROL fin
+        devolver a_437(u)
+    fin
+
+    ; de_utf16 para un nombre que se va a dar a un programa (lo mismo, con
+    ; las letras de control marcadas)
+    público función de_utf16_de_disco(u: puntero a nat16, n: nat32, destino: puntero a byte, cabe: nat32)
+        variable i, k: nat32
+        si cabe = 0 entonces devolver fin
+        de_utf16(u, n, destino, cabe)
+        k := 0
+        i := 0
+        mientras i < n y k + 1 < cabe hacer
+            si u[i] >= 0xD800 y u[i] < 0xDC00 y i + 1 < n entonces
+                i := i + 2
+            sino
+                si u[i] < 0x20 o u[i] = 0x7F entonces destino[k] := DE_CONTROL fin
+                i := i + 1
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; ¿se puede dar a un programa ese nombre (de la 437, acabado en 0) que
+    ; viene de un disco? No: el vacío; el que lleva \ / : * ? " < > | o
+    ; letras de control (de 0x01 a 0x1F y 0x7F); y el que acaba en espacio o
+    ; en punto (también «.» y «..»: las de verdad de la FAT las deja pasar
+    ; fat.cas, que sabe cuáles son).
+    público función nombre_de_disco_vale(t: puntero a byte): bool
+        variable i: nat32
+        variable c: byte
+        si t[0] = 0 entonces devolver falso fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            c := t[i]
+            si c < 0x20 o c = 0x7F entonces devolver falso fin
+            si c = '\\' o c = '/' o c = ':' o c = '*' o c = '?' o c = '"' o c = '<' o c = '>' o c = '|' entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver c <> ' ' y c <> '.'
+    fin
+
+    ; -------------------------------------------------------------------------
     ;  Las fechas de NTFS: cientos de nanosegundos desde el 1/1/1601 (UTC),
     ;  en 64 bits (alto, bajo), al formato de la FAT
     ; -------------------------------------------------------------------------

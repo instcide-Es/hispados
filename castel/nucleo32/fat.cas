@@ -965,10 +965,11 @@ módulo Fat
     fin
 
     ; una letra de un nombre largo (Unicode, 16 bits), en la página 437 (las
-    ; 128 de arriba, todas: nombres.cas; la que no está, «_»)
+    ; 128 de arriba, todas: nombres.cas; la que no está, «_»). (NOMBRES-DISCO)
+    ; Las de control quedan marcadas (DE_CONTROL): ese nombre no se da
     función de_letra_larga(u: nat32): byte
         si u < 0x80 y u >= 0x20 y u <> 0x7F entonces devolver u fin
-        devolver a_437(u)
+        devolver a_437_de_disco(u)
     fin
 
     ; un trozo de nombre largo (una entrada con los atributos 0x0F): sus 13
@@ -1928,62 +1929,122 @@ módulo Fat
         devolver r
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (NOMBRES-DISCO) Las entradas de una carpeta, a quien las pide
+    ; -------------------------------------------------------------------------
+    ; el nombre largo de la entrada que se acaba de leer (el corto si no
+    ; tiene), entero, antes de darlo: con el cerrojo tomado
+    variable nombre_dado: arreglo [MAX_LARGO] de byte
+    ; de qué carpeta abierta (su «serie») se ha dicho ya que tiene nombres
+    ; que no valen: una vez por carpeta abierta
+    variable malos_dichos: arreglo [MAX_ABIERTOS] de nat32
+
+    ; la entrada siguiente de la carpeta abierta m, tal como viene del disco
+    ; (con el cerrojo tomado): en e, y su nombre largo (el corto si no tiene)
+    ; en nombre_dado. 1 si la hay, 0 si se han acabado, o MAL.
+    función entrada_cruda(m: nat32, e: puntero a Entrada): nat32
+        variable i, k: nat32
+        variable h: Hallazgo
+        nombre_dado[0] := 0
+        si abiertos[m].iso entonces
+            devolver entrada_iso(abiertos[m].vol, abiertos[m].primero, abiertos[m].índice, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)  ; (CD)
+        fin
+        si abiertos[m].ext = EXT_EXFAT entonces
+            devolver Exfat.entrada(m, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)     ; (NTFS-EXFAT)
+        fin
+        si abiertos[m].ext = EXT_NTFS entonces
+            devolver Ntfs.entrada(m, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)
+        fin
+        elige(abiertos[m].vol)
+        fallo := falso
+        h.hueco := NINGUNO
+        si no siguiente_entrada(abiertos[m], h) entonces
+            si fallo entonces devolver MAL fin
+            devolver 0
+        fin
+        de_once(dirección(h.c.nombre[0]), dirección(e.nombre[0]))
+        e.atributos := h.c.atributos
+        ; (explorador) en lo que sobraba: la fecha del último acceso y
+        ; la fecha y la hora en que se hizo (abajo la fecha, arriba la hora)
+        e.reservado := h.c.fecha_acceso
+        e.tamaño := h.c.tamaño
+        e.fecha := h.c.fecha
+        e.hora := h.c.hora
+        e.cluster := cluster_de(h.c)
+        e.libre := nat32(h.c.fecha_alta) ob (nat32(h.c.hora_alta) << 16)
+        i := 0
+        si largo_hay entonces
+            mientras i + 1 < MAX_LARGO y largo[i] <> 0 hacer
+                nombre_dado[i] := largo[i]
+                i := i + 1
+            fin
+        sino
+            ; (VFAT) sin nombre largo: el corto, con las minúsculas
+            ; que digan sus bits NT (0x08 el nombre, 0x10 la extensión)
+            k := 0x08
+            mientras i + 1 < MAX_LARGO y e.nombre[i] <> 0 hacer
+                si e.nombre[i] = '.' entonces k := 0x10 fin
+                nombre_dado[i] := e.nombre[i]
+                si h.c.nt yb k <> 0 entonces nombre_dado[i] := minúscula(e.nombre[i]) fin
+                i := i + 1
+            fin
+        fin
+        nombre_dado[i] := 0
+        devolver 1
+    fin
+
+    ; ¿es «.» o «..» ese nombre?
+    función es_punto(t: puntero a byte): bool
+        devolver t[0] = '.' y (t[1] = 0 o (t[1] = '.' y t[2] = 0))
+    fin
+
+    ; ¿se da esa entrada de la carpeta abierta m (con su nombre largo en
+    ; nombre_dado)? Sus dos nombres, el corto y el largo, tienen que valer
+    ; (nombres.cas, nombre_de_disco_vale): los programas usan los dos. El «.»
+    ; y el «..» de verdad, los de las carpetas de la FAT (una carpeta, de
+    ; nombre corto «.» o «..» y sin otro nombre largo), se dan como siempre.
+    función entrada_se_da(m: nat32, e: puntero a Entrada): bool
+        si es_punto(dirección(e.nombre[0])) entonces
+            si abiertos[m].iso o abiertos[m].ext <> 0 o e.atributos yb CARPETA = 0 entonces devolver falso fin
+            devolver nombre_dado[0] = '.' y nombre_dado[1] = e.nombre[1] y (e.nombre[1] = 0 o nombre_dado[2] = 0)
+        fin
+        devolver nombre_de_disco_vale(dirección(e.nombre[0])) y nombre_de_disco_vale(dirección(nombre_dado[0]))
+    fin
+
     ; la entrada siguiente de una carpeta abierta: 1 si la hay, 0 si se han
     ; acabado, o MAL. Si «nombre_largo» no es nulo, deja ahí su nombre largo
     ; (el corto si no tiene), donde caben «cabe» octetos.
+    ; (NOMBRES-DISCO) Por aquí pasan las entradas de todos los sistemas de
+    ; archivos (FAT, exFAT, NTFS e ISO 9660) hacia los programas (las llamadas
+    ; 12 y 28) y hacia el propio núcleo (el menú, los accesos, la búsqueda...).
+    ; La que trae un nombre que no vale (\ / : * ? " < > |, letras de control,
+    ; vacío, o acabado en espacio o en punto) NO SE DA: se salta, sin cambiarle
+    ; letras (un nombre cambiado no se podría abrir, o sería otro archivo), y
+    ; se apunta una vez por carpeta abierta. Con «..\..\HISPA\X.BIN» en un
+    ; disco preparado, quien copiara la carpeta escribiría fuera de la de destino.
     público función leer_entrada_larga(m: nat32, e: puntero a Entrada, nombre_largo: puntero a byte, cabe: nat32): nat32
-        variable r, i, k: nat32
-        variable h: Hallazgo
+        variable r, i: nat32
         tomar(cerrojo)
         si no vale(m) o no abiertos[m].carpeta entonces
-            r := MAL
-        sino si abiertos[m].iso entonces
-            r := entrada_iso(abiertos[m].vol, abiertos[m].primero, abiertos[m].índice, abiertos[m].posición, puntero(nat32(e)), nombre_largo, cabe)  ; (CD)
-        sino si abiertos[m].ext = EXT_EXFAT entonces
-            r := Exfat.entrada(m, abiertos[m].posición, puntero(nat32(e)), nombre_largo, cabe)     ; (NTFS-EXFAT)
-        sino si abiertos[m].ext = EXT_NTFS entonces
-            r := Ntfs.entrada(m, abiertos[m].posición, puntero(nat32(e)), nombre_largo, cabe)
-        sino
-            elige(abiertos[m].vol)
-            fallo := falso
-            h.hueco := NINGUNO
-            si siguiente_entrada(abiertos[m], h) entonces
-                de_once(dirección(h.c.nombre[0]), dirección(e.nombre[0]))
-                e.atributos := h.c.atributos
-                ; (explorador) en lo que sobraba: la fecha del último acceso y
-                ; la fecha y la hora en que se hizo (abajo la fecha, arriba la hora)
-                e.reservado := h.c.fecha_acceso
-                e.tamaño := h.c.tamaño
-                e.fecha := h.c.fecha
-                e.hora := h.c.hora
-                e.cluster := cluster_de(h.c)
-                e.libre := nat32(h.c.fecha_alta) ob (nat32(h.c.hora_alta) << 16)
-                si nombre_largo <> nulo y cabe > 0 entonces
-                    i := 0
-                    si largo_hay entonces
-                        mientras i + 1 < cabe y largo[i] <> 0 hacer
-                            nombre_largo[i] := largo[i]
-                            i := i + 1
-                        fin
-                    sino
-                        ; (VFAT) sin nombre largo: el corto, con las minúsculas
-                        ; que digan sus bits NT (0x08 el nombre, 0x10 la extensión)
-                        k := 0x08
-                        mientras i + 1 < cabe y e.nombre[i] <> 0 hacer
-                            si e.nombre[i] = '.' entonces k := 0x10 fin
-                            nombre_largo[i] := e.nombre[i]
-                            si h.c.nt yb k <> 0 entonces nombre_largo[i] := minúscula(e.nombre[i]) fin
-                            i := i + 1
-                        fin
-                    fin
-                    nombre_largo[i] := 0
-                fin
-                r := 1
-            sino si fallo entonces
-                r := MAL
-            sino
-                r := 0
+            soltar(cerrojo)
+            devolver MAL
+        fin
+        mientras cierto hacer
+            r := entrada_cruda(m, e)
+            si r <> 1 entonces romper fin
+            si entrada_se_da(m, e) entonces romper fin
+            si malos_dichos[m] <> abiertos[m].serie entonces
+                malos_dichos[m] := abiertos[m].serie
+                imprimir2("nombres: una carpeta del volumen %u (la lee %s) trae entradas con nombres que no valen: no se dan\n", abiertos[m].vol, nat32(actual.nombre))
             fin
+        fin
+        si r = 1 y nombre_largo <> nulo y cabe > 0 entonces
+            i := 0
+            mientras i + 1 < cabe y nombre_dado[i] <> 0 hacer
+                nombre_largo[i] := nombre_dado[i]
+                i := i + 1
+            fin
+            nombre_largo[i] := 0
         fin
         soltar(cerrojo)
         devolver r
@@ -2565,6 +2626,9 @@ módulo Fat
                 si sigue y busca_en(d, p, k, h) entonces
                     de_once(dirección(h.c.nombre[0]), trozo)
                     si trozo[0] = 0x05 entonces trozo[0] := 0xE5 fin
+                    ; (NOMBRES-DISCO) un corto con «\» o «/» (un disco preparado a
+                    ; mano) haría de un trozo dos: esa forma no dice qué archivo es
+                    si no nombre_de_disco_vale(dirección(trozo[0])) y no es_punto(dirección(trozo[0])) entonces bien := falso fin
                     si h.c.atributos yb CARPETA <> 0 entonces entra(d, h) sino sigue := falso fin
                 sino
                     si fallo entonces bien := falso fin
@@ -2647,6 +2711,9 @@ módulo Fat
                     si trozo[0] = 0x05 entonces trozo[0] := 0xE5 fin
                     t := dirección(trozo[0])
                 fin
+                ; (NOMBRES-DISCO) el nombre de una carpeta que no se daría en la
+                ; lista (con «\», «:»...) tampoco va a la carpeta de trabajo
+                si no nombre_de_disco_vale(t) y no es_punto(t) entonces bien := falso fin
                 si n + 1 >= cabe entonces bien := falso fin
                 si bien entonces
                     destino[n] := '\\'
