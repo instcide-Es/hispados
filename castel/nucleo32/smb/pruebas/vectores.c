@@ -15,6 +15,7 @@
 #include "../cripto.h"
 #include "../ntlm.h"
 #include "../nombres.h"
+#include "../registro.h"
 
 static void pruebas_cripto(void)
 {
@@ -127,6 +128,52 @@ static int vale(const char *t, int n)
 	for (i = 0; i < n; i++)
 		u[2 * i] = (u8)t[i], u[2 * i + 1] = 0;
 	return nombre_vale(u, (u32)(2 * n));
+}
+
+/* (SM-15, SM-18) el registro, con dos usuarios */
+static void pruebas_registro(void)
+{
+	static u8 r[CABE_REG + 16];
+	char l[MAX_LINEA_REG + 1];
+	u32 n, i, lineas;
+
+	registro_largo = 0;
+	reg_pon(DE_TODOS, "arranque", 8);
+	reg_pon(1, "Z: de Ana", 9);
+	reg_pon(2, "Y: de Bea", 9);
+	reg_pon(0x101, "X: del 257", 10);		/* (SM-18: el 257 no es el 1) */
+	reg_pon(0x10000001u, "W: del grande", 13);
+	n = reg_da(1, r, sizeof r);
+	r[n] = 0;
+	cierto("registro: Ana (1) ve lo suyo y lo de todos; nada de Bea, ni del 257, ni del 0x10000001",
+	       !strcmp((char *)r, "arranque\r\nZ: de Ana\r\n"));
+	n = reg_da(2, r, sizeof r);
+	r[n] = 0;
+	cierto("registro: Bea (2) ve lo suyo y lo de todos; nada de Ana", !strcmp((char *)r, "arranque\r\nY: de Bea\r\n"));
+	n = reg_da(0x101, r, sizeof r);
+	r[n] = 0;
+	cierto("registro (SM-18): el usuario 257 ve lo suyo, no lo del 1 (el número entero, no un octeto)", !strcmp((char *)r, "arranque\r\nX: del 257\r\n"));
+	n = reg_da(0, r, sizeof r);
+	r[n] = 0;
+	cierto("registro: el sistema (0) lo ve todo", !strcmp((char *)r, "arranque\r\nZ: de Ana\r\nY: de Bea\r\nX: del 257\r\nW: del grande\r\n"));
+	n = reg_da(1, r, 12);
+	cierto("registro: si no cabe, lo último (12 octetos: «: de Ana» y su fin de línea); con sitio 0, 1 y 2, eso y no más",
+	       n == 12 && !memcmp(r, "\nZ: de Ana\r\n", 12) && reg_da(1, r, 0) == 0 && reg_da(1, r, 1) == 1 && r[0] == '\n' && reg_da(1, r, 2) == 2);
+	/* lleno: miles de líneas largas de dos usuarios; nunca se sale, y cada uno sigue viendo solo lo suyo */
+	memset(l, 'a', sizeof l);
+	for (i = 0; i < 5000; i++) {
+		l[0] = (char)('0' + i % 10);
+		reg_pon(1 + i % 2, l, i % 7 == 0 ? MAX_LINEA_REG + 50 : 20 + i % 380);
+		if (registro_largo > CABE_REG)
+			break;
+	}
+	n = reg_da(1, r, sizeof r);
+	for (lineas = 0, n = reg_da(2, r, sizeof r), n = n; n && lineas < n; lineas++)
+		if (r[lineas] >= '0' && r[lineas] <= '9' && (lineas == 0 || r[lineas - 1] == '\n') && (r[lineas] - '0') % 2 == 0)
+			break;		/* (una línea del usuario 1, que apunta los pares, en lo de Bea) */
+	cierto("registro: 5.000 líneas (hasta la más larga) de dos usuarios: no se sale de su sitio y ninguno ve una línea del otro",
+	       i == 5000 && registro_largo <= CABE_REG && n > 0 && lineas == n);
+	registro_largo = 0;
 }
 
 static int hex_igual(const u8 *d, const char *h, int n)
@@ -390,6 +437,7 @@ int main(void)
 	pruebas_ntlm();
 	pruebas_av();
 	pruebas_nombres();
+	pruebas_registro();
 	pruebas_pozo();
 	pruebas_smb311();
 	printf("== vectores: %d bien, %d mal ==\n", bien, mal);

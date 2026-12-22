@@ -106,19 +106,9 @@ static u8 resp[MAX_DATOS];
 /* ------------------------------------------------------------------ */
 /*  El registro (sin contraseñas: nunca se le pasa una)                */
 /* ------------------------------------------------------------------ */
-/* (SM-15) Cada línea lleva delante dos letras con su dueño: el usuario del
- * pedido que se atendía al apuntarla (su número, 0 a 255, en hexadecimal), o
- * «--» si no se atendía ninguno (buscar en la red, el arranque). RED REGISTRO da a cada
- * usuario sus líneas y las de todos; al sistema (uid 0), todas: las rutas,
- * los equipos y las letras de un usuario no los ve otro.
- * Cuentas: una línea ocupa 2 + n + 2 con n <= sizeof l - 1 = 399 (vformatear,
- * tls/libc.c, da lo ESCRITO, nunca más de cabe - 1: no es vsnprintf); antes
- * de escribirla se hace sitio (se tira la mitad vieja, hasta un fin de
- * línea), así que registro_largo + 403 <= CABE_REG siempre. */
-#define CABE_REG 6000
-#define DE_TODOS 0xFFFFFFFFu
-static u8 registro[CABE_REG];
-static u32 registro_largo;
+/* (el registro en sí, con el dueño de cada línea: registro.h, para poder
+ * probarlo en Linux con dos usuarios) */
+#include "registro.h"
 static u32 uid_atendido = DE_TODOS;		/* (el usuario del pedido que se atiende; DE_TODOS: ninguno) */
 
 static void apunta(const char *f, ...)
@@ -137,19 +127,7 @@ static void apunta(const char *f, ...)
 	for (i = 0; i < n; i++)		/* (una línea es una línea: nada de saltos ni de control dentro) */
 		if ((u8)l[i] < 0x20)
 			l[i] = '?';
-	if (registro_largo + n + 4 > CABE_REG) {
-		u32 q = CABE_REG / 2;
-		while (q < registro_largo && registro[q - 1] != '\n')
-			q++;
-		memmove(registro, registro + q, registro_largo - q);
-		registro_largo -= q;
-	}
-	registro[registro_largo++] = uid_atendido == DE_TODOS ? '-' : (u8)"0123456789ABCDEF"[(uid_atendido >> 4) & 15];
-	registro[registro_largo++] = uid_atendido == DE_TODOS ? '-' : (u8)"0123456789ABCDEF"[uid_atendido & 15];
-	memcpy(registro + registro_largo, l, n);
-	registro_largo += n;
-	registro[registro_largo++] = '\r';
-	registro[registro_largo++] = '\n';
+	reg_pon(uid_atendido, l, n);
 	n = (u32)formatear(s, sizeof s, "smb: %s\r\n", l);
 	sc(SC_SERIE, (u32)s, n, 0);
 }
@@ -1967,34 +1945,11 @@ static void atiende(struct pedido *p, u8 *d)
 		r = p_recursos(p, d, &n);
 		memset(d, 0, p->largo);
 		break;
-	case P_REGISTRO: {
-		/* (SM-15) las líneas de quien pide y las de todos (al sistema,
-		 * todas), sin las dos letras del dueño; si no caben, las últimas:
-		 * primero se cuenta, luego se copia desde donde quepan */
-		u32 q, total = 0, salta;
-		int pasada;
-		for (pasada = 0; pasada < 2; pasada++) {
-			salta = total > p->cabe ? total - p->cabe : 0;
-			total = 0;
-			for (q = 0; q + 2 <= registro_largo;) {
-				u32 e = q + 2, mio = uid == 0 || registro[q] == '-' ||
-					(registro[q] == (u8)"0123456789ABCDEF"[(uid >> 4) & 15] && registro[q + 1] == (u8)"0123456789ABCDEF"[uid & 15]);
-				while (e < registro_largo && registro[e] != '\n')
-					e++;
-				if (e < registro_largo)
-					e++;		/* (con su fin de línea) */
-				if (mio) {
-					u32 k;
-					for (k = q + 2; k < e; k++, total++)
-						if (pasada && total >= salta && n < p->cabe)
-							resp[n++] = registro[k];
-				}
-				q = e;
-			}
-		}
+	case P_REGISTRO:
+		/* (SM-15) las líneas de quien pide y las de todos (al sistema, todas) */
+		n = reg_da(uid, resp, p->cabe);
 		r = n;
 		break;
-	}
 	case P_RECONECTAR:
 		r = (u32)reconecta(uid);
 		break;
