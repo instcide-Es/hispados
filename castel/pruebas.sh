@@ -2774,8 +2774,10 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT;
     # (0.8.16) 48, con FORMATEA y PARTICIO (DISCOS) y TECLADO (TABLETA); (0.8.17) 49, con
     # INSTALAR.ICP (BAY-TRAIL: el icono «Instalar Hispa-Pentium» del tapiz de la memoria y del CD);
-    # (LETRAS-FUERA) 50, con LETRAS.HLS (las letras del modo tableta, fuera del núcleo)
-    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 50 archivos que ha traído el cargador hacen de unidad M:" $S \
+    # (LETRAS-FUERA) 50, con LETRAS.HLS (las letras del modo tableta, fuera del núcleo);
+    # (JUNTA-0831) 51, con FWINTEL.BIN («Descargar el firmware de la Wi-Fi», rama wifi-firmware-descarga: disco.sh
+    # lo pone desde entonces y aquí seguía el 50: esta comprobación fallaba, 193 bien y 1 mal, desde ese commit)
+    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 51 archivos que ha traído el cargador hacen de unidad M:" $S \
       && grep -q "escritorio: lanzo .BLOC.BIN" $S; then
       ok "la entrada «sin tocar el USB, los discos ni la red»: ni una línea de USB ni de discos, la unidad del sistema es M: (en memoria) y de ella se lanza el Bloc de notas"
     else ko "la entrada «sin tocar el USB ni los discos» no arranca como la 0.5:"; sed 's/^/        /' $S | head -10; fi

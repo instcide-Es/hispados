@@ -104,7 +104,7 @@ mira "SDHCI, modo ACPI: sin verla en el PCI («sdhcisinpci»), el núcleo la arr
 mira "SDHCI: si el ADMA2 da error (en QEMU, sin el PCI no hay DMA), se sigue por PIO" "^sdhci: en $base el ADMA2 da error (0200): sigue por PIO$"
 if ! grep -q "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S; then ok "SDHCI, modo ACPI: ni una excepción del núcleo ni un error de ACPICA"
 else ko "SDHCI, modo ACPI: hay excepciones o errores de ACPICA:"; grep "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S | head -4 | sed 's/^/        /'; fi
-SD=$I MODULOS=$X/ORDENES.BIN ARRANQUE="ordenes sdhcisinpci sdhci=$base sinacpi" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "type c:\\textos\\pirata.txt" salir sdhci apagar > $X/mano.sal 2>&1
+SD=$I MODULOS=$X/ORDENES.BIN ARRANQUE="ordenes sdhcisinpci sdhci=$base sinacpi" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 Escriba AYUDA" ":pausa 1" "type c:\\textos\\pirata.txt" salir sdhci apagar > $X/mano.sal 2>&1
 S=$X/mano.sal
 mira "SDHCI: la controladora dada a mano en la línea del cargador («sdhci=$base»), sin ACPI: la tarjeta sale al arrancar" \
   "^sdhci: la de $base, dada en la línea del cargador$" "^sdhci: controladora en $base (la línea del cargador)" "^disco 0: tarjeta SD QEMU! (SDSC), 64 MB, FAT32 (SD)\.$" "^un velero bergantín\.$"
@@ -126,7 +126,7 @@ if grep -q "^sdhci: lo que ha dicho ACPI queda apuntado en .SDHCI.TXT" $S && gre
   ok "SDHCI: lo que dice ACPI se aprende: X:\\SDHCI.TXT (el equipo, la dirección, la IRQ y si es SD o eMMC; la SDIO no), y ARRANQUE.TXT se guarda otra vez con ello"
 else ko "SDHCI: no se aprende lo que dice ACPI (\\SDHCI.TXT, ARRANQUE.TXT):"; cat $X/sdhci.txt 2> /dev/null | sed 's/^/        /'; grep "sdhci:" $S | sed 's/^/        /' | head -6; fi
 ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci sinacpi" QEMU_MAS="$U" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  "type c:\\textos\\pirata.txt" salir apagar > $X/recuerda.sal 2>&1
+  ":hasta 120 1 Escriba AYUDA" ":pausa 1" "type c:\\textos\\pirata.txt" salir apagar > $X/recuerda.sal 2>&1
 S=$X/recuerda.sal
 mira "SDHCI: y en el arranque siguiente, SIN ACPI.BIN («sinacpi», como el Acer One 10), la controladora aprendida sale desde el principio" \
   "^sdhci: la de $base, aprendida de ACPI en otro arranque (.SDHCI.TXT)$" "^disco [0-9]: tarjeta SD QEMU! (SDSC), 64 MB, C: (FAT32) (SD; de ACPI)\.$" "^un velero bergantín\.$"
@@ -138,7 +138,7 @@ cp $X/usb.img $X/usbmalo.img
 mcopy -o -i $X/usbmalo.img $X/SDHCIMAL.TXT ::SDHCI.TXT
 UM="-device qemu-xhci,id=u -drive id=mu,file=$X/usbmalo.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu"
 ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci sinacpi" QEMU_MAS="$UM" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  "type c:\\textos\\pirata.txt" salir apagar > $X/malo.sal 2>&1
+  ":hasta 120 1 Escriba AYUDA" ":pausa 1" "type c:\\textos\\pirata.txt" salir apagar > $X/malo.sal 2>&1
 S=$X/malo.sal
 mira "(auditoría) un \\SDHCI.TXT con la memoria, el APIC y la zona de la gráfica: ninguna se usa (ni se escribe en ellas); la de verdad, sí" \
   "^sdhci: 00200000 (.SDHCI\.TXT) no es la zona de un aparato: no se usa$" "^sdhci: FEE00000 (.SDHCI\.TXT) no es la zona de un aparato: no se usa$" \
@@ -169,7 +169,7 @@ mira "SDHCI: sin \\SDHCI.TXT (la memoria grabada otra vez), lo dice: «no está 
 cp $X/usb2.img $X/usbt.img
 UT="-device qemu-xhci,id=u -drive id=mu,file=$X/usbt.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu"
 ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci tabletasim" QEMU_MAS="$UT -acpitable file=$X/sdhci2.aml" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  "type c:\\textos\\pirata.txt" salir apagar > $X/tab1.sal 2>&1
+  ":hasta 120 1 Escriba AYUDA" ":pausa 1" "type c:\\textos\\pirata.txt" salir apagar > $X/tab1.sal 2>&1
 S=$X/tab1.sal
 mira "(Bay Trail) la tableta sin lo aprendido y sin «sinacpi»: ACPI.BIN solo para aprender; la tarjeta (de ACPI) sale en ese mismo arranque y el servicio se para" \
   "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) sin lo aprendido de este equipo: el servicio de ACPI lo aprende en este arranque y se para" \
@@ -227,8 +227,13 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   basei=$(sed -n 's/^sdhci: controladora en \([0-9A-F]*\) (PCI).*/\1/p' $X/dondei.sal | head -1)
   printf '; Hispa-Pentium: las controladoras SD/eMMC que ha dicho ACPI en este equipo (sdacpi.cas)\r\nequipo=12378086 11001AF4\r\n%s 46 sd\r\n' "${basei:-FEBF1000}" > $K/SDHCI.TXT
   INST=$INST,$K/SDHCI.TXT
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST ARRANQUE="instalar unidad=M" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 1" \
-    ":tecla ret" ":texto s1" ":tecla ret" ":texto s2" ":tecla ret" ":pausa 6" ":texto s3" ":tecla ret" > $X/inst.sal 2>&1
+  # (JUNTA-0831) las esperas de INSTALAR, por lo que dice la serie («instalar: bienvenida», «instalar: terminado») y con
+  # pausa entre pantalla y pantalla: con el PC cargado (la batería entera a la vez) las pausas fijas de antes (1 s hasta
+  # la bienvenida, 6 s para instalar, 0,3 s entre Intro e Intro) no llegaban y fallaban una o dos de estas cuatro
+  # instalaciones, cada vez una distinta; sola, la parte daba 98 bien y 0 mal. Y arriba, antes de teclear «type ...» se
+  # espera al intérprete («Escriba AYUDA»): lo tecleado antes de tiempo se pierde (como en pruebas_grandes.sh)
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST ARRANQUE="instalar unidad=M" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 2" \
+    ":tecla ret" ":pausa 2" ":texto s1" ":tecla ret" ":pausa 2" ":texto s2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 3" ":texto s3" ":tecla ret" > $X/inst.sal 2>&1
   S=$X/inst.sal
   if grep -q "Disco 1   SATA  QEMU HARDDISK  *300 MB" $X/s1.txt && grep -q "Disco 2   SD    tarjeta SD QEMU! (SDSC)  *512 MB" $X/s1.txt \
     && grep -q "(tarjeta SD: se puede instalar aquí sin tocar el eMMC)" $X/s1.txt && grep -q "Disco:      SD  tarjeta SD QEMU! (SDSC), 512 MB" $X/s2.txt \
@@ -317,8 +322,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   # como la entrada Instalar de la memoria del Acer One 10)
   mdel -i $X/usb3.img ::SDHCI.TXT
   I=$X/inst4.img; rm -f $I; truncate -s 512M $I
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
-    ":tecla ret" ":texto u1" ":tecla ret" ":texto u2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 2" \
+    ":tecla ret" ":pausa 2" ":texto u1" ":tecla ret" ":pausa 2" ":texto u2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 3" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
   S=$X/inst4.sal
   dd if=$I of=$X/vol4.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg4.txt; mcopy -n -i $X/vol4.img ::HISPA/GRUB.CFG $X/cfg4.txt > /dev/null 2>&1
@@ -339,8 +344,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   basej=$(sed -n 's/^sdhci: controladora en \([0-9A-F]*\) (PCI).*/\1/p' $X/dondej.sal | head -1); basej=${basej:-FEBF1000}
   printf '; Hispa-Pentium: las controladoras SD/eMMC que ha dicho ACPI en este equipo (sdacpi.cas)\r\nequipo=12378086 11001AF4\r\n%s 46 sd\r\n' $basej > $X/sdhci5.txt
   mcopy -o -i $X/usb3.img $X/sdhci5.txt ::SDHCI.TXT; mcopy -o -i $X/usb3.img $X/i2c5.txt ::I2C.TXT; mcopy -o -i $X/usb3.img $X/uart5.txt ::UART.TXT
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
-    ":tecla ret" ":texto v1" ":tecla ret" ":texto v2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto v3" ":tecla ret" > $X/inst5.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 2" \
+    ":tecla ret" ":pausa 2" ":texto v1" ":tecla ret" ":pausa 2" ":texto v2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 3" ":texto v3" ":tecla ret" > $X/inst5.sal 2>&1
   S=$X/inst5.sal
   dd if=$I of=$X/vol5.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg5.txt; mcopy -n -i $X/vol5.img ::HISPA/GRUB.CFG $X/cfg5.txt > /dev/null 2>&1
@@ -353,8 +358,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   mdel -i $X/usb3.img ::SDHCI.TXT ::I2C.TXT ::UART.TXT
   python3 -I $AQUI/../tests/acpi/hazsdhci.py $basej $X/sdhci5.aml
   I=$X/inst6.img; rm -f $I; truncate -s 512M $I
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3,$X/ACPI.BIN QEMU_MAS="$U3 -acpitable file=$X/sdhci5.aml" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
-    ":tecla ret" ":texto w1" ":tecla ret" ":texto w2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto w3" ":tecla ret" > $X/inst6.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3,$X/ACPI.BIN QEMU_MAS="$U3 -acpitable file=$X/sdhci5.aml" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 2" \
+    ":tecla ret" ":pausa 2" ":texto w1" ":tecla ret" ":pausa 2" ":texto w2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 3" ":texto w3" ":tecla ret" > $X/inst6.sal 2>&1
   S=$X/inst6.sal
   dd if=$I of=$X/vol6.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg6.txt; mcopy -n -i $X/vol6.img ::HISPA/GRUB.CFG $X/cfg6.txt > /dev/null 2>&1
