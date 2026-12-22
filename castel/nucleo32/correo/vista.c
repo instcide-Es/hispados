@@ -743,7 +743,9 @@ void vista_adjunto(int k, int guardar)
 			 * podido abrir o mirar entero, lo tiene apagado, ha caído): no es
 			 * «limpio»; la misma pregunta que sin Escudo */
 			if (r != 0) {
-				snprintf(t, sizeof t, "Escudo (el antivirus) no ha podido revisar \xc2\xab%s\xc2\xbb. \xc2\xbf" "Abrirlo igual?", nm);
+				/* (J-3 de Claude 1) el 5: «revisar las descargas» apagado en Escudo; se dice eso */
+				if (r == 5) snprintf(t, sizeof t, "Escudo (el antivirus) tiene apagado revisar las descargas: \xc2\xab%s\xc2\xbb no se ha revisado. \xc2\xbf" "Abrirlo igual?", nm);
+				else snprintf(t, sizeof t, "Escudo (el antivirus) no ha podido revisar \xc2\xab%s\xc2\xbb. \xc2\xbf" "Abrirlo igual?", nm);
 				if (!pregunta_peligro("Sin revisar", t, "Abrirlo", "No")) {
 					so_borra(ruta);
 					return;

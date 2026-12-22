@@ -34,7 +34,7 @@ enum {
  * (NOMBRE.MAL: ya no es un .EXE con su nombre en la carpeta) */
 enum { GD_R_NADA = 0, GD_R_BIEN, GD_R_HUELLA_BIEN, GD_R_HUELLA_MAL, GD_R_TAMANO_MAL, GD_R_VIRUS };
 /* Escudo: sin mirar, limpio, no está instalado */
-enum { GD_E_NADA = 0, GD_E_LIMPIO, GD_E_SIN, GD_E_NO_REVISADO };	/* (NO_REVISADO: Escudo ha acabado con otro código: nunca «limpio») */
+enum { GD_E_NADA = 0, GD_E_LIMPIO, GD_E_SIN, GD_E_NO_REVISADO, GD_E_APAGADO };	/* (J-3) APAGADO: Escudo tiene apagado «revisar las descargas» (su código 5): tampoco es «limpio» */	/* (NO_REVISADO: Escudo ha acabado con otro código: nunca «limpio») */
 
 typedef struct {
 	int est;		/* GD_* */

@@ -184,9 +184,9 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$K/b.img ARRANQUE="escritorio modo=1024x768" PANTALL
 tr -d '\r' < $K/e.sal  > $K/e.txt
 S=$K/e.txt
 mira "(GESTOR) tras «reiniciar», la lista guardada sigue" "^gestdesc: lista cargada, 1 descargas$" "^gestdesc: empieza C:.otra.lento.bin$" "^gestdesc: hecha C:.otra.lento.bin"
-mira "(GD-2) Escudo acaba con un código que no es 0: el gestor dice que NO ha podido revisarlo" "^gestdesc: hecha C:.otra.lento.bin (Escudo no ha podido revisarlo: código 5)$"
+mira "(GD-2, J-3) Escudo acaba con un código que no es 0 (el 5: apagado para las descargas): el gestor dice que no se ha revisado, y por qué" "^gestdesc: hecha C:.otra.lento.bin (Escudo tiene apagado revisar las descargas: sin revisar)$"
 if grep -q "lento.bin (Escudo: limpio)\|descarga C:.otra.lento.bin: limpio" $S; then ko "(GD-2) se ha dado por limpio lo que Escudo no ha revisado"; else ok "(GD-2) y no lo da por «limpio»"; fi
-miracap "(GD-2) y en la ventana, con palabras: «Escudo NO ha podido revisarlo: ábralo con cuidado»" gd12 texto 0 600 1024 768 "Escudo NO ha podido revisarlo"
+miracap "(GD-2, J-3) y en la ventana, con palabras: «Escudo tiene apagado revisar las descargas: no se ha revisado»" gd12 texto 0 600 1024 768 "Escudo tiene apagado revisar las descargas"
 if grep -q "^/lento.bin range=bytes=[1-9][0-9]*- .* bien$" $K/srv/pedidos.txt; then ok "(GESTOR) y sigue donde iba: lento.bin, con Range ($(grep -o '^/lento.bin range=bytes=[0-9]*-' $K/srv/pedidos.txt | tail -1 | cut -d= -f3))"
 else ko "(GESTOR) lento.bin no sigue con Range: $(grep '^/lento' $K/srv/pedidos.txt | tr '\n' '|')"; fi
 if saca $K/b.img otra/lento.bin $K/x.bin && cmp -s $K/x.bin $K/srv/lento.bin; then ok "(GESTOR) lento.bin (3 MB, en dos arranques), igual que el del servidor"

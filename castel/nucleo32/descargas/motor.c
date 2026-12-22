@@ -118,7 +118,9 @@ int dsc_escudo(const char *ruta8)
 	t = sc4(L_LANZAR, (up)p, (up)a, 0);
 	if (ES_ERROR(t) || !t) return -1;
 	t = sc4(L_ESPERAR, t, 0, 0);
-	return t == 0 ? 0 : t == 1 ? 1 : t == 4 ? 3 : 2;
+	/* (J-3 de Claude 1) el 5 de Escudo, «revisar las descargas» apagado: 4,
+	 * para que quien llama diga POR QUÉ no se ha revisado */
+	return t == 0 ? 0 : t == 1 ? 1 : t == 4 ? 3 : t == 5 ? 4 : 2;
 }
 
 /* =============================================================================

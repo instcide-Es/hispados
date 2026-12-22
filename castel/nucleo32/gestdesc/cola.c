@@ -722,8 +722,10 @@ int gd_atiende(void)
 				char c[16];
 				snprintf(c, sizeof c, "%d", r);
 				it->est = GD_HECHA;
-				it->escudo = GD_E_NO_REVISADO;
-				serie("gestdesc: hecha %s (Escudo no ha podido revisarlo: código %s)", it->destino, c);
+				/* (J-3 de Claude 1) el 5: «revisar las descargas» apagado en Escudo; se dice eso */
+				it->escudo = r == 5 ? GD_E_APAGADO : GD_E_NO_REVISADO;
+				if (r == 5) serie("gestdesc: hecha %s (Escudo tiene apagado revisar las descargas: sin revisar)", it->destino, 0);
+				else serie("gestdesc: hecha %s (Escudo no ha podido revisarlo: código %s)", it->destino, c);
 			}
 			cambio = gd_sucio = 1;
 		}

@@ -118,7 +118,9 @@ int dsc_es_programa(const char *nombre);
  * (en la misma ruta, UTF-8); 0 bien, -1 si no se encuentra uno libre */
 int dsc_unico(char *ruta, int cabe);
 /* lo bajado, a Escudo (ESCUDO /DESCARGA, el del sistema), esperando a que
- * acabe: 1 si ha encontrado algo malo, 0 si no, -1 si no hay Escudo */
+ * acabe: 1 si ha encontrado algo malo, 0 si está limpio, -1 si no hay Escudo;
+ * 2 si no lo ha revisado, 3 si no lo ha podido mirar entero y 4 si Escudo
+ * tiene apagado «revisar las descargas» (ninguno de los tres es «limpio») */
 int dsc_escudo(const char *ruta8);
 /* ¿es una dirección web (http:// o https://)? */
 int dsc_es_url(const char *t);

@@ -396,6 +396,7 @@ static void pinta_lista(void)
 			snprintf(l1, sizeof l1, "%s  |  %s", e, gd[i]->url);
 			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_SIN) snprintf(l1, sizeof l1, "%s (Escudo no está instalado: no se ha revisado)  |  %s", e, gd[i]->url);
 			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_NO_REVISADO) snprintf(l1, sizeof l1, "%s (Escudo NO ha podido revisarlo: ábralo con cuidado)  |  %s", e, gd[i]->destino);
+			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_APAGADO) snprintf(l1, sizeof l1, "%s (Escudo tiene apagado revisar las descargas: no se ha revisado)  |  %s", e, gd[i]->destino);
 			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_LIMPIO) snprintf(l1, sizeof l1, "%s (Escudo: limpio)  |  %s", e, gd[i]->destino);
 			if (gd[i]->res == GD_R_HUELLA_MAL || gd[i]->res == GD_R_TAMANO_MAL) snprintf(l1, sizeof l1, "¡Atención! %s", gd[i]->error);
 		} else if (p) snprintf(l1, sizeof l1, "Paquete «%s»: Espacio lo pausa o lo sigue; Izquierda y Derecha lo cierran y lo abren", gd_paq[p].nombre);
