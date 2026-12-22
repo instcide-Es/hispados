@@ -93,7 +93,7 @@ int max98090_jack(void);		/* -1, o: bit 1 LSNS, bit 0 JKSNS (3: nada enchufado; 
 int max98090_estado(void);		/* -1, o su registro 01h (20h: el PLL no está enganchado a la trama) */
 int max98090_fallos(void);
 int max98090_perdido(void);
-void max98090_apaga(void);
+int max98090_apaga(void);	/* 0, o no se ha podido (perdido, o falla el I2C) */
 void max98090_vuelca(const char *cuando);
 extern u32 lpe_salida_pedida;		/* (lpe.c) lo pedido a mano en Configuración > Sonido: 0 automática, 1 altavoces, 2 auriculares, 3 las dos */
 

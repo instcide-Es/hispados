@@ -823,6 +823,10 @@ static int candy_mira(const char *e, struct tarjeta *t, int r)
 	p1 = t->posicion();
 	mira(((p1 - p0) % ANILLO) > 18500 && ((p1 - p0) % ANILLO) < 19900, "posicion(): 19200 octetos en 100 ms (48 kHz, 16 bits, estéreo)");
 	t->vigilar();
+	if (!strcmp(e, "candytope"))
+		mira((mx[0x31] & 0x3F) == 0x2C && (mx[0x32] & 0x3F) == 0x2C, "(SO-3) «max_altavoz=60» sin «max_altavoz_fuerte=1»: los altavoces se quedan en 2Ch (0 dB)");
+	if (!strcmp(e, "candyfuerte"))
+		mira((mx[0x31] & 0x3F) == 60 && (mx[0x32] & 0x3F) == 60, "(SO-3) con «max_altavoz_fuerte=1» sí sube (60), y se avisa en SONIDO.LOG");
 	if (!strcmp(e, "candyssp0")) {
 		mira(!mx_suena(1) && !mx_suena(0), "(el códec cableado al otro SSP no suena: lo que importa es que SONIDO.LOG lo dice)");
 	} else if (!strcmp(e, "candyjck")) {
@@ -831,11 +835,18 @@ static int candy_mira(const char *e, struct tarjeta *t, int r)
 	} else {
 		mira(mx_suena(1) && mx_suena(0), "SUENA: por los altavoces (la clase D, sin silencio) y por los auriculares, con el PLL del códec enganchado a la trama del SSP2");
 		mira(estado.detecta == 2 && estado.salida == SALIDA_ALTAVOZ, "sin haber visto cambiar el jack no se da por sabido: las dos salidas, y la salida se puede elegir a mano (detecta = 2)");
+		/* (SO-4 de Claude 1) con UN cambio de LSNS no se fía (una patilla que flota): hacen falta el de ida y el de vuelta */
+		max_jack_v = 0;
+		t->vigilar();
+		mira(mx_suena(1) && mx_suena(0) && estado.detecta == 2 && sim_archivo("SONIDO.JCK", jck, sizeof jck, 0) <= 0,
+		     "(SO-4) con un solo cambio del jack no se da por bueno: siguen las dos salidas y no se escribe SONIDO.JCK");
+		max_jack_v = 3;
+		t->vigilar();
+		mira(sim_archivo("SONIDO.JCK", jck, sizeof jck, 0) == 3 && jck[0] == '1', "(SO-4) al verlo volver (ida y vuelta), queda apuntado en SONIDO.JCK (el códec sí ve el jack) para los próximos arranques");
 		max_jack_v = 0;
 		t->vigilar();
 		mira(!mx_suena(1) && mx_suena(0) && estado.auriculares == 1 && estado.salida == SALIDA_AURICULARES && estado.detecta == 3,
 		     "al enchufar auriculares (el códec ve LSNS a 0): los altavoces callan y siguen los auriculares");
-		mira(sim_archivo("SONIDO.JCK", jck, sizeof jck, 0) == 3 && jck[0] == '1', "y queda apuntado en SONIDO.JCK (el códec sí ve el jack) para los próximos arranques");
 		max_jack_v = 3;
 		t->vigilar();
 		mira(mx_suena(1) && estado.auriculares == 0 && estado.salida == SALIDA_ALTAVOZ, "al quitarlos, vuelven los altavoces");
@@ -862,6 +873,15 @@ static int candy_mira(const char *e, struct tarjeta *t, int r)
 		t->vigilar();
 	}
 	mira(dsp_cargas == 1 && dsp_sonando(), "sigue sonando tras 2,5 s, sin recargar el firmware");
+	/* (SO-5 de Claude 1) el códec deja de contestar justo antes de apagar: no se puede apagar, y se dice */
+	if (!strcmp(e, "candyapaga")) {
+		codec_esta = 0;
+		t->callar();
+		mira(dsp_parado(), "(SO-5) callar() con el códec sin contestar: el DSP queda parado y en reinicio (y SONIDO.LOG dice que el códec no se ha podido apagar)");
+		mira(dsp_mal == 0 && mal == 0, "el DSP de mentira no ha visto nada mal hecho");
+		printf("prueba: %d fallos\n", fallos);
+		return fallos != 0;
+	}
 	t->callar();
 	mira(!(mx[0x45] & 0x80) && mx[0x3F] == 0 && (mx[0x31] & 0x80) && (mx[0x2C] & 0x80) && dsp_parado(), "callar(): el códec en silencio y apagado, y el DSP parado y en reinicio");
 	mira(dsp_mal == 0 && mal == 0 && mx_mal == 0, "ni el DSP ni el códec de mentira han visto nada mal hecho (nada de lo que pide estar apagado se cambia encendido)");
@@ -951,6 +971,11 @@ int main(int argc, char **argv)
 	/* (SONIDO-4) la DRAM del DSP ya no se toca si no se pide: aquí se pide, menos en «ram» (lo del Acer de verdad) */
 	if (strcmp(e, "ram") && strncmp(e, "separa", 6))
 		strcat(ini_texto, "lpe_dram=1\r\n");
+	/* (SO-3 de Claude 1) el tope de «max_altavoz=»: 44 (0 dB) sin la segunda clave */
+	if (!strcmp(e, "candytope"))
+		strcat(ini_texto, "max_altavoz=60\r\n");
+	if (!strcmp(e, "candyfuerte"))
+		strcat(ini_texto, "max_altavoz=60\r\nmax_altavoz_fuerte=1\r\n");
 	rt[0xFF] = codec_id;
 	r = lpe_buscar(&t);
 	/* (SONIDO-3) lo que ha tardado y lo más que han estado tapadas las interrupciones */

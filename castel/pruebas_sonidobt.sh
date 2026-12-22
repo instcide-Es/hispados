@@ -48,7 +48,7 @@ for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsu
   fi
 done
 # ---- (CHROMEBOOK-SONIDO) el Dell Chromebook 11 «Candy»: el LPE con un MAX98090 de mentira (según su hoja de datos) por el SSP2 y con SOF ----
-for e in candy candyhid candy19 candysinreloj candyjck candyssp0 candysin candymudo; do
+for e in candy candyhid candy19 candysinreloj candyjck candyssp0 candysin candymudo candytope candyfuerte candyapaga; do
   mkdir -p $X/d-$e
   LPE_SIM_DIR=$X/d-$e $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL\|de mentira: MAL" $X/$e.txt; then
@@ -68,6 +68,15 @@ mira "(CHROMEBOOK-SONIDO) el rastro del jack y de las salidas: lo que ve el cód
   "^jack: por el códec, cuando se le vea cambiar (hasta entonces, las dos salidas)$" "^jack: el códec ve «nada enchufado» (LSNS 1, JKSNS 1); las patillas de ACPI valen 1 y 1 " \
   "^jack: el códec ha visto enchufar o quitar algo: desde ahora" "^salidas: altavoces callados, auriculares encendidos (hay auriculares enchufados)$" \
   "^salidas: altavoces encendidos, auriculares callados (elegido a mano: altavoces)$"
+mira "(SO-4 de Claude 1) el jack no se da por bueno con un solo cambio: se dice, y solo al verlo volver se apunta en SONIDO.JCK" \
+  "^jack: el códec ha visto un cambio (enchufar o quitar algo): con uno solo no se da por bueno"
+S=$X/candytope.txt
+mira "(SO-3 de Claude 1) «max_altavoz=60» sin la segunda clave: se deja en 44 (0 dB), y se dice cómo subir" "^códec: «max_altavoz=60» pasa de 0 dB (44): se deja en 44\. Para subir de ahí .* hace falta además «max_altavoz_fuerte=1»"
+S=$X/candyfuerte.txt
+mira "(SO-3) con «max_altavoz_fuerte=1» se acepta, con su aviso en SONIDO.LOG" "^códec: AVISO: «max_altavoz=60» pasa de 0 dB (44) y se acepta por «max_altavoz_fuerte=1»"
+S=$X/candyapaga.txt
+mira "(SO-5 de Claude 1) si el códec no contesta al apagar, SONIDO.LOG lo dice" "^códec: NO se ha podido apagar el códec (no contesta por I2C)"
+S=$X/candy.txt
 if ! grep -v "^prueba: " $S | grep -q "Realtek\|forzado a 19,2 MHz (ahora 5h)"; then ok "(CHROMEBOOK-SONIDO) (ni se le toma por Realtek ni se fuerza el PLT_CLK3 a 19,2 MHz)"; else ko "el Candy: $(grep -v '^prueba: ' $S | grep -m1 'Realtek\|forzado a 19,2')"; fi
 S=$X/candyhid.txt
 mira "(CHROMEBOOK-SONIDO) si ACPI dice otro códec y contesta un MAX98090 (registros de un octeto, FFh = 43h): se le reconoce igual, y el PLT_CLK3 que se forzó creyéndolo de Realtek vuelve a como estaba" \

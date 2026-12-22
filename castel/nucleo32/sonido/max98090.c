@@ -332,20 +332,25 @@ int max98090_estado(void)
 	return v;
 }
 
-/* todo callado y sin corriente (para apagar) */
-void max98090_apaga(void)
+/* todo callado y sin corriente (para apagar). (SO-5 de Claude 1) Da 0 si se
+ * ha podido; si el códec está perdido o alguna escritura falla, no 0: quien
+ * llama lo apunta en SONIDO.LOG (los amplificadores se quedan como estaban) */
+int max98090_apaga(void)
 {
-	max_escribe(M_ALT_VOL_I, SILENCIO | vol_alt);
-	max_escribe(M_ALT_VOL_D, SILENCIO | vol_alt);
-	max_escribe(M_AUR_VOL_I, SILENCIO | vol_aur);
-	max_escribe(M_AUR_VOL_D, SILENCIO | vol_aur);
+	int e = perdido;
+
+	e |= max_escribe(M_ALT_VOL_I, SILENCIO | vol_alt);
+	e |= max_escribe(M_ALT_VOL_D, SILENCIO | vol_alt);
+	e |= max_escribe(M_AUR_VOL_I, SILENCIO | vol_aur);
+	e |= max_escribe(M_AUR_VOL_D, SILENCIO | vol_aur);
 	lpe_espera_ms(15);
 	/* (los amplificadores de las salidas se pueden quitar encendido; los DAC, solo apagado: tabla 90) */
-	max_cambia(M_SALIDAS, 0xF0, 0x00);
-	max_escribe(M_JACK_CONF, 0x00);
-	max_escribe(M_APAGADO, 0x00);
-	max_escribe(M_SALIDAS, 0x00);
+	e |= max_cambia(M_SALIDAS, 0xF0, 0x00);
+	e |= max_escribe(M_JACK_CONF, 0x00);
+	e |= max_escribe(M_APAGADO, 0x00);
+	e |= max_escribe(M_SALIDAS, 0x00);
 	alt_si = aur_si = 0;
+	return e;
 }
 
 /* los registros que dicen cómo está, al registro (para diagnosticar en el equipo de verdad) */

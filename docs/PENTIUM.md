@@ -18142,9 +18142,12 @@ enciende la I2C del códec), en el mismo arranque. La prueba, en QEMU:
    la trama (el bit ULK del registro 01h): es la prueba de que le llegan el
    MCLK y el I2S del SSP elegido. Si no, SONIDO.LOG lo dice y qué probar.
 7. Las salidas: mientras no se sepa del jack, suenan **altavoces y
-   auriculares a la vez**. Cuando el códec ve enchufar o quitar algo una vez
-   (queda en `\SONIDO.JCK`), desde entonces los altavoces callan con los
-   auriculares puestos.
+   auriculares a la vez**. Cuando el códec ve enchufar **y** quitar algo (dos
+   cambios, el de ida y el de vuelta: con uno solo, una patilla sin cablear
+   que flotase lo dejaría fiado para siempre; SO-4 de Claude 1), queda en
+   `\SONIDO.JCK` y desde entonces los altavoces callan con los auriculares
+   puestos. Al apagar, si el códec no contesta, SONIDO.LOG dice que no se ha
+   podido apagar (SO-5).
 
 **Elegir la salida a mano.** Configuración > Sonido enseña la salida y un botón
 «Cambiar» (automática, altavoces, auriculares) cuando la tarjeta lo admite; la
@@ -18166,7 +18169,7 @@ volumen del códec es fijo: altavoces a 0 dB y auriculares a -3 dB.
 | `max_jack=2` / `3` | el jack es la primera patilla de ACPI: enchufado es 0 / es 1 |
 | `max_jack=4` / `5` | lo mismo con la segunda patilla |
 | `max_reloj=0..5`, `max_mhz=19|25` | qué PLT_CLK es el MCLK y a cuánto |
-| `max_altavoz=`, `max_auricular=` | el volumen del códec (el valor del registro: altavoces 18h a 3Fh, 2Ch es 0 dB; auriculares 00h a 1Fh, 1Ah es 0 dB) |
+| `max_altavoz=`, `max_auricular=` | el volumen del códec (el valor del registro, en decimal: altavoces 24 a 63, 44 (2Ch) es 0 dB; auriculares 0 a 31, 26 (1Ah) es 0 dB). Los altavoces **no pasan de 44** (0 dB) si no está además `max_altavoz_fuerte=1` (SO-3 de Claude 1: son pequeños); en los dos casos SONIDO.LOG lo dice |
 | `lpe_ssp=0|2` | el puerto I2S |
 
 **ACPI.BIN** (`acpi/pentium/lpe.c`): además del códec, recoge sus patillas

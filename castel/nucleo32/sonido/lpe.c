@@ -1183,6 +1183,11 @@ static int pmc_visto;
  * mirar el jack; 1: el códec, sin esperar a verlo cambiar; 2 y 3: la
  * primera patilla que dice ACPI (enchufado es 0, o es 1); 4 y 5: la segunda */
 static int max_jack_modo = -1, jack_fiado;
+/* (SO-4 de Claude 1, 22/12/2026) para fiarse hacen falta DOS cambios de LSNS,
+ * el de ida y el de vuelta (enchufar y quitar, o al revés): con uno solo, una
+ * patilla sin cablear que flota dejaba el jack «fiado» para siempre y, si se
+ * quedaba en «enchufado», los altavoces callados */
+static int jack_cambios;
 static int max_j = -2, max_p[2] = { -2, -2 }, max_alt = -1, max_aur = -1, max_ulk = -2, max_ulk_dichos;
 /* lo que se pide a mano en Configuración > Sonido (servicio.c: la llamada
  * 193, G_SALIDA): 0 automática, 1 altavoces, 2 auriculares, 3 las dos */
@@ -1194,7 +1199,10 @@ static void cod_vuelca(const char *cuando) { if (es_max) max98090_vuelca(cuando)
 static void cod_apaga(void)
 {
 	if (es_max) {
-		max98090_apaga();
+		/* (SO-5 de Claude 1, 22/12/2026) si no se ha podido, se dice: por I2C no
+		 * hay más que hacer, y los amplificadores se quedan como estaban */
+		if (max98090_apaga())
+			lpe_apunta("códec: NO se ha podido apagar el códec (no contesta por I2C): sus amplificadores se quedan como estaban hasta que el equipo se apague");
 		max_alt = max_aur = -1;
 	} else
 		rt5640_apaga();
@@ -1239,9 +1247,13 @@ static void max_salidas(void)
 			   j < 0 ? "no contesta" : que[j], j < 0 ? -1 : (j >> 1) & 1, j < 0 ? -1 : j & 1, p0, p1, max_j, max_p[0], max_p[1],
 			   max_j == -2 ? ": apunte si en este momento hay auriculares enchufados o no" : "");
 		if (max_j >= 0 && j >= 0 && ((j ^ max_j) & 2) && !jack_fiado && max_jack_modo < 0) {
-			jack_fiado = 1;
-			arch_escribe("SONIDO.JCK", "1\r\n", 3);
-			lpe_apunta("jack: el códec ha visto enchufar o quitar algo: desde ahora (y en los próximos arranques: SONIDO.JCK) los altavoces callan con los auriculares puestos");
+			if (++jack_cambios < 2)
+				lpe_apunta("jack: el códec ha visto un cambio (enchufar o quitar algo): con uno solo no se da por bueno; al verlo volver (quitar y poner otra vez), los altavoces callarán con los auriculares puestos. Mientras, la salida se elige a mano en Configuración > Sonido");
+			else {
+				jack_fiado = 1;
+				arch_escribe("SONIDO.JCK", "1\r\n", 3);
+				lpe_apunta("jack: el códec ha visto enchufar o quitar algo: desde ahora (y en los próximos arranques: SONIDO.JCK) los altavoces callan con los auriculares puestos (si no es verdad, porque la patilla no está cableada: «max_jack=0» en SONIDO.INI, o la salida a mano)");
+			}
 		}
 		max_j = j;
 		max_p[0] = p0;
@@ -1953,7 +1965,22 @@ int lpe_buscar(struct tarjeta *t)
 
 		mclk = reloj_max();
 		lpe_espera_ms(20);
-		max98090_volumen(ini_num_("max_altavoz"), ini_num_("max_auricular"));
+		{
+			/* (SO-3 de Claude 1, 22/12/2026) «max_altavoz=» pasa de 2Ch (44: 0 dB,
+			 * más los 6 fijos de la clase D) solo con «max_altavoz_fuerte=1» al
+			 * lado: los altavoces de un Chromebook son pequeños. Y se dice */
+			int va = ini_num_("max_altavoz");
+
+			if (va > 0x2C && va <= 0x3F) {
+				if (ini_num_("max_altavoz_fuerte") == 1)
+					lpe_apunta("códec: AVISO: «max_altavoz=%d» pasa de 0 dB (44) y se acepta por «max_altavoz_fuerte=1» (63 son +14 dB), más los 6 fijos de la clase D: unos altavoces pequeños se pueden estropear", va);
+				else {
+					lpe_apunta("códec: «max_altavoz=%d» pasa de 0 dB (44): se deja en 44. Para subir de ahí (hasta 63, +14 dB) hace falta además «max_altavoz_fuerte=1» en SONIDO.INI, y unos altavoces pequeños se pueden estropear", va);
+					va = 0x2C;
+				}
+			}
+			max98090_volumen(va, ini_num_("max_auricular"));
+		}
 		if (max98090_enciende(mclk)) {
 			error_("el códec MAX98090 no se deja programar por I2C");
 			return 0;
