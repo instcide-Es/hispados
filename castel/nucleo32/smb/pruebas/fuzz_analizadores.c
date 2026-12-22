@@ -128,6 +128,140 @@ static void una_conversacion(const u8 *semilla, u32 n, int mutar, int ipc)
 	smb_sale(&C);
 }
 
+/* ---------------- respuestas hechas a mano (SM-3, SM-4 y SM-5) ---------------- */
+/* una conexión ya hecha, sin firma (como de invitado), lista para un pedido (el número 0) */
+static void conex_hecha(void)
+{
+	memset(&C, 0, sizeof C);
+	smb_prepara(&C, &FT);
+	C.tcp = 3, C.listo = 1, C.dialecto = 0x311;
+	C.max_leer = C.max_escribir = C.max_trans = 65536;
+}
+
+/* la respuesta que va a leer el próximo pedido: cabecera de SMB2 (orden,
+ * estado, mensaje 0) y «n» octetos de cuerpo, con los 4 del transporte */
+static u8 una_resp[4 + 52 + 64 + 512];
+static void respuesta(u16 orden, const u8 *cuerpo, u32 n)
+{
+	u8 *m = una_resp + 4;
+	memset(una_resp, 0, sizeof una_resp);
+	una_resp[2] = (u8)((64 + n) >> 8), una_resp[3] = (u8)(64 + n);
+	m[0] = 0xFE, m[1] = 'S', m[2] = 'M', m[3] = 'B', m[4] = 64;
+	m[12] = (u8)orden, m[16] = 1;
+	memcpy(m + 64, cuerpo, n);
+	flujo = una_resp, n_flujo = 4 + 64 + n, pos_flujo = 0;
+}
+
+/* READ: StructureSize 17, DataOffset, DataLength, y «DATO» detrás de los 16 del cuerpo */
+static int lee_con(u32 desp, u32 largo, u32 cuerpo_n, u8 *d)
+{
+	u8 b[64], fid[16] = { 0 };
+	memset(b, 0, sizeof b);
+	b[0] = 17, b[2] = (u8)desp, b[4] = (u8)largo;
+	memcpy(b + 16, "DATO", 4);
+	conex_hecha();
+	respuesta(8, b, cuerpo_n);
+	memset(d, 0, 16);
+	return smb_leer(&C, fid, 0, d, 16);
+}
+
+static int ioctl_con(u32 desp, u32 largo, u32 cuerpo_n, u8 *d, u32 *ns)
+{
+	u8 b[64], fid[16] = { 0 };
+	memset(b, 0, sizeof b);
+	b[0] = 49, b[32] = (u8)desp, b[36] = (u8)largo;
+	memcpy(b + 48, "DATO", 4);
+	conex_hecha();
+	/* (restos de otro mensaje en el búfer: un desplazamiento y un largo «buenos») */
+	C.rx[64 + 32] = 112, C.rx[64 + 36] = 4, memcpy(C.rx + 112, "VIEJ", 4);
+	respuesta(11, b, cuerpo_n);
+	memset(d, 0, 16);
+	return smb_ioctl(&C, fid, 0x0011C017u, (const u8 *)"x", 1, d, 16, ns);
+}
+
+static int lista_con(int info, u32 desp, u32 largo, u32 cuerpo_n, u8 *d, u32 *ns)
+{
+	u8 b[64], fid[16] = { 0 };
+	memset(b, 0, sizeof b);
+	b[0] = 9, b[2] = (u8)desp, b[4] = (u8)largo;
+	memcpy(b + 8, "DATO", 4);
+	conex_hecha();
+	respuesta(info ? 16 : 14, b, cuerpo_n);
+	memset(d, 0, 16);
+	return info ? smb_info_fs(&C, fid, 7, d, 16, ns) : smb_listar(&C, fid, 1, d, 16, ns);
+}
+
+static void casos_smb2(void)
+{
+	u8 d[32], b[64], fid[16] = { 0 };
+	u32 ns, num;
+	int r;
+
+	/* SM-5: los datos, detrás de la cabecera y de la parte fija del cuerpo */
+	r = lee_con(80, 4, 20, d);
+	cierto("SMB2 READ: los datos en el 80 (detrás de la cabecera y los 16 del cuerpo): se leen", r == 4 && !memcmp(d, "DATO", 4));
+	cierto("SMB2 READ: DataOffset 0 (daría la cabecera, «FE S M B», como datos): se rechaza", lee_con(0, 4, 20, d) == SMB_E_PROTOCOLO && d[0] == 0);
+	cierto("SMB2 READ: DataOffset 64 y 79 (dentro del cuerpo): se rechazan", lee_con(64, 4, 20, d) == SMB_E_PROTOCOLO && lee_con(79, 4, 20, d) == SMB_E_PROTOCOLO);
+	cierto("SMB2 READ: los datos se salen de lo recibido: se rechaza", lee_con(81, 4, 20, d) == SMB_E_PROTOCOLO && lee_con(80, 5, 20, d) == SMB_E_PROTOCOLO);
+	cierto("SMB2 READ: sin datos (largo 0), el desplazamiento da igual: 0 leídos", lee_con(0, 0, 16, d) == 0 && lee_con(255, 0, 16, d) == 0);
+	/* SM-3: la parte fija del cuerpo, entera */
+	cierto("SMB2 READ: un cuerpo de 8 o de 15 octetos (la parte fija son 16): se rechaza", lee_con(80, 4, 8, d) == SMB_E_PROTOCOLO && lee_con(80, 4, 15, d) == SMB_E_PROTOCOLO);
+	r = ioctl_con(112, 4, 52, d, &ns);
+	cierto("SMB2 IOCTL: la salida en el 112 (64 + 48): se da", r == 0 && ns == 4 && !memcmp(d, "DATO", 4));
+	cierto("SMB2 IOCTL: un cuerpo de 8, de 32 o de 47 octetos (son 48): se rechaza, no se decide con restos de otro mensaje",
+	       ioctl_con(112, 4, 8, d, &ns) == SMB_E_PROTOCOLO && ns == 0 && ioctl_con(112, 4, 32, d, &ns) == SMB_E_PROTOCOLO &&
+	       ioctl_con(112, 4, 47, d, &ns) == SMB_E_PROTOCOLO && d[0] == 0);
+	cierto("SMB2 IOCTL: la salida dentro de la cabecera o del cuerpo (0, 64, 111): se rechaza",
+	       ioctl_con(0, 4, 52, d, &ns) == SMB_E_PROTOCOLO && ioctl_con(64, 4, 52, d, &ns) == SMB_E_PROTOCOLO && ioctl_con(111, 4, 52, d, &ns) == SMB_E_PROTOCOLO);
+	r = lista_con(0, 72, 4, 12, d, &ns);
+	cierto("SMB2 QUERY_DIRECTORY: la lista en el 72 (64 + 8): se da; en el 0 o en el 71, se rechaza",
+	       r == 0 && ns == 4 && !memcmp(d, "DATO", 4) && lista_con(0, 0, 4, 12, d, &ns) == SMB_E_PROTOCOLO && lista_con(0, 71, 4, 12, d, &ns) == SMB_E_PROTOCOLO);
+	r = lista_con(1, 72, 4, 12, d, &ns);
+	cierto("SMB2 QUERY_INFO: lo mismo", r == 0 && ns == 4 && lista_con(1, 64, 4, 12, d, &ns) == SMB_E_PROTOCOLO && lista_con(1, 72, 4, 7, d, &ns) == SMB_E_PROTOCOLO);
+	memset(b, 0, sizeof b);
+	b[0] = 16, b[2] = 1;
+	conex_hecha(), respuesta(3, b, 16);
+	r = smb_arbol(&C, "otro", &num);
+	conex_hecha(), respuesta(3, b, 8);
+	cierto("SMB2 TREE_CONNECT: con sus 16 octetos, vale; con 8, se rechaza", r == 0 && smb_arbol(&C, "otro", &num) == SMB_E_PROTOCOLO);
+	b[0] = 17, b[4] = 5;
+	conex_hecha(), respuesta(9, b, 16);
+	r = smb_escribir(&C, fid, 0, (const u8 *)"12345", 5);
+	conex_hecha(), respuesta(9, b, 8);
+	cierto("SMB2 WRITE: con sus 16 octetos, vale; con 8, se rechaza", r == 5 && smb_escribir(&C, fid, 0, (const u8 *)"12345", 5) == SMB_E_PROTOCOLO);
+	/* SM-4: una respuesta «cifrada» sin claves de cifrado. Con el cifrado
+	 * acordado y número de sesión pero sin claves (de invitado, o antes de
+	 * derivarlas) la clave son ceros: cualquiera la sabe hacer */
+	{
+		static u8 t[4 + 52 + 64 + 20];
+		u8 cero[16] = { 0 }, *th = t + 4, *m = t + 4 + 52;
+		int cifra;
+		for (cifra = 1; cifra <= 2; cifra++) {
+			int con;
+			for (con = 0; con <= 1; con++) {
+				memset(t, 0, sizeof t);
+				t[3] = 52 + 64 + 20;
+				m[0] = 0xFE, m[1] = 'S', m[2] = 'M', m[3] = 'B', m[4] = 64, m[12] = 8, m[16] = 1;
+				m[64] = 17, m[66] = 80, m[68] = 4, memcpy(m + 80, "DATO", 4);
+				th[0] = 0xFD, th[1] = 'S', th[2] = 'M', th[3] = 'B';
+				th[20] = 9, th[36] = 64 + 20, th[42] = 1, th[44] = 5;
+				if (cifra == 2) gcm_cifra(cero, th + 20, th + 20, 32, m, 64 + 20, th + 4);
+				else ccm_cifra(cero, th + 20, 11, th + 20, 32, m, 64 + 20, th + 4, 16);
+				conex_hecha();
+				C.cifra = (u16)cifra, C.sesion = 5, C.claves_cifrado = con;
+				flujo = t, n_flujo = sizeof t, pos_flujo = 0;
+				memset(d, 0, 16);
+				r = smb_leer(&C, fid, 0, d, 16);
+				if (con)
+					cierto(cifra == 2 ? "SMB2: con claves de cifrado (GCM), la respuesta cifrada se abre" : "SMB2: con claves de cifrado (CCM), la respuesta cifrada se abre", r == 4 && !memcmp(d, "DATO", 4));
+				else
+					cierto(cifra == 2 ? "SMB2: sin claves de cifrado, una respuesta «cifrada» (GCM, con la clave a ceros) no se acepta" : "SMB2: sin claves de cifrado, una respuesta «cifrada» (CCM, con la clave a ceros) no se acepta",
+					       r == SMB_E_PROTOCOLO && d[0] == 0);
+			}
+		}
+	}
+}
+
 /* ---------------- semillas hechas aquí ---------------- */
 static int nombre_dns(u8 *d, int k, const char *t)
 {
@@ -286,6 +420,7 @@ int main(int argc, char **argv)
 		i = rpc_lee_lista(st, sizeof resp, rr, 1);
 		cierto("RPC: con sitio para uno, uno (y nada se escribe de más)", i == 1);
 	}
+	casos_smb2();
 	/* ---- fuzzing ---- */
 	for (v = 0; v < vueltas; v++) {
 		u32 sel = azar32() % 6;

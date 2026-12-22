@@ -103,6 +103,8 @@ struct smb_conex {
 	u64 sesion;
 	u16 banderas_sesion;
 	int firmar, cifrar, invitado;
+	int claves_cifrado;		/* clave_c2s y clave_s2c están derivadas (3.x, cifrado acordado, sesión con clave):
+					 * solo entonces se cifra y se acepta una respuesta cifrada */
 	u8 clave_sesion[16], clave_firma[16], clave_c2s[16], clave_s2c[16];
 	u32 arbol;
 	u8 clase_recurso;

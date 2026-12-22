@@ -83,6 +83,7 @@ void smb_corta(struct smb_conex *c)
 	c->tcp = -1;
 	c->listo = 0;
 	c->firmar = c->cifrar = 0;
+	c->claves_cifrado = 0;
 	c->sesion = 0;
 	c->arbol = 0;
 	borra(c->clave_sesion, 16), borra(c->clave_firma, 16), borra(c->clave_c2s, 16), borra(c->clave_s2c, 16);
@@ -152,6 +153,8 @@ static int envia(struct smb_conex *c, u16 orden, u32 n, u32 coste, u64 *id)
 	p64(m + 40, orden == O_NEGOTIATE ? 0 : c->sesion);
 	*id = c->siguiente_id;
 	c->siguiente_id += coste ? coste : 1;
+	if (c->cifrar && !c->claves_cifrado)	/* (no pasa: c->cifrar solo se pone con las claves hechas) */
+		return falla(c, SMB_E_CIFRADO, "se pide cifrar sin claves de cifrado");
 	if (c->cifrar && orden != O_NEGOTIATE && orden != O_SESSION_SETUP) {
 		/* TRANSFORM_HEADER ([MS-SMB2] 2.2.41) */
 		u8 *t = c->tx + 4;
@@ -208,9 +211,11 @@ static int recibe(struct smb_conex *c, u64 id, u16 orden, int sin_firma)
 			return falla(c, SMB_E_PROTOCOLO, "la respuesta es más corta que la cabecera de SMB2");
 		cifrada = 0;
 		if (m[0] == 0xFD && m[1] == 'S' && m[2] == 'M' && m[3] == 'B') {
-			/* una respuesta cifrada: solo si se cifra, de esta sesión y entera */
+			/* una respuesta cifrada: solo si hay claves de cifrado de esta
+			 * sesión (SM-4: no basta con haber acordado el cifrado; antes de
+			 * derivarlas, o de invitado, la clave serían ceros), y entera */
 			u32 orig;
-			if (!c->cifra || !c->sesion || n < TRANS + CAB)
+			if (!c->cifra || !c->claves_cifrado || !c->sesion || n < TRANS + CAB)
 				return falla(c, SMB_E_PROTOCOLO, "una respuesta cifrada que no se esperaba");
 			orig = le32(m + 36);
 			if (orig != n - TRANS || le64(m + 44) != c->sesion || le16(m + 42) != 1)
@@ -279,14 +284,50 @@ static int pide(struct smb_conex *c, u16 orden, u32 n, u32 coste, u32 tambien)
 	return 0;
 }
 
-/* el cuerpo de la respuesta (con su StructureSize, que tiene que ser «tam»;
- * las respuestas de error miden 9) */
-static int cuerpo(struct smb_conex *c, u16 tam, const u8 **b)
+/* La parte fija del cuerpo de cada respuesta ([MS-SMB2] 2.2: su
+ * StructureSize, y lo que mide sin el octeto del «Buffer» variable que
+ * algunas cuentan):
+ *   NEGOTIATE 2.2.4: 65 y 64      SESSION_SETUP 2.2.6: 9 y 8
+ *   TREE_CONNECT 2.2.10: 16 y 16  CREATE 2.2.14: 89 y 88
+ *   CLOSE 2.2.16: 60 y 60         READ 2.2.20: 17 y 16
+ *   WRITE 2.2.22: 17 y 16         IOCTL 2.2.32: 49 y 48
+ *   QUERY_DIRECTORY 2.2.34: 9 y 8 QUERY_INFO 2.2.38: 9 y 8
+ *   (la de error, 2.2.2: 9 y 8; las de LOGOFF, TREE_DISCONNECT y ECHO, 4;
+ *   la de SET_INFO, 2: de esas no se lee nada del cuerpo) */
+#define F_NEGOTIATE 64
+#define F_SESSION_SETUP 8
+#define F_TREE_CONNECT 16
+#define F_CREATE 88
+#define F_CLOSE 60
+#define F_READ 16
+#define F_WRITE 16
+#define F_IOCTL 48
+#define F_QUERY_DIRECTORY 8
+#define F_QUERY_INFO 8
+
+/* el cuerpo de la respuesta: su StructureSize tiene que ser «tam» y tiene
+ * que haber llegado entera su parte fija, «fijo» octetos (SM-3: si no, se
+ * leerían octetos viejos del búfer, de otro mensaje) */
+static int cuerpo(struct smb_conex *c, u16 tam, u32 fijo, const u8 **b)
 {
-	if (c->n_rx < CAB + 8 || le16(c->rx + CAB) != tam)
+	if (c->n_rx < CAB + fijo || fijo < 2 || le16(c->rx + CAB) != tam)
 		return falla(c, SMB_E_PROTOCOLO, "el cuerpo de la respuesta no mide lo que toca");
 	*b = c->rx + CAB;
 	return 0;
+}
+
+/* un trozo que el servidor dice dónde está (desp, desde el principio de
+ * la cabecera, y l): tiene que caer entero en lo recibido y DETRÁS de la
+ * cabecera y de la parte fija del cuerpo (SM-5: si no, se daría cabecera
+ * o campos del cuerpo como si fueran datos). Da dónde empieza, o 0. Un
+ * trozo vacío vale esté donde esté (se da un sitio de dentro) */
+static const u8 *trozo(const struct smb_conex *c, u32 fijo, u32 desp, u32 l)
+{
+	if (l == 0)
+		return c->rx + CAB;
+	if (desp < CAB + fijo || !dentro(c, desp, l))
+		return 0;
+	return c->rx + desp;
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,8 +393,8 @@ static int negocia(struct smb_conex *c)
 		return r;
 	if (c->estado != ST_OK)
 		return falla(c, SMB_E_DIALECTO, "el servidor no acepta ningún dialecto de SMB 2 o 3");
-	if ((r = cuerpo(c, 65, &x)) != 0 || c->n_rx < CAB + 64)
-		return r ? r : SMB_E_PROTOCOLO;
+	if ((r = cuerpo(c, 65, F_NEGOTIATE, &x)) != 0)
+		return r;
 	c->modo_servidor = le16(x + 2);
 	c->dialecto = le16(x + 4);
 	for (i = 0, k = 0; i < nd; i++)
@@ -374,7 +415,7 @@ static int negocia(struct smb_conex *c)
 		c->max_trans = SMB_TOPE_DATOS;
 	if (c->max_leer < 4096 || c->max_escribir < 4096 || c->max_trans < 4096)
 		return falla(c, SMB_E_PROTOCOLO, "el servidor dice tamaños demasiado pequeños");
-	if (!dentro(c, le16(x + 56), le16(x + 58)))
+	if (!trozo(c, F_NEGOTIATE, le16(x + 56), le16(x + 58)))
 		return falla(c, SMB_E_PROTOCOLO, "el token de seguridad se sale de la respuesta");
 	c->cifra = 0;
 	if (c->dialecto == 0x300 || c->dialecto == 0x302)
@@ -387,7 +428,7 @@ static int negocia(struct smb_conex *c)
 		for (i = 0; i < cuenta; i++) {
 			u32 tipo, l;
 			desp = (desp + 7) & ~7u;
-			if (!dentro(c, desp, 8))
+			if (desp < CAB + F_NEGOTIATE || !dentro(c, desp, 8))
 				return falla(c, SMB_E_PROTOCOLO, "un contexto se sale de la respuesta");
 			tipo = le16(c->rx + desp);
 			l = le16(c->rx + desp + 2);
@@ -423,7 +464,7 @@ static int sesion(struct smb_conex *c)
 	static struct ntlm nt;
 	static u8 tok[NTLM_TOPE_TOKEN];	/* (lo más que sale de ntlm.c; el NEGOTIATE del principio son 74) */
 	u8 *b = M(c) + CAB, pa[64], spn[80];
-	const u8 *x;
+	const u8 *x, *ptok;
 	u32 n, desp, l;
 	u64 id;
 	int r, t, final_firmada;
@@ -432,6 +473,7 @@ static int sesion(struct smb_conex *c)
 	memcpy(pa, c->preauth, 64);
 	c->sesion = 0;
 	c->firmar = c->cifrar = c->invitado = 0;
+	c->claves_cifrado = 0;
 	t = spnego_inicio(&nt, tok, sizeof tok);
 	if (t < 0)
 		return SMB_E_NTLM;
@@ -467,11 +509,12 @@ static int sesion(struct smb_conex *c)
 				return falla(c, SMB_E_INVITADO, "el servidor no deja entrar sin usuario");
 			return SMB_E_ESTADO;
 		}
-		if ((t = cuerpo(c, 9, &x)) != 0)
+		if ((t = cuerpo(c, 9, F_SESSION_SETUP, &x)) != 0)
 			return t;
 		desp = le16(x + 4);
 		l = le16(x + 6);
-		if (!dentro(c, desp, l))
+		ptok = trozo(c, F_SESSION_SETUP, desp, l);
+		if (!ptok)
 			return falla(c, SMB_E_PROTOCOLO, "el token de seguridad se sale de la respuesta");
 		c->sesion = le64(c->rx + 40);
 		if (c->estado == ST_MAS) {
@@ -482,7 +525,7 @@ static int sesion(struct smb_conex *c)
 			/* («cifs/» y el servidor, de 63 letras como mucho: 68, que caben en spn[80]
 			 * y no llegan a NTLM_MAX_SPN) */
 			formatear((char *)spn, sizeof spn, "cifs/%s", c->servidor);
-			t = spnego_autentica(&nt, c->rx + desp, l, c->anonimo ? "" : c->usuario, c->dominio, c->hash_nt,
+			t = spnego_autentica(&nt, ptok, l, c->anonimo ? "" : c->usuario, c->dominio, c->hash_nt,
 					     c->estacion, (const char *)spn, c->t->hora(), c->t->azar, tok, sizeof tok);
 			if (t == NTLM_SIN_V2)
 				return falla(c, SMB_E_NTLM, "el servidor no admite NTLMv2 (y NTLMv1 no se usa: es inseguro)");
@@ -507,7 +550,7 @@ static int sesion(struct smb_conex *c)
 			return falla(c, SMB_E_NO_USUARIO, "el servidor no ha aceptado su usuario: ha ofrecido entrar como invitado");
 		}
 		c->invitado = (c->banderas_sesion & 3) != 0 || !nt.con_clave;
-		if (spnego_final(&nt, c->rx + desp, l))
+		if (spnego_final(&nt, ptok, l))
 			return falla(c, SMB_E_NTLM, "la respuesta final de autenticación no vale (mechListMIC)");
 		final_firmada = (le32(c->rx + 16) & B_FIRMADA) != 0;
 		if (!c->invitado) {
@@ -523,6 +566,8 @@ static int sesion(struct smb_conex *c)
 			} else {
 				memcpy(c->clave_firma, c->clave_sesion, 16);
 			}
+			/* hay claves de cifrado: 3.x, con cifrado acordado y sesión con clave */
+			c->claves_cifrado = c->dialecto >= 0x300 && c->cifra != 0;
 			c->firmar = 1;
 			/* la respuesta final se mira: en 3.1.1 siempre va firmada */
 			if (final_firmada || c->dialecto == 0x311 || (c->modo_servidor & 2)) {
@@ -540,7 +585,7 @@ static int sesion(struct smb_conex *c)
 				return falla(c, SMB_E_SIN_FIRMA, "el servidor exige firmar y como invitado no se puede");
 		}
 		if (c->banderas_sesion & 4) {
-			if (c->invitado || !c->cifra)
+			if (!c->claves_cifrado)
 				return falla(c, SMB_E_CIFRADO, "el servidor exige cifrado y no se ha podido acordar");
 			c->cifrar = 1;
 		}
@@ -582,7 +627,7 @@ static int arbol(struct smb_conex *c, const char *recurso, u32 *num, u8 *clase, 
 		return falla(c, SMB_E_ESTADO, "el servidor no deja entrar en ese recurso");
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 16, &x)) != 0)
+	if ((r = cuerpo(c, 16, F_TREE_CONNECT, &x)) != 0)
 		return r;
 	*num = le32(c->rx + 36);
 	*clase = x[2];
@@ -677,7 +722,7 @@ int smb_entra(struct smb_conex *c)
 	if (!r)
 		r = arbol(c, c->recurso, &c->arbol, &c->clase_recurso, &c->banderas_recurso);
 	if (!r && (c->banderas_recurso & 0x8000u) && !c->cifrar) {
-		if (c->invitado || !c->cifra)
+		if (!c->claves_cifrado)
 			r = falla(c, SMB_E_CIFRADO, "el recurso exige cifrado y no se ha podido acordar");
 		else
 			c->cifrar = 1;
@@ -749,8 +794,8 @@ int smb_crear(struct smb_conex *c, const u8 *nombre, u32 n, u32 acceso, u32 disp
 	r = pide(c, O_CREATE, 56 + (n ? n : 1), 1, 0xFFFFFFFFu);
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 89, &x)) != 0 || c->n_rx < CAB + 88)
-		return r ? r : SMB_E_PROTOCOLO;
+	if ((r = cuerpo(c, 89, F_CREATE, &x)) != 0)
+		return r;
 	if (info)
 		info_de(x + 8, info);
 	memcpy(fid, x + 64, 16);
@@ -773,8 +818,8 @@ int smb_cerrar(struct smb_conex *c, const u8 fid[16], struct smb_info *info)
 	if (r)
 		return r;
 	if (info) {
-		if ((r = cuerpo(c, 60, &x)) != 0 || c->n_rx < CAB + 60)
-			return r ? r : SMB_E_PROTOCOLO;
+		if ((r = cuerpo(c, 60, F_CLOSE, &x)) != 0)
+			return r;
 		info_de(x + 8, info);
 	}
 	return 0;
@@ -783,7 +828,7 @@ int smb_cerrar(struct smb_conex *c, const u8 fid[16], struct smb_info *info)
 int smb_leer(struct smb_conex *c, const u8 fid[16], u64 pos, u8 *d, u32 n)
 {
 	u8 *b = M(c) + CAB;
-	const u8 *x;
+	const u8 *x, *p;
 	u32 desp, l;
 	int r;
 
@@ -802,13 +847,14 @@ int smb_leer(struct smb_conex *c, const u8 fid[16], u64 pos, u8 *d, u32 n)
 		return 0;
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 17, &x)) != 0)
+	if ((r = cuerpo(c, 17, F_READ, &x)) != 0)
 		return r;
 	desp = x[2];
 	l = le32(x + 4);
-	if (l > n || !dentro(c, desp, l))
+	/* (SM-5) los datos, detrás de la cabecera y de los 16 del cuerpo: desde el 80 */
+	if (l > n || !(p = trozo(c, F_READ, desp, l)))
 		return falla(c, SMB_E_PROTOCOLO, "lo leído se sale de la respuesta (o es más de lo pedido)");
-	memcpy(d, c->rx + desp, l);
+	memcpy(d, p, l);
 	return (int)l;
 }
 
@@ -833,7 +879,7 @@ int smb_escribir(struct smb_conex *c, const u8 fid[16], u64 pos, const u8 *d, u3
 	r = pide(c, O_WRITE, 48 + (n ? n : 1), (n + 65535) / 65536, 0xFFFFFFFFu);
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 17, &x)) != 0)
+	if ((r = cuerpo(c, 17, F_WRITE, &x)) != 0)
 		return r;
 	hecho = le32(x + 4);
 	if (hecho > n)
@@ -844,7 +890,7 @@ int smb_escribir(struct smb_conex *c, const u8 fid[16], u64 pos, const u8 *d, u3
 int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 cabe, u32 *n)
 {
 	u8 *b = M(c) + CAB;
-	const u8 *x;
+	const u8 *x, *p;
 	u32 desp, l;
 	int r;
 
@@ -867,13 +913,13 @@ int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 
 		return r;
 	if (c->estado == ST_NO_MAS)
 		return 1;
-	if ((r = cuerpo(c, 9, &x)) != 0)
+	if ((r = cuerpo(c, 9, F_QUERY_DIRECTORY, &x)) != 0)
 		return r;
 	desp = le16(x + 2);
 	l = le32(x + 4);
-	if (l > cabe || !dentro(c, desp, l))
+	if (l > cabe || !(p = trozo(c, F_QUERY_DIRECTORY, desp, l)))
 		return falla(c, SMB_E_PROTOCOLO, "la lista de la carpeta se sale de la respuesta");
-	memcpy(d, c->rx + desp, l);
+	memcpy(d, p, l);
 	*n = l;
 	return 0;
 }
@@ -900,7 +946,7 @@ int smb_poner(struct smb_conex *c, const u8 fid[16], u8 clase, const u8 *d, u32 
 int smb_info_fs(struct smb_conex *c, const u8 fid[16], u8 clase, u8 *d, u32 cabe, u32 *n)
 {
 	u8 *b = M(c) + CAB;
-	const u8 *x;
+	const u8 *x, *p;
 	u32 desp, l;
 	int r;
 
@@ -916,13 +962,13 @@ int smb_info_fs(struct smb_conex *c, const u8 fid[16], u8 clase, u8 *d, u32 cabe
 	r = pide(c, O_QUERY_INFO, 40, 1, 0xFFFFFFFFu);
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 9, &x)) != 0)
+	if ((r = cuerpo(c, 9, F_QUERY_INFO, &x)) != 0)
 		return r;
 	desp = le16(x + 2);
 	l = le32(x + 4);
-	if (l > cabe || !dentro(c, desp, l))
+	if (l > cabe || !(p = trozo(c, F_QUERY_INFO, desp, l)))
 		return falla(c, SMB_E_PROTOCOLO, "la información del volumen se sale de la respuesta");
-	memcpy(d, c->rx + desp, l);
+	memcpy(d, p, l);
 	*n = l;
 	return 0;
 }
@@ -930,7 +976,7 @@ int smb_info_fs(struct smb_conex *c, const u8 fid[16], u8 clase, u8 *d, u32 cabe
 int smb_ioctl(struct smb_conex *c, const u8 fid[16], u32 ctl, const u8 *ent, u32 ne, u8 *sal, u32 cabe, u32 *ns)
 {
 	u8 *b = M(c) + CAB;
-	const u8 *x;
+	const u8 *x, *p;
 	u32 desp, l;
 	int r;
 
@@ -951,13 +997,13 @@ int smb_ioctl(struct smb_conex *c, const u8 fid[16], u32 ctl, const u8 *ent, u32
 	r = pide(c, O_IOCTL, 56 + ne, 1, ST_DESBORDA);
 	if (r)
 		return r;
-	if ((r = cuerpo(c, 49, &x)) != 0)
+	if ((r = cuerpo(c, 49, F_IOCTL, &x)) != 0)
 		return r;
 	desp = le32(x + 32);
 	l = le32(x + 36);
-	if (l > cabe || !dentro(c, desp, l))
+	if (l > cabe || !(p = trozo(c, F_IOCTL, desp, l)))
 		return falla(c, SMB_E_PROTOCOLO, "lo devuelto por IOCTL se sale de la respuesta");
-	memcpy(sal, c->rx + desp, l);
+	memcpy(sal, p, l);
 	*ns = l;
 	return 0;
 }
@@ -986,21 +1032,21 @@ int smb_mira_respuesta(struct smb_conex *c, const u8 *d, u32 n, u16 orden)
 		return SMB_E_PROTOCOLO;
 	switch (orden) {
 	case O_READ:
-		if (cuerpo(c, 17, &x))
+		if (cuerpo(c, 17, F_READ, &x))
 			return SMB_E_PROTOCOLO;
 		desp = x[2], l = le32(x + 4);
-		return dentro(c, desp, l) ? 0 : SMB_E_PROTOCOLO;
+		return trozo(c, F_READ, desp, l) ? 0 : SMB_E_PROTOCOLO;
 	case O_QUERY_DIRECTORY:
 	case O_QUERY_INFO:
-		if (cuerpo(c, 9, &x))
+		if (cuerpo(c, 9, F_QUERY_INFO, &x))
 			return SMB_E_PROTOCOLO;
 		desp = le16(x + 2), l = le32(x + 4);
-		return dentro(c, desp, l) ? 0 : SMB_E_PROTOCOLO;
+		return trozo(c, F_QUERY_INFO, desp, l) ? 0 : SMB_E_PROTOCOLO;
 	case O_IOCTL:
-		if (cuerpo(c, 49, &x))
+		if (cuerpo(c, 49, F_IOCTL, &x))
 			return SMB_E_PROTOCOLO;
 		desp = le32(x + 32), l = le32(x + 36);
-		return dentro(c, desp, l) ? 0 : SMB_E_PROTOCOLO;
+		return trozo(c, F_IOCTL, desp, l) ? 0 : SMB_E_PROTOCOLO;
 	}
 	return 0;
 }
