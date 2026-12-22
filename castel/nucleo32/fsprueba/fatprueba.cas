@@ -6,7 +6,8 @@
 ;     imagen|x o iso|sector de inicio|ro o rw|orden|orden...
 ;  Órdenes: arbol (cada archivo con su CRC), lista (sin CRC), crc:ruta,
 ;  pon:ruta=archivo de Linux, mas:ruta=archivo (añade), borra:, md:, rd:,
-;  ren:vieja=nueva, libres, pronto.
+;  ren:vieja=nueva, libres, pronto; (NOMBRES-DISCO) dir:ruta, dircorto:ruta
+;  (las entradas de una carpeta: llamadas 28 y 12), forma:ruta, nombre:ruta.
 ;  (Hecho por Claude 1 para su auditoría de discos dañados del 16/12/2026.)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -180,6 +181,59 @@ módulo FatPrueba
         imprimir2("muchos %s: %u bien\n", nat32(dirección(ruta[0])), bien)
     fin
 
+    ; (NOMBRES-DISCO) un nombre, con sus letras de control a la vista («<01>»)
+    función saca_nombre(t: puntero a byte)
+        variable i: nat32
+        variable uno: arreglo [2] de byte
+        i := 0
+        uno[1] := 0
+        mientras t[i] <> 0 hacer
+            si t[i] < 0x20 o t[i] = 0x7F entonces
+                imprimir1("<%02X>", t[i])
+            sino
+                uno[0] := t[i]
+                escribir(uno)
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; (NOMBRES-DISCO) dir:ruta, las entradas de UNA carpeta, como las da el
+    ; núcleo a los programas (la llamada 28: «E corto|largo|D o A|tamaño»);
+    ; dircorto:ruta, lo mismo sin pedir el nombre largo (la llamada 12)
+    función dir_(r: puntero a byte, con_largo: bool)
+        variable m, n, k: nat32
+        m := Fat.abrir_archivo(0, r, 0)
+        si m >= 0xFFFFFFF0 entonces
+            imprimir2("ERROR dir %s: %X\n", nat32(r), m)
+            devolver
+        fin
+        k := 0
+        mientras k < 30000 hacer
+            si con_largo entonces
+                n := Fat.leer_entrada_larga(m, dirección(ent), largo, 256)
+            sino
+                n := Fat.leer_entrada(m, dirección(ent))
+            fin
+            si n >= 0xFFFFFFF0 entonces
+                imprimir2("ERROR entrada en %s: %X\n", nat32(r), n)
+                romper
+            fin
+            si n = 0 entonces romper fin
+            k := k + 1
+            escribir("E ")
+            saca_nombre(dirección(ent.nombre[0]))
+            si con_largo entonces
+                escribir("|")
+                saca_nombre(largo)
+            fin
+            si ent.atributos yb 0x10 <> 0 entonces escribir("|D|") sino escribir("|A|") fin
+            imprimir1("%u\n", ent.tamaño)
+        fin
+        Fat.cerrar_archivo(m)
+        imprimir2("dir %s: %u entradas\n", nat32(r), k)
+    fin
+
     función orden(q: puntero a byte)
         variable i, l, c: nat32
         variable t: arreglo [32] de byte
@@ -216,6 +270,16 @@ módulo FatPrueba
             ; sinmuchos:carpeta=N: los borra, y la carpeta
             parte_igual(q + 10)
             muchos(falso)
+        sino si empieza_por(q, "dir:") entonces
+            dir_(q + 4, cierto)
+        sino si empieza_por(q, "dircorto:") entonces
+            dir_(q + 9, falso)
+        sino si empieza_por(q, "forma:") entonces
+            ; (NOMBRES-DISCO) la ruta como la entiende el disco (los permisos)
+            si Fat.forma_de_ruta(0, q + 6, ruta, 1024) entonces imprimir2("forma %s: %s\n", nat32(q + 6), nat32(dirección(ruta[0]))) sino imprimir1("forma %s: no\n", nat32(q + 6)) fin
+        sino si empieza_por(q, "nombre:") entonces
+            ; (NOMBRES-DISCO) la ruta con el nombre de verdad de cada carpeta (la carpeta de trabajo)
+            si Fat.nombre_de_ruta(0, q + 7, ruta, 1024) entonces imprimir2("nombre %s: %s\n", nat32(q + 7), nat32(dirección(ruta[0]))) sino imprimir1("nombre %s: no\n", nat32(q + 7)) fin
         sino si iguales(q, "libres") entonces
             imprimir1("libres: %u\n", Fat.clusters_libres(0))
         sino si iguales(q, "pronto") entonces
