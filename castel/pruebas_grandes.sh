@@ -69,10 +69,14 @@ grande_mira() {   # sesión qué
   else ko "(GRANDES) $2: $n bien, $mal mal:"; grep "^grande: .* MAL\|^grande: no se abre\|excepción\|\*\*\*" $S | head -12 | sed 's/^/        /'; fi
 }
 # ---- 1. GRANDE.EXE: en el disco (FAT32), en un CD del IDE y en uno de SATA ----
+# (JUNTA-0831) antes de teclear se espera al intérprete («Escriba AYUDA»): con el disco de casi 3 GB el
+# arranque tarda más que la espera fija de probar.sh, y desde la rama del Chromebook el núcleo prepara el
+# 8042 al arrancar sin escritorio (Raton.prepara_solo_teclado, que vacía lo que hubiera): lo tecleado antes
+# de tiempo se perdía y la prueba daba «0 bien, 0 mal» (en el equipo de verdad nadie teclea ahí)
 grande_disco $X/g.img $((TAM / 1048576 + 300))
 mcopy -i $X/g.img $X/GRANDE.BIN ::GRANDE.BIN
 DISCO=$X/g.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="$kvm -smp 1" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  "cd \\JUEGOS" "GRANDE C:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/fat.sal 2>&1
+  ":hasta 180 1 Escriba AYUDA" ":pausa 1" "cd \\JUEGOS" "GRANDE C:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/fat.sal 2>&1
 grande_mira $X/fat.sal "en el disco (FAT32, IDE)"
 rm -f $X/g.img
 rm -rf $X/cdr; mkdir -p $X/cdr; mv $X/GRANDE.BIN $X/cdr/
@@ -80,11 +84,11 @@ xorriso -as mkisofs -quiet -J -V GRANDE -o $X/g.iso $X/cdr > $X/iso.txt 2>&1 || 
 rm -rf $X/cdr
 DISCO=$X/d.img ARRANQUE=ordenes MODULOS= MEMORIA=256 \
   QEMU_MAS="$kvm -smp 1 -drive id=cd,file=$X/g.iso,media=cdrom,if=none,readonly=on -device ide-cd,drive=cd,bus=ide.1,unit=0" \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "cd \\JUEGOS" "GRANDE D:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/cdide.sal 2>&1
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 180 1 Escriba AYUDA" ":pausa 1" "cd \\JUEGOS" "GRANDE D:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/cdide.sal 2>&1
 grande_mira $X/cdide.sal "en un CD (ISO 9660 y Joliet) del IDE, como VirtualBox${kvm:+, con KVM}"
 DISCO=$X/d.img ARRANQUE=ordenes MODULOS= MEMORIA=256 \
   QEMU_MAS="$kvm -smp 1 -device ahci,id=ahci -drive id=cd,file=$X/g.iso,media=cdrom,if=none,readonly=on -device ide-cd,drive=cd,bus=ahci.0" \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "cd \\JUEGOS" "GRANDE D:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/cdsata.sal 2>&1
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 180 1 Escriba AYUDA" ":pausa 1" "cd \\JUEGOS" "GRANDE D:\\GRANDE.BIN $TAM" ":hasta 300 1 ^grande: [0-9]* bien" > $X/cdsata.sal 2>&1
 grande_mira $X/cdsata.sal "en un CD de una controladora SATA (AHCI)${kvm:+, con KVM}"
 rm -f $X/g.iso
 # ---- 2. la unarc.dll de verdad con un .arc de más de 2 GB ----
@@ -127,7 +131,7 @@ mcopy -o -i $X/g.img $X/jp/RPK/ISDPRUE.DLL $D/unarc.dll ::JUEGOS/RPKG/
 t0=$(date +%s)
 ESCRIBE=1 DISCO=$X/g.img ARRANQUE=ordenes MODULOS= MEMORIA=1024 \
   QEMU_MAS="$kvm -smp 1 -drive id=cd,file=$X/g.iso,media=cdrom,if=none,readonly=on -device ide-cd,drive=cd,bus=ide.1,unit=0" \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "cd \\JUEGOS" "REPACK /ARC C:\\JUEGOS\\RPKG D:\\G.ARC C:\\GRANDE" ":hasta ${GRANDES_TOPE:-3600} 1 ^isd_tiempo:" > $X/arccd.sal 2>&1
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 180 1 Escriba AYUDA" ":pausa 1" "cd \\JUEGOS" "REPACK /ARC C:\\JUEGOS\\RPKG D:\\G.ARC C:\\GRANDE" ":hasta ${GRANDES_TOPE:-3600} 1 ^isd_tiempo:" > $X/arccd.sal 2>&1
 t1=$(date +%s)
 grande_extrae $X/arccd.sal "desde un CD del IDE${kvm:+ con KVM} ($((t1 - t0)) s la sesión)"
 rm -f $X/g.img $X/g.iso
@@ -139,7 +143,7 @@ mcopy -i $X/g.img $X/cdr/G.ARC ::G.ARC
 rm -rf $X/cdr
 t0=$(date +%s)
 ESCRIBE=1 DISCO=$X/g.img ARRANQUE=ordenes MODULOS= MEMORIA=1024 QEMU_MAS="$kvm -smp 1" \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "cd \\JUEGOS" "REPACK /ARC C:\\JUEGOS\\RPKG C:\\G.ARC C:\\GRANDE" ":hasta ${GRANDES_TOPE:-3600} 1 ^isd_tiempo:" > $X/arcdisco.sal 2>&1
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 180 1 Escriba AYUDA" ":pausa 1" "cd \\JUEGOS" "REPACK /ARC C:\\JUEGOS\\RPKG C:\\G.ARC C:\\GRANDE" ":hasta ${GRANDES_TOPE:-3600} 1 ^isd_tiempo:" > $X/arcdisco.sal 2>&1
 t1=$(date +%s)
 grande_extrae $X/arcdisco.sal "desde el disco (FAT32, IDE)${kvm:+ con KVM} ($((t1 - t0)) s la sesión)"
 rm -rf $X
