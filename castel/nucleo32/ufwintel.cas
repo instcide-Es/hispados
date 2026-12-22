@@ -280,6 +280,8 @@ módulo UfwIntel
             copiar_memoria(dirección(lic[lic_n]), trozo, k)
             lic_n := lic_n + k
         fin
+        ; (la conexión no se deja abierta mientras se lee la licencia)
+        https_cerrar()
         lic[lic_n] := 0
         devolver comprueba_licencia()
     fin
@@ -399,6 +401,7 @@ módulo UfwIntel
                 devolver F_CANCELADO
             fin
         fin
+        https_cerrar()
         devolver acaba()
     fin
 

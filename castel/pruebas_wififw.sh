@@ -136,7 +136,7 @@ cp $X/d.img $X/e.img
 CAPTURAS=$G MEMORIA=128 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="escritorio conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" \
   ":hasta 120 1 escritorio: paso: en marcha" ":pausa 8" ":clic 720 583" ":pausa 4" ":captura fwa" \
   ":busca F 0 0 800 600 negrita Descargar el firmware de la Wi-Fi" ":clic @F" ":pausa 8" ":captura fwb" ":tecla ret" ":pausa 2" ":captura fwc" \
-  ":busca R 0 0 800 600 negrita Reintentar" ":clic @R" ":hasta 60 2 apretón de manos" ":pausa 4" ":busca A 0 0 800 600 negrita Aceptar y descargar" ":clic @A" ":pausa 20" ":captura fwe" > $X/e.sal 2>&1
+  ":busca R 0 0 800 600 negrita Reintentar" ":clic @R" ":raton 400 100" ":pausa 10" ":busca A 0 0 800 600 negrita Aceptar y descargar" ":clic @A" ":pausa 20" ":captura fwe" > $X/e.sal 2>&1
 S=$X/e.sal
 mira "(FW-DESCARGA) el escritorio: el icono de la red abre la ventana del Wi-Fi" "^escritorio: lanzo .REDWIFI.BIN"
 mirabuscas "(FW-DESCARGA) el botón «Descargar el firmware de la Wi-Fi» de la ventana del Wi-Fi"
