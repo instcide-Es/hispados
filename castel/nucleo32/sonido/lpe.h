@@ -79,6 +79,24 @@ int rt5640_perdido(void);		/* (SONIDO-3) ha dejado de contestar: ya no se le hab
 void rt5640_apaga(void);
 void rt5640_vuelca(const char *cuando);
 
+/* ---- (CHROMEBOOK-SONIDO) max98090.c: el códec MAX98090 de los Chromebook Bay Trail ---- */
+int max_lee(u8 reg, u8 *v);
+int max_escribe(u8 reg, u8 v);
+int max98090_identifica(int por_acpi, char *d, int cabe);	/* 1 si lo es */
+int max98090_enciende(u32 mclk);	/* 0 si va: reinicio, reloj, esclavo I2S de 16 bits y los DAC; las salidas, apagadas */
+int max98090_altavoces(int si);
+int max98090_auriculares(int si);
+int max98090_volumen(int altavoz, int auricular);	/* los pasos del códec (18h a 3Fh; 00h a 1Fh); fuera de eso, no se cambia */
+int max98090_silencio(int si);
+int max98090_jack_prepara(void);
+int max98090_jack(void);		/* -1, o: bit 1 LSNS, bit 0 JKSNS (3: nada enchufado; 0: auriculares; 1: con micrófono) */
+int max98090_estado(void);		/* -1, o su registro 01h (20h: el PLL no está enganchado a la trama) */
+int max98090_fallos(void);
+int max98090_perdido(void);
+void max98090_apaga(void);
+void max98090_vuelca(const char *cuando);
+extern u32 lpe_salida_pedida;		/* (lpe.c) lo pedido a mano en Configuración > Sonido: 0 automática, 1 altavoces, 2 auriculares, 3 las dos */
+
 /* ---- las pruebas en el equipo de compilación (tests/sonido/lpe_sim.c): el
  * LPE, el PMC, las patillas, el reloj y el códec, de mentira ---- */
 #ifdef LPE_SIM

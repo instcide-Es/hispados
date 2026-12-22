@@ -598,6 +598,7 @@ módulo I2c
         ; (SONIDO-3) «lpesim»: con «tactilsim», un códec RT5640 de mentira en 1Ch de la I2C2; «lpesim=mudo»: que deja de contestar a medias
         si palabra_del_cargador("lpesim") <> nulo entonces sim_codec := 1 fin
         si palabra_del_cargador("lpesim=mudo") <> nulo entonces sim_codec := 2 fin
+        si palabra_del_cargador("lpesim=max") <> nulo entonces sim_codec := 3 fin      ; (CHROMEBOOK-SONIDO) un MAX98090 en 10h
         si no apagado y palabra_del_cargador("i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)

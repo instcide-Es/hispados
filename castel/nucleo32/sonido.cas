@@ -46,7 +46,9 @@
 ;         (CAPA-BSD) G_DRIVER: «sonido=» de la línea del cargador (0 nada,
 ;         1 bsd, 2 solobsd, 3 nuestro, 4 bsdreloj); (CAPA-BSD) G_APUNTA (solo
 ;         el servicio): ECX un texto y EDX sus octetos (hasta 200), al
-;         registro del arranque (ARRANQUE.TXT))
+;         registro del arranque (ARRANQUE.TXT); (CHROMEBOOK-SONIDO) G_SALIDA
+;         (EDX: la salida a mano: 0 automática, 1 altavoces, 2 auriculares,
+;         3 las dos; 0xFFFFFFFF: solo preguntar))
 ;    194  (usuario.cas, con la ruta ya entera, «C:\...») tocar un .WAV: lo
 ;         abre y lo toca el servicio_sonido, sin que el programa espere
 ;                                      -> el número de su voz (0x100 + n)
@@ -113,6 +115,7 @@ módulo Sonido
     público constante G_CANALES = 8
     público constante G_DRIVER = 9             ; (CAPA-BSD) «sonido=» de la línea del cargador (driver_pedido)
     público constante G_APUNTA = 10            ; (CAPA-BSD) el servicio apunta un texto en el registro del arranque (ARRANQUE.TXT)
+    público constante G_SALIDA = 11            ; (CHROMEBOOK-SONIDO) la salida pedida a mano (EDX: 0 automática, 1 altavoces, 2 auriculares, 3 las dos; 0xFFFFFFFF: solo preguntar)
     constante CABE_APUNTADO = 8000              ; lo más que apunta el servicio en el registro, entre todo
 
     ; las órdenes para el servicio_sonido
@@ -164,7 +167,8 @@ módulo Sonido
     ; lo que recibe el servicio_sonido en el intercambio (la 198)
     tipo Para_servicio = estructura
         volumen, silencio, sistema, cambios, n_órdenes: nat32
-        relleno: arreglo [3] de nat32
+        salida: nat32                           ; (CHROMEBOOK-SONIDO) la salida pedida a mano (G_SALIDA)
+        relleno: arreglo [2] de nat32
         canales: arreglo [MAX_CANALES] de Info_canal
         órdenes: arreglo [MAX_ÓRDENES] de Orden_sonido
     fin
@@ -201,6 +205,10 @@ módulo Sonido
 
     público variable estado_sonido: Estado_sonido   ; lo último que ha dicho el servicio_sonido
     público variable volumen_general: nat32 = 80
+    ; (CHROMEBOOK-SONIDO) la salida pedida a mano en Configuración > Sonido:
+    ; 0 automática (por el jack), 1 altavoces, 2 auriculares, 3 las dos. Solo
+    ; la atiende la tarjeta que sabe (el LPE con el MAX98090: estado.detecta, bit 1)
+    público variable salida_pedida: nat32
     público variable silencio: bool
     público variable sonidos_sistema: bool = cierto
     público variable cambios_sonido: nat32      ; sube cuando cambia lo que enseña la bandeja
@@ -641,6 +649,13 @@ módulo Sonido
                 devolver MAX_CANALES
             caso G_DRIVER:
                 devolver driver_pedido
+            caso G_SALIDA:
+                si v <= 3 y v <> salida_pedida entonces
+                    salida_pedida := v
+                    cambios_sonido := cambios_sonido + 1
+                    despierta_servicio()
+                fin
+                devolver salida_pedida
             caso G_APUNTA:
                 ; (CAPA-BSD) lo que dice un controlador traído de BSD al ponerse
                 ; (su «dmesg») y cómo ha ido, al registro del arranque: en un PC
@@ -757,7 +772,7 @@ módulo Sonido
         si a <> 0 entonces
             si no puede(a, tamaño(Estado_sonido), falso) entonces devolver NO_VALE fin
             e := puntero(a)
-            si e.tarjeta <> estado_sonido.tarjeta o e.salida <> estado_sonido.salida o e.auriculares <> estado_sonido.auriculares entonces cambios_sonido := cambios_sonido + 1 fin
+            si e.tarjeta <> estado_sonido.tarjeta o e.salida <> estado_sonido.salida o e.auriculares <> estado_sonido.auriculares o e.detecta <> estado_sonido.detecta entonces cambios_sonido := cambios_sonido + 1 fin
             copiar_memoria(puntero(dirección(estado_sonido)), puntero(a), tamaño(Estado_sonido))
             si e.versión >= 2 y puede(a + tamaño(Estado_sonido), tamaño(Sonados_servicio), falso) entonces
                 apunta_sonados(puntero(a + tamaño(Estado_sonido)))     ; (MULTIMEDIA)
@@ -784,6 +799,7 @@ módulo Sonido
         p.sistema := 0
         si sonidos_sistema entonces p.sistema := 1 fin
         p.cambios := cambios_sonido
+        p.salida := salida_pedida
         da_canales(dirección(p.canales[0]))
         bi := sin_interrupciones()
         n := n_órdenes

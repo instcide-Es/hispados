@@ -1466,6 +1466,11 @@ int servicio_principal(void)
 					lpe_aprende();
 				if (!tiene(args, "acpisindisp"))
 					todos_aprende();
+			} else if (tiene(args, "lpeaprende") && !tiene(args, "sinlpe")) {
+				/* (CHROMEBOOK-SONIDO) un portátil con ACPI en marcha (el
+				 * Chromebook): el núcleo lee \\LPE.TXT en cuanto se le dicen
+				 * los discos (abajo), como \\I2C.TXT */
+				lpe_aprende();
 			}
 			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
 			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */

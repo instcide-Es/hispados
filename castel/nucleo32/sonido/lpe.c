@@ -1170,9 +1170,135 @@ static void lpe_cada_vez(void)
 	}
 }
 
+/* ---- (CHROMEBOOK-SONIDO) el códec: el RT5640 de las tabletas o el MAX98090
+ * de los Chromebook (max98090.c). Con el MAX98090 solo se suena con el
+ * firmware SOF (el camino a mano no llegó a sonar ni en el Acer) ---- */
+static int es_max;			/* el códec es un MAX98090 */
+static u32 pmc_antes[6];		/* los relojes PLT_CLK0 a 5 como los deja el firmware */
+static int pmc_visto;
+/* el jack con el MAX98090 («max_jack=» en SONIDO.INI): sin nada, por el
+ * códec (su patilla JACKSNS) pero solo desde que se le ha visto cambiar
+ * alguna vez (queda apuntado en SONIDO.JCK): si la placa no la tiene
+ * cableada al jack, no cambia nunca y suenan siempre las dos salidas. 0: no
+ * mirar el jack; 1: el códec, sin esperar a verlo cambiar; 2 y 3: la
+ * primera patilla que dice ACPI (enchufado es 0, o es 1); 4 y 5: la segunda */
+static int max_jack_modo = -1, jack_fiado;
+static int max_j = -2, max_p[2] = { -2, -2 }, max_alt = -1, max_aur = -1, max_ulk = -2, max_ulk_dichos;
+/* lo que se pide a mano en Configuración > Sonido (servicio.c: la llamada
+ * 193, G_SALIDA): 0 automática, 1 altavoces, 2 auriculares, 3 las dos */
+u32 lpe_salida_pedida;
+
+static int cod_perdido(void) { return es_max ? max98090_perdido() : rt5640_perdido(); }
+static int cod_fallos(void) { return es_max ? max98090_fallos() : rt5640_fallos(); }
+static void cod_vuelca(const char *cuando) { if (es_max) max98090_vuelca(cuando); else rt5640_vuelca(cuando); }
+static void cod_apaga(void)
+{
+	if (es_max) {
+		max98090_apaga();
+		max_alt = max_aur = -1;
+	} else
+		rt5640_apaga();
+}
+
+/* el nivel de una patilla de Bay Trail por la dirección de su registro de valor (0 o 1; -1: no hay) */
+static int nivel_patilla(u32 pad)
+{
+	if ((pad & 0xFFFFF000u) == 0xFED0C000u)
+		return (int)(LEE(Z_SCORE, pad & 0xFFF) & 1);
+	if ((pad & 0xFFFFF000u) == 0xFED0E000u)
+		return (int)(LEE(Z_SUS, pad & 0xFFF) & 1);
+	return -1;
+}
+
+static void max_pon(int alt, int aur, const char *por)
+{
+	if (alt == max_alt && aur == max_aur)
+		return;
+	if (alt != max_alt)
+		max98090_altavoces(alt);
+	if (aur != max_aur)
+		max98090_auriculares(aur);
+	max_alt = alt;
+	max_aur = aur;
+	lpe_apunta("salidas: altavoces %s, auriculares %s (%s)", alt ? "encendidos" : "callados", aur ? "encendidos" : "callados", por);
+}
+
+/* cada medio segundo, con el MAX98090: el jack (lo que ve el códec y las
+ * patillas que dice ACPI: se apunta cada cambio), la salida que toca (o la
+ * pedida a mano) y si su PLL sigue enganchado a la trama del SSP */
+static void max_salidas(void)
+{
+	static const char *const que[4] = { "auriculares", "auriculares con micrófono", "(no puede ser)", "nada enchufado" };
+	int j = max98090_jack(), p0 = ficha.am_n > 0 ? nivel_patilla(ficha.am_pad[0]) : -1, p1 = ficha.am_n > 1 ? nivel_patilla(ficha.am_pad[1]) : -1;
+	int ench = -1, alt, aur, e;
+	u32 det, sal;
+	const char *por;
+
+	if (j != max_j || p0 != max_p[0] || p1 != max_p[1]) {
+		lpe_apunta("jack: el códec ve «%s» (LSNS %d, JKSNS %d); las patillas de ACPI valen %d y %d (antes: el códec %d, las patillas %d y %d)%s",
+			   j < 0 ? "no contesta" : que[j], j < 0 ? -1 : (j >> 1) & 1, j < 0 ? -1 : j & 1, p0, p1, max_j, max_p[0], max_p[1],
+			   max_j == -2 ? ": apunte si en este momento hay auriculares enchufados o no" : "");
+		if (max_j >= 0 && j >= 0 && ((j ^ max_j) & 2) && !jack_fiado && max_jack_modo < 0) {
+			jack_fiado = 1;
+			arch_escribe("SONIDO.JCK", "1\r\n", 3);
+			lpe_apunta("jack: el códec ha visto enchufar o quitar algo: desde ahora (y en los próximos arranques: SONIDO.JCK) los altavoces callan con los auriculares puestos");
+		}
+		max_j = j;
+		max_p[0] = p0;
+		max_p[1] = p1;
+	}
+	switch (max_jack_modo) {
+	case 0:
+		break;
+	case 2: case 3:
+		if (p0 >= 0)
+			ench = p0 == (max_jack_modo == 3);
+		break;
+	case 4: case 5:
+		if (p1 >= 0)
+			ench = p1 == (max_jack_modo == 5);
+		break;
+	default:
+		if (j >= 0 && (jack_fiado || max_jack_modo == 1))
+			ench = !(j & 2);
+	}
+	switch (lpe_salida_pedida) {
+	case 1: alt = 1, aur = 0, por = "elegido a mano: altavoces"; break;
+	case 2: alt = 0, aur = 1, por = "elegido a mano: auriculares"; break;
+	case 3: alt = 1, aur = 1, por = "elegido a mano: las dos"; break;
+	default:
+		alt = ench != 1;
+		aur = 1;
+		por = ench == 1 ? "hay auriculares enchufados" : ench == 0 ? "sin auriculares" : "no se sabe si hay auriculares: las dos";
+	}
+	max_pon(alt, aur, por);
+	/* (bit 0: se sabe si hay auriculares; bit 1: la salida se puede elegir a mano) */
+	det = (ench >= 0 ? 1 : 0) | 2;
+	sal = alt ? SALIDA_ALTAVOZ : SALIDA_AURICULARES;
+	if (estado.detecta != det || estado.auriculares != (u32)(ench == 1) || estado.salida != sal) {
+		estado.detecta = det;
+		estado.auriculares = ench == 1;
+		estado.salida = sal;
+		estado_cambiado = 1;
+	}
+	e = max98090_estado();
+	if (e >= 0 && ((e >> 5) & 1) != max_ulk && max_ulk_dichos < 6) {
+		max_ulk = (e >> 5) & 1;
+		max_ulk_dichos++;
+		lpe_apunta(max_ulk ? "códec: su PLL NO está enganchado a la trama (estado %02Xh): al códec no le llega la trama del SSP%d, o su reloj MCLK no es el que se cree" :
+			   "códec: su PLL está enganchado a la trama del SSP%d (estado %02Xh): le llegan el reloj MCLK y la trama", max_ulk ? (u32)e : (u32)puerto, max_ulk ? (u32)puerto : (u32)e);
+	}
+}
+
 static void salidas(void)
 {
-	int j = rt5640_jack(), enchufado;
+	int j, enchufado;
+
+	if (es_max) {
+		max_salidas();
+		return;
+	}
+	j = rt5640_jack();
 
 	if (j != jack_visto) {
 		lpe_apunta("jack: el bit 4 de BFh del códec vale %d (antes, %d)%s", j, jack_visto,
@@ -1328,7 +1454,7 @@ static void lsof_vigilar(void)
 static void lsof_callar(void)
 {
 	lpe_paso_fin();
-	rt5640_apaga();
+	cod_apaga();
 	if (!lpe_dejado)
 		sof_callar();
 	lpe_apunta("callado (para apagar)");
@@ -1359,12 +1485,16 @@ static int con_sof(struct tarjeta *t, char *por_que, int cabe)
 		return 0;
 	}
 	if (lpe_paso(P_SALIDAS, "encender las dos salidas del códec (altavoces y auriculares)")) {
-		r = rt5640_altavoces(1) | rt5640_auriculares(1);
-		if (r || rt5640_fallos())
-			lpe_apunta("códec: %d transferencias I2C han fallado al encender las salidas", rt5640_fallos());
-		rt5640_vuelca("listo");
+		if (es_max) {
+			max_pon(1, 1, "al arrancar: las dos");
+			r = 0;
+		} else
+			r = rt5640_altavoces(1) | rt5640_auriculares(1);
+		if (r || cod_fallos())
+			lpe_apunta("códec: %d transferencias I2C han fallado al encender las salidas", cod_fallos());
+		cod_vuelca("listo");
 	}
-	if (rt5640_perdido()) {
+	if (cod_perdido()) {
 		sof_callar();
 		formatear(por_que, cabe, "el códec ha dejado de contestar por I2C");
 		return 0;
@@ -1393,6 +1523,20 @@ static int con_sof(struct tarjeta *t, char *por_que, int cabe)
 		formatear(por_que, cabe, "con el firmware SOF, el DSP no lee el anillo a su ritmo (%u octetos por segundo)", ritmo);
 		return 0;
 	}
+	/* (CHROMEBOOK-SONIDO) con el flujo en marcha, el SSP ya manda su reloj y su
+	 * trama: ¿se ha enganchado a ella el PLL del códec? (el estado se borra al
+	 * leerlo: la primera lectura tira lo de antes) */
+	if (es_max) {
+		int e0 = max98090_estado(), e1;
+
+		lpe_espera_ms(40);
+		e1 = max98090_estado();
+		max_ulk = e1 < 0 ? -2 : (e1 >> 5) & 1;
+		lpe_apunta(e1 < 0 ? "códec: no deja leer su estado" : (e1 & 0x20) ?
+			   "códec: con el flujo en marcha su PLL NO se engancha a la trama (estado %02Xh y %02Xh): no le llega la trama del SSP%d (otro puerto: «lpe_ssp=0» en SONIDO.INI) o su reloj MCLK no es el que se cree («max_reloj=»)" :
+			   "códec: con el flujo en marcha su PLL está enganchado a la trama (estado %02Xh y %02Xh): le llegan el reloj MCLK y la trama del SSP%d", (u32)e0 & 0xFF, (u32)e1 & 0xFF, puerto);
+		cod_vuelca("sonando");
+	}
 	/* (SONIDO.INI: sof_tono=1, la memoria de prueba: un tono suave de 0,8 s por las dos salidas) */
 	if (ini_n("sof_tono", 0)) {
 		anillo_tono(1);
@@ -1412,7 +1556,7 @@ static int con_sof(struct tarjeta *t, char *por_que, int cabe)
 	estado.memoria = ficha.base0;
 	estado.irq = ficha.irq0;
 	estado.salida = SALIDA_ALTAVOZ;
-	estado.detecta = 0;
+	estado.detecta = es_max ? 2 : 0;
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail), SSP%d", puerto);
 	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; firmware %s", sof_version());
 	lpe_apunta("EN MARCHA: SSP%d, con el firmware %s en el DSP", puerto, sof_version());
@@ -1552,6 +1696,68 @@ static void error_(const char *que)
 	lpe_paso_fin();
 }
 
+/* (CHROMEBOOK-SONIDO) el reloj MCLK del MAX98090. Cuál de los seis relojes
+ * del PMC (PLT_CLK0 a 5) va a su patilla MCLK no lo dice ACPI; se toma EL
+ * QUE EL FIRMWARE DEJA FORZADO (bits 1-0 a 1): en el Dell Chromebook 11
+ * «Candy» (SONIDO.LOG del 21/12/2026) el firmware deja el PLT_CLK0 forzado y
+ * a 25 MHz (1h) y los otros cinco apagados (3h). Su frecuencia, el bit 2
+ * (0: los 25 MHz del cristal; 1: 19,2 MHz). Si no hay ninguno forzado, el 0
+ * (lo del Candy), que se fuerza. «max_reloj=N» (0 a 5) y «max_mhz=19» o
+ * «25» en SONIDO.INI lo cambian. Si antes se forzó el PLT_CLK3 creyéndolo de
+ * Realtek, se deja como estaba. Da los Hz */
+static u32 reloj_max(void)
+{
+	int k, n = 0, cual = -1, pedido = ini_num_("max_reloj"), mhz = ini_num_("max_mhz");
+	const char *por = "es el único que el firmware deja forzado";
+	u32 v, v0;
+
+#ifndef LPE_SIM
+	if (!zona[Z_PMC])
+		pmc_visto = 0;
+#endif
+	if (!pmc_visto || pmc_antes[0] == 0xFFFFFFFF) {
+		lpe_apunta("PMC: no se ve: el reloj MCLK del códec no se toca; se le suponen %s", mhz == 19 ? "19,2 MHz («max_mhz=19»)" : "25 MHz");
+		return mhz == 19 ? 19200000 : 25000000;
+	}
+	for (k = 0; k < 6; k++)
+		if ((pmc_antes[k] & 3) == 1) {
+			n++;
+			if (cual < 0)
+				cual = k;
+		}
+	if (pedido >= 0 && pedido <= 5)
+		cual = pedido, por = "lo dice «max_reloj=» en SONIDO.INI";
+	else if (n == 0)
+		cual = 0, por = "el firmware no deja ninguno forzado: el 0, como en el Dell Chromebook 11";
+	else if (n > 1)
+		por = "el firmware deja varios forzados: el primero";
+	/* (el PLT_CLK3, como lo dejó el firmware, si se llegó a tocar y no es el elegido) */
+	if (cual != 3 && LEE(Z_PMC, 0x6C) != pmc_antes[3])
+		ESC(Z_PMC, 0x6C, pmc_antes[3]);
+	v0 = v = LEE(Z_PMC, 0x60 + cual * 4);
+	if (cual == 3)
+		v0 = v = pmc_antes[3];
+	if (mhz == 19)
+		v |= 4;
+	else if (mhz == 25)
+		v &= ~4u;
+	v = (v & ~3u) | 1;
+	if (v != LEE(Z_PMC, 0x60 + cual * 4))
+		ESC(Z_PMC, 0x60 + cual * 4, v);
+	lpe_apunta("PMC: los relojes PLT_CLK0 a 5, como los deja el firmware: %Xh %Xh %Xh %Xh %Xh %Xh (1h: forzado y a 25 MHz; 5h: forzado y a 19,2; 2h y 3h: apagado; 0h y 4h: según el aparato)",
+		   pmc_antes[0], pmc_antes[1], pmc_antes[2], pmc_antes[3], pmc_antes[4], pmc_antes[5]);
+	lpe_apunta("PMC: el MCLK del códec, el PLT_CLK%d (%s): estaba en %Xh; ahora %Xh: forzado y a %s MHz", cual, por, v0, LEE(Z_PMC, 0x60 + cual * 4), (v & 4) ? "19,2" : "25");
+	{
+		/* (su patilla: las PLT_CLK0 a 5 son las GPIO 96 a 101 de GPSCORE; se dice y, con «lpe_patillas=1», se pone en su función) */
+		static const u16 pad_clk[6] = { 0x6A0, 0x570, 0x5B0, 0x680, 0x610, 0x640 };
+		char n[24];
+
+		formatear(n, sizeof n, "PLT_CLK%d (MCLK)", cual);
+		patilla(n, pad_clk[cual]);
+	}
+	return (v & 4) ? 19200000 : 25000000;
+}
+
 /* (SONIDO-3) el LPE de este equipo, para servicio.c: 1 si el núcleo dice que
  * lo hay (con o sin su códec). Abre la caja negra */
 int lpe_hay(void)
@@ -1579,8 +1785,8 @@ int lpe_buscar(struct tarjeta *t)
 {
 	static const u32 hs_de[3][2] = { { 1, 0 }, { 3, 2 }, { 5, 4 } };	/* la transmisión de cada SSP, y la otra por si van al revés */
 	char codec[48];
-	u32 v, ritmo, k;
-	int r, prueba, mem, modo, h, dram, i, u, con_ram, con_dma, con_dram, pitidos_mal = 0;
+	u32 v, ritmo, k, mclk;
+	int r, prueba, mem, modo, h, dram, i, u, con_ram, con_dma, con_dram, pitidos_mal = 0, max_acpi;
 
 	if (!lpe_hay())
 		return 0;
@@ -1603,6 +1809,13 @@ int lpe_buscar(struct tarjeta *t)
 	alt_puesto = 1;
 	dma_va = 0;
 	lpe_dejado = 0;
+	/* (CHROMEBOOK-SONIDO) ¿dice ACPI que el códec es un MAX98090 de Maxim (193C9890)? */
+	max_acpi = !strcmp(ficha.hid_codec, "193C9890");
+	es_max = 0;
+	pmc_visto = 0;
+	max_j = max_p[0] = max_p[1] = max_ulk = -2;
+	max_alt = max_aur = -1;
+	max_ulk_dichos = 0;
 	lpe_apunta("LPE: %s en %08Xh (configuración PCI en %08Xh), %u interrupciones%s; códec %s en la I2C%u, %02Xh; PMC en %08Xh", ficha.hid_lpe, ficha.base0,
 		   ficha.base1, ficha.n_irq, ficha.cr ? " (Bay Trail-CR)" : "", ficha.hid_codec, ficha.i2c_uid, ficha.esclavo, ficha.pmc);
 	if (ultimo_clavado >= 0)
@@ -1691,24 +1904,41 @@ int lpe_buscar(struct tarjeta *t)
 #ifndef LPE_SIM
 	if (zona[Z_PMC])
 #endif
-	if (lpe_paso(P_RELOJ, "el reloj del códec (PLT_CLK3 del PMC), forzado y a 19,2 MHz")) {
+	if (lpe_paso(P_RELOJ, max_acpi ? "mirar los relojes del PMC (PLT_CLK0 a 5): el MCLK del códec" : "el reloj del códec (PLT_CLK3 del PMC), forzado y a 19,2 MHz")) {
 		v = LEE(Z_PMC, 0x6C);
+		for (i = 0; i < 6; i++)
+			pmc_antes[i] = LEE(Z_PMC, 0x60 + i * 4);
+		pmc_visto = 1;
 		if (v == 0xFFFFFFFF)
 			lpe_apunta("PMC: no contesta (todo FFh): el reloj del códec no se toca");
+		else if (max_acpi)
+			/* (el MAX98090 no toma su reloj del PLT_CLK3: se decide en reloj_max, con el códec ya visto) */
+			lpe_apunta("PMC: los relojes PLT_CLK0 a 5: %Xh %Xh %Xh %Xh %Xh %Xh (no se toca ninguno todavía)", pmc_antes[0], pmc_antes[1], pmc_antes[2], pmc_antes[3],
+				   pmc_antes[4], pmc_antes[5]);
 		else {
 			ESC(Z_PMC, 0x6C, (v & ~7u) | 5);
 			lpe_apunta("PMC: los relojes PLT_CLK0 a 5: %Xh %Xh %Xh %Xh %Xh %Xh; el 3 (MCLK del códec) estaba en %Xh: forzado a 19,2 MHz (ahora %Xh)", LEE(Z_PMC, 0x60),
 				   LEE(Z_PMC, 0x64), LEE(Z_PMC, 0x68), v, LEE(Z_PMC, 0x70), LEE(Z_PMC, 0x74), v, LEE(Z_PMC, 0x6C));
 		}
 	}
-	patilla("PLT_CLK3 (MCLK)", 0x680);
+	if (!max_acpi)
+		patilla("PLT_CLK3 (MCLK)", 0x680);
 	lpe_espera_ms(20);
 	/* 3. el códec */
 	if (!lpe_paso(P_CODEC, "preguntar al códec quién es (I2C%u, %02Xh)", ficha.i2c_uid, ficha.esclavo)) {
 		error_("el equipo se quedó clavado al hablar con el códec por I2C: no se intenta");
 		return 0;
 	}
-	if (!rt5640_identifica(codec, sizeof codec)) {
+	/* (CHROMEBOOK-SONIDO) el MAX98090: por ACPI (193C9890) o, si ACPI dice otra
+	 * cosa, por lo que contesta (registros de un octeto y la revisión 43h en
+	 * FFh: rt5640_identifica da 2) */
+	if (max_acpi)
+		es_max = max98090_identifica(1, codec, sizeof codec);
+	else if ((r = rt5640_identifica(codec, sizeof codec)) == 2)
+		es_max = max98090_identifica(0, codec, sizeof codec);
+	if (max_acpi || r == 2)
+		r = es_max;
+	if (!r) {
 		formatear(estado.codec, sizeof estado.codec, "%s", codec);
 		error_(codec);
 		return 0;
@@ -1718,19 +1948,52 @@ int lpe_buscar(struct tarjeta *t)
 		error_("el equipo se quedó clavado al encender el códec: no se intenta");
 		return 0;
 	}
-	if (rt5640_enciende(19200000, 1)) {
-		error_("el códec no se deja programar por I2C");
-		return 0;
+	if (es_max) {
+		char jck[8];
+
+		mclk = reloj_max();
+		lpe_espera_ms(20);
+		max98090_volumen(ini_num_("max_altavoz"), ini_num_("max_auricular"));
+		if (max98090_enciende(mclk)) {
+			error_("el códec MAX98090 no se deja programar por I2C");
+			return 0;
+		}
+		max_jack_modo = ini_num_("max_jack");
+		jack_fiado = arch_lee("SONIDO.JCK", jck, sizeof jck) > 0 && jck[0] == '1';
+		if (lpe_paso(P_JACK, "el jack de los auriculares (la patilla JACKSNS del códec) y las patillas, que solo se dicen"))
+			max98090_jack_prepara();
+		lpe_apunta("jack: %s", max_jack_modo == 0 ? "«max_jack=0»: no se mira; suenan las dos salidas" :
+			   max_jack_modo == 1 ? "«max_jack=1»: por el códec, sin esperar a verlo cambiar" :
+			   max_jack_modo >= 2 && max_jack_modo <= 5 ? "por una patilla de las que dice ACPI («max_jack=» en SONIDO.INI)" :
+			   jack_fiado ? "por el códec (otras veces se le vio cambiar: SONIDO.JCK)" :
+			   "por el códec, cuando se le vea cambiar (hasta entonces, las dos salidas)");
+	} else {
+		if (rt5640_enciende(19200000, 1)) {
+			error_("el códec no se deja programar por I2C");
+			return 0;
+		}
+		if (lpe_paso(P_JACK, "el jack de los auriculares (JD2 del códec) y las patillas, que solo se dicen"))
+			rt5640_jack_prepara();
 	}
-	if (lpe_paso(P_JACK, "el jack de los auriculares (JD2 del códec) y las patillas, que solo se dicen"))
-		rt5640_jack_prepara();
 	/* (las patillas de la interrupción del códec y de los auriculares: solo se dicen) */
+	if (es_max)
+		lpe_apunta("patillas que dice ACPI con el códec (las del jack, sin saber cuál es cuál): %08Xh vale %d y %08Xh vale %d (-1: no hay)", ficha.am_n > 0 ? ficha.am_pad[0] : 0,
+			   ficha.am_n > 0 ? nivel_patilla(ficha.am_pad[0]) : -1, ficha.am_n > 1 ? ficha.am_pad[1] : 0, ficha.am_n > 1 ? nivel_patilla(ficha.am_pad[1]) : -1);
+	else
 	lpe_apunta("patillas (GPSUS): la del códec %08Xh = %08Xh; las del AMCR: %08Xh = %08Xh y %08Xh = %08Xh", ficha.pad_int,
 		   ficha.pad_int ? LEE(Z_SUS, ficha.pad_int & 0xFFF) : 0, ficha.am_pad[0], ficha.am_pad[0] ? LEE(Z_SUS, ficha.am_pad[0] & 0xFFF) : 0,
 		   ficha.am_pad[1], ficha.am_pad[1] ? LEE(Z_SUS, ficha.am_pad[1] & 0xFFF) : 0);
 	/* (SONIDO-SOF) con el firmware libre SOF (\HISPA\FIRMWARE\SOF-BYT.RI), el SSP y
 	 * el DMA los lleva el DSP, como en Linux: es el camino bueno. Sin el
 	 * fichero (o con «lpe_sof=0» en SONIDO.INI), lo de antes: a mano */
+	if (es_max && (!ini_n("lpe_sof", 1) || !sof_firmware())) {
+		/* (el MAX98090 solo suena con el firmware en el DSP: el camino a mano no llegó a sonar ni en el Acer) */
+		cod_apaga();
+		error_(!ini_n("lpe_sof", 1) ? "«lpe_sof=0» en SONIDO.INI: con el códec MAX98090 hace falta el firmware SOF" :
+		       sof_rechazado() ? "el SOF-BYT.RI que hay no es el firmware conocido (su suma no coincide)" :
+		       "falta el firmware SOF del LPE (SOF-BYT.RI en \\HISPA\\FIRMWARE): sin él no suena");
+		return 0;
+	}
 	if (!ini_n("lpe_sof", 1))
 		lpe_apunta("SOF: «lpe_sof=0» en SONIDO.INI: sin firmware, el SSP y el DMA a mano");
 	else if (!sof_firmware())
@@ -1741,7 +2004,7 @@ int lpe_buscar(struct tarjeta *t)
 
 		if (con_sof(t, q, sizeof q))
 			return 1;
-		rt5640_apaga();
+		cod_apaga();
 		error_(q);
 		return 0;
 	}

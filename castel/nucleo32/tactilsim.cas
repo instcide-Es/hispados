@@ -57,11 +57,17 @@ módulo Tactilsim
     ; QEMU el camino entero de SONIDO.BIN con un LPE que no contesta (allí sus
     ; registros leen 0). Con sim_codec = 2 («lpesim=mudo») deja de contestar a
     ; las 40 transferencias: la controladora ya no acaba ninguna
+    ; (CHROMEBOOK-SONIDO) Con sim_codec = 3 («lpesim=max») el códec es un MAX98090
+    ; en 10h (el del Dell Chromebook 11): registros de UN octeto que se leen y
+    ; se escriben seguidos, FFh = 43h (la revisión), 02h = 06h (nada enchufado
+    ; en el jack) y el reinicio con 80h en el 00h
     constante DIRECCIÓN_CÓDEC = 0x1C
+    constante DIRECCIÓN_MAX = 0x10
     público variable sim_codec: nat32           ; 0: no hay; 1: contesta; 2: se queda mudo a medias
     público variable sim_codec_n: nat32         ; las transferencias que ha visto
     variable códec: arreglo [256] de nat32
     variable muda: bool                         ; la transferencia de ahora no acaba
+    variable r_max: nat32
 
     ; lo que se ve desde las pruebas (el registro)
     público variable sim_resets: nat32          ; los RESET que ha recibido
@@ -160,7 +166,11 @@ módulo Tactilsim
     ; (TÁCTIL 2) ¿quién contesta en esa dirección de la I2C de ahora? 0 nadie,
     ; 1 la pantalla, 2 el KXCJ9
     función quién_es(dir: nat32): nat32
-        si sim_codec <> 0 y bus = 2 y dir = DIRECCIÓN_CÓDEC entonces devolver 4 fin     ; (SONIDO-3)
+        si sim_codec = 3 entonces
+            si bus = 2 y dir = DIRECCIÓN_MAX entonces devolver 4 fin                    ; (CHROMEBOOK-SONIDO)
+        sino si sim_codec <> 0 y bus = 2 y dir = DIRECCIÓN_CÓDEC entonces
+            devolver 4                                                                  ; (SONIDO-3)
+        fin
         si no sim_acer entonces
             si dir = DIRECCIÓN_TÁCTIL entonces devolver 1 fin
             devolver 0
@@ -319,8 +329,31 @@ módulo Tactilsim
         si r = 0x0002 entonces copiar_memoria(resp, rdesc, n_rdesc) fin
     fin
 
+    ; (CHROMEBOOK-SONIDO) el MAX98090 de mentira, como sale del reinicio
+    función max_de_fábrica()
+        llenar(puntero(nat32(dirección(códec))), 1024, 0)
+        códec[0x02] := 0x06
+        códec[0x03] := 0x04
+        códec[0xFF] := 0x43
+    fin
+
     ; una escritura sola (las órdenes al registro 0005h)
     función orden()
+        variable k: nat32
+        si aparato = 4 y sim_codec = 3 entonces
+            ; (CHROMEBOOK-SONIDO) registro y sus octetos, seguidos (el 01h, el 02h y el FFh no se escriben)
+            k := 1
+            mientras k < n_esc hacer
+                r_max := (nat32(esc[0]) + k - 1) yb 0xFF
+                si r_max = 0 entonces
+                    si esc[k] yb 0x80 <> 0 entonces max_de_fábrica() fin
+                sino si r_max <> 1 y r_max <> 2 y r_max <> 0xFF entonces
+                    códec[r_max] := nat32(esc[k])
+                fin
+                k := k + 1
+            fin
+            devolver
+        fin
         si aparato = 4 entonces
             ; (SONIDO-3) el códec: registro, octeto alto, octeto bajo (FEh y FFh no se escriben; 00h lo reinicia)
             si n_esc >= 3 entonces
@@ -368,7 +401,9 @@ módulo Tactilsim
             aparato := quién_es(regs[0x04 div 4] yb 0x3FF)
             si aparato = 4 entonces
                 sim_codec_n := sim_codec_n + 1
-                si códec[0xFE] = 0 entonces
+                si sim_codec = 3 entonces
+                    si códec[0xFF] = 0 entonces max_de_fábrica() fin
+                sino si códec[0xFE] = 0 entonces
                     códec[0] := 0x0004
                     códec[0xFE] := 0x10EC
                     códec[0xFF] := 0x6231
@@ -393,7 +428,14 @@ módulo Tactilsim
                 si aparato = 4 entonces
                     llenar(resp, 16, 0)
                     n_resp := 16
-                    si n_esc > 0 entonces
+                    si n_esc > 0 y sim_codec = 3 entonces
+                        ; (CHROMEBOOK-SONIDO) de un octeto, seguidos
+                        r_max := 0
+                        mientras r_max < 16 hacer
+                            resp[r_max] := byte(códec[(nat32(esc[0]) + r_max) yb 0xFF])
+                            r_max := r_max + 1
+                        fin
+                    sino si n_esc > 0 entonces
                         resp[0] := byte(códec[nat32(esc[0])] >> 8)
                         resp[1] := byte(códec[nat32(esc[0])] yb 0xFF)
                     fin

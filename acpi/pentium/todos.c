@@ -106,7 +106,7 @@ static const struct lleva sabidos[] = {
 	{ "PNP0D40", "sdhci.cas" }, { "80862294", "sdhci.cas" }, { "80862296", "sdhci.cas" },
 	{ "80860F0A", "uartbt.cas" }, { "8086228A", "uartbt.cas" }, { "OBDA8723", "BT.BIN" },
 	{ "SMO8500", "acel.cas" }, { "KIOX000A", "acel.cas" }, { "KXCJ9000", "acel.cas" },
-	{ "80860F28", "SONIDO.BIN (lpe.c)" }, { "10EC5640", "SONIDO.BIN (rt5640.c)" }, { "AMCR0F28", "SONIDO.BIN (lpe.c)" },
+	{ "80860F28", "SONIDO.BIN (lpe.c)" }, { "10EC5640", "SONIDO.BIN (rt5640.c)" }, { "193C9890", "SONIDO.BIN (max98090.c)" }, { "AMCR0F28", "SONIDO.BIN (lpe.c)" },
 	{ "INT33FC", "i2cacpi.cas (las patillas)" },
 	/* no les hace falta controlador: recursos de la placa, contenedores, procesadores */
 	{ "PNP0C02", "" }, { "PNP0C01", "" }, { "PNP0A05", "" }, { "PNP0A06", "" }, { "ACPI0010", "" }, { "ACPI0004", "" },

@@ -11,7 +11,7 @@
  * el «listo» y sus buzones, y TODOS los mensajes de la topología y del I2S
  * con sus tamaños de verdad. Lo que no: el flujo (el DMA del DSP hacia la
  * memoria del anfitrión no está en este puente).
- *   sof_puente FICHERO.ri [carga]
+ *   sof_puente FICHERO.ri [carga]      (SOF_PUENTE_SSP=2: por el SSP2 en vez del SSP0)
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <errno.h>
 #include <fcntl.h>
@@ -165,7 +165,8 @@ int formatear(char *d, int cabe, const char *p, ...)
 }
 /* (auditoría 10/12/2026, C1) sin cuentas (se lee de «X:»); la suma, la de sha256sum: aquí el fichero es el de verdad
  * y tiene que valer con la suma que lleva sof.c */
-int lpe_hay_cuentas(void) { return 0; }
+int lpe_hay_cuentas(char unidad) { (void)unidad; return 0; }
+char lpe_unidad_sistema(void) { return 'C'; }
 void lpe_sha256(const void *d, u32 n, u8 r[32])
 {
 	char orden[600], hex[80] = "";
@@ -220,7 +221,8 @@ int main(int argc, char **argv)
 
 		memcpy((void *)(dram + 0x28000 - 8), &k, 4);
 	}
-	r = sof_arranca(0, 0x01230000, tabla, 0x01250000);
+	/* ((CHROMEBOOK-SONIDO) SOF_PUENTE_SSP=2: la tubería por el SSP2, el del Dell Chromebook 11) */
+	r = sof_arranca(getenv("SOF_PUENTE_SSP") ? atoi(getenv("SOF_PUENTE_SSP")) : 0, 0x01230000, tabla, 0x01250000);
 	printf("resultado: sof_arranca = %d (%s)\n", r, sof_version());
 	if (r) {
 		r = sof_empezar();

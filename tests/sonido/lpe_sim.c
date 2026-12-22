@@ -20,6 +20,9 @@
  * no se hace). Los archivos (SONIDO.PAS, SONIDO.LOG, SONIDO.CLV), en la
  * carpeta de LPE_SIM_DIR. Se mide lo más que están tapadas las
  * interrupciones (menos de 10 ms: un tic) y lo que tarda todo.
+ * (CHROMEBOOK-SONIDO) y un MAX98090 de mentira (el códec del Dell Chromebook
+ * 11 «Candy», max98090.c), por el SSP2 y con el firmware SOF: los escenarios
+ * «candy...» (más abajo).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdarg.h>
@@ -164,7 +167,8 @@ static u32 lee_dma32(u32 dir)
 
 /* ---- los registros ---- */
 enum { Z_SHIM, Z_SSP, Z_DMA, Z_CFG, Z_PMC, Z_SCORE, Z_SUS, N_ZONAS };
-static u32 shim[64], ssp[3][0x80 / 4], dmac[0x420 / 4], cfg[64], pmc[64], score[0x1000 / 4], sus[0x1000 / 4];
+static u32 shim[64], ssp[3][0x80 / 4], dmac[0x420 / 4], cfg[64], score[0x1000 / 4], sus[0x1000 / 4];
+static u32 pmc[64];
 static double cola[3];			/* las entradas que tiene la cola de cada SSP */
 static u32 escritas[3];		/* las que se han escrito a mano */
 static double sonado[3];		/* tramas que han salido por cada SSP */
@@ -374,6 +378,100 @@ static int rt_escrituras;
 
 static int i2c_n, i2c_fallidas;
 
+/* ---- (CHROMEBOOK-SONIDO) un MAX98090 de mentira (el del Dell Chromebook 11
+ * «Candy»), según su hoja de datos: registros de un octeto con la dirección
+ * que avanza sola; el reinicio (00h, bit 7) con los valores de fábrica; lo
+ * que solo se puede cambiar apagado (tabla 90: si se cambia encendido,
+ * «mal»); el estado que se borra al leerlo, con ULK (su PLL sin enganchar)
+ * si no le llega la trama por su SSP o su reloj no es el que dice 1Bh; y el
+ * jack por su patilla JACKSNS (02h) ---- */
+static int codec_max;			/* el códec es un MAX98090 */
+static const char *max_hid = "193C9890";	/* lo que dice ACPI de él */
+static u8 mx[256];
+static int mx_escrituras, mx_reinicios, mx_mal;
+static int max_jack_v = 3;		/* lo que ve por JACKSNS: 3 nada, 0 auriculares, 1 con micrófono */
+static int max_reloj_pmc;		/* de qué PLT_CLK le llega el MCLK */
+extern u32 dsp_i2s[8];
+int dsp_sonando(void);
+
+static void mx_fabrica(void)
+{
+	memset(mx, 0, sizeof mx);
+	mx[0x03] = 0x04, mx[0x26] = 0x80, mx[0x2C] = mx[0x2D] = 0x1A, mx[0x31] = mx[0x32] = 0x2C, mx[0x44] = 0x06, mx[0xFF] = 0x43;
+}
+
+/* su PCLK (lo que dice 1Bh con el MCLK que de verdad le llega), en Hz; 0 si no le llega reloj */
+static u32 mx_pclk(void)
+{
+	u32 c = pmc[0x60 / 4 + max_reloj_pmc], hz = (c & 4) ? 19200000 : 25000000;
+	int d = (mx[0x1B] >> 4) & 3;
+
+	if ((c & 3) != 1 || !d)
+		return 0;
+	return hz / (d == 1 ? 1 : d == 2 ? 2 : 4);
+}
+
+/* ¿está su PLL enganchado? Hace falta: encendido, PCLK entre 10 y 20 MHz y al menos 256 veces 48 kHz, y la trama por el SSP al que está cableado */
+static int mx_enganchado(void)
+{
+	u32 p = mx_pclk();
+
+	return (mx[0x45] & 0x80) && p >= 10000000 && p <= 20000000 && p / 48000 >= 256 && dsp_sonando() && (int)dsp_i2s[7] == ssp_del_codec;
+}
+
+/* ¿suena por los altavoces (1) o por los auriculares (0)? Todo lo que hace falta según la hoja de datos */
+static int mx_suena(int altavoces)
+{
+	int comun = mx_enganchado() && !(mx[0x21] & 0x80) && (mx[0x22] & 0x3F) == 0x04 && !(mx[0x23] & 1) && (mx[0x25] & 1) && !(mx[0x27] & 0x80) && (mx[0x3F] & 3) == 3;
+
+	if (altavoces)
+		return comun && (mx[0x3F] & 0x30) == 0x30 && (mx[0x2E] & 1) && (mx[0x2F] & 2) && !(mx[0x31] & 0x80) && !(mx[0x32] & 0x80);
+	return comun && (mx[0x3F] & 0xC0) == 0xC0 && !(mx[0x2B] & 0x30) && !(mx[0x2C] & 0x80) && !(mx[0x2D] & 0x80);
+}
+
+static void mx_escribe(u8 reg, u8 v)
+{
+	int encendido = mx[0x45] & 0x80;
+
+	mx_escrituras++;
+	if (reg == 0x00) {
+		if (v & 0x80) {
+			mx_fabrica();
+			mx_reinicios++;
+		}
+		return;
+	}
+	if (reg <= 0x02 || reg == 0xFF)
+		return;			/* (solo de lectura) */
+	/* (tabla 90) con el códec encendido no se cambian: los relojes y la interfaz, la polarización, el DSP ni los DAC */
+	if (encendido && v != mx[reg] && ((reg >= 0x04 && reg <= 0x0B) || (reg >= 0x1B && reg <= 0x26) || (reg >= 0x42 && reg <= 0x44) || (reg >= 0x33 && reg <= 0x35) || reg == 0x41)) {
+		printf("MAX98090 de mentira: MAL: el registro %02Xh se cambia con el códec encendido\n", reg);
+		mx_mal++;
+	}
+	if (encendido && reg == 0x3F && ((v ^ mx[reg]) & 3)) {
+		printf("MAX98090 de mentira: MAL: los DAC (3Fh) se cambian con el códec encendido\n");
+		mx_mal++;
+	}
+	mx[reg] = v;
+}
+
+static u8 mx_lee(u8 reg)
+{
+	u8 v = mx[reg];
+
+	if (reg == 0x01) {
+		/* (se borra al leerlo; ULK sigue puesto mientras no esté enganchado) */
+		v |= (mx[0x45] & 0x80) && (mx[0x3F] & 3) && !mx_enganchado() ? 0x20 : 0;
+		mx[0x01] = 0;
+	} else if (reg == 0x02)
+		v = (mx[0x3D] & 0x80) ? (u8)(max_jack_v << 1) : 0;
+	else if (reg == 0xFF)
+		v = 0x43;
+	else if (reg > 0xE7)
+		v = 0;
+	return v;
+}
+
 int sim_i2c(const u8 *w, int nw, u8 *r, int nr)
 {
 	avanza(120);
@@ -384,6 +482,19 @@ int sim_i2c(const u8 *w, int nw, u8 *r, int nr)
 		avanza(300000);
 		i2c_fallidas++;
 		return 5;
+	}
+	if (codec_max) {
+		int k;
+
+		if (nw < 1) {
+			mal++;
+			return 4;
+		}
+		for (k = 1; k < nw; k++)
+			mx_escribe((u8)(w[0] + k - 1), w[k]);
+		for (k = 0; k < nr; k++)
+			r[k] = mx_lee((u8)(w[0] + k > 0xFF ? 0xFF : w[0] + k));
+		return 0;
 	}
 	if (nw == 1 && nr == 2) {
 		u16 v = rt[w[0]];
@@ -468,6 +579,13 @@ int sim_ficha(struct lpe_ficha *f)
 	f->pmc = 0xFED03000;
 	strcpy(f->hid_lpe, "80860F28");
 	strcpy(f->hid_codec, "10EC5640");
+	if (codec_max) {
+		/* (CHROMEBOOK-SONIDO) el Dell Chromebook 11 «Candy»: el MAX98090 en 10h de la I2C2; ACPI no da la patilla de su
+		 * interrupción (es la IRQ 67) y sí dos patillas de GPSCORE (las del jack) */
+		f->esclavo = 0x10, f->irq0 = 24;
+		f->pad_int = 0, f->am_n = 2, f->am_pad[0] = 0xFED0C288, f->am_pad[1] = 0xFED0C548;
+		strcpy(f->hid_codec, max_hid);
+	}
 	return 1;
 }
 
@@ -621,6 +739,136 @@ static int sof_mira(const char *e, struct tarjeta *t, int r)
 	return fallos != 0;
 }
 
+/* ---- (CHROMEBOOK-SONIDO) los escenarios del Dell Chromebook 11 «Candy»: el LPE con un MAX98090 por el SSP2 ----
+ *   candy         como el de verdad (SONIDO.LOG del 21/12/2026): ACPI dice 193C9890 en 10h de la I2C2; las patillas del SSP2 en su
+ *                 función y las del SSP0 no; el firmware deja el PLT_CLK0 forzado a 25 MHz y los demás apagados. Suena por el SSP2;
+ *                 el jack por el códec (cuando se le ve cambiar) y la salida elegida a mano
+ *   candyhid      ACPI dice otro códec, pero contesta un MAX98090: se le reconoce por su registro FFh; el PLT_CLK3, como estaba
+ *   candy19       el firmware deja forzado el PLT_CLK2 y a 19,2 MHz: ese es su MCLK, sin dividir
+ *   candysinreloj el firmware no deja ningún reloj forzado: se fuerza el PLT_CLK0
+ *   candyjck      otras veces se vio cambiar el jack (SONIDO.JCK) y se arranca con auriculares: los altavoces, callados desde el principio
+ *   candyssp0     el códec está cableado al otro SSP: su PLL no se engancha, y se dice
+ *   candysin      sin el firmware SOF: no va, se dice, y el códec queda apagado
+ *   candymudo     el códec no contesta por I2C */
+static int candy_espera = 1;
+
+static void candy_prepara(const char *e)
+{
+	int k;
+
+	codec_max = 1;
+	mx_fabrica();
+	ssp_del_codec = 2;
+	score[0x220 / 4] = score[0x250 / 4] = score[0x240 / 4] = score[0x260 / 4] = 0x2003CC80;
+	score[0x0D0 / 4] = score[0x0C0 / 4] = score[0x0F0 / 4] = score[0x0E0 / 4] = 0x2003CD01;
+	score[0x680 / 4] = 0x2003C800;
+	score[0x288 / 4] = score[0x548 / 4] = 1;
+	score[0x6A0 / 4] = 0x2003CD01;
+	pmc[0x60 / 4] = 1;
+	for (k = 1; k < 6; k++)
+		pmc[0x60 / 4 + k] = 3;
+	max_reloj_pmc = 0;
+	if (strcmp(e, "candysin"))
+		sof_prepara("sof");
+	else
+		candy_espera = 0;
+	if (!strcmp(e, "candyhid"))
+		max_hid = "10EC5640";
+	else if (!strcmp(e, "candy19"))
+		pmc[0x60 / 4] = 3, pmc[0x68 / 4] = 5, max_reloj_pmc = 2;
+	else if (!strcmp(e, "candysinreloj"))
+		pmc[0x60 / 4] = 3;
+	else if (!strcmp(e, "candyjck")) {
+		sim_archivo("SONIDO.JCK", "1\r\n", 3, 1);
+		max_jack_v = 0;
+	} else if (!strcmp(e, "candyssp0"))
+		ssp_del_codec = 0;
+	else if (!strcmp(e, "candymudo"))
+		codec_esta = 0, candy_espera = 0;
+}
+
+static int candy_mira(const char *e, struct tarjeta *t, int r)
+{
+	u32 p0, p1;
+	char jck[8] = "";
+	int i;
+
+	printf("resultado: %d; tarjeta %u; nombre «%s»; códec «%s»; detalle «%s»\n", r, estado.tarjeta, estado.nombre, estado.codec, estado.detalle);
+	mira(r == candy_espera, candy_espera ? "lpe_buscar lo pone en marcha con el MAX98090 y el firmware SOF" : "lpe_buscar dice que no va (y por qué)");
+	if (!candy_espera) {
+		mira(estado.detalle[0] != 0, "el motivo queda en el detalle (para el Administrador de dispositivos)");
+		mira(shim[0] == 0x7 && dsp_cargas == 0, "el DSP queda parado y en reinicio, sin tocar");
+		mira(!(mx[0x45] & 0x80) && !(mx[0x3F] & 0xF0), "y el códec, apagado y con las salidas quitadas");
+		mira(dsp_mal == 0 && mal == 0 && mx_mal == 0, "ni el DSP ni el códec de mentira han visto nada mal hecho");
+		printf("prueba: %d fallos\n", fallos);
+		return fallos != 0;
+	}
+	mira(strstr(estado.codec, "Maxim MAX98090 (rev. 43h)") != 0 && strstr(estado.codec, "I2C2, 10h") != 0, "el códec, reconocido: Maxim MAX98090, revisión 43h, en 10h de la I2C2 (no «Realtek desconocido»)");
+	mira(mx_reinicios == 1, "códec: un reinicio (00h := 80h) antes de programarlo");
+	mira(dsp_i2s[7] == 2 && strstr(estado.nombre, "SSP2") != 0 && dsp_i2s[2] == 48000, "la tubería de SOF, por el SSP2 (el de las patillas puestas en el Candy), a 48000 Hz");
+	if (!strcmp(e, "candy19"))
+		mira(mx[0x1B] == 0x10 && pmc[0x68 / 4] == 5 && pmc[0x60 / 4] == 3 && pmc[0x6C / 4] == 3,
+		     "el MCLK, el reloj que el firmware deja forzado (aquí el PLT_CLK2, a 19,2 MHz): PCLK = MCLK; los demás relojes, sin tocar");
+	else
+		mira(mx[0x1B] == 0x20 && pmc[0x60 / 4] == 1 && pmc[0x6C / 4] == 3 && pmc[0x64 / 4] == 3,
+		     "el MCLK, el PLT_CLK0 forzado a 25 MHz (como lo deja el firmware del Candy): PCLK = MCLK / 2 = 12,5 MHz; el PLT_CLK3 (el de los Realtek), como estaba");
+	mira(!(mx[0x21] & 0x80) && mx[0x22] == 0x04 && !(mx[0x23] & 1) && mx[0x25] == 0x01, "códec: esclavo, I2S (el dato un reloj después), 16 bits, sin TDM, con la entrada de datos puesta");
+	mira((mx[0x3F] & 3) == 3 && (mx[0x45] & 0x80) && mx[0x26] == 0x80 && mx[0x27] == 0x00, "códec: los dos DAC, los filtros de música, 0 dB, y encendido");
+	mira(mx[0x2E] == 0x01 && (mx[0x2F] & 0x3F) == 0x02 && !(mx[0x2B] & 0x30), "códec: cada DAC al altavoz de su lado; los auriculares, del DAC directo");
+	mira(mx[0x3D] == 0x83 && mx[0x03] == 0x00, "códec: el jack por su patilla JACKSNS (200 ms contra rebotes), sin avisos por su interrupción");
+	mira(shim[0] == 0x7 && dmac[0x3A0 / 4] == 0 && !(ssp[2][0] & 0x80), "el SSP y el DMA no se tocan a mano: los lleva el DSP");
+	mira(t->empezar() == 1, "empezar(): el flujo en marcha");
+	p0 = t->posicion();
+	pasa(t, 100000);
+	p1 = t->posicion();
+	mira(((p1 - p0) % ANILLO) > 18500 && ((p1 - p0) % ANILLO) < 19900, "posicion(): 19200 octetos en 100 ms (48 kHz, 16 bits, estéreo)");
+	t->vigilar();
+	if (!strcmp(e, "candyssp0")) {
+		mira(!mx_suena(1) && !mx_suena(0), "(el códec cableado al otro SSP no suena: lo que importa es que SONIDO.LOG lo dice)");
+	} else if (!strcmp(e, "candyjck")) {
+		mira(!mx_suena(1) && mx_suena(0) && estado.auriculares == 1 && estado.salida == SALIDA_AURICULARES && estado.detecta == 3,
+		     "con SONIDO.JCK (otras veces se vio cambiar el jack) y auriculares puestos al arrancar: los altavoces callan desde el principio");
+	} else {
+		mira(mx_suena(1) && mx_suena(0), "SUENA: por los altavoces (la clase D, sin silencio) y por los auriculares, con el PLL del códec enganchado a la trama del SSP2");
+		mira(estado.detecta == 2 && estado.salida == SALIDA_ALTAVOZ, "sin haber visto cambiar el jack no se da por sabido: las dos salidas, y la salida se puede elegir a mano (detecta = 2)");
+		max_jack_v = 0;
+		t->vigilar();
+		mira(!mx_suena(1) && mx_suena(0) && estado.auriculares == 1 && estado.salida == SALIDA_AURICULARES && estado.detecta == 3,
+		     "al enchufar auriculares (el códec ve LSNS a 0): los altavoces callan y siguen los auriculares");
+		mira(sim_archivo("SONIDO.JCK", jck, sizeof jck, 0) == 3 && jck[0] == '1', "y queda apuntado en SONIDO.JCK (el códec sí ve el jack) para los próximos arranques");
+		max_jack_v = 3;
+		t->vigilar();
+		mira(mx_suena(1) && estado.auriculares == 0 && estado.salida == SALIDA_ALTAVOZ, "al quitarlos, vuelven los altavoces");
+		max_jack_v = 0;
+		t->vigilar();
+		lpe_salida_pedida = 1;
+		t->vigilar();
+		mira(mx_suena(1) && !mx_suena(0) && estado.salida == SALIDA_ALTAVOZ, "a mano «altavoces» con auriculares puestos: suenan los altavoces y callan los auriculares");
+		max_jack_v = 3;
+		lpe_salida_pedida = 2;
+		t->vigilar();
+		mira(!mx_suena(1) && mx_suena(0) && estado.salida == SALIDA_AURICULARES, "a mano «auriculares» sin nada enchufado: callan los altavoces");
+		lpe_salida_pedida = 0;
+		t->vigilar();
+		mira(mx_suena(1) && mx_suena(0), "y de vuelta a «automática»: los altavoces otra vez");
+		max98090_silencio(1);
+		mira(!mx_suena(1) && !mx_suena(0) && (mx[0x3F] & 0xF0) == 0xF0, "max98090_silencio(1): las dos salidas en silencio, sin apagarlas");
+		max98090_silencio(0);
+		max98090_volumen(0x30, 0x10);
+		mira(mx_suena(1) && mx[0x31] == 0x30 && mx[0x32] == 0x30 && mx[0x2C] == 0x10 && mx[0x2D] == 0x10, "max98090_volumen: los pasos del códec en las dos salidas (altavoces +4 dB, auriculares -15 dB)");
+	}
+	for (i = 0; i < 24; i++) {
+		pasa(t, 100000);
+		t->vigilar();
+	}
+	mira(dsp_cargas == 1 && dsp_sonando(), "sigue sonando tras 2,5 s, sin recargar el firmware");
+	t->callar();
+	mira(!(mx[0x45] & 0x80) && mx[0x3F] == 0 && (mx[0x31] & 0x80) && (mx[0x2C] & 0x80) && dsp_parado(), "callar(): el códec en silencio y apagado, y el DSP parado y en reinicio");
+	mira(dsp_mal == 0 && mal == 0 && mx_mal == 0, "ni el DSP ni el códec de mentira han visto nada mal hecho (nada de lo que pide estar apagado se cambia encendido)");
+	printf("prueba: %d fallos\n", fallos);
+	return fallos != 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *e = argc > 1 ? argv[1] : "acer";
@@ -689,6 +937,8 @@ int main(int argc, char **argv)
 		i2c_muere = 30, espera = 0;
 	else if (!strncmp(e, "sof", 3))
 		sof_prepara(e);
+	else if (!strncmp(e, "candy", 5))
+		candy_prepara(e);
 	else if (!strcmp(e, "clava")) {
 		ficha_sim = 1;
 		snprintf(ini_texto, sizeof ini_texto, "lpe_prueba=1\r\nlpe_clava=%d\r\n", argc > 2 ? atoi(argv[2]) : 21);
@@ -707,6 +957,8 @@ int main(int argc, char **argv)
 	printf("tiempos: lpe_buscar ha tardado %.1f s; las interrupciones, tapadas %d veces, %.2f ms la que más\n", ahora / 1e6, tapadas, tapado_max / 1000);
 	mira(tapado_max < 10000, "las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)");
 	mira(ahora < 50e6, "lpe_buscar acaba dentro de su plazo (45 s, y lo que dure el último paso)");
+	if (!strncmp(e, "candy", 5))
+		return candy_mira(e, &t, r);
 	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin") && strcmp(e, "sofsuma") && strcmp(e, "sofcuentas") && strcmp(e, "sofsinunidad"))
 		return sof_mira(e, &t, r);
 	if (!strcmp(e, "sofroto") || !strcmp(e, "sofsuma") || !strcmp(e, "sofcuentas") || !strcmp(e, "sofsinunidad"))

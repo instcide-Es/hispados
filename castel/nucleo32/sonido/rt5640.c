@@ -113,7 +113,8 @@ static int pr_cambia(u8 indice, u16 mascara, u16 v)
 
 int rt5640_fallos(void) { return fallos_i2c; }
 
-/* ¿quién es? Su nombre a «d». 1 si es un RT5640 (o un gemelo: RT5639, RT5642) */
+/* ¿quién es? Su nombre a «d». 1 si es un RT5640 (o un gemelo: RT5639, RT5642);
+ * 2 si parece un MAX98090 de Maxim (max98090.c) */
 int rt5640_identifica(char *d, int cabe)
 {
 	u16 fab = 0, id = 0, r0 = 0;
@@ -131,8 +132,9 @@ int rt5640_identifica(char *d, int cabe)
 	 * Chromebook 11 «Candy»): sus registros son de 8 bits y el FFh, el de la
 	 * revisión, vale 43h (aquí, leído de dos en dos: 43xxh); no es de Realtek */
 	if (fab != 0x10EC && (id >> 8) == 0x43) {
-		formatear(d, cabe, "Maxim MAX98090 (su registro FFh, la revisión, da %02Xh): sin controlador todavía", id >> 8);
-		return 0;
+		/* ((CHROMEBOOK-SONIDO) 2: parece un MAX98090; lo lleva max98090.c, que lo confirma) */
+		formatear(d, cabe, "Maxim MAX98090 (su registro FFh, la revisión, da %02Xh)", id >> 8);
+		return 2;
 	}
 	if (fab != 0x10EC || id != 0x6231) {
 		/* (los otros de Realtek que llevan estas tabletas: se dice cuál es) */

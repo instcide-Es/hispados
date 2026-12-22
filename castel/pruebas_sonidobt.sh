@@ -47,6 +47,44 @@ for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsu
     ko "lpe_sim $e: $(grep -m3 '^prueba: MAL\|^DSP de mentira: MAL' $X/$e.txt | tr '\n' ' ')"
   fi
 done
+# ---- (CHROMEBOOK-SONIDO) el Dell Chromebook 11 «Candy»: el LPE con un MAX98090 de mentira (según su hoja de datos) por el SSP2 y con SOF ----
+for e in candy candyhid candy19 candysinreloj candyjck candyssp0 candysin candymudo; do
+  mkdir -p $X/d-$e
+  LPE_SIM_DIR=$X/d-$e $R/build/lpe_sim $e > $X/$e.txt 2>&1
+  if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL\|de mentira: MAL" $X/$e.txt; then
+    ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*códec //'))"
+  else
+    ko "lpe_sim $e: $(grep -m3 '^prueba: MAL\|de mentira: MAL' $X/$e.txt | tr '\n' ' ')"
+  fi
+done
+S=$X/candy.txt
+mira "(CHROMEBOOK-SONIDO) el Candy de mentira: el MAX98090 reconocido (no «Realtek desconocido»), su MCLK del reloj que deja forzado el firmware (PLT_CLK0, 25 MHz) sin tocar el PLT_CLK3, la tubería de SOF por el SSP2, y el PLL del códec enganchado" \
+  "^SSP: el puerto del códec es el SSP2: es el que tiene sus cuatro patillas en su función" "^códec: su registro FFh (la revisión del MAX98090) = 43h" \
+  "^PMC: el MCLK del códec, el PLT_CLK0 (es el único que el firmware deja forzado): estaba en 1h; ahora 1h: forzado y a 25 MHz$" \
+  "^códec: encendido: MCLK 25000000 Hz, PCLK 12500000 Hz (260 veces 48 kHz; hacen falta 256), esclavo I2S de 16 bits, los dos DAC; releído: 1Bh=20 22h=04 25h=01 3Fh=03 45h=80$" \
+  "^SOF: la tubería está montada: anfitrión -> búfer -> SSP2 " "^códec: con el flujo en marcha su PLL está enganchado a la trama (estado 00h y 00h): le llegan el reloj MCLK y la trama del SSP2$" \
+  "^EN MARCHA: SSP2, con el firmware SOF 2.2.0 (ABI 3.22.1) en el DSP$"
+mira "(CHROMEBOOK-SONIDO) el rastro del jack y de las salidas: lo que ve el códec y las patillas de ACPI, y cada cambio de salida con su porqué" \
+  "^jack: por el códec, cuando se le vea cambiar (hasta entonces, las dos salidas)$" "^jack: el códec ve «nada enchufado» (LSNS 1, JKSNS 1); las patillas de ACPI valen 1 y 1 " \
+  "^jack: el códec ha visto enchufar o quitar algo: desde ahora" "^salidas: altavoces callados, auriculares encendidos (hay auriculares enchufados)$" \
+  "^salidas: altavoces encendidos, auriculares callados (elegido a mano: altavoces)$"
+if ! grep -v "^prueba: " $S | grep -q "Realtek\|forzado a 19,2 MHz (ahora 5h)"; then ok "(CHROMEBOOK-SONIDO) (ni se le toma por Realtek ni se fuerza el PLT_CLK3 a 19,2 MHz)"; else ko "el Candy: $(grep -v '^prueba: ' $S | grep -m1 'Realtek\|forzado a 19,2')"; fi
+S=$X/candyhid.txt
+mira "(CHROMEBOOK-SONIDO) si ACPI dice otro códec y contesta un MAX98090 (registros de un octeto, FFh = 43h): se le reconoce igual, y el PLT_CLK3 que se forzó creyéndolo de Realtek vuelve a como estaba" \
+  "^códec: FEh (fabricante) = 0043h, FFh (modelo) = 4343h, 00h = 0000h$" "^códec: su registro FFh (la revisión del MAX98090) = 43h" "^EN MARCHA: SSP2, con el firmware SOF"
+S=$X/candy19.txt
+mira "(CHROMEBOOK-SONIDO) otro equipo: el firmware deja forzado el PLT_CLK2 y a 19,2 MHz: ese es el MCLK, sin dividir" \
+  "^PMC: el MCLK del códec, el PLT_CLK2 (es el único que el firmware deja forzado): estaba en 5h; ahora 5h: forzado y a 19,2 MHz$" "^códec: encendido: MCLK 19200000 Hz, PCLK 19200000 Hz (400 veces"
+S=$X/candysinreloj.txt
+mira "(CHROMEBOOK-SONIDO) si el firmware no deja ningún reloj forzado: se fuerza el PLT_CLK0 (lo del Candy), y se dice" \
+  "^PMC: el MCLK del códec, el PLT_CLK0 (el firmware no deja ninguno forzado: el 0, como en el Dell Chromebook 11): estaba en 3h; ahora 1h: forzado y a 25 MHz$"
+S=$X/candyssp0.txt
+mira "(CHROMEBOOK-SONIDO) el códec cableado al otro SSP: su PLL no se engancha, y SONIDO.LOG dice qué probar" \
+  "^códec: con el flujo en marcha su PLL NO se engancha a la trama (estado 20h y 20h): no le llega la trama del SSP2 (otro puerto: «lpe_ssp=0» en SONIDO.INI)"
+S=$X/candysin.txt
+mira "(CHROMEBOOK-SONIDO) sin el firmware SOF: no va, se dice qué falta, y el códec queda apagado" "^NO VA: falta el firmware SOF del LPE (SOF-BYT.RI en .HISPA.FIRMWARE): sin él no suena$"
+S=$X/candymudo.txt
+mira "(CHROMEBOOK-SONIDO) el MAX98090 que no contesta por I2C: se dice" "^NO VA: no contesta por I2C (fallo 1)$"
 S=$X/sof.txt
 mira "(SONIDO-SOF) con SOF-BYT.RI en \\HISPA\\FIRMWARE: el DSP fuera del reinicio y parado, el firmware a su IRAM y su DRAM, «listo», los buzones del manifiesto del fichero, la tubería y el I2S, y el DSP leyendo el anillo a su ritmo" \
   "^SOF: el firmware, en C:.HISPA.FIRMWARE.SOF-BYT.RI" "^SOF: el DSP, fuera del reinicio y parado: CSR 01E40006h$" "^SOF: los buzones, de el fichero (6 ventanas)$" \
@@ -185,6 +223,18 @@ mira "\\LPE.TXT: el LPE, el códec con su I2C y las patillas del AMCR0F28" \
   "^lpe=80860F28 F 90A00000 9094B000 7C200000 5 29 ._SB_\.LPEA$" "^codec=10EC5640 F 2 9091A000 [0-9A-F]* [0-9]* 1C 400000 FED0E258 1 ._SB_\.I2C2\.RTEK$" \
   "^amcr=F 2 FED0E208 FED0E158 00000000 00000000$"
 if ! sed -n '/^LPETXT{/,/^}LPETXT/p' $S | grep -q "10EC5645"; then ok "(el códec de _STA 0 no va en \\LPE.TXT)"; else ko "\\LPE.TXT lleva el códec de _STA 0"; fi
+# (CHROMEBOOK-SONIDO) lo del Dell Chromebook 11 «Candy» (tests/acpi/candy-sonido.asl, escrita con lo que dice su informe de dispositivos)
+if [ -n "${IASL:-}" ]; then
+  cp $R/tests/acpi/candy-sonido.asl $X/ && (cd $X && $IASL -p candy-sonido candy-sonido.asl > iasl2.txt 2>&1)
+  if cmp -s $X/candy-sonido.aml $R/tests/acpi/candy-sonido.aml; then ok "tests/acpi/candy-sonido.aml es la que hace iasl de candy-sonido.asl"; else ko "tests/acpi/candy-sonido.aml no es la de candy-sonido.asl (vuelva a hacerla con iasl)"; fi
+fi
+timeout 120 $R/build/acpi_sim -i2chid -gsb -n 3 -o 38 -osi 0 $(for f in $TB/*.BIN; do printf -- '-t %s ' $f; done) -t $R/tests/acpi/candy-sonido.aml -e $TB/escenario.txt 2>&1 | tr -d '\r' > $X/simcandy.txt
+S=$X/simcandy.txt
+mira "(CHROMEBOOK-SONIDO) acpi_sim con lo del Candy: \\LPE.TXT sale como el del equipo de verdad (el LPE con 6 interrupciones y el MAX98090 en 10h de la I2C2) y, además, las dos patillas GpioIo del códec (la 14 y la 15 de GPSC: las del jack)" \
+  "^lpe=80860F28 F FDA00000 FD8E1000 20000000 6 24 ._SB_\.PCI0\.LPEA$" "^codec=193C9890 F 2 FD8DB000 00000000 [0-9]* 10 400000 00000000 0 ._SB_\.PCI0\.I2C2\.CODC$" \
+  "^amcr=F 2 FED0C288 FED0C548 00000000 00000000$" "^ACPI: LPE: códec ._SB_\.PCI0\.I2C2\.CODC: 2 patillas de entrada y salida (las del jack): la 14 (FED0C288h) y la 15 (FED0C548h)$"
+mira "(CHROMEBOOK-SONIDO) y en el informe de dispositivos el códec ya no sale «SIN CONTROLADOR»" "^  ._SB_\.PCI0\.I2C2\.CODC  193C9890 _UID 1  _STA Fh: está; lo lleva SONIDO.BIN (max98090.c)$"
+S=$X/sim.txt
 sed -n '/^ACPIDISP{/,/^}ACPIDISP/p' $S > $X/todo.txt
 S=$X/todo.txt
 mira "todo lo de ACPI en texto: las tablas (solo sus nombres), la FADT y todos los dispositivos" \
@@ -284,6 +334,69 @@ S=$X/u.txt
 mira "(SONIDO-3) QEMU, el códec que deja de contestar a medias: SONIDO.BIN lo da por perdido, el núcleo deja su I2C, y el sistema sigue" \
   "^sonido: códec: 3 transferencias I2C seguidas han fallado (la última, fallo 5): se da por perdido y ya no se le habla$" \
   "^lpe: 3 transferencias seguidas con el códec no acaban (la I2C2; van [0-9]*): su I2C se deja hasta arrancar otra vez" "^sonido: NO VA: el códec no se deja programar por I2C$" "^Hispa-Pentium 0\.8"
+# (CHROMEBOOK-SONIDO) en QEMU, el camino del Dell Chromebook 11: el códec de mentira del núcleo es un MAX98090 en 10h («lpesim=max»),
+# con un \LPE.TXT como el suyo (el 193C9890 y sus dos patillas); sin el firmware SOF: se dice, y el códec queda apagado
+cp $X/e.img $X/k.img
+{ grep '^equipo=' $X/lpe.txt; printf 'lpe=80860F28 F 90A00000 9094B000 7C200000 6 24 ._SB_.PCI0.LPEA\ncodec=193C9890 F 2 9091A000 00000000 100000 10 400000 00000000 0 ._SB_.PCI0.I2C2.CODC\namcr=F 2 FED0C288 FED0C548 00000000 00000000\n'; } | sed 's/$/\r/' > $X/LPECANDY.TXT
+mcopy -o -i $X/k.img $X/LPECANDY.TXT ::LPE.TXT
+ESCRIBE=1 DISCO=$X/k.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim=max" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 14" "disposit /informe" ":pausa 5" "sonido /salida auriculares" ":pausa 2" "sonido /salida" ":pausa 2" "ver" salir apagar > $X/k.sal 2>&1
+tr -d '\r' < $X/k.sal > $X/k.txt
+S=$X/k.txt
+mira "(CHROMEBOOK-SONIDO) QEMU, SONIDO.BIN entero con un MAX98090 (de mentira, en 10h de la I2C2, registros de un octeto): reconocido y encendido según su hoja de datos; sin el firmware SOF lo dice y lo apaga; el sistema sigue" \
+  "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.PCI0\.I2C2\.CODC (193C9890): en la I2C2, 10h a 400 kHz" \
+  "^sonido: códec: su registro FFh (la revisión del MAX98090) = 43h" "^sonido: códec: encendido: MCLK [0-9]* Hz, PCLK [0-9]* Hz" \
+  "^sonido: NO VA: falta el firmware SOF del LPE (SOF-BYT\.RI en .HISPA.FIRMWARE): sin él no suena$" "^Hispa-Pentium 0\.8"
+mira "(CHROMEBOOK-SONIDO) la orden SONIDO /SALIDA AURICULARES: el núcleo la guarda y la dice (aquí, sin tarjeta que la atienda)" "^Salida: auriculares (la tarjeta de este equipo no deja elegirla)$"
+if ! grep -q "Realtek desconocido\|excepción\|\*\*\*" $S; then ok "(CHROMEBOOK-SONIDO) (ni «Realtek desconocido» ni una excepción del núcleo)"; else ko "el MAX de mentira en QEMU: $(grep -m2 'Realtek desconocido\|excepción\|\*\*\*' $S)"; fi
+# (CHROMEBOOK-SONIDO) el camino del Chromebook de verdad: un PORTÁTIL con ACPI EN MARCHA («tabletasim equipo=portatil»), con lo del
+# sonido del Candy de ACPI puesto en direcciones libres de QEMU (tests/acpi/candy-qemu.asl) y el MAX98090 de mentira del núcleo.
+# En un disco sin \LPE.TXT: ACPI.BIN lo escribe («lpeaprende») y el núcleo lo lee DESPUÉS, en el mismo arranque, con la I2C del
+# códec ya encendida; y SONIDO.BIN llega al códec. (En el Chromebook, el 21/12/2026, con ACPI en marcha el LPE ni se miraba)
+if [ -n "${IASL:-}" ]; then
+  cp $R/tests/acpi/candy-qemu.asl $X/ && (cd $X && $IASL -p candy-qemu candy-qemu.asl > iasl3.txt 2>&1)
+  if cmp -s $X/candy-qemu.aml $R/tests/acpi/candy-qemu.aml; then ok "tests/acpi/candy-qemu.aml es la que hace iasl de candy-qemu.asl"; else ko "tests/acpi/candy-qemu.aml no es la de candy-qemu.asl (vuelva a hacerla con iasl)"; fi
+fi
+cp $X/d.img $X/o.img
+mdel -i $X/o.img ::LPE.TXT ::I2C.TXT ::ACPIDISP.TXT ::SONIDO.LOG ::SONIDO.PAS 2> /dev/null
+ESCRIBE=1 DISCO=$X/o.img MODULOS= ARRANQUE="ordenes escritura registro tabletasim equipo=portatil tactilsim lpesim=max" QEMU_MAS="-acpitable file=$R/tests/acpi/acer-real.aml -acpitable file=$R/tests/acpi/candy-qemu.aml" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 16" "sonido" ":pausa 14" "ver" salir apagar > $X/o.sal 2>&1
+tr -d '\r' < $X/o.sal > $X/o.txt
+S=$X/o.txt
+mira "(CHROMEBOOK-SONIDO) un portátil con ACPI en marcha y sin \\LPE.TXT: ACPI.BIN lo escribe (el LPE, el MAX98090 y sus dos patillas) y el núcleo lo lee después, en el mismo arranque" \
+  "^acpi: el servicio de ACPI se queda en marcha" "^ACPI: LPE: códec ._SB_\.I2C2\.CODC: 2 patillas de entrada y salida (las del jack): la 14 (FED0C288h) y la 15 (FED0C548h)$" \
+  "^ACPI: LPE: lo aprendido, en .LPE\.TXT ([0-9]* octetos: con LPE, 1 códecs por I2C)$" \
+  "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.I2C2\.CODC (193C9890): en la I2C2, 10h a 400 kHz" "^lpe: el sonido LPE de este portátil, sabido (.LPE\.TXT): lo pone en marcha SONIDO\.BIN$"
+mira "(CHROMEBOOK-SONIDO) y SONIDO.BIN llega a su MAX98090 por la I2C, lo enciende, dice las patillas del jack y, sin el firmware SOF, lo dice; el sistema sigue" \
+  "^sonido: códec: su registro FFh (la revisión del MAX98090) = 43h" "^sonido: códec: encendido: MCLK [0-9]* Hz, PCLK [0-9]* Hz" \
+  "^sonido: patillas que dice ACPI con el códec (las del jack, sin saber cuál es cuál): FED0C288h vale [01] y FED0C548h vale [01]" \
+  "^sonido: NO VA: falta el firmware SOF del LPE" "^Hispa-Pentium 0\.8"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# (CHROMEBOOK-SONIDO) la ventana de Sonido cuando la tarjeta deja elegir la salida (aquí, la HD Audio de QEMU con «prueba_salida=1»
+# en SONIDO.INI): el botón «Cambiar» pasa de automática a altavoces y a auriculares; y queda guardado en SONIDO.INI
+if declare -F miracap > /dev/null; then
+  local G=$X/cap
+  mkdir -p $G
+  cp $X/d.img $X/v.img
+  mdel -i $X/v.img ::ACPI.BIN ::LPE.TXT 2> /dev/null
+  printf 'volumen=70\r\nprueba_salida=1\r\n' > $X/SONIDO.INI
+  mcopy -o -i $X/v.img $X/SONIDO.INI ::SONIDO.INI
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/v.img ARRANQUE="escritorio sintableta sinacpi filachromebook" MODULOS= MEMORIA=128 QEMU_MAS="-audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0" \
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":doble 62 185" ":pausa 3" "sonido /ventana" ":pausa 4" ":captura sal0" ":busca C 100 40 700 500 negrita Cambiar" ":clic @C" ":pausa 2" ":captura sal1" \
+    ":clic @C" ":pausa 2" ":captura sal2" ":tecla f9" ":pausa 2" ":captura sal3" ":tecla f10 f10" ":pausa 2" ":captura sal4" ":tecla f8" ":pausa 6" > $X/v.sal 2>&1
+  tr -d '\r' < $X/v.sal > $X/v.txt
+  S=$X/v.txt
+  miracap "(CHROMEBOOK-SONIDO) la ventana de Sonido con una tarjeta que deja elegir la salida: la salida de ahora y el botón «Cambiar»" sal0 texto 100 40 700 500 "Altavoces y auriculares" negrita 100 40 700 500 Cambiar
+  miracap "(CHROMEBOOK-SONIDO) «Cambiar»: altavoces (a mano)" sal1 texto 100 40 700 500 "Altavoces (a mano)"
+  miracap "(CHROMEBOOK-SONIDO) y otra vez: auriculares (a mano)" sal2 texto 100 40 700 500 "Auriculares (a mano)"
+  mira "(CHROMEBOOK-SONIDO) «filachromebook»: la fila de arriba del teclado, como la de un Chromebook" "^teclado: el de un Chromebook: la fila de arriba hace lo que lleva dibujado"
+  miracap "(CHROMEBOOK-SONIDO) las teclas de volumen de la fila de arriba: la de bajar (F9), del 70 al 60 %, a la vista en la ventana" sal3 texto 100 40 700 500 "60 %"
+  miracap "(CHROMEBOOK-SONIDO) la de subir (F10), dos veces: 80 %" sal4 texto 100 40 700 500 "80 %"
+  mirabuscas "(CHROMEBOOK-SONIDO) la ventana de Sonido"
+  if saca $X/v.img SONIDO.INI $X/v.ini && tr -d '\r' < $X/v.ini > $X/v.ini.txt && grep -q "^salida=2$" $X/v.ini.txt && grep -q "^volumen=80$" $X/v.ini.txt && grep -q "^silencio=1$" $X/v.ini.txt; then
+    ok "(CHROMEBOOK-SONIDO) y la de silencio (F8); todo queda en SONIDO.INI: salida=2 (auriculares, a mano), volumen=80, silencio=1"
+  else ko "SONIDO.INI no guarda la salida, el volumen o el silencio: $(tr '\n' ' ' < $X/v.ini.txt 2> /dev/null)"; fi
+fi
 # la caja negra: el equipo CLAVADO de verdad (las interrupciones tapadas y un bucle sin fin) en el paso 10; y el arranque siguiente
 cp $X/e.img $X/c.img
 printf 'volumen=70\r\nlpe_clava=10\r\n' > $X/SONIDO.INI
