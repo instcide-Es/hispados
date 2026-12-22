@@ -95,6 +95,15 @@ caso "y en 2.0.2" "-117 (el servidor no ha aceptado su usuario" "--todos-invitad
 caso "sin usuario (se pide entrar como invitado), si el servidor lo deja: entra, como invitado" "0 .* invitado 1" "--invitado" "" "" intercambio 311
 caso "sin usuario cuando el servidor exige firmar: no (sin clave no se puede firmar)" "-108" "--invitado|--exige-firma" "" "" intercambio 311
 caso "sin usuario, si el servidor no lo deja: «el servidor no deja entrar sin usuario»" "-115" "--dialecto|311" "" "" intercambio 311
+# (SM-16) con usuario, la firma se EXIGE (SIGNING_REQUIRED en el NEGOTIATE) aunque
+# el servidor no la pida; sin usuario (invitado), solo se ofrece
+srv m1 --dialecto 311; cli $PU carlos 'Contraseña1' intercambio 311 entrar > $Y/m1.txt; para
+srv m2 --dialecto 202; cli $PU carlos 'Contraseña1' intercambio 202 entrar > $Y/m2.txt; para
+srv m3 --dialecto 311 --invitado; cli $PU "" "" intercambio 311 entrar > $Y/m3.txt; para
+if grep -q "modo de seguridad del cliente 3$" $Y/m1/ctl/registro && grep -q "^entrar: 0 .* firma 1 " $Y/m1.txt && grep -q "modo de seguridad del cliente 3$" $Y/m2/ctl/registro \
+   && grep -q "^entrar: 0 .* firma 1 " $Y/m2.txt && grep -q "modo de seguridad del cliente 1$" $Y/m3/ctl/registro && grep -q "^entrar: 0 .* firma 0 .* invitado 1" $Y/m3.txt; then
+  ok "Linux: con usuario, el cliente EXIGE la firma (modo de seguridad 3 en el NEGOTIATE, 3.1.1 y 2.0.2) aunque el servidor no la pida, y la sesión va firmada; sin usuario, solo la ofrece (1)"
+else ko "Linux: la firma obligatoria con usuario: $(grep -h 'modo de seguridad' $Y/m1/ctl/registro $Y/m2/ctl/registro $Y/m3/ctl/registro | tr '\n' ' ') $(grep -h '^entrar:' $Y/m1.txt $Y/m3.txt | tr '\n' ' ')"; fi
 # el corte: el servidor corta la conexión y se vuelve a entrar
 for d in 311 202; do
   srv corte$d --dialecto $d --corta 7; cli $PU carlos 'Contraseña1' intercambio $d corte > $Y/corte$d.txt; para
@@ -142,7 +151,13 @@ head -c 1048576 /dev/urandom > $Y/grande.bin
 mkdir -p $Y/q2/rec $Y/q3/rec
 printf 'Las fotos, cifradas.\r\n' > $Y/q2/rec/leeme.txt
 printf 'Tras el corte, sigue.\r\n' > $Y/q3/rec/leeme.txt
-srv q1 --dialecto 311 --exige-firma; local P1=$PU PG1=$PG
+# (SM-9) una carpeta «trampa» en un servidor malo: entre sus dos archivos de
+# verdad da dieciséis entradas con nombres que un disco no puede traer
+# («..\MALO1.TXT», «a/MALO3.TXT», «c:MALO4.TXT», «MALO5 con espacio final »...)
+mkdir -p $Y/q1/rec/trampa
+printf 'El archivo bueno de la trampa.\r\n' > $Y/q1/rec/trampa/bueno.txt
+printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa/trampa.txt
+srv q1 --dialecto 311 --exige-firma --nombres-malos; local P1=$PU PG1=$PG
 srv q2 --dialecto 302 --cifra-recurso; local P2=$PU PG2=$PG
 srv q3 --dialecto 311 --corta 14; local P3=$PU PG3=$PG
 mkdir -p $Y/lan
@@ -153,6 +168,10 @@ lp() { grep "^$1=" $Y/lan/puertos | cut -d= -f2; }
 printf 'Descubrir=10.0.2.2\r\nPuertoMDNS=%s\r\nPuertoNBNS=%s\r\nPuertoWSD=%s\r\n' $(lp mdns) $(lp nbns) $(lp wsd) > $Y/SMB.INI
 cp $Y/base.img $Y/q.img
 mmd -i $Y/q.img ::SMB && mcopy -i $Y/q.img $Y/SMB.INI ::SMB/ && mcopy -i $Y/q.img $Y/grande.bin ::GRANDE.BIN
+# (SM-13) SITIO.BIN: un programa cualquiera que pide todas las órdenes de SMB.BIN con 0, 1 y 2 octetos de sitio
+python3 -I $AQUI/ccastel.py $S/pruebas/usitio.cas -o $Y/usitio.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Y/usitio.asm -o $Y/SITIO.BIN && mcopy -i $Y/q.img $Y/SITIO.BIN :: \
+  || ko "SITIO.BIN (smb/pruebas/usitio.cas) no se compila"
+mdir -/ -b -i $Y/q.img :: 2> /dev/null | sort > $Y/disco_antes.txt
 Q='\\10.0.2.2'
 ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 900 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" \
   "red usar z: $Q:$P1\\intercambio prueba" ":pausa 1" "Clave-ñ1" ":pausa 8" "red lista" ":pausa 2" \
@@ -160,6 +179,9 @@ ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic us
   "md \"z:\\Carpeta año\"" ":pausa 3" "copy grande.bin \"z:\\Carpeta año\\grande.bin\"" ":pausa 25" "copy \"z:\\Carpeta año\\grande.bin\" vuelta.bin" ":pausa 25" \
   "copy z:\\leeme.txt \"z:\\Carpeta año\\copia ñ.txt\"" ":pausa 4" "ren \"z:\\Carpeta año\\copia ñ.txt\" \"nombre largo cambiado.txt\"" ":pausa 4" \
   "dir \"z:\\Carpeta año\"" ":pausa 3" "del z:\\leeme.txt" ":pausa 3" "dir z:\\" ":pausa 3" "z:" ":pausa 1" "cd documentos" ":pausa 2" "dir" ":pausa 3" "c:" ":pausa 1" \
+  "echo ANTES-DE-LA-TRAMPA" "dir z:\\trampa" ":pausa 4" "echo DESPUES-DE-LA-TRAMPA" "md c:\\destino" ":pausa 1" "md c:\\destino\\dentro" ":pausa 1" \
+  "copy z:\\trampa\\*.* c:\\destino\\dentro" ":pausa 8" "dir c:\\destino\\dentro" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
+  "sitio" ":pausa 30" "red lista" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
   "red usar y: $Q:$P1\\intercambio prueba" ":pausa 1" "Mala-1" ":pausa 8" \
   "red usar x: $Q:$P2\\fotos carlos" ":pausa 1" "Contraseña1" ":pausa 8" "type x:\\leeme.txt" ":pausa 3" "dir x:\\" ":pausa 3" \
   "red usar w: $Q:$P3\\intercambio carlos" ":pausa 1" "Contraseña1" ":pausa 8" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "type w:\\leeme.txt" ":pausa 4" \
@@ -173,13 +195,15 @@ tr -d '\r' < $Y/qemu.sal > $Y/qemu.txt
 local GS=$Y/cap
 mkdir -p $GS
 cp $Y/base.img $Y/v.img
+# (SM-9) ahora la trampa está en la raíz del recurso: es lo que enseña Mi equipo al abrir Z:
+printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa.txt
 mmd -i $Y/v.img ::SMB && mcopy -i $Y/v.img $Y/SMB.INI ::SMB/
 CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 600 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" \
   ":doble 60 40" ":pausa 5" ":clic 283 46" ":pausa 1" ":captura e1" ":busca CON 0 0 800 600 Conectar a unidad de red..." ":clic @CON" ":pausa 2" ":captura e2" \
   ":busca BUS 0 0 800 600 negrita Buscar equipos en la red" ":clic @BUS" ":pausa 8" ":captura e3" \
   ":clic @BUS-0-35" ":tecla end" ":tecla backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace" ":escribe $Q:$P1\\intercambio" \
   ":busca USU 0 0 800 600 negrita Usuario (vac" ":clic @USU+0+24" ":escribe prueba" ":busca CLA 0 0 800 600 negrita Contraseña" ":clic @CLA+0+24" ":escribe Clave-ñ1" ":pausa 1" ":captura e4" \
-  ":tecla ret" ":pausa 10" ":captura e5" > $Y/ventana.sal 2>&1
+  ":tecla ret" ":pausa 10" ":captura e5" ":busca UZ 0 0 800 600 (Z:)" ":doble @UZ" ":pausa 8" ":captura e6" > $Y/ventana.sal 2>&1
 tr -d '\r' < $Y/ventana.sal > $Y/ventana.txt
 kill -- -$PG1 -$PG2 -$PG3 -$PGL 2> /dev/null; wait $PG1 $PG2 $PG3 $PGL 2> /dev/null
 S=$Y/ventana.txt
@@ -192,6 +216,11 @@ miracap "«Buscar equipos en la red»: lo encontrado (la red de mentira), en el 
 miracap "la contraseña, con asteriscos (no se ve)" e4 notexto 0 0 800 600 "Clave"
 mira "Mi equipo: conectar desde el cuadro (SMB 3.1.1, firmado), con la contraseña escrita en la ventana" "smb: Z: es .*10\.0\.2\.2:$P1.intercambio (SMB 3\.1\.1, firmado)"
 miracap "y la unidad nueva, en Mi equipo, con su nombre" e5 texto 0 0 800 600 "(Z:)"
+miracap "(SM-9) Mi equipo, dentro de Z: (la raíz, con la trampa): los archivos de verdad, y ninguno de los nombres que no valen" e6 texto 0 0 800 600 "trampa.txt" notexto 0 0 800 600 "MALO"
+miracap "(SM-10) la casilla «Recordar esta conexión» dice lo que es: «Recordar guarda la contraseña en este equipo; quien tenga el disco puede sacarla.»" e2 \
+  texto 0 0 800 600 "Recordar guarda la contraseña en este equipo;" texto 0 0 800 600 "quien tenga el disco puede sacarla."
+if [ "$(mdir -/ -b -i $Y/v.img :: 2> /dev/null | grep -ci '/U[0-9]*\.INI$')" = 0 ]; then ok "(SM-10) «Recordar» va desmarcada por omisión: conectar desde el cuadro sin tocarla no guarda nada en el disco (ningún U<usuario>.INI)"
+else ko "(SM-10) se ha recordado la conexión sin marcar la casilla: $(mdir -/ -b -i $Y/v.img :: | grep -i 'INI$' | tr '\n' ' ')"; fi
 if grep -q "Clave-" $S; then ko "Mi equipo: la contraseña ha salido por el puerto serie"; else ok "Mi equipo: la contraseña no sale por el puerto serie"; fi
 S=$Y/qemu.txt
 mira "QEMU: RED USAR Z: \\\\equipo\\recurso usuario (la contraseña, preguntada aparte y con ñ): SMB 3.1.1, firmado" \
@@ -217,5 +246,23 @@ mira "QEMU: RED VER: los recursos compartidos de un equipo (srvsvc por DCE/RPC)"
 mira "QEMU: RED QUITAR: desconectadas; luego Z: ya no está" "Z: desconectada\." "X: desconectada\." "W: desconectada\."
 if grep -q "Clave-ñ1\|Clave-.1\|Mala-1\|Contraseña1\|Contrase.a1" <(grep -v "^«\|^probar" $S | sed 's/^.*red usar.*$//'); then ko "QEMU: ¡una contraseña ha salido por el puerto serie! ($(grep -m1 'Clave-\|Mala-1\|Contrase.a1' $S))"
 else ok "QEMU: ninguna contraseña sale por el puerto serie ni en el registro de SMB.BIN (RED REGISTRO): solo asteriscos al escribirla"; fi
+# (SM-9) la trampa
+sed -n '/^ANTES-DE-LA-TRAMPA/,/^DESPUES-DE-LA-TRAMPA/p' $S > $Y/trampa.txt
+mdir -/ -b -i $Y/q.img :: 2> /dev/null | sort > $Y/disco_despues.txt
+comm -13 $Y/disco_antes.txt $Y/disco_despues.txt > $Y/disco_nuevo.txt
+if grep -q "lista con nombres malos" $Y/q1/ctl/registro && grep -qi "^BUENO  *TXT " $Y/trampa.txt && grep -qi "^TRAMPA  *TXT " $Y/trampa.txt && grep -q "^ *2 archivos" $Y/trampa.txt && ! grep -qi "MALO" $Y/trampa.txt \
+   && grep -q "smb: Z: el servidor da nombres que no valen" $S && [ "$(grep -c 'smb: Z: el servidor da nombres que no valen' $S)" -le 3 ]; then
+  ok "QEMU (SM-9): un servidor malo da en una carpeta 16 nombres que no valen («..\\MALO1.TXT», «a/MALO3.TXT», «c:MALO4.TXT», «MALO5 con espacio final »...): DIR enseña los dos de verdad y ninguno de esos; se apunta una vez por carpeta abierta"
+else ko "QEMU (SM-9): la carpeta trampa: $(tr '\n' ' ' < $Y/trampa.txt | cut -c1-300) / servidor: $(grep -c 'lista con nombres malos' $Y/q1/ctl/registro) / $(grep -c 'nombres que no valen' $S) avisos"; fi
+if [ "$(grep -ci 'MALO' $Y/disco_nuevo.txt)" = 0 ] && grep -qi "^::/DESTINO/DENTRO/BUENO.TXT$" $Y/disco_nuevo.txt && grep -qi "^::/DESTINO/DENTRO/TRAMPA.TXT$" $Y/disco_nuevo.txt \
+   && [ "$(grep -vi '^::/DESTINO/\|^::/VUELTA.BIN$\|^::/SMB/\|^::/HISPA/\|^::/AZAR.SEM$' $Y/disco_nuevo.txt | grep -c .)" = 0 ] \
+   && ! grep -q "nombre malo pedido" $Y/q1/ctl/registro && grep -q "El archivo bueno de la trampa\." $S; then
+  ok "QEMU (SM-9): COPY de la carpeta trampa a C:\\DESTINO\\DENTRO copia los dos de verdad y nada más: ningún archivo nuevo fuera del destino (el disco, mirado desde fuera) y al servidor no se le pide ninguno de esos nombres"
+else ko "QEMU (SM-9): COPY de la trampa: lo nuevo en el disco: $(tr '\n' ' ' < $Y/disco_nuevo.txt | cut -c1-300); pedidos malos: $(grep -c 'nombre malo pedido' $Y/q1/ctl/registro)"; fi
+# (SM-13) SITIO.BIN
+if grep -q "^sitio: 75 pedidos con 0, 1 y 2 octetos de sitio; 0 han escrito de más$" $S && ! grep -q "no está SMB.BIN" $S \
+   && [ "$(sed -n '/^sitio: 75 pedidos/,$p' $S | grep -c 'El archivo bueno de la trampa\.')" = 1 ] && sed -n '/^sitio: 75 pedidos/,$p' $S | grep -q "^Z:  *.*intercambio  *prueba  *conectada, firmada"; then
+  ok "QEMU (SM-13): un programa cualquiera pide las órdenes de SMB.BIN (las nueve, tres que no existen y las diez de los archivos) con 0, 1 y 2 octetos de sitio: 75 pedidos, ninguno escribe de más, SMB.BIN sigue en pie y Z: sigue conectada y se lee"
+else ko "QEMU (SM-13): SITIO.BIN: $(grep -m 3 '^sitio:' $S | tr '\n' ' ') $(grep -m1 'excepci' $S)"; fi
 if grep -q "excepción\|^\*\*\*" $S; then ko "QEMU: el núcleo se ha quejado: $(grep -m1 'excepción\|^\*\*\*' $S)"; else ok "QEMU: ni una excepción ni una queja del núcleo"; fi
 }

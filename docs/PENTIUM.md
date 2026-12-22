@@ -17709,7 +17709,9 @@ futura).
 - Los errores, claros: «usuario o contraseña incorrectos», «ese recurso
   compartido no existe en el servidor», «no se encuentra el equipo «X»», «el
   servidor exige cifrado y no se ha podido acordar», «el servidor solo sabe
-  SMB1 (no se usa: es inseguro)», «el servidor no deja entrar sin usuario»...
+  SMB1 (no se usa: es inseguro)», «el servidor no deja entrar sin usuario»,
+  «el servidor no ha aceptado su usuario: ha ofrecido entrar como
+  invitado»...
 
 ### Cómo va por dentro
 
@@ -17768,17 +17770,55 @@ futura).
   mechListMIC (y se comprueba el del servidor).
 - **La firma**: HMAC-SHA256 (2.x) y AES-CMAC (3.x), siempre que el servidor
   la exija (o ExigirFirma=SI en SMB.INI); cada respuesta firmada se
-  comprueba (en tiempo constante); con 3.0/3.0.2, VALIDATE_NEGOTIATE (contra
-  quien rebaje el dialecto); con 3.1.1, la preautenticación con SHA-512.
+  comprueba (en tiempo constante); por debajo de 3.1.1 (2.0.2, 2.1, 3.0 y
+  3.0.2), VALIDATE_NEGOTIATE en cuanto hay firma (contra quien rebaje el
+  dialecto quitando los 3.x del NEGOTIATE: [MS-SMB2] 3.2.5.5 y 3.2.5.14.12;
+  un servidor 2.x que no la sabe contesta un error firmado, y vale; si
+  corta la conexión al preguntárselo, no se entra); con 3.1.1, la
+  preautenticación con SHA-512.
+- **Invitado, solo si se pide**: si se da usuario y el servidor (o alguien
+  en medio: el SESSION_SETUP llega sin firma) contesta con una sesión de
+  invitado, no se entra («el servidor no ha aceptado su usuario: ha
+  ofrecido entrar como invitado»); una sesión de invitado va sin firma ni
+  cifrado y solo se acepta con el usuario vacío.
 - **El cifrado**: AES-128-CCM y AES-128-GCM (3.0 en adelante), de la sesión
-  o del recurso; en una sesión cifrada no se acepta nada sin cifrar.
+  o del recurso; en una sesión cifrada no se acepta nada sin cifrar, y una
+  respuesta cifrada solo se acepta cuando hay claves de cifrado de esa
+  sesión (nunca de invitado ni antes de derivarlas).
 - **Todo lo que viene del servidor se mira con límites**: cabeceras, tamaños
-  y desplazamientos de cada respuesta, los créditos, los buffers de seguridad,
+  y desplazamientos de cada respuesta (la parte fija de cada orden tiene que
+  llegar entera, y los datos tienen que caer detrás de ella: smb2.c,
+  cuerpo() y trozo()), los créditos, los buffers de seguridad,
   las entradas de las carpetas, los nombres (UTF-16), el NDR de srvsvc, los
-  AV_PAIR de NTLM, el DER de SPNEGO. Los analizadores de mDNS (la compresión
+  AV_PAIR de NTLM, el DER de SPNEGO. **Ningún búfer se llena «hasta el tope
+  menos algo» para añadir luego**: se cuenta lo que se va a escribir y, si
+  no cabe, se rechaza (un reto de NTLM con más información de la que cabe
+  con lo que añade el cliente no se sigue; las cuentas de cada búfer de
+  ntlm.c están escritas en su cabecera y atadas con `_Static_assert`). Nada
+  se recorta en silencio: ni la contraseña (256 letras), ni el usuario y el
+  dominio (63), ni la ruta. Los analizadores de mDNS (la compresión
   de nombres solo hacia atrás y 32 saltos como mucho: nada de bucles),
   NetBIOS y WS-Discovery (un XML propio, sin DOCTYPE, sin CDATA, sin más
   entidades que las cinco, 64 niveles como mucho).
+- **Los nombres que da el servidor** (SM-9): una entrada de carpeta con
+  `\ / : * ? " < > |`, con letras de control, que sea «.» o «..», vacía, de
+  más de 255 letras o acabada en espacio o punto **no se da** a los
+  programas (nombres.c, `nombre_vale`; servicio.c, k_entrada y del_corto):
+  se salta y se apunta una vez por carpeta abierta. Un disco FAT no trae
+  «..\X»; la red sí, y quien copia una carpeta pega el nombre detrás del
+  destino. No se le cambian letras: un nombre cambiado no se podría abrir.
+- **Con usuario, firma obligatoria** (SM-16): el nombre de un equipo lo
+  contesta el primero de la red local que quiera (NetBIOS, mDNS), como en
+  cualquier cliente SMB; por eso, con usuario y contraseña el cliente
+  exige la firma (SIGNING_REQUIRED) y no acepta una sesión de invitado. Lo
+  que sí recibe quien se haga pasar por el equipo es la respuesta NTLMv2
+  (con ella se puede probar contraseñas sin conexión): una contraseña
+  larga es la defensa. `RED VOLVER` conecta las recordadas sin preguntar.
+- **Un programa cualquiera no tumba SMB.BIN** (SM-13): los pedidos de la
+  llamada 270 con 0, 1 o 2 octetos de sitio se contestan sin escribir de
+  más (SITIO.BIN, smb/pruebas/usitio.cas). **El registro** (RED REGISTRO,
+  SM-15) da a cada usuario sus líneas y las generales; todas, solo al
+  sistema (uid 0).
 - **No se mandan credenciales a quien no se ha pedido**: buscar en la red no
   conecta con nadie; «Ver lo que comparte» va sin usuario, salvo que se
   haya escrito uno (se ha pedido ir a ese equipo con él); nada se conecta
@@ -17794,6 +17834,24 @@ futura).
   (permisos.cas, regla_propia). Ojo: el resumen NT equivale a la contraseña
   para entrar en ese servidor (por eso va cifrado y en la zona protegida),
   aunque no deja saber la contraseña. Olvidarla: RED OLVIDAR Z:.
+  **Lo que protege y lo que no** (SM-10): la llave está en el mismo disco
+  que lo cifrado; protege de los otros usuarios mientras Hispa está en
+  marcha (la prueba de usuarios lo comprueba: otro usuario no lee
+  SMB.LLV ni U<uid>.INI, ni por la consola ni con un programa), no de
+  quien se lleve el disco o arranque otro sistema. Por eso la casilla va
+  desmarcada y lo dice: «Recordar guarda la contraseña en este equipo;
+  quien tenga el disco puede sacarla». En U<usuario>.INI no entran «|» ni
+  saltos de línea (se rechazan al conectar) y, si no cabe una más, se dice
+  («demasiadas unidades recordadas»), no se corta (SM-11).
+- **El azar** (SM-12): las claves de sesión y los nonces salen de
+  servicio.c, azar(): SHA-256 de 32 octetos del pozo del núcleo (la
+  llamada 210, pozo.cas), el contador de ciclos, los tics y un contador.
+  El pozo, en un Pentium sin RDRAND, junta el momento (TSC) de cada
+  interrupción del reloj, el teclado, el ratón, la red y el disco, y la
+  semilla guardada del arranque anterior (\HISPA\AZAR.SEM). Es flojo en
+  el primer arranque de un sistema recién puesto (sin semilla y con pocas
+  interrupciones todavía), cuando el sistema no está en FAT o va desde la
+  memoria (no se guarda semilla) y en un procesador sin TSC.
 - **El sondeo** (RED BUSCAR /SONDEO, la reserva cuando nadie contesta a
   mDNS, NetBIOS ni WS-Discovery): solo la propia red, una /24 como mucho
   (la de la IP), un equipo cada 0,2 s, solo el puerto 445 (abrir y cerrar
@@ -17829,18 +17887,32 @@ Mi equipo a 800 x 600: Herramientas > «Conectar a unidad de red...»,
 la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
 ningún Samba de verdad ni con cuentas reales.
 
-Resultado (22/12/2026, en el PC de pruebas): la parte 95, **51 bien y 0
-mal** (con su arranque, `SOLO=smb`: 109 bien, 0 mal): 35 vectores
-oficiales; los cinco dialectos firmando (17 comprobaciones cada uno); CCM y
-GCM; 11 casos de fallo (contraseña mala, firma mala, VALIDATE_NEGOTIATE,
-solo SMB1, invitado con firma exigida...); el corte en 2.0.2 y 3.1.1 (19
-cada uno); 100 000 entradas de fuzzing sin un fallo; y en QEMU la consola,
-la red de mentira y Mi equipo. Y siguen en verde: `SOLO=red` 87, `wifi`
-121, `panel` 110, `chromebook` 99 y `usuarios` 207 (0 mal en todas).
+Resultado (22/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
+SM-16): la parte 95, **67 bien y 0 mal** (con su arranque, `SOLO=smb`: 125
+bien, 0 mal): 53 vectores (los oficiales, los topes de NTLM de SM-6 y los
+nombres de SM-9); los cinco dialectos firmando (17 comprobaciones cada
+uno), con el dialecto comprobado por debajo de 3.1.1; CCM y GCM; 19 casos
+de fallo (contraseña mala, firma mala, VALIDATE_NEGOTIATE en 2.0.2, 2.1 y
+3.0.2, un intermediario que rebaja el dialecto, solo SMB1, invitado
+ofrecido a quien dio usuario, invitado con firma exigida...); la firma
+exigida con usuario; el corte en 2.0.2 y 3.1.1 (19 cada uno); seis
+conversaciones grabadas (archivos e IPC$ en 3.1.1, 3.0.2 y 2.0.2) y
+400 000 entradas de fuzzing sin un fallo; y en QEMU la consola, la carpeta
+trampa de un servidor malo (DIR, COPY y Mi equipo), SITIO.BIN (75 pedidos
+con 0, 1 y 2 octetos de sitio), la red de mentira y Mi equipo. Y siguen en
+verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook` 99 y
+`usuarios` 209 (0 mal en todas).
 
 ### Lo que falta
 
 - Compartir carpetas de Hispa (ser servidor): una etapa futura.
+- «Recordar» (SM-10 c): cuando la cuenta de Hispa tenga contraseña,
+  envolver la llave (SMB.LLV) con una derivada de ella, para que llevarse
+  el disco no baste. Para la siguiente versión.
+- El mismo filtro de nombres para los discos: fat.cas (nombres largos),
+  exfat.cas, ntfs.cas e iso.cas tampoco filtran al LEER los nombres de un
+  disco hecho a mano (sí al crear). Mejor en un solo sitio, en
+  usuario.cas (las llamadas de las entradas de carpeta).
 - Kerberos (dominios de Active Directory): solo NTLMv2.
 - Lanzar programas desde una unidad de red.
 - Los archivos de más de 4 GB se leen hasta 4 GB (las llamadas son de 32
