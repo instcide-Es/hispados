@@ -75,6 +75,28 @@ módulo Nombres
             caso 0x94: devolver 0x99               ; ö
             caso 0x86: devolver 0x8F               ; å
             caso 0x91: devolver 0x92               ; æ
+            ; (NOMBRES-DISCO 2) las que la 437 de Hispa tiene en los códigos
+            ; de los recuadros (tools/hispa437.py): antes «último» y «ÚLTIMO»
+            ; no eran el mismo nombre, y el corto salía «úLTIMO~1.TXT»
+            caso 0xA0: devolver 0xB6               ; á
+            caso 0xA1: devolver 0xCF               ; í
+            caso 0xA2: devolver 0xD3               ; ó
+            caso 0xA3: devolver 0xD7               ; ú
+            caso 0x85: devolver 0xB5               ; à
+            caso 0x83: devolver 0xB7               ; â
+            caso 0xDD: devolver 0xB8               ; ã
+            caso 0x8A: devolver 0xBD               ; è
+            caso 0x88: devolver 0xBE               ; ê
+            caso 0x89: devolver 0xC6               ; ë
+            caso 0x8D: devolver 0xC7               ; ì
+            caso 0x8C: devolver 0xD0               ; î
+            caso 0x8B: devolver 0xD1               ; ï
+            caso 0x95: devolver 0xD2               ; ò
+            caso 0x93: devolver 0xD4               ; ô
+            caso 0xDE: devolver 0xD5               ; õ
+            caso 0x97: devolver 0xD6               ; ù
+            caso 0x96: devolver 0xD8               ; û
+            caso 0xE5: devolver 0xE2               ; œ
         fin
         devolver c
     fin
