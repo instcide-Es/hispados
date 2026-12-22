@@ -100,6 +100,7 @@ módulo Unica
     función pon_del_sistema()
         n_reglas := 0
         pon("REDWIFI.BIN", "", JUSTOS, "")                  ; el Wi-Fi (el icono de la red, el Panel)
+        pon("FWINTEL.BIN", "", JUSTOS, "")                  ; (FW-DESCARGA) «Descargar el firmware de la Wi-Fi»
         pon("TAILSCAL.BIN", "/VENTANA", JUSTOS, "")         ; la red con el túnel (el icono de la red)
         pon("ESCUDO.BIN", "/VENTANA", EMPIEZAN, "")         ; el Escudo (con o sin pestaña)
         pon("PROGRAMA.BIN", "", CUALESQUIERA, "")           ; «Programas y actualizaciones» (con cualquier pestaña)

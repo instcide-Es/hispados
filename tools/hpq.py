@@ -692,9 +692,11 @@ SISTEMA = [
     # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) la 0.8.23: el nombre de la red conectada, para el Administrador de tareas (un núcleo de antes no hace nada)
     # (0.8.25) 0.8.25: REDWIFI, con la selección de texto de los campos (controles.cas)
+    # (FW-DESCARGA) FWINTEL.BIN, «Descargar el firmware de la Wi-Fi»: el de Intel, de kernel.org, solo si el
+    # usuario lo pide y acepta la licencia (el firmware de Intel NUNCA va en el paquete). (Al publicarlo, otra versión)
     ('wifi', VERSION_0830, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
-        ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
+        ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('FWINTEL.BIN', r'\HISPA\FWINTEL.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
     # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)

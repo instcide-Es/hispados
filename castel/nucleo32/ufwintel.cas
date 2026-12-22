@@ -1,0 +1,1083 @@
+; =============================================================================
+;  ufwintel.cas - FWINTEL.BIN, «Descargar el firmware de la Wi-Fi»: la
+;  ventana que baja de kernel.org el firmware de la Wi-Fi de Intel (el
+;  programa de Intel que corre dentro de la tarjeta; no es de Hispa-DOS ni
+;  va con él), si el usuario lo pide y acepta la licencia de Intel.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+;
+;  La regla (docs/PENTIUM.md, «El Wi-Fi de Intel»): NADA LO DESCARGA SIN QUE
+;  EL USUARIO LO PIDA Y ACEPTE LA LICENCIA. Se pregunta cada vez (no se
+;  recuerda el «Aceptar»), y «Cancelar» es lo que se hace por omisión
+;  (Intro, Esc o cerrar la ventana).
+;
+;  Lo que hace:
+;   1. pregunta al servicio Wi-Fi (WIFI.BIN, la llamada 100, WO_FW_ESTADO) si
+;      falta el firmware de su tarjeta: qué archivo, su tamaño, su huella
+;      SHA-256 y la de la licencia, y sus direcciones en kernel.org (de un
+;      commit fijo de linux-firmware: nucleo32/wifi/firmware.c). Si no falta,
+;      lo dice y ya;
+;   2. con red (el cable, el móvil por USB, un adaptador USB-Ethernet...),
+;      baja la licencia de Intel (LICENCE.iwlwifi_firmware, hasta 64 KB), la
+;      comprueba con su huella y SOLO ENTONCES la enseña (lo que se enseña es
+;      exactamente lo comprobado), con «Aceptar y descargar» y «Cancelar»;
+;   3. al aceptar, baja el .ucode por HTTPS (el certificado y el nombre de
+;      git.kernel.org comprobados por TLS.BIN; sin redirecciones ni galletas;
+;      con el agente «Hispa/0.8.31», sin nada del equipo); antes de guardar
+;      nada mira el tamaño (el de la lista; tope 2 MB) y que no sea una página
+;      web; se lo pasa a WIFI.BIN a trozos, que lo guarda en un temporal,
+;      calcula la huella y solo si es la de su lista le pone su nombre en
+;      \HISPA\FIRMWARE (si no, lo borra y aquí se dice); luego, la licencia al
+;      lado; y WIFI.BIN pone la tarjeta en marcha sin reiniciar;
+;   4. sin red: cómo hacerlo desde otro equipo (el nombre exacto de cada
+;      archivo, la carpeta FIRMWARE de una memoria USB y las direcciones de
+;      kernel.org, en texto y en dos códigos QR: biblioteca32/qr.cas); con
+;      «Copiar desde una memoria USB» (los busca en \FIRMWARE de las otras
+;      unidades, los comprueba igual y se los pasa a WIFI.BIN) y «Reintentar».
+;
+;  Sin escritorio, lo mismo en texto (la Consola):
+;    FWINTEL              pregunta (escriba SI para aceptar; Intro solo: no)
+;    FWINTEL /ESTADO      si falta, cuál y de dónde se baja
+;    FWINTEL /COPIAR      desde una memoria USB (también pregunta)
+; =============================================================================
+módulo UfwIntel
+
+    modelo usuario
+
+    importar Llamadas, Controles, Textos32, Formato, Mem32, Redes, Https, Sha256, Qr
+
+    ; ---- las órdenes de WIFI.BIN (nucleo32/wifi/wifi.h) ----
+    constante WO_FW_ESTADO = 20
+    constante WO_FW_EMPIEZA = 21
+    constante WO_FW_TROZO = 22
+    constante WO_FW_ACABA = 23
+    constante WO_FW_CANCELA = 24
+    constante WO_FW_REINTENTA = 25
+    constante FWC_UCODE = 1
+    constante FWC_LICENCIA = 2
+    constante FWE_OCUPADO = 1
+    constante FWE_TAMAÑO = 3
+    constante FWE_DISCO = 5
+    constante FWE_HUELLA = 6
+    constante FWE_NO_ES = 7
+    constante FWE_NO_HACE_FALTA = 8
+    constante FWS_NADA = 0
+    constante FWS_FALTA = 1
+    constante FWS_NO_ARRANCA = 2
+    constante SIN_WIFI = 0xFFFFFFE1
+    constante AGENTE = "Hispa/0.8.31"
+    constante TOPE_LICENCIA = 64000                ; (lo mismo que FW_TOPE_LICENCIA de wifi.h)
+    constante TROZO = 8192
+
+    ; lo que contesta WO_FW_ESTADO (struct w_fw_ui de wifi.h: de 4 en 4)
+    tipo Estado_fw = estructura
+        estado, tam, tope, lic_tam: nat32
+        nombre: arreglo [40] de byte
+        tarjeta: arreglo [48] de byte
+        huella: arreglo [68] de byte
+        lic_huella: arreglo [68] de byte
+        commit: arreglo [44] de byte
+        carpeta: arreglo [32] de byte
+        url: arreglo [208] de byte
+        url_lic: arreglo [208] de byte
+        lic_nombre: arreglo [28] de byte
+    fin
+
+    ; ---- lo que sale mal (lo dice texto_fallo) ----
+    constante F_BIEN = 0
+    constante F_SIN_SERVICIO = 1
+    constante F_RED = 2                         ; (y en «fallo_red», el de la red o de TLS)
+    constante F_HTTP = 3                        ; el servidor no lo da (código en «fallo_http»)
+    constante F_HTML = 4                        ; una página web en vez del archivo
+    constante F_TAMAÑO = 5                      ; más grande que el tope, o no el de la lista
+    constante F_HUELLA = 6                      ; no es lo que tiene que ser
+    constante F_DISCO = 7
+    constante F_OCUPADO = 8
+    constante F_CANCELADO = 9
+    constante F_NO_HACE_FALTA = 10
+    constante F_NO_ESTÁ = 11                    ; (copiar) no está en ninguna memoria
+    constante F_CORTADA = 12                    ; se ha cortado a medias
+
+    variable fw: Estado_fw
+    variable hay_servicio: bool
+    variable pedido: arreglo [8192] de byte
+    variable resp_largo: nat32
+    variable lic: arreglo [64004] de byte       ; la licencia, comprobada (lo que se enseña)
+    variable lic_n: nat32
+    variable lic_ok: bool
+    variable trozo: arreglo [8192] de byte
+    variable hex: arreglo [72] de byte
+    variable fallo, fallo_red, fallo_http: nat32
+    variable llevados: nat32
+    variable r: Respuesta_https
+    variable t: arreglo [400] de byte
+    variable dd: arreglo [8] de nat32
+    ; (copiar) de dónde
+    variable usb_ucode: arreglo [96] de byte
+    variable usb_lic: arreglo [96] de byte
+    ; la ventana
+    variable en_ventana: bool
+    variable copiando: bool                     ; lo que se acepta: copiar de la memoria (no bajar)
+
+    ; =========================================================================
+    ;  Hablar con WIFI.BIN
+    ; =========================================================================
+    función llamada(n: nat32, a: nat32, b: nat32, c: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a}
+            mov ecx, {b}
+            mov edx, {c}
+            int 0x80
+        fin
+    fin
+
+    ; un pedido: «largo» octetos de «datos» (o nada); lo que vuelve, en «pedido»
+    función pide(orden: nat32, c1: nat32, c2: nat32, datos: puntero a byte, largo: nat32): nat32
+        variable cab: arreglo [8] de nat32
+        variable i, rr: nat32
+        para i desde 0 hasta 7 hacer cab[i] := 0 fin
+        cab[0] := orden
+        cab[1] := c1
+        cab[2] := c2
+        cab[7] := largo
+        si largo > 0 entonces copiar_memoria(dirección(pedido[0]), datos, largo) fin
+        rr := llamada(100, nat32(dirección(cab[0])), nat32(dirección(pedido[0])), 8192)
+        resp_largo := cab[7]
+        devolver rr
+    fin
+
+    ; un texto de WIFI.BIN, acabado en 0 sí o sí
+    función cierra(p: puntero a byte, cabe: nat32)
+        p[cabe - 1] := 0
+    fin
+
+    función lee_fw_con(orden: nat32): bool
+        variable rr, n: nat32
+        rr := pide(orden, 0, 0, nulo, 0)
+        hay_servicio := rr <> SIN_WIFI y rr < 0xFFFFFFE0
+        llenar(puntero(dirección(fw)), tamaño(Estado_fw), 0)
+        si no hay_servicio entonces devolver falso fin
+        n := resp_largo
+        si n > tamaño(Estado_fw) entonces n := tamaño(Estado_fw) fin
+        copiar_memoria(puntero(dirección(fw)), dirección(pedido[0]), n)
+        cierra(dirección(fw.nombre[0]), 40)
+        cierra(dirección(fw.tarjeta[0]), 48)
+        cierra(dirección(fw.huella[0]), 68)
+        cierra(dirección(fw.lic_huella[0]), 68)
+        cierra(dirección(fw.commit[0]), 44)
+        cierra(dirección(fw.carpeta[0]), 32)
+        cierra(dirección(fw.url[0]), 208)
+        cierra(dirección(fw.url_lic[0]), 208)
+        cierra(dirección(fw.lic_nombre[0]), 28)
+        ; (lo que no sea una dirección https:// no se pide)
+        si fw.estado = FWS_FALTA y (no empieza_por(dirección(fw.url[0]), "https://") o no empieza_por(dirección(fw.url_lic[0]), "https://") o fw.nombre[0] = 0) entonces fw.estado := FWS_NADA fin
+        devolver cierto
+    fin
+
+    función lee_fw(): bool
+        devolver lee_fw_con(WO_FW_ESTADO)
+    fin
+
+    ; ¿hay red? (la IP de RED.BIN: por el cable, el móvil por USB...)
+    función hay_red(): bool
+        variable ip: nat32
+        ip := 0
+        llamada(97, nat32(dirección(ip)), 0, 0)
+        devolver ip <> 0
+    fin
+
+    ; =========================================================================
+    ;  Bajar y comprobar
+    ; =========================================================================
+    función prepara_https()
+        https_agente := AGENTE
+        sin_redirecciones := cierto             ; (solo kernel.org: una redirección, a otro sitio, no se sigue)
+        sin_galletas := cierto
+        https_reintentar := falso
+    fin
+
+    ; ¿es una página web lo que viene? (por su Content-Type)
+    función es_html(): bool
+        variable c: arreglo [80] de byte
+        copiar_hasta(c, dirección(r.contenido[0]), 80)
+        a_mayúsculas(c)
+        devolver buscar(c, "HTML") <> nulo
+    fin
+
+    ; el Content-Length, si lo dice (0xFFFFFFFF si no)
+    función largo_dicho(): nat32
+        variable c: arreglo [24] de byte
+        variable n: nat32
+        si no https_cabecera("Content-Length", c, 24) entonces devolver 0xFFFFFFFF fin
+        n := 0
+        si no texto_a_natural(saltar_espacios(c), n) entonces devolver 0xFFFFFFFF fin
+        devolver n
+    fin
+
+    ; la licencia, de kernel.org, a «lic»: comprobada con su huella (y su
+    ; tamaño) antes de nada; lic_ok si es la de la lista
+    función baja_licencia(): nat32
+        variable e, n, k: nat32
+        lic_ok := falso
+        lic_n := 0
+        prepara_https()
+        e := https_abrir("GET", dirección(fw.url_lic[0]), nulo, nulo, 0, r)
+        si es_error_red(e) o e = HTTPS_NO_VALE entonces
+            fallo_red := e
+            devolver F_RED
+        fin
+        si e <> 200 entonces
+            fallo_http := e
+            https_cerrar()
+            devolver F_HTTP
+        fin
+        si es_html() entonces
+            https_cerrar()
+            devolver F_HTML
+        fin
+        n := largo_dicho()
+        si n <> 0xFFFFFFFF y n > TOPE_LICENCIA entonces
+            https_cerrar()
+            devolver F_TAMAÑO
+        fin
+        mientras cierto hacer
+            k := https_leer(trozo, TROZO)
+            si k = 0 entonces romper fin
+            si es_error_red(k) o k = HTTPS_NO_VALE entonces
+                fallo_red := k
+                https_cerrar()
+                devolver F_CORTADA
+            fin
+            si lic_n + k > TOPE_LICENCIA entonces
+                https_cerrar()
+                lic_n := 0
+                devolver F_TAMAÑO
+            fin
+            copiar_memoria(dirección(lic[lic_n]), trozo, k)
+            lic_n := lic_n + k
+        fin
+        lic[lic_n] := 0
+        devolver comprueba_licencia()
+    fin
+
+    ; la huella de lo que hay en «lic»
+    función comprueba_licencia(): nat32
+        empezar()
+        añadir(lic, lic_n)
+        acabar(hex)
+        si lic_n <> fw.lic_tam o no iguales(hex, dirección(fw.lic_huella[0])) entonces
+            lic_n := 0
+            lic[0] := 0
+            devolver F_HUELLA
+        fin
+        lic_ok := cierto
+        devolver F_BIEN
+    fin
+
+    función de_wifi(e: nat32): nat32
+        si e = 0 entonces devolver F_BIEN fin
+        si e >= 0xFFFFFFE0 entonces devolver F_SIN_SERVICIO fin
+        según nat16(e)
+            caso FWE_OCUPADO: devolver F_OCUPADO
+            caso FWE_TAMAÑO: devolver F_TAMAÑO
+            caso FWE_DISCO: devolver F_DISCO
+            caso FWE_HUELLA: devolver F_HUELLA
+            caso FWE_NO_ES: devolver F_HTML
+            caso FWE_NO_HACE_FALTA: devolver F_NO_HACE_FALTA
+        fin
+        devolver F_DISCO
+    fin
+
+    ; un trozo más a WIFI.BIN (y a la huella de aquí): F_BIEN o lo que pase
+    función manda(p: puntero a byte, n: nat32): nat32
+        variable e: nat32
+        si llevados = 0 y n > 0 y p[0] = '<' entonces
+            pide(WO_FW_CANCELA, 0, 0, nulo, 0)
+            devolver F_HTML
+        fin
+        si llevados + n > fw.tope o llevados + n > fw.tam entonces
+            pide(WO_FW_CANCELA, 0, 0, nulo, 0)
+            devolver F_TAMAÑO
+        fin
+        e := pide(WO_FW_TROZO, llevados, 0, p, n)
+        si e <> 0 entonces devolver de_wifi(e) fin
+        añadir(p, n)
+        llevados := llevados + n
+        devolver F_BIEN
+    fin
+
+    ; acaba el .ucode y guarda la licencia al lado
+    función acaba(): nat32
+        variable e: nat32
+        acabar(hex)
+        e := pide(WO_FW_ACABA, 0, 0, nulo, 0)
+        si e <> 0 entonces devolver de_wifi(e) fin
+        ; la licencia, la misma que se ha enseñado (y WIFI.BIN la comprueba otra vez)
+        e := pide(WO_FW_EMPIEZA, FWC_LICENCIA, lic_n, nulo, 0)
+        si e = 0 entonces e := pide(WO_FW_TROZO, 0, 0, lic, lic_n) fin
+        si e = 0 entonces e := pide(WO_FW_ACABA, 0, 0, nulo, 0) fin
+        si e <> 0 entonces devolver de_wifi(e) fin
+        ; y que WIFI.BIN lo use ya
+        lee_fw_con(WO_FW_REINTENTA)
+        devolver F_BIEN
+    fin
+
+    ; el .ucode, de kernel.org a WIFI.BIN (solo tras aceptar la licencia)
+    función baja_ucode(): nat32
+        variable e, n, k, f: nat32
+        llevados := 0
+        prepara_https()
+        e := https_abrir("GET", dirección(fw.url[0]), nulo, nulo, 0, r)
+        si es_error_red(e) o e = HTTPS_NO_VALE entonces
+            fallo_red := e
+            devolver F_RED
+        fin
+        si e <> 200 entonces
+            fallo_http := e
+            https_cerrar()
+            devolver F_HTTP
+        fin
+        si es_html() entonces
+            https_cerrar()
+            devolver F_HTML
+        fin
+        ; el tamaño, antes de guardar nada
+        n := largo_dicho()
+        si n <> 0xFFFFFFFF y (n > fw.tope o n <> fw.tam) entonces
+            https_cerrar()
+            devolver F_TAMAÑO
+        fin
+        si n = 0xFFFFFFFF entonces n := 0 fin
+        e := pide(WO_FW_EMPIEZA, FWC_UCODE, n, nulo, 0)
+        si e <> 0 entonces
+            https_cerrar()
+            devolver de_wifi(e)
+        fin
+        empezar()
+        mientras cierto hacer
+            k := https_leer(trozo, TROZO)
+            si k = 0 entonces romper fin
+            si es_error_red(k) o k = HTTPS_NO_VALE entonces
+                fallo_red := k
+                https_cerrar()
+                pide(WO_FW_CANCELA, 0, 0, nulo, 0)
+                devolver F_CORTADA
+            fin
+            f := manda(trozo, k)
+            si f <> F_BIEN entonces
+                https_cerrar()
+                devolver f
+            fin
+            avance()
+            si cancelar_pedido() entonces
+                https_cerrar()
+                pide(WO_FW_CANCELA, 0, 0, nulo, 0)
+                devolver F_CANCELADO
+            fin
+        fin
+        devolver acaba()
+    fin
+
+    ; ---- (copiar) desde una memoria USB ----
+    ; ¿está «nombre» en «L:\FIRMWARE\» o en «L:\» de alguna unidad que no sea la
+    ; del sistema? La ruta, en «destino»
+    función busca_en_unidades(nombre: puntero a byte, destino: puntero a byte): bool
+        variable i, m: nat32
+        variable u: Info_unidad
+        variable c: arreglo [96] de byte
+        variable vez: nat32
+        para vez desde 0 hasta 1 hacer
+            i := 0
+            mientras info_unidad(i, u) hacer
+                si u.letra <> 0 y u.del_sistema <> 1 entonces
+                    c[0] := u.letra
+                    c[1] := 0
+                    si vez = 0 entonces concatenar(c, ":\\FIRMWARE\\") sino concatenar(c, ":\\") fin
+                    concatenar(c, nombre)
+                    m := abrir(c)
+                    si no es_error(m) entonces
+                        cerrar(m)
+                        copiar(destino, c)
+                        devolver cierto
+                    fin
+                fin
+                i := i + 1
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; los dos archivos, en una memoria: la licencia (a «lic», comprobada)
+    función busca_en_usb(): nat32
+        variable m, n: nat32
+        usb_ucode[0] := 0
+        usb_lic[0] := 0
+        lic_ok := falso
+        si no busca_en_unidades(dirección(fw.nombre[0]), usb_ucode) entonces devolver F_NO_ESTÁ fin
+        ; (bajada con el navegador se llama con guion, como en kernel.org)
+        si no busca_en_unidades(dirección(fw.lic_nombre[0]), usb_lic) entonces
+            si no busca_en_unidades("LICENCE.iwlwifi-firmware", usb_lic) entonces devolver F_NO_ESTÁ fin
+        fin
+        m := abrir(usb_lic)
+        si es_error(m) entonces devolver F_NO_ESTÁ fin
+        n := largo_de(m)
+        si n > TOPE_LICENCIA entonces
+            cerrar(m)
+            devolver F_TAMAÑO
+        fin
+        lic_n := leer(m, lic, n)
+        cerrar(m)
+        si es_error(lic_n) entonces
+            lic_n := 0
+            devolver F_DISCO
+        fin
+        lic[lic_n] := 0
+        devolver comprueba_licencia()
+    fin
+
+    función copia_ucode(): nat32
+        variable m, n, k, e, f: nat32
+        llevados := 0
+        m := abrir(usb_ucode)
+        si es_error(m) entonces devolver F_NO_ESTÁ fin
+        n := largo_de(m)
+        si n > fw.tope o n <> fw.tam entonces
+            cerrar(m)
+            devolver F_TAMAÑO
+        fin
+        e := pide(WO_FW_EMPIEZA, FWC_UCODE, n, nulo, 0)
+        si e <> 0 entonces
+            cerrar(m)
+            devolver de_wifi(e)
+        fin
+        empezar()
+        mientras cierto hacer
+            k := leer(m, trozo, TROZO)
+            si k = 0 entonces romper fin
+            si es_error(k) entonces
+                cerrar(m)
+                pide(WO_FW_CANCELA, 0, 0, nulo, 0)
+                devolver F_DISCO
+            fin
+            f := manda(trozo, k)
+            si f <> F_BIEN entonces
+                cerrar(m)
+                devolver f
+            fin
+            avance()
+        fin
+        cerrar(m)
+        devolver acaba()
+    fin
+
+    ; lo que ha pasado, en una frase
+    función texto_fallo(f: nat32, destino: puntero a byte)
+        dd[0] := nat32(dirección(fw.nombre[0]))
+        dd[1] := nat32(dirección(fw.carpeta[0]))
+        dd[2] := fallo_http
+        dd[3] := nat32(dirección(hex[0]))
+        según nat16(f)
+            caso F_BIEN: formatear(destino, 400, "Hecho: %s está en %s, con la licencia de Intel al lado. La Wi-Fi se pone en marcha.", dd)
+            caso F_SIN_SERVICIO: copiar(destino, "El servicio Wi-Fi (WIFI.BIN) no está en marcha: no se puede guardar el firmware.")
+            caso F_RED:
+                dd[0] := nat32(texto_error_red(fallo_red))
+                si fallo_red = HTTPS_NO_VALE entonces dd[0] := nat32("la respuesta no es de HTTP") fin
+                formatear(destino, 400, "No se puede bajar de kernel.org: %s. No se ha guardado nada.", dd)
+            caso F_CORTADA: copiar(destino, "La descarga se ha cortado a medias: lo bajado se ha borrado. Pulse «Reintentar».")
+            caso F_HTTP: formatear(destino, 400, "kernel.org no lo da (contesta %u): no se ha guardado nada.", puntero(dirección(dd[2])))
+            caso F_HTML: copiar(destino, "Ha llegado una página web en vez del archivo: se ha rechazado y no se ha guardado nada.")
+            caso F_TAMAÑO: copiar(destino, "El archivo no tiene el tamaño que debe (o pasa del tope): se ha cortado y no se ha guardado nada.")
+            caso F_HUELLA: formatear(destino, 400, "La huella SHA-256 no es la que tiene que ser (ha dado %s): lo llegado se ha borrado.", puntero(dirección(dd[3])))
+            caso F_DISCO: formatear(destino, 400, "No se puede escribir en %s (¿el disco lleno o protegido?): no se ha guardado nada.", puntero(dirección(dd[1])))
+            caso F_OCUPADO: copiar(destino, "Otra ventana está guardando el firmware ahora mismo: espere a que acabe.")
+            caso F_CANCELADO: copiar(destino, "Cancelado: no se ha guardado nada.")
+            caso F_NO_HACE_FALTA: copiar(destino, "Ya no hace falta: la Wi-Fi tiene su firmware.")
+            caso F_NO_ESTÁ:
+                dd[1] := nat32(dirección(fw.lic_nombre[0]))
+                formatear(destino, 400, "No están %s y %s en la carpeta FIRMWARE de ninguna memoria USB.", dd)
+            si no: copiar(destino, "No se ha podido.")
+        fin
+    fin
+
+    ; =========================================================================
+    ;  En texto (la Consola)
+    ; =========================================================================
+    función avance_texto()
+        variable p: nat32
+        si fw.tam = 0 entonces devolver fin
+        ; (cada 128 K, una raya)
+        si llevados mod 131072 < TROZO entonces escribir(".") fin
+    fin
+
+    ; ¿dice WIFI.BIN el modelo de la tarjeta? (antes de arrancarla, a veces solo «Wi-Fi»)
+    función tarjeta_conocida(): bool
+        devolver fw.tarjeta[0] <> 0 y no iguales(dirección(fw.tarjeta[0]), "Wi-Fi")
+    fin
+
+    función escribe_estado()
+        si no lee_fw() entonces
+            escribir("El servicio Wi-Fi (WIFI.BIN) no está en marcha.\n")
+            devolver
+        fin
+        dd[0] := nat32(dirección(fw.nombre[0]))
+        dd[1] := nat32(dirección(fw.tarjeta[0]))
+        si fw.estado = FWS_FALTA entonces
+            si tarjeta_conocida() entonces
+                formatear(t, 400, "Falta el firmware de la Wi-Fi de Intel: %s (la tarjeta: %s).\n", dd)
+            sino
+                formatear(t, 400, "Falta el firmware de la Wi-Fi de Intel: %s.\n", dd)
+            fin
+            escribir(t)
+            dd[0] := nat32(dirección(fw.url[0]))
+            formatear(t, 400, "  Se baja de kernel.org: %s\n", dd)
+            escribir(t)
+            dd[0] := nat32(dirección(fw.huella[0]))
+            dd[1] := fw.tam
+            formatear(t, 400, "  Huella SHA-256: %s (%u octetos)\n", dd)
+            escribir(t)
+            escribir("  FWINTEL lo descarga, si usted acepta la licencia de Intel (en la ventana del Wi-Fi: «Descargar el firmware de la Wi-Fi»).\n")
+        sino si fw.estado = FWS_NO_ARRANCA entonces
+            escribir("El firmware de la Wi-Fi de Intel está, pero no vale o la tarjeta no arranca: mire WIFI.LOG.\n")
+        sino
+            escribir("No hace falta descargar ningún firmware de la Wi-Fi (no hay una Intel que lo pida, o ya lo tiene).\n")
+        fin
+    fin
+
+    función explica_texto()
+        escribir("\nEl firmware de la Wi-Fi es un programa de Intel que corre dentro de la tarjeta Wi-Fi.\n")
+        escribir("No es de Hispa-DOS ni va con él: es de Intel, con su licencia, y se baja de kernel.org\n")
+        escribir("(linux-firmware) solo si usted lo pide y acepta esa licencia.\n\n")
+    fin
+
+    función escribe_sin_red()
+        escribir("No hay red (ni cable, ni el móvil por USB, ni un adaptador USB-Ethernet).\n")
+        escribir("Desde otro equipo, baje estos dos archivos y cópielos en la carpeta FIRMWARE de una memoria USB:\n")
+        dd[0] := nat32(dirección(fw.nombre[0]))
+        dd[1] := nat32(dirección(fw.url[0]))
+        formatear(t, 400, "  %s\n    %s\n", dd)
+        escribir(t)
+        dd[0] := nat32(dirección(fw.lic_nombre[0]))
+        dd[1] := nat32(dirección(fw.url_lic[0]))
+        formatear(t, 400, "  %s\n    %s\n", dd)
+        escribir(t)
+        escribir("Luego, con la memoria puesta: FWINTEL /COPIAR (los comprueba y los guarda). En la ventana salen también en códigos QR.\n")
+    fin
+
+    función pregunta_texto(qué: puntero a byte): bool
+        variable l: arreglo [16] de byte
+        escribir("\n--------------------------------- La licencia de Intel ---------------------------------\n")
+        escribir(lic)
+        escribir("\n-----------------------------------------------------------------------------------------\n")
+        dd[0] := nat32(qué)
+        formatear(t, 400, "¿Acepta la licencia de Intel y %s el firmware? Escriba SI y pulse Intro para aceptar (Intro solo: no): ", dd)
+        escribir(t)
+        l[0] := 0
+        leer_línea(l, 16)
+        a_mayúsculas(l)
+        ; («SI», «sí»: la í no tiene mayúscula en la página 437)
+        devolver l[0] = 'S' y (l[1] = 'I' o l[1] = 0xA1) y l[2] = 0
+    fin
+
+    función de_consola(copiar_: bool): byte
+        variable f: nat32
+        si no lee_fw() entonces
+            escribir("El servicio Wi-Fi (WIFI.BIN) no está en marcha.\n")
+            devolver 1
+        fin
+        si fw.estado <> FWS_FALTA entonces
+            escribe_estado()
+            devolver 0
+        fin
+        explica_texto()
+        si copiar_ entonces
+            f := busca_en_usb()
+        sino si no hay_red() entonces
+            escribe_sin_red()
+            devolver 2
+        sino
+            escribir("Bajando la licencia de Intel de kernel.org para enseñársela...\n")
+            f := baja_licencia()
+        fin
+        si f <> F_BIEN entonces
+            si f = F_HUELLA entonces copiar(t, "La licencia que ha llegado no es la que tiene que ser (su huella no cuadra): no se sigue.") sino texto_fallo(f, t) fin
+            escribir(t)
+            escribir("\n")
+            devolver 1
+        fin
+        si copiar_ entonces
+            si no pregunta_texto("copie") entonces
+                escribir("Cancelado: no se ha copiado nada.\n")
+                devolver 3
+            fin
+            f := copia_ucode()
+        sino
+            si no pregunta_texto("descargue") entonces
+                escribir("Cancelado: no se ha descargado nada.\n")
+                devolver 3
+            fin
+            escribir("Bajando")
+            f := baja_ucode()
+            escribir("\n")
+        fin
+        texto_fallo(f, t)
+        escribir(t)
+        escribir("\n")
+        si f <> F_BIEN entonces devolver 1 fin
+        devolver 0
+    fin
+
+    ; =========================================================================
+    ;  La ventana
+    ; =========================================================================
+    constante P_NADA = 0                        ; no hace falta
+    constante P_LICENCIA = 1                    ; la licencia, para aceptar o no
+    constante P_BAJANDO = 2
+    constante P_RESULTADO = 3
+    constante P_SIN_RED = 4
+    constante P_BUSCANDO = 5                    ; bajando la licencia (antes de enseñarla)
+
+    constante ID_ACEPTAR = 1
+    constante ID_CANCELAR = 2
+    constante ID_CERRAR = 3
+    constante ID_REINTENTAR = 4
+    constante ID_COPIAR = 5
+    constante ID_LIC = 6
+
+    variable pantalla: nat32
+    variable resultado: nat32
+    variable primera_línea: nat32
+    variable líneas_vistas, líneas_total: nat32
+    variable caja_lic_y, caja_lic_al: ent32
+    variable tamaño_: nat32 = T_NORMAL
+    variable visto_avance: nat32
+    variable pedido_cancelar: bool
+    ; los dos códigos QR (el .ucode y la licencia)
+    variable qr1: arreglo [3249] de byte
+    variable qr2: arreglo [3249] de byte
+    variable qr1_lado, qr2_lado: nat32
+
+    función guarda_qr(url: puntero a byte, destino: puntero a byte, ref lado: nat32)
+        variable x, yy: nat32
+        lado := 0
+        si no qr_hacer(url, longitud(url)) entonces devolver fin
+        lado := qr_lado
+        para yy desde 0 hasta lado - 1 hacer
+            para x desde 0 hasta lado - 1 hacer
+                si qr_oscuro(x, yy) entonces destino[yy * lado + x] := 1 sino destino[yy * lado + x] := 0 fin
+            fin
+        fin
+    fin
+
+    ; un código QR en (x, yy), de «lado_px» puntos con su zona tranquila
+    función pinta_qr(x: ent32, yy: ent32, q: puntero a byte, lado: nat32, lado_px: ent32)
+        variable i, j: nat32
+        variable m: ent32
+        si lado = 0 entonces devolver fin
+        m := lado_px div ent32(lado + 8)
+        si m < 1 entonces m := 1 fin
+        caja(x, yy, m * ent32(lado + 8), m * ent32(lado + 8), C_PAPEL)
+        para j desde 0 hasta lado - 1 hacer
+            para i desde 0 hasta lado - 1 hacer
+                si q[j * lado + i] <> 0 entonces caja(x + (4 + ent32(i)) * m, yy + (4 + ent32(j)) * m, m, m, 0x000000) fin
+            fin
+        fin
+    fin
+
+    ; las líneas de la licencia, partidas para «an» puntos: cuántas; con
+    ; «pinta», las de primera_línea en adelante que quepan en «al»
+    función líneas_licencia(x: ent32, yy: ent32, an: ent32, al: ent32, pinta: bool): nat32
+        variable i, ini, k, cabe, n, corte, línea, vistas: nat32
+        variable y0: ent32
+        i := 0
+        línea := 0
+        vistas := 0
+        y0 := yy
+        mientras lic[i] <> 0 hacer
+            ini := i
+            k := 0
+            mientras lic[i + k] <> 0 y lic[i + k] <> '\n' hacer k := k + 1 fin
+            cabe := caben_ne(dirección(lic[ini]), k, an, M, falso)
+            si cabe < 4 y k >= 4 entonces cabe := 4 fin
+            si cabe > k entonces cabe := k fin
+            n := cabe
+            i := ini + cabe
+            si lic[i] <> 0 y lic[i] <> '\n' y lic[i] <> ' ' entonces
+                corte := i
+                mientras corte > ini y lic[corte] <> ' ' hacer corte := corte - 1 fin
+                si corte > ini entonces
+                    n := corte - ini
+                    i := corte + 1
+                fin
+            sino si lic[i] = ' ' o lic[i] = '\n' entonces
+                i := i + 1
+            fin
+            ; (los \r de un archivo de Windows, fuera)
+            si n > 0 y lic[ini + n - 1] = '\r' entonces n := n - 1 fin
+            si pinta y línea >= primera_línea y yy + LT <= y0 + al entonces
+                texto_ne(x, yy, dirección(lic[ini]), n, C_TINTA, M, falso)
+                yy := yy + LT + 2
+                vistas := vistas + 1
+            fin
+            línea := línea + 1
+        fin
+        si pinta entonces líneas_vistas := vistas fin
+        devolver línea
+    fin
+
+    función barra_avance(x: ent32, yy: ent32, an: ent32)
+        variable hecho: ent32
+        caja(x, yy, an, LT + 4 * E, C_BORDE)
+        caja(x + 1, yy + 1, an - 2, LT + 4 * E - 2, C_PAPEL)
+        hecho := 0
+        si fw.tam > 0 entonces hecho := ent32((llevados div 1024) * nat32(an - 4) div (fw.tam div 1024 + 1)) fin
+        si hecho > an - 4 entonces hecho := an - 4 fin
+        caja(x + 2, yy + 2, hecho, LT + 4 * E - 4, C_AZUL)
+    fin
+
+    función pinta()
+        variable yy, x, an, k: ent32
+        variable vueltas: nat32
+        variable c: nat32
+        vueltas := 0
+        mientras vueltas < 2 hacer
+            empezar_controles()
+            caja(0, 0, ancho, alto, C_FONDO)
+            yy := 2 * E + LA div 2
+            an := ancho - 2 * LA
+            negrita(LA, yy, "Descargar el firmware de la Wi-Fi", C_TINTA)
+            yy := yy + LT + 4 * E
+            si pantalla <> P_NADA entonces
+                ; qué es, en llano
+                dd[0] := nat32(dirección(fw.tarjeta[0]))
+                dd[1] := nat32(dirección(fw.nombre[0]))
+                si tarjeta_conocida() entonces
+                    formatear(t, 400, "Su tarjeta Wi-Fi (%s) necesita su firmware para funcionar: un programa de Intel que corre dentro de la tarjeta. No es de Hispa-DOS ni va con él: es de Intel, y se baja de kernel.org (%s) solo si usted lo pide y acepta la licencia de Intel.", dd)
+                sino
+                    dd[0] := dd[1]
+                    formatear(t, 400, "Su tarjeta Wi-Fi de Intel necesita su firmware para funcionar: un programa de Intel que corre dentro de la tarjeta. No es de Hispa-DOS ni va con él: es de Intel, y se baja de kernel.org (%s) solo si usted lo pide y acepta la licencia de Intel.", dd)
+                fin
+                yy := yy + párrafo(LA, yy, an, t, C_TINTA, falso, cierto) + 3 * E
+            fin
+            según nat16(pantalla)
+                caso P_NADA:
+                    si no hay_servicio entonces
+                        copiar(t, "El servicio Wi-Fi (WIFI.BIN) no está en marcha: no hay tarjeta Wi-Fi, o se usa solo el cable.")
+                    sino si fw.estado = FWS_NO_ARRANCA entonces
+                        copiar(t, "El firmware de la Wi-Fi de Intel ya está, pero no vale o la tarjeta no arranca: mire WIFI.LOG.")
+                    sino
+                        copiar(t, "No hace falta descargar nada: no hay una Wi-Fi de Intel que lo pida, o ya tiene su firmware.")
+                    fin
+                    yy := yy + párrafo(LA, yy, an, t, C_TINTA, falso, cierto) + 4 * E
+                    botón(ID_CERRAR, ancho - LA - ancho_botón("Cerrar"), alto - LA - alto_botón(), "Cerrar", cierto, falso)
+                caso P_BUSCANDO:
+                    Controles.texto(LA, yy, "Bajando la licencia de Intel de kernel.org para enseñársela...", C_SUAVE)
+                caso P_LICENCIA:
+                    si copiando entonces
+                        dd[0] := nat32(dirección(usb_ucode[0]))
+                        formatear(t, 400, "Está en %s. Esta es la licencia de Intel (comprobada con su huella). Para copiar el firmware tiene que aceptarla:", dd)
+                    sino
+                        copiar(t, "Esta es la licencia de Intel (bajada de kernel.org y comprobada con su huella). Para descargar el firmware tiene que aceptarla:")
+                    fin
+                    yy := yy + párrafo(LA, yy, an, t, C_TINTA, cierto, cierto) + 2 * E
+                    ; la licencia, en su caja (con la rueda o las flechas, el resto)
+                    caja_lic_y := yy
+                    caja_lic_al := alto - yy - alto_botón() - 2 * LT - 10 * E
+                    si caja_lic_al < 4 * LT entonces caja_lic_al := 4 * LT fin
+                    caja(LA, yy, an, caja_lic_al, C_BORDE)
+                    caja(LA + 1, yy + 1, an - 2, caja_lic_al - 2, C_PAPEL)
+                    si foco = ID_LIC entonces marca_foco(LA, yy, an, caja_lic_al) fin
+                    apuntar(ID_LIC, K_LISTA, LA, yy, an, caja_lic_al)
+                    líneas_total := líneas_licencia(LA + LA div 2, yy + 2 * E, an - LA, caja_lic_al - 4 * E, cierto)
+                    yy := yy + caja_lic_al + E
+                    dd[0] := primera_línea + 1
+                    dd[1] := primera_línea + líneas_vistas
+                    dd[2] := líneas_total
+                    formatear(t, 400, "Líneas %u a %u de %u (con la rueda o las flechas se ve el resto)", dd)
+                    texto_corto(LA, yy, t, an, C_SUAVE, falso)
+                    yy := alto - LA - alto_botón()
+                    ; «Cancelar» es lo de por omisión (el principal, y el que tiene el teclado al empezar)
+                    x := ancho - LA - ancho_botón("Cancelar")
+                    botón(ID_CANCELAR, x, yy, "Cancelar", cierto, falso)
+                    si copiando entonces
+                        botón(ID_ACEPTAR, x - LA - ancho_botón("Aceptar y copiar"), yy, "Aceptar y copiar", falso, falso)
+                    sino
+                        botón(ID_ACEPTAR, x - LA - ancho_botón("Aceptar y descargar"), yy, "Aceptar y descargar", falso, falso)
+                    fin
+                caso P_BAJANDO:
+                    dd[0] := nat32(dirección(fw.nombre[0]))
+                    dd[1] := llevados div 1024
+                    dd[2] := fw.tam div 1024
+                    si copiando entonces
+                        formatear(t, 400, "Copiando %s: %u K de %u K...", dd)
+                    sino
+                        formatear(t, 400, "Bajando %s de kernel.org: %u K de %u K...", dd)
+                    fin
+                    texto_corto(LA, yy, t, an, C_TINTA, falso)
+                    yy := yy + LT + 3 * E
+                    barra_avance(LA, yy, an)
+                    yy := yy + LT + 8 * E
+                    texto_corto(LA, yy, "(Lo comprueba con su huella SHA-256 el servicio Wi-Fi antes de guardarlo.)", an, C_SUAVE, falso)
+                    botón(ID_CANCELAR, ancho - LA - ancho_botón("Cancelar"), alto - LA - alto_botón(), "Cancelar", cierto, falso)
+                caso P_RESULTADO:
+                    texto_fallo(resultado, t)
+                    si resultado = F_BIEN entonces c := C_VERDE sino c := C_ROJO fin
+                    yy := yy + párrafo(LA, yy, an, t, c, cierto, cierto) + 4 * E
+                    x := ancho - LA - ancho_botón("Cerrar")
+                    botón(ID_CERRAR, x, alto - LA - alto_botón(), "Cerrar", cierto, falso)
+                    si resultado <> F_BIEN y resultado <> F_NO_HACE_FALTA entonces botón(ID_REINTENTAR, x - LA - ancho_botón("Reintentar"), alto - LA - alto_botón(), "Reintentar", falso, falso) fin
+                caso P_SIN_RED:
+                    copiar(t, "No hay red (ni cable, ni el móvil por USB, ni un adaptador USB-Ethernet). Desde otro equipo o con el móvil, baje estos dos archivos de kernel.org y cópielos, con este nombre exacto, en la carpeta FIRMWARE de una memoria USB; luego pulse «Copiar desde una memoria USB».")
+                    yy := yy + párrafo(LA, yy, an, t, C_TINTA, falso, cierto) + 2 * E
+                    ; los dos, cada uno con su código QR
+                    k := (an - LA) div 2
+                    si k > 15 * LT entonces k := 15 * LT fin
+                    si k > alto - yy - alto_botón() - 9 * LT entonces k := alto - yy - alto_botón() - 9 * LT fin
+                    x := LA
+                    negrita(x, yy, dirección(fw.nombre[0]), C_TINTA)
+                    negrita(x + (an + LA) div 2, yy, dirección(fw.lic_nombre[0]), C_TINTA)
+                    pinta_qr(x, yy + LT + 2 * E, qr1, qr1_lado, k)
+                    pinta_qr(x + (an + LA) div 2, yy + LT + 2 * E, qr2, qr2_lado, k)
+                    yy := yy + LT + 2 * E + k + 2 * E
+                    texto_corto(LA, yy, dirección(fw.url[0]), an, C_SUAVE, falso)
+                    texto_corto(LA, yy + LT + 2, dirección(fw.url_lic[0]), an, C_SUAVE, falso)
+                    dd[0] := nat32(dirección(fw.huella[0]))
+                    formatear(t, 400, "Huella SHA-256 del firmware: %s", dd)
+                    texto_corto(LA, yy + 2 * LT + 4, t, an, C_SUAVE, falso)
+                    yy := alto - LA - alto_botón()
+                    x := LA
+                    x := x + botón(ID_COPIAR, x, yy, "Copiar desde una memoria USB", falso, falso) + LA
+                    x := x + botón(ID_REINTENTAR, x, yy, "Reintentar", falso, falso) + LA
+                    botón(ID_CERRAR, ancho - LA - ancho_botón("Cerrar"), yy, "Cerrar", cierto, falso)
+            fin
+            si no asegurar_foco() entonces romper fin
+            vueltas := vueltas + 1
+        fin
+        volcar()
+    fin
+
+    ; (mientras baja) la barra, cada décima de segundo
+    función avance()
+        si no en_ventana entonces
+            avance_texto()
+            devolver
+        fin
+        si tics() - visto_avance >= 10 entonces
+            visto_avance := tics()
+            pinta()
+        fin
+    fin
+
+    ; (mientras baja) ¿se ha pulsado «Cancelar», Esc o el cierre?
+    función cancelar_pedido(): bool
+        variable s: Suceso
+        si no en_ventana entonces devolver falso fin
+        mientras suceso(v, s, falso) hacer
+            si s.clase = EV_CERRAR entonces pedido_cancelar := cierto fin
+            si s.clase = EV_TECLA y (s.a = 27 o ((s.a = '\n' o s.a = ' ') y foco = ID_CANCELAR)) entonces pedido_cancelar := cierto fin
+            si s.clase = EV_RATÓN_BAJA y control_en(ent32(s.a), ent32(s.b)) = ID_CANCELAR entonces pedido_cancelar := cierto fin
+            si s.clase = EV_TAMAÑO entonces nuevo_tamaño(ent32(s.a), ent32(s.b), tamaño_) fin
+        fin
+        devolver pedido_cancelar
+    fin
+
+    ; qué enseñar al abrir (o al reintentar)
+    función empieza()
+        variable f: nat32
+        copiando := falso
+        primera_línea := 0
+        si no lee_fw() o fw.estado <> FWS_FALTA entonces
+            pantalla := P_NADA
+            foco := ID_CERRAR
+            devolver
+        fin
+        si no hay_red() entonces
+            guarda_qr(dirección(fw.url[0]), qr1, qr1_lado)
+            guarda_qr(dirección(fw.url_lic[0]), qr2, qr2_lado)
+            pantalla := P_SIN_RED
+            foco := ID_COPIAR
+            devolver
+        fin
+        pantalla := P_BUSCANDO
+        pinta()
+        f := baja_licencia()
+        si f <> F_BIEN entonces
+            resultado := f
+            pantalla := P_RESULTADO
+            foco := ID_REINTENTAR
+            devolver
+        fin
+        pantalla := P_LICENCIA
+        foco := ID_CANCELAR
+    fin
+
+    ; «Aceptar»: ahora sí, bajar (o copiar)
+    función acepta()
+        pantalla := P_BAJANDO
+        foco := ID_CANCELAR
+        pedido_cancelar := falso
+        llevados := 0
+        visto_avance := 0
+        pinta()
+        si copiando entonces resultado := copia_ucode() sino resultado := baja_ucode() fin
+        pantalla := P_RESULTADO
+        foco := ID_CERRAR
+        llenar(lic, 16, 0)
+        lic_ok := falso
+    fin
+
+    función copia_usb()
+        variable f: nat32
+        f := busca_en_usb()
+        si f <> F_BIEN entonces
+            resultado := f
+            pantalla := P_RESULTADO
+            foco := ID_REINTENTAR
+            devolver
+        fin
+        copiando := cierto
+        primera_línea := 0
+        pantalla := P_LICENCIA
+        foco := ID_CANCELAR
+    fin
+
+    ; da cierto si hay que cerrar
+    función hace(id: nat32): bool
+        según nat16(id)
+            caso ID_CERRAR: devolver cierto
+            caso ID_CANCELAR:
+                si pantalla = P_LICENCIA entonces
+                    resultado := F_CANCELADO
+                    pantalla := P_RESULTADO
+                    foco := ID_CERRAR
+                    llenar(lic, 16, 0)
+                    lic_ok := falso
+                fin
+            caso ID_ACEPTAR:
+                si pantalla = P_LICENCIA y lic_ok entonces acepta() fin
+            caso ID_REINTENTAR: empieza()
+            caso ID_COPIAR:
+                si pantalla = P_SIN_RED entonces copia_usb() fin
+        fin
+        devolver falso
+    fin
+
+    función desplaza(n: ent32)
+        variable p: ent32
+        p := ent32(primera_línea) + n
+        si p > ent32(líneas_total) - ent32(líneas_vistas) entonces p := ent32(líneas_total) - ent32(líneas_vistas) fin
+        si p < 0 entonces p := 0 fin
+        primera_línea := nat32(p)
+    fin
+
+    función tecla_pulsada(c: nat32): bool
+        si c = 27 entonces
+            ; (Esc: como «Cancelar»; en lo demás, cerrar)
+            si pantalla = P_LICENCIA entonces
+                hace(ID_CANCELAR)
+                devolver falso
+            fin
+            devolver cierto
+        fin
+        si c = '\t' entonces
+            pasar_foco(cierto)
+            devolver falso
+        fin
+        si c = TECLA_MAYÚS_TAB entonces
+            pasar_foco(falso)
+            devolver falso
+        fin
+        si pantalla = P_LICENCIA entonces
+            si c = TECLA_ARRIBA entonces desplaza(-1) fin
+            si c = TECLA_ABAJO entonces desplaza(1) fin
+            si c = TECLA_RE_PÁG entonces desplaza(-ent32(líneas_vistas)) fin
+            si c = TECLA_AV_PÁG entonces desplaza(ent32(líneas_vistas)) fin
+            si c = TECLA_INICIO entonces primera_línea := 0 fin
+            si c = TECLA_FIN entonces desplaza(1000) fin
+        fin
+        si c = '\n' o c = ' ' entonces
+            si foco = ID_LIC entonces devolver falso fin
+            devolver hace(foco)
+        fin
+        devolver falso
+    fin
+
+    función ventana_fw(): byte
+        variable s: Suceso
+        variable id: nat32
+        variable visto: nat32
+        si no preparar_medida("Descargar el firmware de la Wi-Fi", 760, 580, tamaño_) entonces devolver 2 fin
+        en_ventana := cierto
+        empieza()
+        pinta()
+        visto := tics()
+        mientras cierto hacer
+            si suceso(v, s, falso) entonces
+                si s.clase = EV_TECLA entonces
+                    si tecla_pulsada(s.a) entonces romper fin
+                    pinta()
+                sino si s.clase = EV_RATÓN_BAJA entonces
+                    id := control_en(ent32(s.a), ent32(s.b))
+                    si id <> 0 entonces
+                        foco := id
+                        si id <> ID_LIC entonces
+                            si hace(id) entonces romper fin
+                        fin
+                    fin
+                    pinta()
+                sino si s.clase = EV_RUEDA entonces
+                    si pantalla = P_LICENCIA y s.c yb CON_CONTROL = 0 y pasos_rueda(s.c) <> 0 entonces
+                        desplaza(-3 * pasos_rueda(s.c))
+                        pinta()
+                    fin
+                sino si s.clase = EV_TAMAÑO entonces
+                    nuevo_tamaño(ent32(s.a), ent32(s.b), tamaño_)
+                    pinta()
+                sino si s.clase = EV_UNIDADES entonces
+                    pinta()
+                sino si s.clase = EV_CERRAR entonces
+                    romper
+                fin
+            sino
+                dormir(5)
+            fin
+            ; (sin red: si aparece, o si alguien ya lo ha copiado, cada 2 s se mira)
+            si pantalla = P_SIN_RED y tics() - visto >= 200 entonces
+                visto := tics()
+                si lee_fw() entonces
+                    si fw.estado <> FWS_FALTA entonces
+                        pantalla := P_NADA
+                        foco := ID_CERRAR
+                        pinta()
+                    fin
+                fin
+            fin
+        fin
+        llenar(lic, TOPE_LICENCIA, 0)
+        devolver 0
+    fin
+
+    función principal(): byte
+        variable args: arreglo [200] de byte
+        variable p: arreglo [40] de byte
+        variable rr: byte
+        argumentos(args, 200)
+        p[0] := 0
+        palabra(args, 0, p, 40)
+        a_mayúsculas(p)
+        si iguales(p, "/ESTADO") entonces
+            escribe_estado()
+            devolver 0
+        fin
+        si iguales(p, "/COPIAR") entonces devolver de_consola(cierto) fin
+        si iguales(p, "/TEXTO") entonces devolver de_consola(falso) fin
+        si p[0] = '/' entonces
+            escribir("FWINTEL: «Descargar el firmware de la Wi-Fi» (de Intel, de kernel.org, si acepta su licencia).\n")
+            escribir("  FWINTEL [/TEXTO]   pregunta y lo descarga;   FWINTEL /ESTADO   si falta;   FWINTEL /COPIAR   desde una memoria USB\n")
+            devolver 1
+        fin
+        rr := ventana_fw()
+        si rr = 2 entonces devolver de_consola(falso) fin
+        devolver rr
+    fin
+
+fin UfwIntel.

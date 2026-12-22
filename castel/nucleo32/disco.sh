@@ -120,10 +120,13 @@ if [ "$RED" = red ]; then
     bash $AQUI/wifi/hacer.sh $T/WIFI.BIN
     python3 -I $AQUI/../ccastel.py $AQUI/uredwifi.cas -o $T/uredwifi.asm > /dev/null
     nasm -f bin $T/uredwifi.asm -o $T/REDWIFI.BIN
+    # (FW-DESCARGA) «Descargar el firmware de la Wi-Fi» (de Intel: NUNCA va en el disco)
+    python3 -I $AQUI/../ccastel.py $AQUI/ufwintel.cas -o $T/ufwintel.asm > /dev/null
+    nasm -f bin $T/ufwintel.asm -o $T/FWINTEL.BIN
     cp $AQUI/../../wifi/firmware/bcm43xx-0.fw $T/BCM43XX.FW
     cp $AQUI/../../wifi/firmware/bcm43xx_hdr-0.fw $T/BCM43XXH.FW
     sed 's/$/\r/' $AQUI/../../wifi/firmware/LICENCE.broadcom_bcm43xx > $T/BCM43XX.TXT
-    mcopy -i $V $T/WIFI.BIN $T/REDWIFI.BIN $T/BCM43XX.FW $T/BCM43XXH.FW $T/BCM43XX.TXT ::
+    mcopy -i $V $T/WIFI.BIN $T/REDWIFI.BIN $T/FWINTEL.BIN $T/BCM43XX.FW $T/BCM43XXH.FW $T/BCM43XX.TXT ::
     if [ "$WIFI" = wifisim ]; then
       printf 'WifiSimulada=SI\r\n' > $T/RED.INI
       mcopy -i $V $T/RED.INI ::

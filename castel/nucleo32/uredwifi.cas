@@ -19,6 +19,9 @@
 ;                                          sin enseñarla (no va en la orden:
 ;                                          así no queda en ninguna lista)
 ;    REDWIFI /DESCONECTAR | /OLVIDAR red | /REGISTRO | /USAR AUTO|CABLE|WIFI
+;  (FW-DESCARGA) Si la tarjeta es una Intel sin su firmware (WIFI.BIN lo dice
+;  con WO_FW_ESTADO), el botón «Descargar el firmware de la Wi-Fi» abre
+;  FWINTEL.BIN (ufwintel.cas); y desaparece en cuanto el firmware está.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UredWifi
@@ -37,6 +40,8 @@ módulo UredWifi
     constante WO_REGISTRO = 7
     constante WO_SIMCORTE = 9                   ; (CORTES) solo con la radio simulada (las pruebas)
     constante WO_AUTO = 8
+    constante WO_FW_ESTADO = 20                 ; (FW-DESCARGA) ¿falta el firmware de la Intel? (struct w_fw_ui)
+    constante FWS_FALTA = 1
     constante O_WIFI_PREFERIR = 43              ; (a RED.BIN)
     constante SIN_WIFI = 0xFFFFFFE1
     ; los estados de w80211 (wifi/nucleo/nucleo.h)
@@ -81,6 +86,7 @@ módulo UredWifi
     constante ID_CERRAR = 13
     constante ID_RECORDAR = 14
     constante ID_VER = 15                       ; (CLAVES, 0.8.17) «Mostrar la contraseña»
+    constante ID_FIRMWARE = 16                  ; (FW-DESCARGA) «Descargar el firmware de la Wi-Fi»
 
     variable est: Estado_wifi
     variable hay_servicio: bool
@@ -103,6 +109,8 @@ módulo UredWifi
     variable dd: arreglo [6] de nat32
     variable lista_y, lista_al, fila_al: ent32
     variable tamaño_: nat32 = T_NORMAL
+    variable fw_falta: bool                     ; (FW-DESCARGA) la Intel, sin su firmware: el botón
+    variable fw_nombre: arreglo [40] de byte
 
     ; =========================================================================
     ;  Hablar con WIFI.BIN y con RED.BIN
@@ -146,7 +154,23 @@ módulo UredWifi
         est.aviso[95] := 0
         est.tarjeta[47] := 0
         llamada(97, nat32(dirección(ip)), 0, 0)
+        ; (FW-DESCARGA) con la radio parada: ¿es que falta el firmware de la Intel?
+        fw_falta := falso
+        si est.radio = 0 entonces lee_fw() fin
         devolver cierto
+    fin
+
+    ; (FW-DESCARGA) WO_FW_ESTADO: el estado (de 4 octetos) y, a los 16, el nombre del .ucode
+    función lee_fw()
+        variable r: nat32
+        variable e: puntero a nat32
+        fw_falta := falso
+        r := pide(WO_FW_ESTADO, 0, 0, 0, 0)
+        si r >= 0xFFFFFFE0 o resp_largo < 56 entonces devolver fin
+        e := puntero(dirección(buf[0]))
+        fw_falta := valor(e) = FWS_FALTA
+        copiar_memoria(dirección(fw_nombre[0]), dirección(buf[16]), 40)
+        fw_nombre[39] := 0
     fin
 
     función lee_redes()
@@ -326,6 +350,12 @@ módulo UredWifi
             escribir("  ")
             escribir(t)
             escribir("\n")
+        fin
+        si fw_falta entonces
+            ; (FW-DESCARGA)
+            dd[0] := nat32(dirección(fw_nombre[0]))
+            formatear(t, 200, "  Falta el firmware de la Wi-Fi de Intel (%s): FWINTEL lo descarga de kernel.org si acepta la licencia de Intel.\n", dd)
+            escribir(t)
         fin
         si hay_servicio entonces
             dd[0] := nat32(dirección(est.tarjeta[0]))
@@ -709,6 +739,16 @@ módulo UredWifi
             ; las redes
             negrita(LA, yy + (alto_botón() - LT) div 2, "Redes a la vista", C_TINTA)
             botón(ID_BUSCAR, ancho - LA - ancho_botón("Buscar"), yy, "Buscar", falso, no hay_servicio)
+            ; (FW-DESCARGA) la Intel sin su firmware: el botón, a la izquierda de «Buscar»
+            ; (más corto si no cabe con la letra grande)
+            si fw_falta entonces
+                x := ancho - 2 * LA - ancho_botón("Buscar")
+                si x - ancho_botón("Descargar el firmware de la Wi-Fi") > LA + ancho_negrita("Redes a la vista") + LA entonces
+                    botón(ID_FIRMWARE, x - ancho_botón("Descargar el firmware de la Wi-Fi"), yy, "Descargar el firmware de la Wi-Fi", cierto, falso)
+                sino
+                    botón(ID_FIRMWARE, x - ancho_botón("Firmware"), yy, "Firmware", cierto, falso)
+                fin
+            fin
             yy := yy + alto_botón() + 3 * E
             fila_al := LT + 6 * E
             lista_y := yy
@@ -722,7 +762,10 @@ módulo UredWifi
                 si hay_servicio y est.barriendo <> 0 entonces
                     Controles.texto(2 * LA, yy + 2 * E + 4, "Buscando redes...", C_SUAVE)
                 sino
-                    si hay_servicio y est.radio <> 0 entonces
+                    si fw_falta entonces
+                        ; (FW-DESCARGA)
+                        párrafo(2 * LA, yy + 2 * E + 4, an - 3 * LA, "Falta el firmware de la Wi-Fi de Intel: pulse «Descargar el firmware de la Wi-Fi», arriba.", C_SUAVE, falso, cierto)
+                    sino si hay_servicio y est.radio <> 0 entonces
                         ; (SIN-ADMIN) con la tarjeta en marcha: dónde mirar por qué
                         ruta_log(nom)
                         dd[0] := nat32(dirección(nom[0]))
@@ -839,6 +882,10 @@ módulo UredWifi
                     si autom entonces r := 1 fin
                     pide(WO_AUTO, r, 0, 0, redes[elegida].ssid_n)
                 fin
+            caso ID_FIRMWARE:
+                ; (FW-DESCARGA) la ventana que lo baja (si se acepta la licencia de Intel)
+                r := lanzar_suelto("\\FWINTEL.BIN", "")
+                si es_error(r) entonces copiar(aviso, "No está FWINTEL.BIN (el paquete «wifi»).") fin
             caso ID_VER:
                 ver_clave := no ver_clave
             caso ID_RECORDAR:

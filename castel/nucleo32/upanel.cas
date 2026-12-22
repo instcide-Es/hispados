@@ -55,6 +55,7 @@ módulo UPanel
     constante ID_TVEL_MENOS = 104
     constante ID_TVEL_MÁS = 105
     constante ID_T_VOLVER = 106
+    constante ID_FW_WIFI = 120                  ; (FW-DESCARGA) «Descargar el firmware de la Wi-Fi» (FWINTEL.BIN)
 
     ; ---- los controles ----
     constante ID_SECCIÓN = 1                    ; 1 a 6: las de la izquierda
@@ -808,6 +809,29 @@ módulo UPanel
         fin
     fin
 
+    ; (FW-DESCARGA) ¿le falta a la Wi-Fi de Intel su firmware? (WIFI.BIN, la
+    ; llamada 100, WO_FW_ESTADO = 20: el estado en los 4 primeros octetos; 1, que falta)
+    variable fw_resp: arreglo [800] de byte
+    función falta_fw_wifi(): bool
+        variable cab: arreglo [8] de nat32
+        variable i, r: nat32
+        variable e: puntero a nat32
+        para i desde 0 hasta 7 hacer cab[i] := 0 fin
+        cab[0] := 20
+        r := 0
+        ensamblador
+            mov eax, 100
+            lea ebx, {cab}
+            lea ecx, {fw_resp}
+            mov edx, 800
+            int 0x80
+            mov {r}, eax
+        fin
+        si r <> 0 o cab[7] < 4 entonces devolver falso fin
+        e := puntero(dirección(fw_resp[0]))
+        devolver valor(e) = 1
+    fin
+
     función pinta_red(yy: ent32, abajo: ent32)
         variable ip, e, p, k: nat32
         variable t: arreglo [80] de byte
@@ -842,7 +866,9 @@ módulo UPanel
         Controles.texto(sx, yy, "Autom\xA0tico: el cable si est\xA0 enchufado; si no, el Wi-Fi", C_SUAVE)
         yy := yy + LT + 6 * E
         x := sx + botón(ID_WIFI, sx, yy, "Redes Wi-Fi...", falso, falso) + LA
-        botón(ID_TAILSCALE, x, yy, "Tailscale...", falso, falso)
+        x := x + botón(ID_TAILSCALE, x, yy, "Tailscale...", falso, falso) + LA
+        ; (FW-DESCARGA) solo si a la Wi-Fi de Intel le falta su firmware
+        si falta_fw_wifi() entonces botón(ID_FW_WIFI, x, yy, "Descargar el firmware de la Wi-Fi", cierto, falso) fin
         yy := yy + alto_botón() + 2 * E
         ; (REMOTA, 0.8.13) la consola remota también desde aquí (como en el
         ; menú Inicio > Sistema): la ventana con el código de un solo uso
@@ -1108,6 +1134,9 @@ módulo UPanel
             caso ID_WIFI:
                 r := lanzar_suelto("\\REDWIFI.BIN", "")
                 si es_error(r) entonces copiar(aviso, "No est\xA0 el Wi-Fi (el paquete \xAEwifi\xAF)") fin
+            caso ID_FW_WIFI:
+                r := lanzar_suelto("\\FWINTEL.BIN", "")
+                si es_error(r) entonces copiar(aviso, "No est\xA0 FWINTEL.BIN (el paquete \xAEwifi\xAF)") fin
             caso ID_TAILSCALE:
                 r := lanzar_suelto("\\TAILSCAL.BIN", "/VENTANA")
                 si es_error(r) entonces copiar(aviso, "No est\xA0 Tailscale (el paquete \xAEtailscal\xAF)") fin
