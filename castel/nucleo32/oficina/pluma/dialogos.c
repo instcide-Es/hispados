@@ -12,6 +12,9 @@
 #include "texto.h"
 #include "retro.h"
 #include "pluma.h"
+#ifdef OFI_PENTIUM
+#include "../../descargas/abre_url.h"	/* (ABRIR-URL) el cuadro de Abrir acepta direcciones web */
+#endif
 
 static ui_control C[48];
 static int nC;
@@ -470,6 +473,17 @@ static void al_abrir(int id)
 		abre_abrir();
 		return;
 	}
+#ifdef OFI_PENTIUM
+	/* (ABRIR-URL) una dirección web: se baja (con su ventana de avance y
+	 * Cancelar) a la carpeta de paso del usuario y se abre como un archivo;
+	 * si no se ha podido (ya se ha dicho), otra vez el cuadro */
+	if (modo_abrir != 1 && modo_abrir != 4 && au_es_url(nom)) {
+		if (!au_baja(nom, ruta, sizeof ruta, 0)) {
+			abre_abrir();
+			return;
+		}
+	} else
+#endif
 	if (strchr(nom, ':') || nom[0] == '\\' || nom[0] == '/')
 		copia(ruta, nom, sizeof ruta);
 	else

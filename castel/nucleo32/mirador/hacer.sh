@@ -22,12 +22,17 @@ BF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -I$C/inc -I$C -Iterceros/stb"
 # shellcheck disable=SC2086
 gcc $BF -w -c $M/mirador.c -o $O/mirador.o
+# (ABRIR-URL) «Abrir...» acepta direcciones web: el motor de las descargas
+for f in motor abre_url; do
+  # shellcheck disable=SC2086
+  gcc $BF -Wall -c castel/nucleo32/descargas/$f.c -o $O/descargas_$f.o
+done
 for f in ui base; do
   # shellcheck disable=SC2086
   gcc $BF -Wall -c $C/$f.c -o $O/$f.o
 done
 nasm -f elf32 -DPRINCIPAL=principal $C/entrada.asm -o $O/entrada.o
-ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T $C/pentium.ld -o $O/mirador.elf $O/entrada.o $O/mirador.o $O/ui.o $O/base.o
+ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T $C/pentium.ld -o $O/mirador.elf $O/entrada.o $O/mirador.o $O/ui.o $O/base.o $O/descargas_motor.o $O/descargas_abre_url.o
 objcopy -O binary $O/mirador.elf "$SAL/MIRADOR.BIN"
 if objdump -d $O/mirador.elf | grep -qE '\scmov|\sfcomi|\sfucomi'; then echo "hacer.sh: MIRADOR.BIN lleva instrucciones de después del Pentium"; exit 1; fi
 python3 -I tools/hpicono.py $M/mirador32.png "$SAL/../MIRADOR.ICP"

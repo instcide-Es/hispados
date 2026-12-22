@@ -253,7 +253,7 @@ static void arma_barra(void)
 	mete(0, UB_SEPARA, 0, NULL, 0);
 	mete(O_CORTAR, UB_BOTON, IC_CORTAR, "Cortar lo elegido (Ctrl+X)", 0)->apagado = !sel_hay();
 	mete(O_COPIAR, UB_BOTON, IC_COPIAR, "Copiar lo elegido (Ctrl+C)", 0)->apagado = !sel_hay();
-	mete(O_PEGAR, UB_BOTON, IC_PEGAR, "Pegar (Ctrl+V)", 0)->apagado = !P.papel.p;
+	mete(O_PEGAR, UB_BOTON, IC_PEGAR, "Pegar (Ctrl+V)", 0)->apagado = !P.papel.p && !so_portapapeles_es_imagen();
 	mete(0, UB_SEPARA, 0, NULL, 0);
 	mete(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z)", 0)->apagado = !his_se_deshace() && !his_en_paso();
 	mete(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", 0)->apagado = !his_se_rehace();
@@ -328,7 +328,7 @@ static int activa(int o)
 	case O_REHACER: return his_se_rehace();
 	case O_CORTAR: case O_COPIAR: case O_BORRAR_SEL: case O_SIN_SEL: case O_COPIAR_A: case O_RECORTAR:
 		return sel_hay();
-	case O_PEGAR: return P.papel.p != NULL;
+	case O_PEGAR: return P.papel.p != NULL || so_portapapeles_es_imagen();
 	}
 	return 1;
 }
@@ -966,6 +966,53 @@ void pin_aplica(int que, int a, int b, double g, const char *nombre)
 	pin_repinta_todo();
 }
 
+/* (MENÚ-IMAGEN) lo copiado, también al portapapeles del sistema (en PNG):
+ * así se pega en otro programa (o en otra Pintura). 1 si ha cabido */
+static int papel_al_sistema(void)
+{
+	bufer b = { 0 };
+	char err[200];
+	int r = 0;
+
+	if (!P.papel.p)
+		return 0;
+	if (!fi_escribe(&b, P.papel.p, P.papel.an, P.papel.al, fi_por_extension("x.png"), 0, err, sizeof err) && !b.mal)
+		r = so_imagen_al_portapapeles(b.d, b.n) == 0;
+	buf_suelta(&b);
+	return r;
+}
+
+/* (MENÚ-IMAGEN) pegar la imagen del portapapeles del sistema, si lo último
+ * copiado (aquí, en otra Pintura o en el Navegador: «Copiar imagen») es una */
+static int pega_del_sistema(void)
+{
+	char err[300];
+	u32 n;
+	u8 *d;
+	u32 *px;
+	int an, al, x, y;
+	lamina im;
+
+	if (!so_portapapeles_es_imagen() || !(d = so_imagen_del_portapapeles(&n)))
+		return 0;
+	px = fi_lee(d, n, fi_por_contenido(d, n), &an, &al, err, sizeof err);
+	so_suelta(d);
+	if (!px) {
+		pin_aviso("No se puede pegar la imagen copiada: %s", err);
+		dice("pintura: no se pega la imagen del portapapeles: %s", err);
+		return 1;
+	}
+	im.p = px;
+	im.an = an;
+	im.al = al;
+	vista_a_lamina(VI.x, VI.y, &x, &y);
+	sel_pega(&im, x < 0 ? 0 : x, y < 0 ? 0 : y, "Pegar");
+	lam_suelta(&im);
+	pin_aviso("Pegada la imagen copiada (%d x %d): arrástrela donde la quiera", an, al);
+	dice("pintura: pegado del portapapeles %d x %d", an, al);
+	return 1;
+}
+
 static void zoom_centro(int z)
 {
 	vista_zoom_en(z, VI.x + VI.an / 2, VI.y + VI.al / 2);
@@ -1067,17 +1114,23 @@ void pin_orden(int o)
 	case O_REHACER: deshaz(1); break;
 	case O_CORTAR:
 		if (sel_copia()) {
+			papel_al_sistema();
 			sel_borra();
 			pin_aviso("Cortado (%d x %d): Ctrl+V lo pega", P.papel.an, P.papel.al);
 		}
 		break;
 	case O_COPIAR:
 		if (sel_copia()) {
-			pin_aviso("Copiado (%d x %d): Ctrl+V lo pega dentro de Pintura (el portapapeles del sistema aún no lleva imágenes)", P.papel.an, P.papel.al);
+			if (papel_al_sistema())
+				pin_aviso("Copiado (%d x %d): Ctrl+V lo pega aquí o en otro programa", P.papel.an, P.papel.al);
+			else
+				pin_aviso("Copiado (%d x %d): Ctrl+V lo pega dentro de Pintura (es demasiado grande para el portapapeles del sistema)", P.papel.an, P.papel.al);
 			dice("pintura: copiado %d x %d", P.papel.an, P.papel.al);
 		}
 		break;
 	case O_PEGAR:
+		if (pega_del_sistema())
+			break;
 		if (P.papel.p) {
 			int x, y;
 
@@ -1086,7 +1139,7 @@ void pin_orden(int o)
 			pin_aviso("Pegado (%d x %d): arrástrelo donde lo quiera; un clic fuera lo deja", P.papel.an, P.papel.al);
 			dice("pintura: pegado %d x %d", P.papel.an, P.papel.al);
 		} else
-			pin_aviso("No hay nada copiado (el portapapeles del sistema aún no lleva imágenes)");
+			pin_aviso("No hay ninguna imagen copiada (Copiar, aquí o en el Navegador: «Copiar imagen»)");
 		break;
 	case O_BORRAR_SEL: sel_borra(); break;
 	case O_TODO: sel_todo(); break;

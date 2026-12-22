@@ -1026,6 +1026,37 @@ char *so_del_portapapeles(u32 *n)
 	return d;
 }
 
+/* (MENÚ-IMAGEN) la imagen del portapapeles (la llamada 40, de 4 a 7) */
+int so_imagen_al_portapapeles(const u8 *d, u32 n)
+{
+	return ES_ERROR(llamada(40, 4, (u32)d, n)) ? -1 : 0;
+}
+
+u8 *so_imagen_del_portapapeles(u32 *n)
+{
+	u32 m = llamada(40, 6, 0, 0);
+	u8 *t;
+
+	*n = 0;
+	if (ES_ERROR(m) || !m)
+		return NULL;
+	t = so_pide(m);
+	if (!t)
+		return NULL;
+	m = llamada(40, 5, (u32)t, m);
+	if (ES_ERROR(m) || !m) {
+		so_suelta(t);
+		return NULL;
+	}
+	*n = m;
+	return t;
+}
+
+int so_portapapeles_es_imagen(void)
+{
+	return llamada(40, 7, 0, 0) == 1;
+}
+
 /* ---- la coma flotante, con el x87 ---- */
 double so_raiz(double x)
 {

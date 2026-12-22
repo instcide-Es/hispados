@@ -29,12 +29,18 @@ while read -r c w; do
 done < "$AQUI/fuentes.lst"
 # shellcheck disable=SC2086
 gcc $BF -w -c $OFI/comun/so_pentium.c -o $O/so_pentium.o
+# (ABRIR-URL) el cuadro de Abrir acepta direcciones web: el motor de las
+# descargas y su ventana de avance (descargas/; solo aquí, no en el anfitrión)
+# shellcheck disable=SC2086
+gcc $BF -w -c $OFI/../descargas/motor.c -o $O/descargas_motor.o
+# shellcheck disable=SC2086
+gcc $BF -w -c $OFI/../descargas/abre_url.c -o $O/descargas_abre_url.o
 # shellcheck disable=SC2086
 gcc $BF -w -c $O/letras_dejavu.c -o $O/letras_dejavu.o
 nasm -f elf32 "$OFI/comun/entrada.asm" -o $O/entrada.o
 # shellcheck disable=SC2086
 ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T "$OFI/comun/pentium.ld" -o $O/pluma.elf \
-  $O/entrada.o $OBJS $O/so_pentium.o $O/letras_dejavu.o
+  $O/entrada.o $OBJS $O/so_pentium.o $O/descargas_motor.o $O/descargas_abre_url.o $O/letras_dejavu.o
 objcopy -O binary $O/pluma.elf "$SAL"
 # (OFICINA-2) sin la cabecera HPU3, que son datos: según dónde acabe la imagen, sus «dd» se leen como un cmovo
 if objdump -d $O/pluma.elf | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } f != "<_inicio>:"' | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi

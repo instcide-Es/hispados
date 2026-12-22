@@ -28,6 +28,8 @@
 #include <stdio.h>
 #include "pentium.h"
 #include "ui.h"
+#include "../descargas/motor.h"
+#include "../descargas/abre_url.h"	/* (ABRIR-URL) */
 
 #define STBI_NO_STDIO
 #define STBI_NO_HDR
@@ -841,10 +843,20 @@ static void propiedades(void)
 
 static void abrir_otra(void)
 {
-	static char r[300];
+	static char r[600];
 
-	if (!ui_pide_texto("Abrir", "La ruta de la imagen (por ejemplo, C:\\FOTOS\\PLAYA.JPG):", r, sizeof(r), 0) || !r[0])
+	if (!ui_pide_texto("Abrir", "La ruta de la imagen (C:\\FOTOS\\PLAYA.JPG) o su direcci\xa2n web (https://...):", r, sizeof(r), 0) || !r[0])
 		return;
+	/* (ABRIR-URL) una dirección web: se baja (con su ventana de avance) a la
+	 * carpeta de paso del usuario y se abre como un archivo */
+	if (au_es_url(r)) {
+		char u8[1200], b8[600];
+
+		dm_437_a_utf8(r, u8, sizeof u8);
+		if (!au_baja(u8, b8, sizeof b8, 0))
+			return;
+		dm_utf8_a_437(b8, r, sizeof r);
+	}
 	abre(r);
 	mira_carpeta();
 }

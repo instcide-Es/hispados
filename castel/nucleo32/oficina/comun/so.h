@@ -163,6 +163,12 @@ int so_control(void);
 /* el portapapeles: guardar un texto (UTF-8); y pedirlo (de so_pide, o NULL) */
 void so_al_portapapeles(const char *t, u32 n);
 char *so_del_portapapeles(u32 *n);
+/* (MENÚ-IMAGEN) la imagen del portapapeles del sistema (los octetos de su
+ * archivo: un PNG, un JPEG...; 6 MB como mucho): ponerla (0 bien); pedirla
+ * (de so_pide, o NULL); 1 si lo último que se ha copiado es una imagen */
+int so_imagen_al_portapapeles(const u8 *d, u32 n);
+u8 *so_imagen_del_portapapeles(u32 *n);
+int so_portapapeles_es_imagen(void);
 
 /* (PINTURA32) el fondo del escritorio: una imagen 0x00RRGGBB de an x al
  * (ya a la medida de la pantalla, so_pantalla). 0 si se ha puesto. En
