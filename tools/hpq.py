@@ -1006,7 +1006,9 @@ OPCIONALES = [
     # (los paquetes «escbase», «escmes» y «escdia», que hace tools/escudo_firmas.py)
     # (0.8.10) 0.2.2: sin la lista de paquetes, otra vez a los 10 s, y el aviso en corto (el HP Mini)
     # (0.8.19) 0.2.3: (auditoría del 02/12) dice lo que no ha podido mirar y mira un ZIP con algo delante
-    ('escudo', '0.2.4', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
+    # (0.8.31) 0.2.5: (N-1 de Claude 1) ESCUDO /DESCARGA ya no da 0 si NO ha revisado: 3 no se puede abrir o leer, 4 no se ha
+    # podido mirar entero, 5 revisar las descargas está apagado (lo usan el motor de las descargas y Correo)
+    ('escudo', '0.2.5', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
      'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
         ('ESCUDO.BIN', r'\HISPA\ESCUDO.BIN'), ('ESCUDO/LEEME.TXT', r'\HISPA\ESCUDO\LEEME.TXT'),
         ('MENU/ESCUDO.MNU', r'\HISPA\MENU\ESCUDO.MNU'), ('MENU/ESCUDO.ICP', r'\HISPA\MENU\ESCUDO.ICP')]),
@@ -1143,7 +1145,9 @@ OPCIONALES = [
     # (CLAVES, 0.8.17) 1.0.5: «Mostrar» en la contraseña de la cuenta y el aviso de Bloq Mayús
     # (VFAT, 0.8.18) 1.0.6: los adjuntos, con su nombre largo (antes en 8+3): pide la base 0.8.18
     # (0.8.19) 1.0.7: (auditoría del 02/12) «factura.exe.» también es un programa
-    ('correo', '1.0.9', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+    # (0.8.31) 1.0.10: (N-1 de Claude 1) el adjunto va a Escudo con la ruta entre comillas (los espacios), y si Escudo no lo
+    # ha revisado (ni 0 ni 1) se pregunta, como sin Escudo
+    ('correo', '1.0.10', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
      'base >= ' + VERSION_0818 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),

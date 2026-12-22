@@ -8618,7 +8618,12 @@ entra en el equipo desde la red.
   unidades cada segundo con la llamada 131).
 - Al acabar una **descarga del Navegador**, `ESCUDO /DESCARGA RUTA`: no dice
   nada si está limpia; si no, su cuadro («A cuarentena», «Borrarlo»,
-  «Dejarlo»).
+  «Dejarlo»). La ruta, entre comillas si lleva espacios. Lo que devuelve
+  (N-1 de Claude 1, 22/12/2026): **0** limpio (o «Dejarlo»), **1** encontrado
+  y, si **no lo ha revisado**, nunca 0: **2** falta la ruta, **3** no se puede
+  abrir o leer, **4** no se ha podido mirar entero (cifrado, muy grande),
+  **5** revisar las descargas está apagado. Quien espera a Escudo (el motor de
+  las descargas, Correo) toma por limpio solo el 0.
 - Antes de abrir un **.EXE de Windows**, `ESCUDO /ANTES RUTA` («A cuarentena»,
   «No abrirlo», «Abrirlo igual»): el gancho, en `win32/principal.c`, justo
   antes de `cargar_exe` (`escudo/gancho_win32.h`). Lo que ya ha salido limpio
@@ -18376,8 +18381,13 @@ una dirección `http://` o `https://`:
    .CMD, .PIF, .SCR, .MSI, .JS, .VBS, .HTA, .JAR, .PS1, .REG, .DLL, .LNK,
    .HPQ...— o por lo de dentro —MZ, HPU3, `#!`, ELF—): se pasa a Descargas y
    se dice;
-5. **Escudo**, esperando: si encuentra algo, se borra y no se abre; si no hay
-   Escudo, se pregunta si se abre igual;
+5. **Escudo**, esperando (`dsc_escudo`; la ruta, entre comillas: el nombre lo
+   pone el servidor y puede llevar espacios): si encuentra algo, se borra y no
+   se abre; si no hay Escudo, **o si Escudo no lo ha revisado** (no lo ha
+   podido abrir o mirar entero, lo tiene apagado, ha caído: todo lo que no sea
+   su 0 o su 1), se pregunta si se abre igual. *(N-1 de Claude 1: antes, sin
+   comillas, un nombre con un espacio llegaba cortado, Escudo no abría nada,
+   daba 0 y se tomaba por limpio.)*
 6. y se da al programa **como un archivo del disco**. Si algo falla, lo dice en
    español en la misma ventana y vuelve el cuadro de Abrir.
 

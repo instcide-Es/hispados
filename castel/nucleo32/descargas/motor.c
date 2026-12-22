@@ -85,7 +85,16 @@ const char *dsc_ultimo_error(void) { return error_ult; }
 static int existe(const char *ruta8);
 /* (ABRIR-URL) lo bajado, a Escudo, esperando: el del SISTEMA (X:\HISPA o
  * X:\, nunca uno de otra unidad ni de la carpeta de trabajo). 1 si ha
- * encontrado algo malo; 0 si no; -1 si no hay Escudo o no se ha podido */
+ * encontrado algo malo; 0 si lo ha mirado y está limpio; -1 si no hay Escudo
+ * o no se ha podido lanzar.
+ * (N-1 de Claude 1, 22/12/2026) Y lo que no es ni 0 ni 1 NO es «limpio»: 3 si
+ * Escudo dice que no lo ha podido mirar entero (cifrado, muy grande: su 4) y
+ * 2 con cualquier otra cosa (no lo ha podido abrir, revisar las descargas
+ * está apagado, Escudo ha caído...): «no revisado», y quien llama pregunta.
+ * La ruta va entre comillas: con un espacio («Cuentas año.csv», que el nombre
+ * lo pone el servidor) Escudo recibía solo el primer trozo, no lo abría, daba
+ * 0 y aquí se tomaba por limpio. Las comillas no pueden estar dentro de la
+ * ruta (prohibida(), y no valen en FAT); si estuvieran, no se revisa (2) */
 int dsc_escudo(const char *ruta8)
 {
 	char p[40], a[DSC_RUTA + 16], r[DSC_RUTA + 8];
@@ -98,12 +107,15 @@ int dsc_escudo(const char *ruta8)
 	}
 	if (k == 2) return -1;
 	dsc_utf8_a_437(ruta8, r, sizeof r);
-	cp(a, "/DESCARGA ", sizeof a);
+	for (k = 0; r[k]; k++) if (r[k] == '"') return 2;
+	if (lg(r) + 14 >= sizeof a) return 2;		/* (no cabe entera: no se le da un trozo) */
+	cp(a, "/DESCARGA \"", sizeof a);
 	cat(a, r, sizeof a);
+	cat(a, "\"", sizeof a);
 	t = sc4(L_LANZAR, (up)p, (up)a, 0);
 	if (ES_ERROR(t) || !t) return -1;
 	t = sc4(L_ESPERAR, t, 0, 0);
-	return t == 1 ? 1 : 0;
+	return t == 0 ? 0 : t == 1 ? 1 : t == 4 ? 3 : 2;
 }
 
 /* =============================================================================
@@ -323,8 +335,12 @@ static const char *extension(const char *n)
 }
 int dsc_es_programa(const char *nombre)
 {
+	/* (P-1 de Claude 1) y las propias de Hispa que se ejecutan (o instalan) al
+	 * abrirlas desde Mi equipo: .BIN, .HVP (los programas de Hispa Ventanas,
+	 * con HVPRUN: faltaba), .BAT y .COM (ORDENES), .HPQ (PAQUETES); y .MNU
+	 * (un acceso: nombra un programa y sus argumentos) */
 	static const char *const ext[] = { "bin", "exe", "com", "bat", "cmd", "pif", "scr", "msi", "js", "jse", "vbs", "vbe", "wsf", "wsh",
-		"lnk", "hpq", "hta", "jar", "ps1", "reg", "cpl", "dll", "sys", "drv", "ocx", "inf", "scf", "url", 0 };
+		"lnk", "hpq", "hvp", "mnu", "hta", "jar", "ps1", "reg", "cpl", "dll", "sys", "drv", "ocx", "inf", "scf", "url", 0 };
 	char e[16];
 	const char *x;
 	int k;
@@ -341,6 +357,13 @@ int dsc_es_programa(const char *nombre)
 		cp(e, x, sizeof e);
 	}
 	for (k = 0; ext[k]; k++) if (iguales_sin_caja(e, ext[k])) return 1;
+	/* (N-7 de Claude 1) el alias 8.3: «x.exe_» (lo que queda de «x.exe» y una
+	 * letra rara) se llama también X~1.EXE: con una extensión de más de tres
+	 * letras, se miran además las tres primeras */
+	if (lg(e) > 3) {
+		e[3] = 0;
+		for (k = 0; ext[k]; k++) if (lg(ext[k]) == 3 && iguales_sin_caja(e, ext[k])) return 1;
+	}
 	return 0;
 }
 
@@ -387,11 +410,14 @@ void dsc_nombre_seguro(const char *nombre, char *d, int cabe)
 		}
 	}
 	cp(d, t, cabe);
-	/* (si no cabe: se corta por una letra entera, sin dejar media) */
+	/* (si no cabe: se corta por una letra entera, sin dejar media)
+	 * (N-2 de Claude 1) se mira en t el octeto que SEGUÍA al corte (d[cabe - 1]
+	 * ya es el 0 del final): si es de continuación, la letra quedaba a medias */
 	if ((int)lg(t) >= cabe) {
 		int i = cabe - 1;
-		while (i > 0 && ((u8)d[i] & 0xC0) == 0x80) i--;
+		while (i > 0 && ((u8)t[i] & 0xC0) == 0x80) i--;
 		d[i] = 0;
+		while (i > 0 && (d[i - 1] == '.' || d[i - 1] == ' ')) d[--i] = 0;	/* (y sin punto ni espacio al final tras cortar) */
 	}
 }
 static int hexv(int c) { c = minus(c); return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
@@ -501,8 +527,10 @@ static void destino_con(const trabajo *w, const char *ext, char *t, int cabe)
 	cat(t, ext, cabe);
 }
 
-/* la dirección, como va en el .TRA: solo ASCII visible (lo demás, %XX) */
-static void url_a_trabajo(const char *u, char *d, int cabe)
+/* la dirección, como va en el .TRA: solo ASCII visible (lo demás, %XX).
+ * (N-3 de Claude 1) 0 si no cabe entera: con muchas letras que no son ASCII
+ * (cada una, tres) se RECORTABA sin decirlo y se habría pedido otra dirección */
+static int url_a_trabajo(const char *u, char *d, int cabe)
 {
 	static const char hx[] = "0123456789ABCDEF";
 	int l = 0;
@@ -512,6 +540,7 @@ static void url_a_trabajo(const char *u, char *d, int cabe)
 		else { d[l++] = '%'; d[l++] = hx[c >> 4]; d[l++] = hx[c & 15]; }
 	}
 	d[l] = 0;
+	return !*u;
 }
 
 int dsc_nueva(const char *url, const char *destino, unsigned max, const char *galleta, int banderas)
@@ -524,6 +553,10 @@ int dsc_nueva(const char *url, const char *destino, unsigned max, const char *ga
 	while (*url == ' ') url++;
 	if (lg(url) >= DSC_URL - 1) { error_ult = "la dirección es demasiado larga"; return -1; }
 	if (!destino || !destino[0] || lg(destino) >= DSC_RUTA - 8) { error_ult = "falta el archivo de destino (o la ruta es demasiado larga)"; return -1; }
+	/* (N-6 de Claude 1) ni un control en el destino: un salto de línea metería
+	 * líneas en el .TRA (max=, quitar escudo=1). Hoy siempre llega saneado */
+	for (k = 0; destino[k]; k++) if ((u8)destino[k] < 0x20 || destino[k] == 0x7F) { error_ult = "el nombre del archivo de destino no vale"; return -1; }
+	if (!url_a_trabajo(url, x, sizeof x)) { error_ult = "la dirección es demasiado larga"; return -1; }	/* (N-3) antes de coger sitio en la cola */
 	for (k = 0; k < DSC_MAX; k++) if (cola[k].i.estado == DSC_LIBRE) { w = &cola[k]; break; }
 	if (!w) { error_ult = "hay demasiadas descargas a la vez"; return -1; }
 	if (dsc_carpeta(carpeta, sizeof carpeta)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
@@ -547,7 +580,6 @@ int dsc_nueva(const char *url, const char *destino, unsigned max, const char *ga
 	cp(w->i.destino, destino, sizeof w->i.destino);
 	w->max = max ? max : DSC_MAX_DEFECTO;
 	/* el .TRA: en la 437 (el destino) y en ASCII (la dirección) */
-	url_a_trabajo(url, x, sizeof x);
 	cp(t, "url=", sizeof t);
 	cat(t, x, sizeof t);
 	cat(t, "\r\ndestino=", sizeof t);

@@ -433,6 +433,17 @@ módulo Udescarg
         concatenar(lr, " -> ")
         concatenar(lr, archivo)
         concatenar(lr, "\r\n")
+        ; (N-8 de Claude 1) REGISTRO.TXT no crece sin fin: pasado de 256 K, se
+        ; empieza de nuevo (lleva las direcciones enteras de lo bajado)
+        m := abrir(registro_r)
+        si no es_error(m) entonces
+            f := mover(m, 0, DESDE_FINAL)
+            cerrar(m)
+            si no es_error(f) y f > 262144 entonces
+                m := crear(registro_r)
+                si no es_error(m) entonces cerrar(m) fin
+            fin
+        fin
         m := abrir_para(registro_r, PARA_AÑADIR)
         si es_error(m) entonces m := crear(registro_r) fin
         si no es_error(m) entonces
@@ -614,7 +625,8 @@ módulo Udescarg
         si n = 0 entonces devolver cierto fin
         ; (MOTOR) con max=, lo que pase de ahí no se baja (el servidor no dijo
         ; cuánto era, o dijo menos de lo que manda)
-        si máximo <> 0 y n > máximo - escritos entonces
+        ; (N-5 de Claude 1) «escritos >= máximo»: al seguir un .PAR mayor que max, la resta daba la vuelta y no había tope
+        si máximo <> 0 y (escritos >= máximo o n > máximo - escritos) entonces
             pon_demasiado()
             demasiado := cierto
             devolver falso
@@ -921,29 +933,38 @@ módulo Udescarg
         formatear(petición, 4800, "GET %s HTTP/1.1\r\nHost: %s", d)
         si (no segura y puerto <> 80) o (segura y puerto <> 443) entonces
             formatear(línea, 16, ":%u", puntero(dirección(puerto)))
-            concatenar(petición, línea)
+            concatenar_corto(petición, línea, 4800)
         fin
-        concatenar(petición, "\r\nUser-Agent: Hispa-Pentium/0.8 DESCARGAR\r\nAccept: */*\r\nConnection: close\r\n")
+        concatenar_corto(petición, "\r\nUser-Agent: Hispa-Pentium/0.8 DESCARGAR\r\nAccept: */*\r\nConnection: close\r\n", 4800)
         ; (MOTOR) la galleta, solo al servidor de la dirección pedida (y por
         ; donde se pidió: con https, solo cifrada)
         si galleta[0] <> 0 y iguales_sin_caja(nombre, servidor0) y (segura o no empieza_por_sin_caja(url0, "https://")) entonces
-            concatenar(petición, "Cookie: ")
-            concatenar(petición, galleta)
-            concatenar(petición, "\r\n")
+            concatenar_corto(petición, "Cookie: ", 4800)
+            concatenar_corto(petición, galleta, 4800)
+            concatenar_corto(petición, "\r\n", 4800)
         fin
         ; (CORTES) seguir desde donde iba: el resto, si es el mismo archivo
         a_rango := creado y escritos > 0 y no a_pantalla
         si a_rango entonces
             d[0] := escritos
             formatear(rango, 140, "Range: bytes=%u-\r\n", d)
-            concatenar(petición, rango)
+            concatenar_corto(petición, rango, 4800)
             si etiqueta[0] <> 0 o modificado[0] <> 0 entonces
-                concatenar(petición, "If-Range: ")
-                si etiqueta[0] <> 0 entonces concatenar(petición, etiqueta) sino concatenar(petición, modificado) fin
-                concatenar(petición, "\r\n")
+                concatenar_corto(petición, "If-Range: ", 4800)
+                si etiqueta[0] <> 0 entonces concatenar_corto(petición, etiqueta, 4800) sino concatenar_corto(petición, modificado, 4800) fin
+                concatenar_corto(petición, "\r\n", 4800)
             fin
         fin
-        concatenar(petición, "\r\n")
+        concatenar_corto(petición, "\r\n", 4800)
+        ; (N-4 de Claude 1) todo lo de la petición va con su tope (concatenar_corto,
+        ; 4800): hoy cabe por el tamaño de etiqueta[] y galleta[], pero si alguien
+        ; los sube no se desborda; y una petición que no cabe entera no se manda
+        si longitud(petición) + 1 >= 4800 entonces
+            escribir("\nDESCARGAR: la petición es demasiado larga.\n")
+            Textos32.copiar(motivo, "la dirección (con su galleta) es demasiado larga")
+            cerrar_conexión(sock)
+            devolver 0
+        fin
         r := enviar_texto(sock, petición)
         si es_error_red(r) entonces
             imprimir1("DESCARGAR: %s.\n", nat32(texto_error_red(r)))
@@ -1444,18 +1465,37 @@ módulo Udescarg
     función a_escudo()
         variable p: arreglo [40] de byte
         variable a: arreglo [300] de byte
-        variable t, m: nat32
+        variable t, m, k: nat32
+        ; (N-9 de Claude 1) donde lo busca el motor (dsc_escudo): \HISPA y, en la
+        ; memoria de arranque (sin \HISPA), la raíz de la unidad del sistema
         p[0] := letra_del_sistema()
         p[1] := 0
         concatenar(p, ":\\HISPA\\ESCUDO.BIN")
         m := abrir(p)
         si es_error(m) entonces
+            p[1] := 0
+            concatenar(p, ":\\ESCUDO.BIN")
+            m := abrir(p)
+        fin
+        si es_error(m) entonces
             escribir("DESCARGAR: Escudo (el antivirus) no está instalado: lo bajado no se ha revisado.\n")
             devolver
         fin
         cerrar(m)
-        Textos32.copiar(a, "/DESCARGA ")
-        concatenar_corto(a, archivo, 300)
+        ; (N-1 de Claude 1) la ruta, entre comillas: con un espacio en el nombre
+        ; (lo pone el servidor) Escudo recibía solo el primer trozo y no miraba
+        ; nada. Unas comillas dentro no valen en un nombre: entonces no se le da
+        k := 0
+        mientras archivo[k] <> 0 hacer
+            si archivo[k] = '"' o k >= 280 entonces
+                escribir("DESCARGAR: la ruta no se le puede dar a Escudo: lo bajado no se ha revisado.\n")
+                devolver
+            fin
+            k := k + 1
+        fin
+        Textos32.copiar(a, "/DESCARGA \"")
+        concatenar_corto(a, archivo, 298)
+        concatenar_corto(a, "\"", 300)
         t := lanzar_suelto(p, a)
         si es_error(t) entonces escribir("DESCARGAR: Escudo no se ha podido lanzar: lo bajado no se ha revisado.\n") sino imprimir1("DESCARGAR: %s, a Escudo.\n", nat32(dirección(archivo[0]))) fin
     fin

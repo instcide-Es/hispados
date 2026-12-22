@@ -728,7 +728,7 @@ void vista_adjunto(int k, int guardar)
 		}
 		so_suelta(d);
 		if (so_programa("ESCUDO.BIN", esc, sizeof esc)) {
-			snprintf(t, sizeof t, "/DESCARGA %s", ruta);
+			snprintf(t, sizeof t, "/DESCARGA \"%s\"", ruta);	/* (N-1 de Claude 1) entre comillas: los espacios */
 			di_estado("Escudo est\xc3\xa1 revisando %s...", nm);
 			repinta_todo();
 			r = so_lanza_espera(esc, t);
@@ -738,6 +738,16 @@ void vista_adjunto(int k, int guardar)
 				pregunta_peligro("Adjunto peligroso", t, "Entendido", "Cerrar");
 				so_borra(ruta);
 				return;
+			}
+			/* (N-1 de Claude 1) ni 0 ni 1: Escudo NO lo ha revisado (no lo ha
+			 * podido abrir o mirar entero, lo tiene apagado, ha caído): no es
+			 * «limpio»; la misma pregunta que sin Escudo */
+			if (r != 0) {
+				snprintf(t, sizeof t, "Escudo (el antivirus) no ha podido revisar \xc2\xab%s\xc2\xbb. \xc2\xbf" "Abrirlo igual?", nm);
+				if (!pregunta_peligro("Sin revisar", t, "Abrirlo", "No")) {
+					so_borra(ruta);
+					return;
+				}
 			}
 		} else {
 			snprintf(t, sizeof t, "Escudo (el antivirus) no est\xc3\xa1 instalado: \xc2\xab%s\xc2\xbb no se ha revisado. \xc2\xbf" "Abrirlo igual?", nm);

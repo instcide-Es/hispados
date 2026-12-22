@@ -14,7 +14,16 @@
  *   ESCUDO /VIGILAR         (lo lanza el escritorio al arrancar) pregunta al
  *                           conectar una memoria USB o meter un CD
  *   ESCUDO /PREGUNTA X:     (lo lanza /VIGILAR) «¿Revisar la memoria?»
- *   ESCUDO /DESCARGA RUTA   (lo lanza el Navegador al acabar una descarga)
+ *   ESCUDO /DESCARGA RUTA   (lo lanza el Navegador al acabar una descarga, y
+ *                           el motor de las descargas esperando): da 0 si
+ *                           está limpio (o el usuario ha dicho «abrir de
+ *                           todos modos»), 1 si se ha encontrado algo y,
+ *                           (N-1 de Claude 1, 22/12/2026) si NO se ha
+ *                           revisado, nunca 0: 2 falta la ruta, 3 no se
+ *                           puede abrir o leer el archivo, 4 no se ha podido
+ *                           mirar entero (cifrado, muy grande), 5 revisar las
+ *                           descargas está apagado en Escudo. La ruta, entre
+ *                           comillas si lleva espacios
  *   ESCUDO /ANTES RUTA      (lo lanza WIN32.BIN antes de abrir un .EXE): da 0
  *                           si se puede abrir, 1 si no
  * Ver LEEME.txt y docs/PENTIUM.md, «Escudo».
@@ -1392,8 +1401,11 @@ int escudo_principal(void)
 		resultado r;
 		if (!arg_siguiente(&p, a, sizeof a))
 			return 2;
-		if ((antes && !op.antes_exe) || (!antes && !op.descargas))
+		if (antes && !op.antes_exe)
 			return 0;
+		/* (N-1) apagado para las descargas: no es «limpio», es «no revisado» */
+		if (!antes && !op.descargas)
+			return 5;
 		{
 			char clave[80];
 			if (antes && clave_revisado(a, clave) && ya_revisado(clave)) {
@@ -1401,8 +1413,14 @@ int escudo_principal(void)
 				return 0;
 			}
 			carga_firmas();
-			if (motor_revisa_archivo(a, a, &r) < 0)
-				return 0;
+			if (motor_revisa_archivo(a, a, &r) < 0) {
+				/* (N-1 de Claude 1) no se ha podido abrir o leer: con /DESCARGA
+				 * eso NO es «limpio» (una ruta con un espacio y sin comillas
+				 * llegaba cortada, no se abría y se daba por buena). Con
+				 * /ANTES sigue siendo 0: WIN32.BIN dirá él que no lo abre */
+				serie("escudo: %s %s: no se puede abrir o leer: sin revisar", antes ? "antes de abrir" : "descarga", a);
+				return antes ? 0 : 3;
+			}
 			/* (auditoría 02/12/2026, MEDIO) lo que no se ha podido mirar entero
 			 * (muy grande, cifrado, un cuarto nivel...) no se apunta como limpio:
 			 * se vuelve a mirar (con otras firmas) la vez siguiente */
@@ -1415,7 +1433,7 @@ int escudo_principal(void)
 		else
 			serie("escudo: %s %s: %s", antes ? "antes de abrir" : "descarga", a, r.hallado ? r.nombre : "limpio");
 		if (!r.hallado)
-			return 0;
+			return (!antes && (r.sin_mirar || r.cifrados)) ? 4 : 0;	/* (N-1) no mirado entero: se dice */
 		apunta("encontrado%s: %s%s%s: %s", antes ? " al ir a abrirlo" : " en una descarga", a, r.dentro[0] ? " > " : "",
 		       r.dentro, r.nombre);
 		{

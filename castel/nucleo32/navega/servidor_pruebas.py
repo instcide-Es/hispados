@@ -410,6 +410,14 @@ class Pedidos(http.server.BaseHTTPRequestHandler):
             self.da(200, 'text/html; charset=utf-8', IMAGEN.encode())
         elif camino == '/verde.png':
             self.da(200, 'image/png', VERDE)
+        # (N-1 de Claude 1) el nombre lo pone el servidor, y con un espacio: la
+        # firma de prueba de los antivirus (en dos trozos, para que el de este
+        # equipo no se queje del guion) y una imagen limpia
+        elif camino == '/prueba-virus':
+            self.da(200, 'text/plain', b'X5O!P%@AP[4\\PZX54(P^)7CC)7}$' + b'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*',
+                    [('Content-Disposition', 'attachment; filename="a b.txt"')])
+        elif camino == '/verde-espacio':
+            self.da(200, 'image/png', VERDE, [('Content-Disposition', 'attachment; filename="verde 2.png"')])
         elif camino == '/informe2':
             self.da(200, 'text/csv', INFORME2, [('Content-Disposition', "attachment; filename=\"Cuentas.csv\"; filename*=UTF-8''Cuentas%20a%C3%B1o.csv")])
         elif camino == '/grande.bin':

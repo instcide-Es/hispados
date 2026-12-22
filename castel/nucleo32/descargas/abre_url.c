@@ -370,6 +370,17 @@ int au_baja(const char *url, char *ruta, int cabe, unsigned max)
 		aviso("Escudo (el antivirus) ha encontrado algo malo en lo bajado.", "Se ha borrado y no se abre.", 0);
 		goto acaba;
 	}
+	/* (N-1 de Claude 1) Escudo está pero NO lo ha revisado (no lo ha podido
+	 * abrir, lo tiene apagado, ha caído) o no lo ha podido mirar entero: no
+	 * es «limpio»; la misma pregunta que sin Escudo */
+	if (r == 2 || r == 3) {
+		dice(r == 3 ? "Escudo no lo ha podido mirar entero: se pregunta si se abre igual" : "Escudo no lo ha revisado: se pregunta si se abre igual", dest, 0);
+		if (!pregunta(r == 3 ? "Escudo (el antivirus) no ha podido mirar entero lo bajado (cifrado o muy grande)."
+		                     : "Escudo (el antivirus) no ha podido revisar lo bajado.", "\xc2\xbf" "Abrirlo igual?", "Abrirlo", "No")) {
+			borra8(dest);
+			goto acaba;
+		}
+	}
 	if (r < 0)
 		dice("sin Escudo: se pregunta si se abre igual", 0, 0);
 	if (r < 0 && !pregunta("Escudo (el antivirus) no est\xc3\xa1 instalado: lo bajado no se ha revisado.", "\xc2\xbf" "Abrirlo igual?", "Abrirlo", "No")) {

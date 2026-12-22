@@ -6959,6 +6959,29 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   if saca $Q/p.img DESCARGA/prog.bin $Q/prog.bin && ! saca $Q/p.img WEB.TMP/prog.bin $Q/prog2.bin && ! saca $Q/p.img WEB.TMP/lento.bin $Q/lento.bin \
      && ! mdir -i $Q/p.img ::WEB.TMP 2> /dev/null | grep -qi "\.par"; then ok "(ABRIR-URL) el programa, guardado en C:\\DESCARGA (no en la carpeta de paso); lo cancelado, sin restos"
   else ko "(ABRIR-URL) lo que queda: $(mdir -i $Q/p.img ::WEB.TMP 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300)"; fi
+  # ---- 3b. (N-1 de Claude 1, 22/12/2026) con Escudo y un nombre con un espacio (lo pone el servidor):
+  # Escudo recibía la ruta sin comillas, cortada en el espacio; no abría nada, daba 0 y se tomaba por
+  # limpio. Ahora la firma de prueba servida como «a b.txt» la encuentra, y una imagen limpia con
+  # espacio («verde 2.png») se revisa de verdad (limpia: sin pregunta) y se inserta
+  python3 -I $AQUI/nucleo32/escudo/prueba/hazprueba.py $Q/ep > /dev/null 2>&1
+  cp $Q/d.img $Q/x.img
+  if ESCUDO_PROGRAMA='\ESCUDO.BIN' ESCUDO_ICONO='\MENU\ESCUDO.ICP' bash $AQUI/nucleo32/escudo/hacer.sh $Q/esc > $Q/esc.txt 2>&1 \
+     && mcopy -i $Q/x.img $Q/esc/ESCUDO.BIN :: && mmd -i $Q/x.img ::ESCUDO ::ESCUDO/FIRMAS && mcopy -i $Q/x.img $Q/ep/FIRMAS/* ::ESCUDO/FIRMAS/; then
+    CAPTURAS=$G ESCRIBE=1 DISCO=$Q/x.img ARRANQUE=escritorio MODULOS= MEMORIA=160 QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN \
+      ":pausa 3" ":doble 60 186" ":pausa 4" ":escribe PLUMA" ":tecla ret" ":hasta 180 1 pluma: lista" ":pausa 2" \
+      ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/verde-espacio" ":tecla ret" ":hasta 60 1 abre_url: listo" ":pausa 4" ":captura nzx1" \
+      ":clic 469 72" ":pausa 3" ":tecla tab" ":escribe http://10.0.2.2:$HP/prueba-virus" ":tecla ret" ":hasta 60 1 escudo: descarga C:.WEB.TMP.a" ":pausa 4" ":captura nzx2" \
+      ":tecla ret" ":pausa 4" ":captura nzx3" ":tecla ret" ":pausa 2" ":tecla esc" ":pausa 1" > $Q/x.sal 2>&1
+    tr -d '\r' < $Q/x.sal > $Q/x.txt
+    S=$Q/x.txt
+    mira "(N-1) con Escudo, una imagen limpia de nombre con un espacio («verde 2.png»): Escudo la revisa de verdad (la ruta entera, entre comillas) y se inserta" \
+      "^escudo: descarga C:.WEB.TMP.verde 2.png: limpio$" "^abre_url: listo C:.WEB.TMP.verde 2.png$"
+    mira "(N-1) la firma de prueba servida como «a b.txt»: Escudo ha encontrado algo, se borra y no se abre" \
+      "^escudo: descarga C:.WEB.TMP.a b.txt: Eicar-Test-Signature$" "^abre_url: Escudo ha encontrado algo: borrado C:.WEB.TMP.a b.txt$"
+    if ! grep -q "se pregunta si se abre igual\|listo C:.WEB.TMP.a b" $S && ! saca $Q/x.img "WEB.TMP/a b.txt" $Q/ab.txt; then ok "(N-1) ni se pregunta ni se da por limpio, y «a b.txt» no queda en la carpeta de paso"
+    else ko "(N-1) lo del espacio: $(grep -a "abre_url:\|escudo: descarga" $S | tr '\n' '|' | cut -c1-300)"; fi
+    if ! grep -q "excepción\|\*\*\*" $S; then ok "(N-1) ni una excepción del núcleo"; else ko "(N-1) el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
+  else ko "(N-1) no se puede poner Escudo en el disco de la prueba: $(tail -n 2 $Q/esc.txt | tr '\n' '|')"; fi
   [ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/nz*.ppm "$GUARDA_CAPTURAS/"
 else ko "no se puede poner en marcha el sitio de prueba o hacer el disco: $(tail -n 1 $Q/srv.txt) $(tail -n 3 $Q/disco.txt) $(tail -n 2 $Q/pluma.txt) $(tail -n 2 $Q/pintura.txt)"; fi
 kill $NPID 2> /dev/null; wait $NPID 2> /dev/null

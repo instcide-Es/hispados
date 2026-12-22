@@ -179,7 +179,12 @@ int frontal_escudo(const char *ruta)
   for (k = 0; k < 2; k++) {
     snprintf(p, sizeof p, "%c:%s", hl_letra_sistema(), sitios[k]);
     if (GetFileAttributesA(p) != 0xFFFFFFFFu) {
-      snprintf(a, sizeof a, "/DESCARGA %s", ruta);
+      /* (N-1 de Claude 1) entre comillas: con un espacio en la ruta, Escudo
+       * recibía solo el primer trozo y no miraba nada */
+      if (strchr(ruta, '"') || snprintf(a, sizeof a, "/DESCARGA \"%s\"", ruta) >= (int)sizeof a) {
+        pent_serie("navega: descarga: la ruta no se le puede dar a Escudo: sin analizar");
+        return 0;
+      }
       if (!ES_ERROR(sc(SC_LANZAR_SUELTO, (uint32_t)p, (uint32_t)a, 0))) {
         pent_serie("navega: descarga: a Escudo (%s)", p);
         return 1;
