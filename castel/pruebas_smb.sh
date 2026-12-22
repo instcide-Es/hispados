@@ -1,0 +1,201 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# pruebas_smb.sh - la parte 95 de pruebas.sh (SOLO=smb: las unidades de red
+# por SMB 2/3 y el Entorno de red; castel/nucleo32/smb, unired.cas,
+# uunired.cas), que lee este archivo («.»): la función parte_smb, con los
+# ayudantes de pruebas.sh (ok, ko, mira) y sus carpetas ($AQUI, $P).
+#
+# NO usa ningún Samba de verdad ni ninguna cuenta real: el servidor es el de
+# pruebas (smb/pruebas/servidor_smb.py: SMB 2.0.2 a 3.1.1 escrito aquí, con
+# NTLMv2, la firma, el cifrado y srvsvc), en 127.0.0.1 (QEMU lo ve como
+# 10.0.2.2), con usuarios de mentira; y la red local, la de mentira
+# (smb/pruebas/lan_falsa.py: mDNS, NetBIOS y WS-Discovery).
+#
+# 1. En Linux, con ASan y UBSan: los vectores oficiales (MD4, MD5, HMAC,
+#    AES-CMAC, CCM, GCM, NTLMv2 de [MS-NLMP] 4.2.4 y la firma y la
+#    preautenticación de SMB 3.1.1), el cliente contra el servidor de
+#    pruebas en los cinco dialectos (firmando), cifrado (CCM y GCM), los
+#    fallos (contraseña mala, firma mala, SMB1, invitado...), el corte y la
+#    vuelta a entrar, la lista de recursos por srvsvc, y el fuzzing de los
+#    analizadores (mDNS, NetBIOS, WS-Discovery, RPC, NTLM y las
+#    conversaciones SMB grabadas y mutadas).
+# 2. En QEMU: SMB.BIN y UNIRED.BIN (RED USAR, RED QUITAR...) contra el
+#    servidor de pruebas: conectar con contraseña (con ñ; sin que salga en
+#    ninguna parte), DIR, TYPE, COPY de ida y vuelta (1 MB), MD, REN, DEL
+#    con nombres con acentos, la contraseña mala, un servidor que cifra, el
+#    corte y la vuelta, buscar en la red de mentira y los recursos de un
+#    equipo.
+# Variables: FUZZ_SMB=n (vueltas del fuzzing; 400000 si no se dice).
+
+parte_smb() {
+echo "== Las unidades de red (SMB.BIN: SMB 2/3, NTLMv2, firma y cifrado) y el Entorno de red =="
+local Y=$P/smb S=$AQUI/nucleo32/smb B PG PGL r
+local SP=$S/pruebas/servidor_smb.py
+rm -rf $Y; mkdir -p $Y
+# --- 1. en Linux ---
+B=$Y/obj
+if ! bash $S/pruebas/hacer_anfitrion.sh $B > $Y/anf.txt 2>&1; then ko "las pruebas de SMB no se compilan en Linux: $(tail -n 3 $Y/anf.txt | tr '\n' ' ')"; return; fi
+$B/vectores > $Y/vectores.txt 2>&1
+if grep -q "^== vectores: [0-9]* bien, 0 mal ==" $Y/vectores.txt && ! grep -q "Sanitizer\|runtime error" $Y/vectores.txt; then
+  ok "los vectores oficiales: $(grep -o '[0-9]* bien' $Y/vectores.txt) (MD4, MD5, HMAC, AES-CMAC RFC 4493, CCM RFC 3610, GCM, NTLMv2 de [MS-NLMP] 4.2.4, SMB 3.1.1)"
+else ko "los vectores: $(grep -m 3 'FAIL\|mal ==\|Sanitizer' $Y/vectores.txt | tr '\n' ' ')"; fi
+# un servidor de pruebas: srv NOMBRE opciones... (en $Y/NOMBRE; su puerto, en $PU)
+srv() {
+  local n=$1; shift
+  mkdir -p $Y/$n/rec $Y/$n/ctl
+  setsid timeout 1500 python3 -I $SP $Y/$n/ctl --recurso intercambio=$Y/$n/rec --recurso fotos=$Y/$n/rec --usuario 'carlos:Contraseña1' --usuario 'prueba:Clave-ñ1' "$@" > $Y/$n/ctl/salida 2>&1 &
+  PG=$!
+  for _ in $(seq 100); do [ -s $Y/$n/ctl/puerto ] && break; sleep 0.1; done
+  PU=$(cat $Y/$n/ctl/puerto 2> /dev/null)
+}
+para() { kill -- -$PG 2> /dev/null; wait $PG 2> /dev/null; }
+cli() { ASAN_OPTIONS=detect_leaks=0 timeout 90 $B/cliente "$@" 2>&1; }
+# los cinco dialectos, firmando (el servidor lo exige)
+for d in 202 210 300 302 311; do
+  srv d$d --dialecto $d --exige-firma; cli $PU carlos 'Contraseña1' intercambio $d > $Y/d$d.txt; para
+  if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/d$d.txt && grep -q "firma 1" $Y/d$d.txt && ! grep -q "Sanitizer\|runtime error" $Y/d$d.txt; then
+    ok "Linux: SMB $(case $d in 202) echo 2.0.2 ;; 210) echo 2.1 ;; 300) echo 3.0 ;; 302) echo 3.0.2 ;; *) echo 3.1.1 ;; esac) firmando (el servidor lo exige): crear, escribir, leer, listar, «canción ñandú.txt», cambiar de nombre, 1 MB, borrar ($(grep -o '[0-9]* bien' $Y/d$d.txt))"
+  else ko "Linux: SMB $d: $(grep -m 3 'FAIL\|entrar:\|Sanitizer\|runtime' $Y/d$d.txt | tr '\n' ' ')"; fi
+done
+# cifrado
+for c in "c311g:--dialecto 311 --cifra --cifrado gcm:311:AES-128-GCM (3.1.1)" "c311c:--dialecto 311 --cifra --cifrado ccm:311:AES-128-CCM (3.1.1)" \
+         "c300:--dialecto 300 --cifra:300:AES-128-CCM (3.0, la sesión entera)" "c302:--dialecto 302 --cifra-recurso:302:AES-128-CCM (3.0.2, solo ese recurso)"; do
+  IFS=: read -r n o d q <<< "$c"
+  # shellcheck disable=SC2086
+  srv $n $o; cli $PU carlos 'Contraseña1' intercambio $d > $Y/$n.txt; para
+  if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/$n.txt && grep -q "cifra 1" $Y/$n.txt && ! grep -q "Sanitizer\|runtime error" $Y/$n.txt; then ok "Linux: cifrado $q: todo lo de antes, cifrado"
+  else ko "Linux: cifrado $q: $(grep -m 3 'FAIL\|entrar:\|Sanitizer' $Y/$n.txt | tr '\n' ' ')"; fi
+done
+# lo que tiene que fallar (o entrar de otra manera): «entrar: CÓDIGO»
+caso() {      # qué, lo esperado (expresión), opciones del servidor (con «|»), usuario, clave, recurso, dialecto
+  local que=$1 esp=$2 o=$3
+  shift 3
+  # shellcheck disable=SC2086
+  srv caso ${o//|/ }; cli $PU "$1" "$2" "$3" "$4" entrar > $Y/caso.txt; para
+  if grep -q "^entrar: $esp" $Y/caso.txt && ! grep -q "Sanitizer\|runtime error" $Y/caso.txt; then ok "Linux: $que ($(grep -m1 '^entrar:' $Y/caso.txt | cut -c1-90))"
+  else ko "Linux: $que: $(grep -m 2 '^entrar:\|Sanitizer\|runtime' $Y/caso.txt | tr '\n' ' ')"; fi
+  rm -rf $Y/caso
+}
+caso "la contraseña mala: «usuario o contraseña incorrectos»" "-104 (usuario o contraseña incorrectos" "--dialecto|311" carlos mala intercambio 311
+caso "un usuario que no existe: lo mismo" "-104 (usuario o contraseña incorrectos" "--dialecto|311" nadie x intercambio 311
+caso "un recurso que no existe" "-106" "--dialecto|311" carlos 'Contraseña1' noexiste 311
+caso "la firma del servidor mala (3.1.1): no se sigue" "-103" "--mal-firma" carlos 'Contraseña1' intercambio 311
+caso "la firma del servidor mala (2.0.2): no se sigue" "-103" "--mal-firma|--dialecto|202" carlos 'Contraseña1' intercambio 202
+caso "VALIDATE_NEGOTIATE que no cuadra (3.0.2: un intermediario que rebaja el dialecto)" "-116" "--dialecto|302|--mal-validar" carlos 'Contraseña1' intercambio 302
+caso "un servidor que solo sabe SMB1: no se usa (inseguro)" "-109" "--solo-smb1" carlos 'Contraseña1' intercambio 311
+caso "un invitado (usuario desconocido, el servidor lo deja)" "0 .* invitado 1" "--invitado" visita x intercambio 311
+caso "un invitado cuando el servidor exige firmar: no (sin clave no se puede firmar)" "-108" "--invitado|--exige-firma" visita x intercambio 311
+caso "sin usuario (anónimo), si el servidor lo deja" "0 " "--invitado" "" "" intercambio 311
+caso "sin usuario, si el servidor no lo deja: «el servidor no deja entrar sin usuario»" "-115" "--dialecto|311" "" "" intercambio 311
+# el corte: el servidor corta la conexión y se vuelve a entrar
+for d in 311 202; do
+  srv corte$d --dialecto $d --corta 7; cli $PU carlos 'Contraseña1' intercambio $d corte > $Y/corte$d.txt; para
+  if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/corte$d.txt && ! grep -q "Sanitizer\|runtime error" $Y/corte$d.txt; then ok "Linux: SMB $d: el servidor corta la conexión y se vuelve a entrar sola ($(grep -o '[0-9]* bien' $Y/corte$d.txt))"
+  else ko "Linux: el corte ($d): $(grep -m 3 'FAIL\|Sanitizer' $Y/corte$d.txt | tr '\n' ' ')"; fi
+done
+# los recursos de un equipo (IPC$ y srvsvc NetShareEnumAll, DCE/RPC)
+srv rec --dialecto 311; cli $PU carlos 'Contraseña1' IPC\$ 311 recursos > $Y/rec.txt; para
+if grep -q "^recursos: [1-9]" $Y/rec.txt && grep -q "\[INTERCAMBIO\]\|\[intercambio\]" $Y/rec.txt && grep -q "\[FOTOS\]\|\[fotos\]" $Y/rec.txt; then ok "Linux: los recursos compartidos (IPC\$, srvsvc NetrShareEnum por DCE/RPC): $(grep -o '\[[^]]*\]' $Y/rec.txt | tr '\n' ' ')"
+else ko "Linux: los recursos: $(head -n 3 $Y/rec.txt | tr '\n' ' ')"; fi
+# grabar dos conversaciones (para mutarlas en el fuzzing)
+srv gr --dialecto 311; SMB_GRABA=$Y/conv_archivos.bin cli $PU carlos 'Contraseña1' intercambio 311 entrar > /dev/null; para
+srv gr2 --dialecto 311; SMB_GRABA=$Y/conv_ipc.bin cli $PU carlos 'Contraseña1' IPC\$ 311 recursos > /dev/null; para
+ASAN_OPTIONS=detect_leaks=0 timeout 900 $B/fuzz_analizadores ${FUZZ_SMB:-400000} 11 $Y/conv_archivos.bin $Y/conv_ipc.bin > $Y/fuzz.txt 2>&1
+r=$?
+if [ $r = 0 ] && grep -q "^== fuzzing: .* 0 mal ==" $Y/fuzz.txt && ! grep -q "Sanitizer\|runtime error" $Y/fuzz.txt; then
+  ok "fuzzing con ASan y UBSan: ${FUZZ_SMB:-400000} entradas al azar y mutadas (mDNS con bucles de compresión, NetBIOS, WS-Discovery con DOCTYPE y entidades, RPC, NTLM) y las conversaciones SMB grabadas y mutadas: ni un fallo ($(grep -o '[0-9]* bien' $Y/fuzz.txt) a mano)"
+else ko "fuzzing ($r): $(grep -m 3 'FAIL\|Sanitizer\|runtime error\|mal ==' $Y/fuzz.txt | tr '\n' ' ')"; fi
+# --- 2. en QEMU ---
+export MTOOLS_SKIP_CHECK=1
+if bash $S/hacer.sh $Y/SMB.BIN > $Y/hacer.txt 2>&1; then ok "nucleo32/smb/hacer.sh: SMB.BIN, un programa del anillo 3 ($(stat -c %s $Y/SMB.BIN) octetos, -march=i586)"
+else ko "SMB.BIN no se compila: $(tail -n 3 $Y/hacer.txt | tr '\n' ' ')"; return; fi
+if strings $Y/SMB.BIN | grep -qi "NT LM 0.12\|PC NETWORK PROGRAM"; then ko "SMB.BIN lleva los dialectos de SMB1"; else ok "SMB.BIN no lleva SMB1 (ni «NT LM 0.12» ni «PC NETWORK PROGRAM»)"; fi
+# (SEMILLA_SMB=archivo: un núcleo ya hecho de estos mismos fuentes, para repetir la prueba sin esperar a nasm)
+if [ -n "${SEMILLA_SMB:-}" ]; then cp "$SEMILLA_SMB" $Y/SEMILLA.BIN
+else python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Y/semilla.asm > /dev/null && nasm -f bin $Y/semilla.asm -o $Y/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }; fi
+if ! $AQUI/nucleo32/disco.sh $Y/base.img 32 red smb > $Y/disco.txt 2>&1; then ko "disco.sh ... red smb: $(tail -n 2 $Y/disco.txt)"; return; fi
+# el servidor principal (3.1.1, exige firmar), uno que cifra (3.0.2, el
+# recurso), uno que corta, y la red de mentira
+mkdir -p $Y/q1/rec/Documentos
+printf 'Hola desde la Raspberry de pruebas.\r\nSegunda linea.\r\n' > $Y/q1/rec/leeme.txt
+printf 'Dentro de Documentos.\r\n' > "$Y/q1/rec/Documentos/canción del año.txt"
+head -c 1048576 /dev/urandom > $Y/grande.bin
+mkdir -p $Y/q2/rec $Y/q3/rec
+printf 'Las fotos, cifradas.\r\n' > $Y/q2/rec/leeme.txt
+printf 'Tras el corte, sigue.\r\n' > $Y/q3/rec/leeme.txt
+srv q1 --dialecto 311 --exige-firma; local P1=$PU PG1=$PG
+srv q2 --dialecto 302 --cifra-recurso; local P2=$PU PG2=$PG
+srv q3 --dialecto 311 --corta 14; local P3=$PU PG3=$PG
+mkdir -p $Y/lan
+setsid timeout 1500 python3 -I $S/pruebas/lan_falsa.py $Y/lan > $Y/lan/salida 2>&1 &
+PGL=$!
+for _ in $(seq 100); do [ -s $Y/lan/puertos ] && break; sleep 0.1; done
+lp() { grep "^$1=" $Y/lan/puertos | cut -d= -f2; }
+printf 'Descubrir=10.0.2.2\r\nPuertoMDNS=%s\r\nPuertoNBNS=%s\r\nPuertoWSD=%s\r\n' $(lp mdns) $(lp nbns) $(lp wsd) > $Y/SMB.INI
+cp $Y/base.img $Y/q.img
+mmd -i $Y/q.img ::SMB && mcopy -i $Y/q.img $Y/SMB.INI ::SMB/ && mcopy -i $Y/q.img $Y/grande.bin ::GRANDE.BIN
+Q='\\10.0.2.2'
+ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 900 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" \
+  "red usar z: $Q:$P1\\intercambio prueba" ":pausa 1" "Clave-ñ1" ":pausa 8" "red lista" ":pausa 2" \
+  "dir z:\\" ":pausa 3" "type z:\\leeme.txt" ":pausa 3" "dir \"z:\\documentos\"" ":pausa 3" "type \"z:\\documentos\\canción del año.txt\"" ":pausa 3" \
+  "md \"z:\\Carpeta año\"" ":pausa 3" "copy grande.bin \"z:\\Carpeta año\\grande.bin\"" ":pausa 25" "copy \"z:\\Carpeta año\\grande.bin\" vuelta.bin" ":pausa 25" \
+  "copy z:\\leeme.txt \"z:\\Carpeta año\\copia ñ.txt\"" ":pausa 4" "ren \"z:\\Carpeta año\\copia ñ.txt\" \"nombre largo cambiado.txt\"" ":pausa 4" \
+  "dir \"z:\\Carpeta año\"" ":pausa 3" "del z:\\leeme.txt" ":pausa 3" "dir z:\\" ":pausa 3" "z:" ":pausa 1" "cd documentos" ":pausa 2" "dir" ":pausa 3" "c:" ":pausa 1" \
+  "red usar y: $Q:$P1\\intercambio prueba" ":pausa 1" "Mala-1" ":pausa 8" \
+  "red usar x: $Q:$P2\\fotos carlos" ":pausa 1" "Contraseña1" ":pausa 8" "type x:\\leeme.txt" ":pausa 3" "dir x:\\" ":pausa 3" \
+  "red usar w: $Q:$P3\\intercambio carlos" ":pausa 1" "Contraseña1" ":pausa 8" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "dir w:\\" ":pausa 3" "type w:\\leeme.txt" ":pausa 4" \
+  "red usar v: $Q:$P1\\noexiste carlos" ":pausa 1" "Contraseña1" ":pausa 8" \
+  "red usar u: \\\\equiponoexiste\\recurso carlos" ":pausa 1" "Contraseña1" ":pausa 12" \
+  "red buscar" ":pausa 8" "red ver $Q:$P1 carlos" ":pausa 1" "Contraseña1" ":pausa 8" \
+  "red lista" ":pausa 2" "red quitar z:" ":pausa 3" "red quitar x:" ":pausa 3" "red quitar w:" ":pausa 3" "dir z:\\" ":pausa 2" "red lista" ":pausa 2" \
+  "red registro" ":pausa 2" > $Y/qemu.sal 2>&1
+tr -d '\r' < $Y/qemu.sal > $Y/qemu.txt
+# --- 3. en QEMU: Mi equipo, «Conectar a unidad de red...» (a 800 x 600) ---
+local GS=$Y/cap
+mkdir -p $GS
+cp $Y/base.img $Y/v.img
+mmd -i $Y/v.img ::SMB && mcopy -i $Y/v.img $Y/SMB.INI ::SMB/
+CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 600 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" \
+  ":doble 60 40" ":pausa 5" ":clic 283 46" ":pausa 1" ":captura e1" ":busca CON 0 0 800 600 Conectar a unidad de red..." ":clic @CON" ":pausa 2" ":captura e2" \
+  ":busca BUS 0 0 800 600 negrita Buscar equipos en la red" ":clic @BUS" ":pausa 8" ":captura e3" \
+  ":clic @BUS-0-35" ":tecla end" ":tecla backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace" ":escribe $Q:$P1\\intercambio" \
+  ":busca USU 0 0 800 600 negrita Usuario (vac" ":clic @USU+0+24" ":escribe prueba" ":busca CLA 0 0 800 600 negrita Contraseña" ":clic @CLA+0+24" ":escribe Clave-ñ1" ":pausa 1" ":captura e4" \
+  ":tecla ret" ":pausa 10" ":captura e5" > $Y/ventana.sal 2>&1
+tr -d '\r' < $Y/ventana.sal > $Y/ventana.txt
+kill -- -$PG1 -$PG2 -$PG3 -$PGL 2> /dev/null; wait $PG1 $PG2 $PG3 $PGL 2> /dev/null
+S=$Y/ventana.txt
+G=$GS
+mirabuscas "Mi equipo: Herramientas, «Conectar a unidad de red...», «Buscar equipos en la red», los campos"
+miracap "Mi equipo: Herramientas lleva «Conectar a unidad de red...» y «Desconectar la unidad de red»" e1 texto 0 0 800 600 "Conectar a unidad de red..." texto 0 0 800 600 "Desconectar la unidad de red"
+miracap "el cuadro «Conectar a unidad de red»: la carpeta, buscar, los equipos, sus recursos, la letra, el usuario, la contraseña y «Recordar»" e2 \
+  negrita 0 0 800 600 "Unidad" negrita 0 0 800 600 "Buscar equipos en la red" negrita 0 0 800 600 "Equipos encontrados" negrita 0 0 800 600 "Contraseña" texto 0 0 800 600 "Recordar esta conexi" negrita 0 0 800 600 "Conectar" negrita 0 0 800 600 "Cancelar"
+miracap "«Buscar equipos en la red»: lo encontrado (la red de mentira), en el desplegable; y la carpeta, ya escrita con su IP" e3 texto 0 0 800 600 "RASPBERRY (10.0.2.2)" texto 0 0 800 600 '\\10.0.2.2\'
+miracap "la contraseña, con asteriscos (no se ve)" e4 notexto 0 0 800 600 "Clave"
+mira "Mi equipo: conectar desde el cuadro (SMB 3.1.1, firmado), con la contraseña escrita en la ventana" "smb: Z: es .*10\.0\.2\.2:$P1.intercambio (SMB 3\.1\.1, firmado)"
+miracap "y la unidad nueva, en Mi equipo, con su nombre" e5 texto 0 0 800 600 "(Z:)"
+if grep -q "Clave-" $S; then ko "Mi equipo: la contraseña ha salido por el puerto serie"; else ok "Mi equipo: la contraseña no sale por el puerto serie"; fi
+S=$Y/qemu.txt
+mira "QEMU: RED USAR Z: \\\\equipo\\recurso usuario (la contraseña, preguntada aparte y con ñ): SMB 3.1.1, firmado" \
+  "Z: es .*10\.0\.2\.2:$P1.intercambio (SMB 3\.1\.1, firmado)" "^Z:  *.*intercambio  *prueba  *conectada, firmada"
+mira "QEMU: DIR y TYPE en Z: (nombres largos con acentos, desde la carpeta compartida)" "Hola desde la Raspberry de pruebas\." "Segunda linea\." \
+  "canción del año\.txt$" "Dentro de Documentos\."
+mira "QEMU: MD, COPY de ida (1 MB) y de vuelta, REN y DEL en Z:" "nombre largo cambiado.txt\|NOMBRE~1.TXT"
+if [ -d "$Y/q1/rec/Carpeta año" ] && cmp -s "$Y/q1/rec/Carpeta año/grande.bin" $Y/grande.bin; then ok "QEMU: lo copiado a Z: ha llegado entero al servidor (1 MB, igual octeto a octeto, en «Carpeta año»)"
+else ko "QEMU: lo copiado a Z: no ha llegado bien ($(ls -la "$Y/q1/rec/Carpeta año" 2>&1 | tr '\n' ' '))"; fi
+rm -f $Y/vuelta.bin; mcopy -n -i $Y/q.img ::VUELTA.BIN $Y/vuelta.bin > /dev/null 2>&1
+if cmp -s $Y/vuelta.bin $Y/grande.bin; then ok "QEMU: y lo leído de Z: (el mismo MB, de vuelta al disco) es igual octeto a octeto"; else ko "QEMU: lo leído de Z: no es igual ($(stat -c %s $Y/vuelta.bin 2>&1))"; fi
+if [ -f "$Y/q1/rec/Carpeta año/nombre largo cambiado.txt" ] && [ ! -e $Y/q1/rec/leeme.txt ]; then ok "QEMU: en el servidor, el nombre cambiado (largo, con espacios) y leeme.txt borrado"
+else ko "QEMU: REN o DEL no han llegado al servidor: $(ls -R $Y/q1/rec | tr '\n' ' ')"; fi
+mira "QEMU: la contraseña mala: «usuario o contraseña incorrectos» (y la letra no se queda puesta)" "No se ha podido: usuario o contraseña incorrectos\."
+mira "QEMU: un servidor que cifra el recurso (SMB 3.0.2, AES-128-CCM): conecta y lee" "X: es .*fotos (SMB 3\.0\.2, firmado, cifrado)" "Las fotos, cifradas\."
+mira "QEMU: el servidor corta la conexión a media sesión: SMB.BIN vuelve a entrar solo y DIR y TYPE siguen" "smb: .*intercambio: la conexión se ha cortado; se vuelve a entrar" "Tras el corte, sigue\."
+mira "QEMU: lo que no existe: el recurso y el equipo" "ese recurso compartido no existe en el servidor" "no se encuentra el equipo"
+mira "QEMU: buscar en la red (de mentira): mDNS, NetBIOS y WS-Discovery, sin conectar con nadie" "^10\.0\.2\.2  *RASPBERRY\|^10\.0\.2\.2  *Raspberry" \
+  "Buscar no conecta con nadie ni manda ninguna contraseña"
+if grep -q "^mdns: " $Y/lan/registro && grep -q "^nbns: " $Y/lan/registro && grep -q "^wsd: " $Y/lan/registro && grep -q "Probe" $Y/lan/registro; then ok "QEMU: la red de mentira ha recibido las tres preguntas (mDNS, NBSTAT de NetBIOS y el Probe de WS-Discovery)"
+else ko "QEMU: a la red de mentira no han llegado las tres preguntas: $(cut -c1-60 $Y/lan/registro | sort | uniq -c | tr '\n' ' ')"; fi
+mira "QEMU: RED VER: los recursos compartidos de un equipo (srvsvc por DCE/RPC)" "^Recursos compartidos de .*10\.0\.2\.2:$P1" "^INTERCAMBIO  *carpeta" "^FOTOS  *carpeta" "^IPC\$  *IPC (especial)"
+mira "QEMU: RED QUITAR: desconectadas; luego Z: ya no está" "Z: desconectada\." "X: desconectada\." "W: desconectada\."
+if grep -q "Clave-ñ1\|Clave-.1\|Mala-1\|Contraseña1\|Contrase.a1" <(grep -v "^«\|^probar" $S | sed 's/^.*red usar.*$//'); then ko "QEMU: ¡una contraseña ha salido por el puerto serie! ($(grep -m1 'Clave-\|Mala-1\|Contrase.a1' $S))"
+else ok "QEMU: ninguna contraseña sale por el puerto serie ni en el registro de SMB.BIN (RED REGISTRO): solo asteriscos al escribirla"; fi
+if grep -q "excepción\|^\*\*\*" $S; then ko "QEMU: el núcleo se ha quejado: $(grep -m1 'excepción\|^\*\*\*' $S)"; else ok "QEMU: ni una excepción ni una queja del núcleo"; fi
+}

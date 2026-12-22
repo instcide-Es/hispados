@@ -368,6 +368,11 @@
 #      CBPRUEBA.BIN: por el SMBIOS, Chromebook (un portátil: ACPI en marcha) o tableta (clasequipo.cas), y
 #      los informes y las órdenes del touchpad de Elan por I2C (elan.cas); y sinfwintel.sh: usb.sh y los
 #      demás guiones de imágenes y paquetes fallan si llevan el firmware de Intel.
+#  95. (SMB, SOLO=smb) Las unidades de red (pruebas_smb.sh): SMB.BIN (SMB 2.0.2 a 3.1.1, NTLMv2
+#      en SPNEGO, la firma y el cifrado), en Linux con ASan y UBSan contra el servidor de pruebas
+#      (smb/pruebas/servidor_smb.py), los vectores oficiales y el fuzzing de los analizadores; en
+#      QEMU, RED USAR / RED QUITAR (UNIRED.BIN), DIR, TYPE, COPY, MD, REN y DEL en la unidad de red,
+#      el corte y la vuelta, y buscar en la red de mentira (mDNS, NetBIOS y WS-Discovery).
 #  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
 #      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
 #      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y
@@ -670,6 +675,7 @@
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
 #   SOLO=chromebook ./pruebas.sh  la primera y la 89 (CHROMEBOOK: el Dell Chromebook 11: Chromebook o tableta por el SMBIOS y el touchpad de Elan; pruebas_chromebook.sh)
+#   SOLO=smb ./pruebas.sh         la primera y la 95 (SMB: las unidades de red por SMB 2/3 y el Entorno de red; pruebas_smb.sh; FUZZ_SMB=n vueltas)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
@@ -857,6 +863,7 @@ PY
 . $AQUI/pruebas_latencia.sh        # (LATENCIA) la parte 86, como parte_latencia
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_chromebook.sh      # (CHROMEBOOK) la parte 89, como parte_chromebook
+. $AQUI/pruebas_smb.sh             # (SMB) la parte 95, como parte_smb
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
@@ -893,7 +900,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|smb) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8188,6 +8195,8 @@ if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 arrseguro; then parte_arrseguro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el arranque seguro)"; fi
 # ------------------------- 88. (MEMORIA ALTA, 0.8.31) la memoria de encima de 1 GB (pruebas_memoria.sh)
 if parte08 memoria; then parte_memoria; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de 1 GB)"; fi
+# ------------------------- 95. (SMB) las unidades de red por SMB 2/3 y el Entorno de red (pruebas_smb.sh)
+if parte08 smb; then parte_smb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las unidades de red)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

@@ -72,7 +72,7 @@ módulo UOrdenes
 
     variable camino: arreglo [LÍNEA] de byte = "C:\\"   ; el PATH
     ; (TAB) las órdenes del intérprete, para completar la primera palabra
-    variable internas: arreglo [300] de byte = "ADMIN|AYUDA|CD|CHDIR|CLS|COPY|DEL|DESCARGAR|DESMONTAR|DIR|ECHO|ESCRITORIO|EXPULSAR|FECHA|FORMATEAR|HORA|MD|MKDIR|MONTAR|PARTICIONES|PATH|PAUSE|RD|REM|REN|RENAME|RMDIR|SALIR|TECLADO|TYPE|VER"
+    variable internas: arreglo [300] de byte = "ADMIN|AYUDA|CD|CHDIR|CLS|COPY|DEL|DESCARGAR|DESMONTAR|DIR|ECHO|ESCRITORIO|EXPULSAR|FECHA|FORMATEAR|HORA|MD|MKDIR|MONTAR|PARTICIONES|PATH|PAUSE|RD|RED|REM|REN|RENAME|RMDIR|SALIR|TECLADO|TYPE|VER"
     variable acabar: bool                           ; se ha dicho SALIR
     variable cortado: bool                          ; se ha pulsado Ctrl+C mientras se hacía una orden
 
@@ -286,6 +286,8 @@ módulo UOrdenes
         escribir("  ADMIN [NO]      el modo administrador: poder cambiar los archivos del sistema\n")
         escribir("                  (\\HISPA); el sistema lo pregunta en la pantalla. ADMIN NO lo deja\n")
         escribir("  IPCONFIG, PING, DESCARGAR  la red (IPCONFIG /?, PING, DESCARGAR /?)\n")
+        escribir("  RED USAR Z: \\\\equipo\\recurso [usuario]  una unidad de red (SMB; la contraseña\n")
+        escribir("                  se pregunta aparte); RED QUITAR Z:, RED LISTA, RED BUSCAR, RED VER\n")
         escribir("  SALIR           acaba el intérprete de órdenes\n")
         escribir("Cualquier otro nombre es un programa del disco (PROGRAMA o PROGRAMA.BIN) o un\n")
         escribir("archivo de órdenes (.BAT), con lo que se escriba detrás como sus argumentos.\n")
@@ -1167,6 +1169,11 @@ módulo UOrdenes
             ; un comentario
         sino si iguales(mayús, "PAUSE") o iguales(mayús, "PAUSA") entonces
             orden_pause()
+        sino si iguales(mayús, "RED") entonces
+            ; (SMB) RED USAR, RED QUITAR...: las unidades de red, con UNIRED.BIN
+            ; (RED.BIN es el servicio de red: no es una orden)
+            copiar(orden, "UNIRED")
+            lanza(resto)
         sino si iguales(mayús, "ADMIN") o iguales(mayús, "ADMINISTRADOR") entonces
             orden_admin(resto)                          ; (PROTEGE)
         sino si iguales(mayús, "SALIR") o iguales(mayús, "EXIT") entonces
