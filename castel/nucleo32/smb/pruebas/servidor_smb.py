@@ -130,6 +130,12 @@ LOGON, DENEG, NO_HAY, SIN_CAMINO, YA, NO_VACIA = 0xC000006D, 0xC0000022, 0xC0000
 ES_CARP, NO_CARP, MAL_RECURSO, MAL_PAR, NO_SOP, CERRADO = 0xC00000BA, 0xC0000103, 0xC00000CC, 0xC000000D, 0xC00000BB, 0xC0000128
 DESBORDA = 0x80000005
 
+# (SM-9) los nombres que da el servidor con --nombres-malos: ninguno debe
+# llegar a un programa de Hispa (todos llevan «MALO», para buscarlos)
+MALOS = ['..\\MALO1.TXT', '..\\..\\MALO2.TXT', 'a/MALO3.TXT', 'c:MALO4.TXT', 'MALO5 con espacio final ', 'MALO6.', 'MALO7*.TXT',
+         'MALO8?.TXT', '"MALO9".TXT', '<MALO10>.TXT', 'MALO|11.TXT', '\\MALO12.TXT', 'MALO\x0113.TXT', '..\\MALODIR', 'MALODIR2\\..\\..', 'MALO14\x00.TXT']
+
+
 class Fallo(Exception):
     def __init__(self, st): self.st = st
 
@@ -345,6 +351,8 @@ class Conexion:
         d = max([x for x in ofrece if x <= a.dialecto] or [0])
         if not d: raise Fallo(NO_SOP)
         self.dialecto = d
+        # (SM-16) lo que dice el cliente de la firma: 1 la sabe, 3 la exige
+        self.srv.apunta('negocia: modo de seguridad del cliente %d' % struct.unpack('<H', b[4:6])[0])
         self.preauth = hashlib.sha512(b'\0' * 64 + m).digest()
         ctx = b''; nctx = 0
         if d == 0x311:
@@ -502,6 +510,12 @@ class Conexion:
             if nombre.lower() != 'srvsvc': raise Fallo(NO_HAY)
             self.abiertos[fid] = {'ruta': '', 'tuberia': b''}
             return OK, struct.pack('<HBBIQQQQQQII', 89, 0, 0, 1, 0, 0, 0, 0, 4096, 0, 0x80, 0) + fid + b'\0' * 8
+        if self.srv.a.nombres_malos and any(p in MALOS or 'MALO' in p for p in [nombre, nombre.split('\\')[-1]]):
+            # (el cliente no tendría que pedir nunca uno de esos nombres)
+            self.srv.apunta('nombre malo pedido: %r' % nombre)
+            if 'DIR' in nombre and opc & 1:
+                return OK, struct.pack('<HBBI', 89, 0, 0, 1) + self.atr(raiz)[:56] + self.pon_abierto({'ruta': raiz, 'w': False, 'lista': None}) + b'\0' * 8
+            raise Fallo(NO_HAY)
         r = self.ruta(raiz, nombre)
         existe = os.path.exists(r)
         if disp == 1 and not existe: raise Fallo(NO_HAY if os.path.isdir(os.path.dirname(r)) else SIN_CAMINO)
@@ -524,6 +538,9 @@ class Conexion:
         self.abiertos[fid] = x
         return OK, struct.pack('<HBBI', 89, 0, 0, 2 if not existe else 1) + self.atr(r)[:56] + fid + b'\0' * 8
 
+    def pon_abierto(self, x):
+        fid = os.urandom(16); self.abiertos[fid] = x; return fid
+
     def lista(self, b, m):
         clase, flags, idx = b[2], b[3], struct.unpack('<I', b[4:8])[0]
         x = self.fid(b[8:24]); cabe = struct.unpack('<I', b[28:32])[0]
@@ -531,14 +548,22 @@ class Conexion:
         if clase != 1: raise Fallo(NO_SOP)
         if flags & 1 or x['lista'] is None:
             x['lista'] = ['.', '..'] + sorted(os.listdir(x['ruta']))
+            # (SM-9) un servidor malo: en la carpeta que lleve «trampa.txt»,
+            # entre las entradas de verdad, nombres que un disco no puede traer
+            if self.srv.a.nombres_malos and os.path.exists(os.path.join(x['ruta'], 'trampa.txt')):
+                x['lista'] = x['lista'][:3] + MALOS + x['lista'][3:]
+                self.srv.apunta('lista con nombres malos: %d' % len(MALOS))
         out = b''; prev = -1
         while x['lista']:
             nom = x['lista'][0]
             r = os.path.join(x['ruta'], nom)
             u = nom.encode('utf-16-le')
-            s = os.stat(r)
-            at = 0x10 if os.path.isdir(r) else 0x20
-            tam = 0 if os.path.isdir(r) else s.st_size
+            if nom in MALOS:
+                s = os.stat(x['ruta']); at = 0x10 if 'DIR' in nom else 0x20; tam = 0 if at == 0x10 else 5
+            else:
+                s = os.stat(r)
+                at = 0x10 if os.path.isdir(r) else 0x20
+                tam = 0 if os.path.isdir(r) else s.st_size
             e = struct.pack('<IIQQQQQQII', 0, 0, ft(s.st_ctime), ft(s.st_atime), ft(s.st_mtime), ft(s.st_mtime), tam, (tam + 4095) & ~4095, at, len(u)) + u
             e += b'\0' * ((8 - len(e) % 8) % 8)
             if len(out) + len(e) > cabe: break
@@ -660,4 +685,5 @@ if __name__ == '__main__':
     p.add_argument('--niega-validar', action='store_true')
     p.add_argument('--rebaja', type=lambda x: int(x, 16), default=0)
     p.add_argument('--solo-smb1', action='store_true')
+    p.add_argument('--nombres-malos', action='store_true')
     Servidor(p.parse_args()).sirve()

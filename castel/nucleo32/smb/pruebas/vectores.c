@@ -14,6 +14,7 @@
 #include "comun.h"
 #include "../cripto.h"
 #include "../ntlm.h"
+#include "../nombres.h"
 
 static void pruebas_cripto(void)
 {
@@ -115,6 +116,57 @@ static void pruebas_ntlm(void)
 
 /* ---- SM-6: el sitio de los AV_PAIR ([MS-NLMP] 2.2.1.2 y 2.2.2.1) ---- */
 static void azar_fijo(u8 *d, u32 n) { while (n--) *d++ = 0xAA; }
+
+/* (SM-9) los nombres que da el servidor: cuáles se dan a los programas */
+static int vale(const char *t, int n)
+{
+	u8 u[1200];
+	int i;
+	if (n < 0)
+		n = (int)strlen(t);
+	for (i = 0; i < n; i++)
+		u[2 * i] = (u8)t[i], u[2 * i + 1] = 0;
+	return nombre_vale(u, (u32)(2 * n));
+}
+
+static void pruebas_nombres(void)
+{
+	static const char *const malos[] = { "", ".", "..", "...", "..\\X", "..\\..\\HISPA\\X.BIN", "A\\B", "a/b", "c:d", "con espacio final ", "punto.",
+		"a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "\\x", "/x", "x\\", "a\001b", "a\037b", "a\177b", " ", "x. ", "x .", 0 };
+	static const char *const buenos[] = { "a", "leeme.txt", "Carpeta con espacios", ".oculto", "..dos", "a.b.c", " empieza con espacio", "x~1.txt",
+		"a'b", "a&b", "a(b)", "a[b]", "a{b}", "a;b", "a,b", "a=b", "a+b", "a%b", "a$b", "a#b", "a@b", "a!b", "a^b", "a`b", "a-b_c", 0 };
+	char largo[300];
+	u8 u[16];
+	int i, m = 0, b = 0;
+
+	for (i = 0; malos[i]; i++)
+		if (vale(malos[i], -1)) {
+			printf("   (pasa, y no debe: «%s»)\n", malos[i]);
+			m++;
+		}
+	cierto("nombres del servidor: 26 que no se dan (vacío, «.», «..», con \\ / : * ? \" < > |, de control, acabados en espacio o punto)", m == 0 && i == 26);
+	for (i = 0; buenos[i]; i++)
+		if (!vale(buenos[i], -1)) {
+			printf("   (no pasa, y debe: «%s»)\n", buenos[i]);
+			b++;
+		}
+	cierto("nombres del servidor: 25 corrientes que sí se dan (puntos y espacios por dentro, «.oculto», signos que valen)", b == 0 && i == 25);
+	cierto("nombres del servidor: un cero en medio («..» y un cero, «a», cero, «b») no se da", !vale("..\0x", 4) && !vale("a\0b", 3) && !vale("a\0", 2));
+	memset(largo, 'a', sizeof largo);
+	cierto("nombres del servidor: 255 letras se dan; 256 no (no cabría entero); el largo impar tampoco", vale(largo, 255) && !vale(largo, 256) &&
+	       !nombre_vale((const u8 *)"a\0b", 3));
+	/* con acentos, la eñe y lo que no está en la 437 (se da, con «_»): U+00F1, U+20AC, y una pareja */
+	u[0] = 0xF1, u[1] = 0, u[2] = 'a', u[3] = 0;
+	i = nombre_vale(u, 4);
+	u[0] = 0xAC, u[1] = 0x20, u[2] = 'a', u[3] = 0;
+	i += nombre_vale(u, 4);
+	u[0] = 0x3D, u[1] = 0xD8, u[2] = 0x00, u[3] = 0xDE, u[4] = 'a', u[5] = 0;
+	i += nombre_vale(u, 6);
+	/* las barras «anchas» de Unicode (U+FF3C, U+2215, U+FF0F, U+FF1A) no son barras: van a «_» */
+	u[0] = 0x3C, u[1] = 0xFF, u[2] = 'a', u[3] = 0;
+	i += nombre_vale(u, 4) && a_437(0xFF3C) == '_' && a_437(0x2215) == '_' && a_437(0xFF0F) == '_' && a_437(0xFF1A) == '_';
+	cierto("nombres del servidor: la eñe, el euro y lo de fuera del plano básico se dan; las barras anchas de Unicode no son barras", i == 4);
+}
 
 /* un CHALLENGE con «ninfo» octetos de información del destino (con la hora
  * del servidor, o sin ella, y un AV de relleno), dentro de SPNEGO: da su
@@ -292,6 +344,7 @@ int main(void)
 	pruebas_cripto();
 	pruebas_ntlm();
 	pruebas_av();
+	pruebas_nombres();
 	pruebas_smb311();
 	printf("== vectores: %d bien, %d mal ==\n", bien, mal);
 	return mal != 0;

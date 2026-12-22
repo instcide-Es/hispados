@@ -441,6 +441,7 @@ struct abierto {
 	u8 *lista;
 	u32 lista_n, lista_p, indice;
 	int lista_fin;
+	int avisado;			/* (ya se ha apuntado que da nombres que no valen) */
 	/* (archivos) qué trozo del caché lleva (-1: ninguno) */
 	int cache;
 };
@@ -615,7 +616,8 @@ static int del_corto(struct smb_conex *c, char *ruta)
 						break;
 					utf16_a_437(buf + p + 64, (int)ln, nom, sizeof nom);
 					hazcorto(nom, corto);
-					if (iguales_437(corto, este) && strlen(nom) + k + 2 < MAX_RUTA) {
+					/* (SM-9: un nombre que no vale no se pone en la ruta) */
+					if (nombre_vale(buf + p + 64, ln) && iguales_437(corto, este) && strlen(nom) + k + 2 < MAX_RUTA) {
 						hallado = 1;
 						break;
 					}
@@ -905,9 +907,18 @@ static u32 k_entrada(struct pedido *p, u8 *d, u32 *n_d)
 			return E_MAL;
 		}
 		a->lista_p = sig ? q + sig : a->lista_n;
-		/* «.» y «..» no se dan */
+		/* «.» y «..» no se dan; y (SM-9) tampoco la entrada con un nombre
+		 * que un disco no podría traer («..\\X», «A/B», «C:D», acabado en
+		 * espacio...): se salta, y se apunta una vez por carpeta abierta */
 		if ((ln == 2 && x[64] == '.' && x[65] == 0) || (ln == 4 && x[64] == '.' && x[65] == 0 && x[66] == '.' && x[67] == 0))
 			continue;
+		if (!nombre_vale(x + 64, ln)) {
+			if (!a->avisado) {
+				a->avisado = 1;
+				apunta("%c: el servidor da nombres que no valen (con \\ / : * ? \" < > |, o acabados en espacio o punto): no se enseñan", a->m->letra);
+			}
+			continue;
+		}
 		if (a->indice++ < cual)
 			continue;
 		memset(e, 0, sizeof *e);

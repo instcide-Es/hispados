@@ -22,6 +22,10 @@ void utf8_a_437(const u8 *u, int n, char *d, int cabe);
 /* el nombre corto 8+3 de t (caben 13), como hazcorto de nombres.cas */
 void hazcorto(const char *t, char *corto);
 int iguales_437(const char *a, const char *b);
+/* ¿se puede dar a los programas este nombre de una entrada que da el servidor
+ * (UTF-16LE, n octetos)? 0: lleva \ / : * ? " < > |, letras de control, es
+ * «.» o «..», está vacío, es demasiado largo o acaba en espacio o punto */
+int nombre_vale(const u8 *u, u32 n);
 /* mayúsculas de Unicode para lo de NTOWFv2 (el ASCII y el Latín-1) */
 u16 mayus_utf16(u16 c);
 #endif

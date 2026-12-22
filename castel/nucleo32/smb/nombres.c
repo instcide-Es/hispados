@@ -217,3 +217,35 @@ void hazcorto(const char *t, char *corto)
 	}
 	corto[k] = 0;
 }
+
+/* ¿Se puede dar a los programas este nombre que viene del servidor (UTF-16LE,
+ * n octetos)? Un disco FAT no puede traer «..\X» ni «A/B»; la red sí: quien
+ * copia una carpeta pega el nombre detrás de la carpeta de destino, y con
+ * esos signos escribiría FUERA de ella. No vale (y la entrada no se da; no se
+ * le cambian letras, que un nombre cambiado no se podría abrir luego):
+ *  - vacío, de largo impar o de más de 255 letras (no cabría entero);
+ *  - con \ / : * ? " < > | o una letra de control (U+0000 a U+001F, U+007F);
+ *  - «.» y «..»; el que acaba en espacio o en punto;
+ *  - el que, pasado a la 437, da alguno de esos signos (por si la tabla
+ *    cambia: hoy ninguna otra letra de Unicode va a parar a ellos). */
+int nombre_vale(const u8 *u, u32 n)
+{
+	u32 i;
+	u16 c = 0;
+
+	if (!n || (n & 1) || n > 2 * 255)
+		return 0;
+	for (i = 0; i < n; i += 2) {
+		u8 b;
+		c = (u16)(u[i] | u[i + 1] << 8);
+		if (c < 0x20 || c == 0x7F)
+			return 0;
+		b = c >= 0xD800 && c < 0xE000 ? '_' : a_437(c);
+		if (c == '\\' || c == '/' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' ||
+		    b == '\\' || b == '/' || b == ':' || b == '*' || b == '?' || b == '"' || b == '<' || b == '>' || b == '|' || b < 0x20 || b == 0x7F)
+			return 0;
+	}
+	if (c == ' ' || c == '.')	/* (también «.» y «..») */
+		return 0;
+	return 1;
+}

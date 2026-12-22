@@ -93,6 +93,8 @@ static void f_cerrar(void *c, int h) { (void)c, (void)h; }
 static const struct smb_transporte FT = { 0, f_conectar, f_enviar, f_recibir, f_cerrar, azar, hora };
 static struct smb_conex C;
 
+static long nombres_dados, nombres_malos;
+
 static void una_conversacion(const u8 *semilla, u32 n, int mutar, int ipc)
 {
 	static u8 buf[1 << 20];
@@ -450,6 +452,22 @@ int main(int argc, char **argv)
 				nbns_busca_lee(j, (int)n, (u16)(b[0] << 8 | b[1]), &ipn);
 				free(j);
 			}
+			{
+				/* (SM-9) y un nombre de entrada de carpeta al azar, en un búfer
+				 * justo: lo que se da por bueno no lleva nunca barras ni «..» */
+				u32 ln = azar32() % 40, q;
+				u8 *j = malloc(ln ? ln : 1);
+				char t[64];
+				for (q = 0; q < ln; q++)
+					j[q] = (q & 1) ? (u8)(azar32() % 8 ? 0 : azar32()) : (u8)("ab.. \\/:*?\"<>|~x\001"[azar32() % 18]);
+				if (nombre_vale(j, ln)) {
+					utf16_a_437(j, (int)ln, t, sizeof t);
+					nombres_dados++;
+					if (!t[0] || strpbrk(t, "\\/:*?\"<>|") || !strcmp(t, ".") || !strcmp(t, "..") || t[strlen(t) - 1] == ' ' || t[strlen(t) - 1] == '.')
+						nombres_malos++;
+				}
+				free(j);
+			}
 		} else if (sel == 2) {
 			n = (u32)strlen(SEM_WSD); memcpy(b, SEM_WSD, n); n = muta(b, n, sizeof b);
 			wsd_lee(&z, ip, b, (int)n);
@@ -547,6 +565,8 @@ int main(int argc, char **argv)
 			una_conversacion(s, n, 1, ipc);
 		free(s);
 	}
+	printf("   (nombres al azar: %ld se dan por buenos)\n", nombres_dados);
+	cierto("nombres del servidor (SM-9): de los nombres al azar, ninguno de los que se dan lleva \\ / : * ? \" < > |, ni es «.» o «..», ni acaba en espacio o punto", nombres_malos == 0 && (vueltas < 10000 || nombres_dados > 0));
 	printf("== fuzzing: %ld vueltas (repartidas entre los analizadores; y VUELTAS/4 conversaciones mutadas por grabación); %d bien, %d mal ==\n", vueltas, bien, mal);
 	return mal != 0;
 }
