@@ -106,25 +106,75 @@ módulo Exoper
         devolver cierto
     fin
 
+    ; (NOMBRES-DISCO 2) lo mismo, de la entrada que está en ese sitio de su
+    ; carpeta (el que da sitio_entrada al leerla; SIN_SITIO: por el nombre).
+    ; Dos archivos pueden enseñarse con el mismo nombre («__.txt»: letras
+    ; que no están en la 437), y en exFAT, NTFS y los CD el nombre corto se
+    ; calcula y no es único (IMG_20~1.JPG, todas las fotos de una cámara):
+    ; lo que se copia, se mueve o se borra se pide por su sitio, y es
+    ; EXACTAMENTE lo que se enseñó. Si no está (o el nombre casa con varios),
+    ; por qué en «error_existe».
+    público variable error_existe: nat32
+    público función existe_en(ruta: puntero a byte, sitio: nat32, ref carpeta: bool): bool
+        variable m: nat32
+        variable e: Entrada
+        variable largo: arreglo [MAX_LARGO] de byte
+        error_existe := NO_HAY
+        si sitio = SIN_SITIO entonces
+            si existe(ruta, carpeta) entonces devolver cierto fin
+            ; (por qué no: si el nombre casa con varios, se dice)
+            m := abrir(ruta)
+            si es_error(m) entonces error_existe := m sino cerrar(m) fin
+            devolver falso
+        fin
+        carpeta := falso
+        m := abrir_en(ruta, PARA_LEER, sitio)
+        si es_error(m) entonces
+            error_existe := m
+            devolver falso
+        fin
+        ; (una carpeta abierta da sus entradas, o que no hay más; un archivo, un error)
+        carpeta := no es_error(entrada_larga_r(m, e, largo))
+        cerrar(m)
+        devolver cierto
+    fin
+
     ; (VFAT) el nombre largo de lo que hay en «ruta» (la ruta, con nombres
     ; cortos o largos): el que sale en su carpeta; si no se encuentra, lo de
     ; detrás de la última barra, tal cual
     público función nombre_largo_de(ruta: puntero a byte, destino: puntero a byte)
+        nombre_largo_de_en(ruta, SIN_SITIO, destino)
+    fin
+
+    ; (NOMBRES-DISCO 2) con un sitio, el de la entrada de ese sitio
+    público función nombre_largo_de_en(ruta: puntero a byte, sitio: nat32, destino: puntero a byte)
         variable arriba: arreglo [MAX_RUTA] de byte
         variable largo: arreglo [MAX_LARGO] de byte
         variable buscado: puntero a byte
         variable e: Entrada
         variable m: nat32
+        variable hallado: bool
         buscado := base_de(ruta)
         copiar_hasta(destino, buscado, MAX_LARGO)
         si buscado[0] = 0 entonces devolver fin
         padre_de(ruta, arriba)
         m := abrir(arriba)
         si es_error(m) entonces devolver fin
+        ; (NOMBRES-DISCO 2) primero, el que se llama así (su nombre largo);
+        ; si no, el primero cuyo nombre corto es ese
+        hallado := falso
         mientras entrada_larga(m, e, largo) hacer
-            si iguales_sin_caja(dirección(e.nombre[0]), buscado) o iguales_sin_caja(largo, buscado) entonces
+            si sitio <> SIN_SITIO entonces
+                si sitio_entrada(m) = sitio entonces
+                    si largo[0] <> 0 entonces copiar_hasta(destino, largo, MAX_LARGO) fin
+                    romper
+                fin
+            sino si iguales_sin_caja(largo, buscado) entonces
                 si largo[0] <> 0 entonces copiar_hasta(destino, largo, MAX_LARGO) fin
                 romper
+            sino si no hallado y iguales_sin_caja(dirección(e.nombre[0]), buscado) entonces
+                si largo[0] <> 0 entonces copiar_hasta(destino, largo, MAX_LARGO) fin
+                hallado := cierto
             fin
         fin
         cerrar(m)
@@ -251,6 +301,7 @@ módulo Exoper
         carpeta: bool
         origen: arreglo [MAX_RUTA] de byte
         destino: arreglo [MAX_RUTA] de byte
+        sitio: nat32                            ; (NOMBRES-DISCO 2) el sitio del origen en su carpeta (SIN_SITIO: por el nombre)
     fin
     constante MAX_PASOS = 3000
     variable pasos: puntero a Paso
@@ -311,7 +362,7 @@ módulo Exoper
         devolver cierto
     fin
 
-    función apunta(clase: nat32, origen: puntero a byte, destino: puntero a byte, tam: nat32, carpeta: bool): bool
+    función apunta(clase: nat32, origen: puntero a byte, sitio: nat32, destino: puntero a byte, tam: nat32, carpeta: bool): bool
         si n_pasos >= MAX_PASOS entonces
             si errores = 0 entonces
                 errores := 1
@@ -322,6 +373,7 @@ módulo Exoper
         pasos[n_pasos].clase := clase
         pasos[n_pasos].tamaño := tam
         pasos[n_pasos].carpeta := carpeta
+        pasos[n_pasos].sitio := sitio
         copiar_hasta(dirección(pasos[n_pasos].origen[0]), origen, MAX_RUTA)
         pasos[n_pasos].destino[0] := 0
         si destino <> nulo entonces copiar_hasta(dirección(pasos[n_pasos].destino[0]), destino, MAX_RUTA) fin
@@ -338,87 +390,122 @@ módulo Exoper
         largo: arreglo [MAX_LARGO] de byte      ; (VFAT) su nombre largo (el corto, si no lo tiene)
         carpeta: bool
         tamaño: nat32
+        sitio: nat32                            ; (NOMBRES-DISCO 2) su sitio en la carpeta
     fin
 
-    función lee_hijos(carpeta: puntero a byte, hijos: puntero a Hijo, ref n: nat32)
+    ; (NOMBRES-DISCO 2) la carpeta, la de ese sitio (SIN_SITIO: por el
+    ; nombre); y de cada hijo, su sitio. Si no se puede leer, se apunta por
+    ; qué (antes se callaba: una carpeta de nombre ambiguo se copiaba vacía).
+    función lee_hijos(carpeta: puntero a byte, sitio: nat32, hijos: puntero a Hijo, ref n: nat32)
         variable m: nat32
         variable e: Entrada
         n := 0
-        m := abrir(carpeta)
-        si es_error(m) entonces devolver fin
+        m := abrir_en(carpeta, PARA_LEER, sitio)
+        si es_error(m) entonces
+            falla("No se puede leer la carpeta", carpeta, m)
+            devolver
+        fin
         mientras n < MAX_HIJOS y entrada_larga(m, e, dirección(hijos[n].largo[0])) hacer
             si e.nombre[0] <> '.' y e.atributos yb 0x08 = 0 entonces
                 copiar_hasta(dirección(hijos[n].nombre[0]), dirección(e.nombre[0]), 13)
                 si hijos[n].largo[0] = 0 entonces copiar(dirección(hijos[n].largo[0]), dirección(e.nombre[0])) fin
                 hijos[n].carpeta := e.atributos yb CARPETA <> 0
                 hijos[n].tamaño := e.tamaño
+                hijos[n].sitio := sitio_entrada(m)
                 n := n + 1
             fin
         fin
         cerrar(m)
     fin
 
+    ; lo mismo, sin apuntar el fallo (para medir, que no es un trabajo)
+    función hijos_callados(carpeta: puntero a byte, sitio: nat32, hijos: puntero a Hijo, ref n: nat32)
+        variable e: nat32
+        variable t: arreglo [160] de byte
+        e := errores
+        copiar_hasta(t, primer_error, 160)
+        lee_hijos(carpeta, sitio, hijos, n)
+        errores := e
+        copiar_hasta(primer_error, t, 160)
+    fin
+
+    ; la ruta de un hijo de «carpeta»: con su nombre largo (el que se llama
+    ; así, tal cual: el corto, donde se calcula, puede ser de varios) si
+    ; cabe; si no, con el corto
+    función une_hijo(destino: puntero a byte, carpeta: puntero a byte, ref h: Hijo)
+        si longitud(carpeta) + longitud(dirección(h.largo[0])) + 2 < MAX_RUTA entonces
+            une(destino, carpeta, dirección(h.largo[0]))
+        sino
+            une(destino, carpeta, dirección(h.nombre[0]))
+        fin
+    fin
+
     ; copiar «origen» (un archivo o una carpeta entera) como «destino»
-    función apunta_copia(origen: puntero a byte, destino: puntero a byte, carpeta: bool, tam: nat32, nivel: nat32)
+    función apunta_copia(origen: puntero a byte, sitio: nat32, destino: puntero a byte, carpeta: bool, tam: nat32, nivel: nat32)
         variable p: puntero a byte
         variable hijos: puntero a Hijo
         variable n, i: nat32
         variable ro, rd: arreglo [MAX_RUTA] de byte
         si no carpeta entonces
-            apunta(P_COPIAR, origen, destino, tam, falso)
+            apunta(P_COPIAR, origen, sitio, destino, tam, falso)
             devolver
         fin
-        si no apunta(P_CREAR, origen, destino, 0, cierto) entonces devolver fin
+        si no apunta(P_CREAR, origen, sitio, destino, 0, cierto) entonces devolver fin
         si nivel > 12 entonces devolver fin
         ; los hijos, en memoria de la pila del montón: se pide y se devuelve
         p := más_memoria(MAX_HIJOS * tamaño(Hijo))
         si p = nulo entonces devolver fin
         hijos := puntero(p)
-        lee_hijos(origen, hijos, n)
+        lee_hijos(origen, sitio, hijos, n)
         i := 0
         mientras i < n hacer
-            une(ro, origen, dirección(hijos[i].nombre[0]))
+            une_hijo(ro, origen, hijos[i])
             ; (VFAT) la copia, con su nombre largo (si no cabe la ruta, con el corto)
             si longitud(destino) + longitud(dirección(hijos[i].largo[0])) + 2 < MAX_RUTA entonces
                 une(rd, destino, dirección(hijos[i].largo[0]))
             sino
                 une(rd, destino, dirección(hijos[i].nombre[0]))
             fin
-            apunta_copia(ro, rd, hijos[i].carpeta, hijos[i].tamaño, nivel + 1)
+            apunta_copia(ro, hijos[i].sitio, rd, hijos[i].carpeta, hijos[i].tamaño, nivel + 1)
             i := i + 1
         fin
         menos_memoria(MAX_HIJOS * tamaño(Hijo))
     fin
 
     ; borrar del todo (lo de dentro antes que la carpeta)
-    función apunta_borrado(origen: puntero a byte, carpeta: bool, tam: nat32, nivel: nat32)
+    función apunta_borrado(origen: puntero a byte, sitio: nat32, carpeta: bool, tam: nat32, nivel: nat32)
         variable p: puntero a byte
         variable hijos: puntero a Hijo
         variable n, i: nat32
         variable ro: arreglo [MAX_RUTA] de byte
         si no carpeta entonces
-            apunta(P_BORRAR_ARCHIVO, origen, nulo, 0, falso)
+            apunta(P_BORRAR_ARCHIVO, origen, sitio, nulo, 0, falso)
             devolver
         fin
         si nivel <= 12 entonces
             p := más_memoria(MAX_HIJOS * tamaño(Hijo))
             si p <> nulo entonces
                 hijos := puntero(p)
-                lee_hijos(origen, hijos, n)
+                lee_hijos(origen, sitio, hijos, n)
                 i := 0
                 mientras i < n hacer
-                    une(ro, origen, dirección(hijos[i].nombre[0]))
-                    apunta_borrado(ro, hijos[i].carpeta, hijos[i].tamaño, nivel + 1)
+                    une_hijo(ro, origen, hijos[i])
+                    apunta_borrado(ro, hijos[i].sitio, hijos[i].carpeta, hijos[i].tamaño, nivel + 1)
                     i := i + 1
                 fin
                 menos_memoria(MAX_HIJOS * tamaño(Hijo))
             fin
         fin
-        apunta(P_BORRAR_CARPETA, origen, nulo, 0, cierto)
+        apunta(P_BORRAR_CARPETA, origen, sitio, nulo, 0, cierto)
     fin
 
     ; lo que mide una carpeta entera (y cuántos archivos y carpetas lleva)
     público función medir(ruta: puntero a byte, ref archivos: nat32, ref carpetas: nat32, nivel: nat32): nat32
+        devolver medir_en(ruta, SIN_SITIO, archivos, carpetas, nivel)
+    fin
+
+    ; (NOMBRES-DISCO 2) la carpeta, la de ese sitio (SIN_SITIO: por el nombre)
+    público función medir_en(ruta: puntero a byte, sitio: nat32, ref archivos: nat32, ref carpetas: nat32, nivel: nat32): nat32
         variable p: puntero a byte
         variable hijos: puntero a Hijo
         variable n, i, total: nat32
@@ -428,13 +515,13 @@ módulo Exoper
         p := más_memoria(MAX_HIJOS * tamaño(Hijo))
         si p = nulo entonces devolver 0 fin
         hijos := puntero(p)
-        lee_hijos(ruta, hijos, n)
+        hijos_callados(ruta, sitio, hijos, n)
         i := 0
         mientras i < n hacer
             si hijos[i].carpeta entonces
                 carpetas := carpetas + 1
-                une(ro, ruta, dirección(hijos[i].nombre[0]))
-                total := total + medir(ro, archivos, carpetas, nivel + 1)
+                une_hijo(ro, ruta, hijos[i])
+                total := total + medir_en(ro, hijos[i].sitio, archivos, carpetas, nivel + 1)
             sino
                 archivos := archivos + 1
                 total := total + hijos[i].tamaño
@@ -449,13 +536,19 @@ módulo Exoper
     ; copiar (o mover) «origen» a la carpeta «carpeta». Falso (y por qué en
     ; primer_error) si no tiene sentido
     público función añade_copia(origen: puntero a byte, carpeta_destino: puntero a byte, mover: bool): bool
+        devolver añade_copia_en(origen, SIN_SITIO, carpeta_destino, mover)
+    fin
+
+    ; (NOMBRES-DISCO 2) el origen, la entrada de ese sitio de su carpeta
+    ; (el del item que se enseñó; SIN_SITIO: por el nombre)
+    público función añade_copia_en(origen: puntero a byte, sitio: nat32, carpeta_destino: puntero a byte, mover: bool): bool
         variable destino, arriba: arreglo [MAX_RUTA] de byte
         variable nombre, largo: arreglo [MAX_LARGO] de byte
         variable c, c2: bool
         variable tam, archivos, carpetas: nat32
         variable m: nat32
-        si no existe(origen, c) entonces
-            falla("No está", origen, NO_HAY)
+        si no existe_en(origen, sitio, c) entonces
+            falla("No está", origen, error_existe)
             devolver falso
         fin
         si c y dentro_de(carpeta_destino, origen) entonces
@@ -465,7 +558,7 @@ módulo Exoper
         fin
         padre_de(origen, arriba)
         ; (VFAT) con su nombre largo
-        nombre_largo_de(origen, largo)
+        nombre_largo_de_en(origen, sitio, largo)
         copiar(nombre, largo)
         si iguales_sin_caja(arriba, carpeta_destino) entonces
             ; en la misma carpeta: mover no hace nada; copiar hace «Carta - copia.txt»
@@ -477,7 +570,7 @@ módulo Exoper
         une(destino, carpeta_destino, nombre)
         tam := 0
         si no c entonces
-            m := abrir(origen)
+            m := abrir_en(origen, PARA_LEER, sitio)
             si no es_error(m) entonces
                 tam := largo_de(m)
                 cerrar(m)
@@ -485,37 +578,53 @@ módulo Exoper
         fin
         si mover y mayúscula(origen[0]) = mayúscula(carpeta_destino[0]) entonces
             ; en la misma unidad: solo cambia de sitio
-            devolver apunta(P_RENOMBRAR, origen, destino, 0, c)
+            devolver apunta(P_RENOMBRAR, origen, sitio, destino, 0, c)
         fin
-        apunta_copia(origen, destino, c, tam, 0)
-        si mover entonces apunta_borrado(origen, c, 0, 0) fin
+        apunta_copia(origen, sitio, destino, c, tam, 0)
+        si mover entonces apunta_borrado(origen, sitio, c, 0, 0) fin
         c2 := falso
         devolver cierto
     fin
 
     ; borrar del todo (sin Papelera)
     público función añade_borrado(origen: puntero a byte): bool
+        devolver añade_borrado_en(origen, SIN_SITIO)
+    fin
+
+    ; (NOMBRES-DISCO 2) la entrada de ese sitio (añade_copia_en)
+    público función añade_borrado_en(origen: puntero a byte, sitio: nat32): bool
         variable c: bool
-        si no existe(origen, c) entonces devolver falso fin
-        apunta_borrado(origen, c, 0, 0)
+        si no existe_en(origen, sitio, c) entonces
+            falla("No está", origen, error_existe)
+            devolver falso
+        fin
+        apunta_borrado(origen, sitio, c, 0, 0)
         devolver cierto
     fin
 
     ; a la Papelera de su unidad (si es de la Papelera, del todo)
     público función añade_a_papelera(origen: puntero a byte): bool
+        devolver añade_a_papelera_en(origen, SIN_SITIO)
+    fin
+
+    ; (NOMBRES-DISCO 2) la entrada de ese sitio (añade_copia_en)
+    público función añade_a_papelera_en(origen: puntero a byte, sitio: nat32): bool
         variable c: bool
         variable p: arreglo [16] de byte
-        si no existe(origen, c) entonces devolver falso fin
+        si no existe_en(origen, sitio, c) entonces
+            falla("No está", origen, error_existe)
+            devolver falso
+        fin
         papelera_de(origen[0], p)
-        si dentro_de(origen, p) entonces devolver añade_borrado(origen) fin
-        devolver apunta(P_A_PAPELERA, origen, nulo, 0, c)
+        si dentro_de(origen, p) entonces devolver añade_borrado_en(origen, sitio) fin
+        devolver apunta(P_A_PAPELERA, origen, sitio, nulo, 0, c)
     fin
 
     ; sacarlo de la Papelera: «interno» (X:\PAPELERA\D1234567.EXT) vuelve a «origen»
     público función añade_restaurar(interno: puntero a byte, origen: puntero a byte): bool
         variable c: bool
         si no existe(interno, c) entonces devolver falso fin
-        devolver apunta(P_RESTAURAR, interno, origen, 0, c)
+        devolver apunta(P_RESTAURAR, interno, SIN_SITIO, origen, 0, c)
     fin
 
     ; vaciar la Papelera de la unidad de esa letra
@@ -529,11 +638,11 @@ módulo Exoper
         pm := más_memoria(MAX_HIJOS * tamaño(Hijo))
         si pm = nulo entonces devolver falso fin
         hijos := puntero(pm)
-        lee_hijos(p, hijos, n)
+        lee_hijos(p, SIN_SITIO, hijos, n)
         i := 0
         mientras i < n hacer
-            une(ro, p, dirección(hijos[i].nombre[0]))
-            apunta_borrado(ro, hijos[i].carpeta, 0, 0)
+            une_hijo(ro, p, hijos[i])
+            apunta_borrado(ro, hijos[i].sitio, hijos[i].carpeta, 0, 0)
             i := i + 1
         fin
         menos_memoria(MAX_HIJOS * tamaño(Hijo))
@@ -662,7 +771,7 @@ módulo Exoper
                 sigue := destino_libre(valor(p), r)
                 si r = PREGUNTA entonces devolver PREGUNTA fin
                 si sigue entonces
-                    m_origen := abrir(dirección(p.origen[0]))
+                    m_origen := abrir_en(dirección(p.origen[0]), PARA_LEER, p.sitio)
                     si es_error(m_origen) entonces
                         falla("No se puede abrir", dirección(p.origen[0]), m_origen)
                     sino
@@ -682,18 +791,18 @@ módulo Exoper
                 sigue := destino_libre(valor(p), r)
                 si r = PREGUNTA entonces devolver PREGUNTA fin
                 si sigue entonces
-                    e := renombrar(dirección(p.origen[0]), dirección(p.destino[0]))
+                    e := renombrar_en(dirección(p.origen[0]), dirección(p.destino[0]), p.sitio)
                     si es_error(e) entonces falla("No se puede mover", dirección(p.origen[0]), e) fin
                 fin
             caso P_BORRAR_ARCHIVO:
-                e := borrar(dirección(p.origen[0]))
+                e := borrar_en(dirección(p.origen[0]), p.sitio)
                 si es_error(e) entonces
                     ; uno de solo lectura: se le quita y se vuelve a probar
-                    si e = PROTEGIDO y no es_error(poner_atributos(dirección(p.origen[0]), 0)) entonces e := borrar(dirección(p.origen[0])) fin
+                    si e = PROTEGIDO y no es_error(poner_atributos(dirección(p.origen[0]), 0)) entonces e := borrar_en(dirección(p.origen[0]), p.sitio) fin
                     si es_error(e) entonces falla("No se puede borrar", dirección(p.origen[0]), e) fin
                 fin
             caso P_BORRAR_CARPETA:
-                e := borrar_carpeta(dirección(p.origen[0]))
+                e := borrar_carpeta_en(dirección(p.origen[0]), p.sitio)
                 si es_error(e) entonces falla("No se puede borrar la carpeta", dirección(p.origen[0]), e) fin
             caso P_A_PAPELERA:
                 a_papelera(valor(p))
@@ -750,7 +859,7 @@ módulo Exoper
             devolver
         fin
         ; (VFAT) su nombre largo, para el índice (antes de moverlo)
-        nombre_largo_de(dirección(p.origen[0]), largo)
+        nombre_largo_de_en(dirección(p.origen[0]), p.sitio, largo)
         ; un nombre que no esté: D y siete cifras
         extensión(dirección(p.origen[0]), ext)
         i := tics() yb 0xFFFFFF
@@ -763,7 +872,7 @@ módulo Exoper
             si no existe(dentro, c) entonces romper fin
             i := (i + 1) yb 0xFFFFFF
         fin
-        e := renombrar(dirección(p.origen[0]), dentro)
+        e := renombrar_en(dirección(p.origen[0]), dentro, p.sitio)
         si es_error(e) entonces
             falla("No se puede mandar a la Papelera", dirección(p.origen[0]), e)
             devolver

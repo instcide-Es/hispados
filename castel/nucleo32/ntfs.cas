@@ -45,6 +45,7 @@ módulo Ntfs
     constante ES_CARPETA = 0xFFFFFFF2
     constante NO_CARPETA = 0xFFFFFFF1
     constante DENEGADO = 0xFFFFFFF0
+    constante NOMBRE_MALO = 0xFFFFFFF3
     constante PARA_LEER = 0
     constante SOLO_LECTURA = 0x01
     constante CARPETA = 0x10
@@ -60,6 +61,7 @@ módulo Ntfs
     público constante MOTIVO_ESPECIAL = 8       ; enlace o archivo especial de Windows (punto de análisis, identificador)
     público constante MOTIVO_FORMATO = 9        ; una versión o una forma de NTFS que aquí no se escribe
     público constante MOTIVO_TROCEADO = 10      ; demasiado troceado o con demasiados registros
+    público constante MOTIVO_AMBIGUO = 11       ; (NOMBRES-DISCO 2) con NOMBRE_MALO: ese nombre (con «_», o corto calculado) es de varios de su carpeta
 
     constante VOLS = 8
     constante FICHAS = 33                       ; (las de fat.cas, MAX_ABIERTOS, y una más: la de mirar los atributos)
@@ -177,6 +179,18 @@ módulo Ntfs
     variable q_437: arreglo [256] de byte
     variable q_largo: nat32
     variable q_corto: bool
+    ; (NOMBRES-DISCO 2, como en fat.cas y exfat.cas) Primero, el que se llama
+    ; así tal cual; si no lo hay, el que casa con «_» por una letra que no
+    ; está en la 437 o por su nombre corto calculado (los de DOS de verdad,
+    ; los del espacio 2, son nombres tal cual), si es UNO SOLO (un archivo:
+    ; un registro); si son varios, nada, y «ambiguo» (NOMBRE_MALO con el
+    ; motivo MOTIVO_AMBIGUO). q_sitio y q_crear valen para el ÚLTIMO trozo
+    ; de la ruta del camina() siguiente, y para ninguno más: con q_sitio,
+    ; solo el archivo de ese número de registro (el sitio que da «entrada»);
+    ; con q_crear (un nombre que se va a hacer), el «_» no casa con nada.
+    público variable q_sitio: nat32 = 0xFFFFFFFF
+    público variable q_crear: bool
+    público variable ambiguo: bool
 
     ; lo que se sabe de un atributo (info_atr)
     público variable a_res, a_comp, a_cifrado, a_disperso: bool
@@ -941,26 +955,37 @@ módulo Ntfs
 
     ; ¿es el de h_ el nombre que se busca? (como en exfat.cas: «_» vale por
     ; una letra que no está en la 437; con «~», también el nombre corto)
-    función es_el_buscado(v: nat32): bool
+    ; (NOMBRES-DISCO 2) 0: no; 1: se llama así, tal cual; 2: casa con «_»
+    ; por letras que no están en la 437; 3: por su nombre corto calculado
+    función es_el_buscado(v: nat32): nat32
         variable i: nat32
-        variable bien: bool
+        variable bien, comodín: bool
         si h_largo = q_largo entonces
             bien := cierto
+            comodín := falso
             i := 0
             mientras bien y i < q_largo hacer
                 si upcase(v, h_nombre[i]) <> q_nombre[i] entonces
-                    si no (q_437[i] = '_' y sin_437(h_nombre[i])) entonces bien := falso fin
+                    si q_437[i] = '_' y sin_437(h_nombre[i]) entonces comodín := cierto sino bien := falso fin
                 fin
                 i := i + 1
             fin
-            si bien entonces devolver cierto fin
+            si bien y no comodín entonces devolver 1 fin
+            si bien entonces devolver 2 fin
         fin
         si q_corto y h_espacio <> 2 entonces
             de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
             hazcorto(n437, corto)
-            devolver iguales_437(corto, q_437)
+            si iguales_437(corto, q_437) entonces devolver 3 fin
         fin
-        devolver falso
+        devolver 0
+    fin
+
+    ; (fat.cas) el sitio de la entrada que acaba de dar «entrada»: el número
+    ; de su registro (NINGUNO si no cabe en 32 bits: no se abre)
+    público función sitio_visto(): nat32
+        si h_mft_alto <> 0 entonces devolver NINGUNO fin
+        devolver h_mft
     fin
 
     función pon_busca(v: nat32, t: puntero a byte, n: nat32): bool
@@ -1025,11 +1050,15 @@ módulo Ntfs
 
     ; busca el nombre que hay en q_ en la carpeta f, bajando por el árbol;
     ; si así no está, de entrada en entrada. Deja lo hallado en h_.
-    función busca_en(v: nat32, f: nat32): bool
-        variable b, hondo, l, oc, fin_, k, n: nat32
+    ; (NOMBRES-DISCO 2) con «sitio», solo el archivo de ese registro; con
+    ; «crear», el «_» no casa (arriba, en q_sitio)
+    función busca_en(v: nat32, f: nat32, sitio: nat32, crear: bool): bool
+        variable b, hondo, l, oc, fin_, k, n, clase, casan, c_mft, c_alto, c_b, c_oc: nat32
         variable p: puntero a byte
         variable último, hijo, sigue, roto: bool
         variable c: ent32
+        ambiguo := falso
+        casan := 0
         b := 0
         hondo := 0
         sigue := cierto
@@ -1053,7 +1082,8 @@ módulo Ntfs
                 fin
                 si c = 0 entonces
                     toma_entrada(p + oc)
-                    devolver cierto
+                    si sitio = NINGUNO o (h_mft = sitio y h_mft_alto = 0) entonces devolver cierto fin
+                    romper                      ; (se llama así, pero no es el del sitio: de uno en uno)
                 fin
                 si c < 0 entonces
                     si hijo entonces
@@ -1077,12 +1107,40 @@ módulo Ntfs
                     si no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces romper fin
                     si último entonces romper fin
                     toma_entrada(p + oc)
-                    si es_el_buscado(v) entonces devolver cierto fin
+                    clase := es_el_buscado(v)
+                    si clase <> 0 entonces
+                        si sitio <> NINGUNO entonces
+                            si h_mft = sitio y h_mft_alto = 0 entonces devolver cierto fin
+                        sino si clase = 1 entonces
+                            devolver cierto
+                        sino si clase = 3 o no crear entonces
+                            ; (el mismo archivo puede estar dos veces: con su nombre de Win32 y con otro enlace)
+                            si casan = 0 entonces
+                                casan := 1
+                                c_mft := h_mft
+                                c_alto := h_mft_alto
+                                c_b := b
+                                c_oc := oc
+                            sino si h_mft <> c_mft o h_mft_alto <> c_alto entonces
+                                casan := 2
+                            fin
+                        fin
+                    fin
                     oc := oc + l
                 fin
             fin
             b := b + 1
         fin
+        si casan = 1 entonces
+            ; uno solo: otra vez a él
+            si no bloque(v, f, c_b, p, fin_) entonces
+                fallo := cierto
+                devolver falso
+            fin
+            toma_entrada(p + c_oc)
+            devolver cierto
+        fin
+        si casan > 1 entonces ambiguo := cierto fin
         ; (0.8.30, SS-2 de Claude 1) si bajando por el árbol algo no valía y
         ; de uno en uno tampoco está, es un fallo, no «no está»: si no, crear
         ; seguía y escribía en una carpeta dañada (y el núcleo se paraba)
@@ -1098,7 +1156,14 @@ módulo Ntfs
     ; una carpeta. Da 0, o un error.
     público función camina(v: nat32, ruta: puntero a byte, ref f: nat32, ref carpeta: bool): nat32
         variable p: puntero a byte
-        variable k, vueltas: nat32
+        variable k, j, vueltas, sitio, sit: nat32
+        variable crear, cre: bool
+        ; (NOMBRES-DISCO 2) el sitio y el «crear» pedidos: para el último trozo de esta ruta
+        sitio := q_sitio
+        crear := q_crear
+        q_sitio := NINGUNO
+        q_crear := falso
+        ambiguo := falso
         f := 5                                  ; (la raíz)
         carpeta := cierto
         p := ruta
@@ -1117,8 +1182,21 @@ módulo Ntfs
                 si vueltas > 64 entonces devolver NO_HAY fin
                 si no pon_busca(v, p, k) entonces devolver NO_HAY fin
                 fallo := falso
-                si no busca_en(v, f) entonces
+                ; ¿es el último trozo? (detrás, solo barras)
+                j := k
+                mientras es_barra(p[j]) hacer j := j + 1 fin
+                sit := NINGUNO
+                cre := falso
+                si p[j] = 0 entonces
+                    sit := sitio
+                    cre := crear
+                fin
+                si no busca_en(v, f, sit, cre) entonces
                     si fallo entonces devolver MAL fin
+                    si ambiguo entonces
+                        motivo := MOTIVO_AMBIGUO
+                        devolver NOMBRE_MALO
+                    fin
                     devolver NO_HAY
                 fin
                 si h_mft_alto <> 0 entonces devolver MAL fin

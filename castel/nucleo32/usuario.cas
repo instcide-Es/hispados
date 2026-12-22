@@ -159,6 +159,19 @@
 ;       estado en texto (ECX: dónde; EDX: cuánto cabe), lo puede cualquiera;
 ;       EBX = 1, volver a activar el driver ECX («RED.BIN»), solo con el modo
 ;       administrador -> 0 (o 1: solo hasta apagar), DENEGADO o NO_VALE
+;  266  (NOMBRES-DISCO 2) tocar EXACTAMENTE la entrada que se leyó de una
+;       carpeta, y no otra que se llame parecido (nombres con «_» por letras
+;       que no están en la 437; nombres cortos calculados de exFAT, NTFS e
+;       ISO, que no son únicos). EBX = 0: el sitio de la última entrada que
+;       dio la carpeta abierta ECX (con la 12 o la 28) -> el sitio, o un
+;       error. EBX = 1 + (modo << 8): abrir la ruta ECX (como la 7), que ha
+;       de ser la entrada del sitio EDX. EBX = 2: borrar el archivo ECX (como
+;       la 21) del sitio EDX. EBX = 3: borrar la carpeta ECX (como la 24).
+;       EBX = 4: cambiar de nombre (como la 22); ECX: tres números (la ruta
+;       vieja, la nueva y el sitio de la vieja). La ruta dice la carpeta y
+;       el nombre (el que se dio); el sitio, cuál de las que casan con él.
+;       Con los mismos permisos que la 7, 21, 22 y 24. Si en ese sitio ya no
+;       hay una entrada con ese nombre, NO_HAY (con un sitio no se crea nada)
 ;
 ;  Los nombres de archivo que no empiezan por una barra se entienden desde la
 ;  carpeta de trabajo de la tarea (la hereda de quien la lanza); «.» y «..»
@@ -1183,6 +1196,21 @@ módulo Usuario
         devolver t.id
     fin
 
+    ; (NOMBRES-DISCO 2) sin sitio: por el nombre, como siempre (el NINGUNO de fat.cas)
+    constante SIN_SITIO = 0xFFFFFFFF
+
+    ; abrir (la 7; y la 266, con el sitio de la entrada en su carpeta)
+    función atender_abrir(a: nat32, b: nat32, sitio: nat32): nat32
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable u: nat32
+        si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
+        si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
+        ; (PROTEGE) la zona protegida y los secretos
+        si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
+        si b <> PARA_LEER y no puede_escribir_y_apunta(u, ruta, "escribe") entonces devolver DENEGADO fin     ; (ADMIN-SISTEMA) y lo apunta, si es por el aviso
+        devolver abrir_archivo_en(u, ruta, b, sitio)
+    fin
+
     función atender(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable t: puntero a Tarea
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
@@ -1225,12 +1253,7 @@ módulo Usuario
                 si a = 0 o hay_tecla() entonces devolver leer_tecla() fin
                 devolver 0
             caso 7:
-                si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
-                si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
-                ; (PROTEGE) la zona protegida y los secretos
-                si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
-                si b <> PARA_LEER y no puede_escribir_y_apunta(u, ruta, "escribe") entonces devolver DENEGADO fin     ; (ADMIN-SISTEMA) y lo apunta, si es por el aviso
-                devolver abrir_archivo(u, ruta, b)
+                devolver atender_abrir(a, b, SIN_SITIO)
             caso 8:
                 si no puede(b, c, cierto) entonces devolver NO_VALE fin
                 ; (AUDITORÍA P0, la prueba «pruebaquitada»: una vez, la página del
@@ -1321,7 +1344,24 @@ módulo Usuario
             caso 20:
                 devolver cortar_archivo(a)
             caso 21..24:
-                devolver atender_carpetas(n, a, b)
+                devolver atender_carpetas(n, a, b, SIN_SITIO)
+            caso 266:
+                ; (NOMBRES-DISCO 2) la entrada de un sitio de su carpeta
+                según nat16(a yb 0xFF)
+                    caso 0:
+                        si es_de_módulo(b) entonces devolver NO_VALE fin   ; (en la unidad en memoria los nombres son únicos)
+                        r := sitio_dado(b)
+                        si r = SIN_SITIO entonces devolver NO_VALE fin
+                        devolver r
+                    caso 1: devolver atender_abrir(b, a >> 8, c)
+                    caso 2: devolver atender_carpetas(21, b, 0, c)
+                    caso 3: devolver atender_carpetas(24, b, 0, c)
+                    caso 4:
+                        si no puede(b, 12, falso) entonces devolver NO_VALE fin
+                        p := puntero(b)
+                        devolver atender_carpetas(22, p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24), p[4] ob (nat32(p[5]) << 8) ob (nat32(p[6]) << 16) ob (nat32(p[7]) << 24), p[8] ob (nat32(p[9]) << 8) ob (nat32(p[10]) << 16) ob (nat32(p[11]) << 24))
+                fin
+                devolver NO_VALE
             caso 170, 171:
                 devolver atender_explorador(n, a, b)
             caso 172:
@@ -3888,7 +3928,9 @@ módulo Usuario
     fin
 
     ; borrar, cambiar de nombre y las carpetas (21 a 24)
-    función atender_carpetas(n: nat32, a: nat32, b: nat32): nat32
+    ; (NOMBRES-DISCO 2) con un sitio (la 266), lo que se borra o se cambia de
+    ; nombre ha de ser la entrada de ese sitio de su carpeta
+    función atender_carpetas(n: nat32, a: nat32, b: nat32, sitio: nat32): nat32
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
         variable u, u2: nat32
         si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
@@ -3905,16 +3947,16 @@ módulo Usuario
             devolver DENEGADO
         fin
         según n
-            caso 21: devolver borrar_archivo(u, ruta)
+            caso 21: devolver borrar_archivo_en(u, ruta, sitio)
             caso 22:
                 si no ruta_de_usuario(b, ruta2, u2) entonces devolver NO_VALE fin
                 si u2 <> u entonces devolver NO_VALE fin       ; (de una unidad a otra no se cambia de nombre: se copia)
                 si no puede_escribir_y_apunta(u2, ruta2, "le pone el nombre") entonces devolver DENEGADO fin     ; (PROTEGE) y adonde va
-                devolver renombrar(u, ruta, ruta2)
+                devolver renombrar_en(u, ruta, ruta2, sitio)
             caso 23: devolver crear_carpeta(u, ruta)
         fin
         si es_carpeta_de_alguien(u, ruta) entonces devolver EN_USO fin
-        devolver borrar_carpeta(u, ruta)
+        devolver borrar_carpeta_en(u, ruta, sitio)
     fin
 
     ; (explorador) 170: los atributos del archivo a (b = 0xFFFFFFFF: solo

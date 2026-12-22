@@ -157,6 +157,20 @@ módulo Exfat
     variable q_437: arreglo [256] de byte
     variable q_largo: nat32
     variable q_corto: bool                      ; lleva «~»: también se mira el nombre corto
+    ; (NOMBRES-DISCO 2, como en fat.cas) Primero, el que se llama así tal
+    ; cual; si no lo hay, el que casa con «_» por una letra que no está en la
+    ; 437 o por su nombre corto (que aquí se calcula del largo y no es único),
+    ; si es UNO SOLO; si son varios, nada, y «ambiguo» (NOMBRE_MALO con el
+    ; motivo MOTIVO_AMBIGUO). q_sitio y q_crear valen para UNA búsqueda (la
+    ; siguiente): con q_sitio, solo el conjunto que empieza ahí; con q_crear
+    ; (un nombre que se va a hacer), el «_» no casa con nada.
+    constante MOTIVO_AMBIGUO = 11
+    variable q_sitio: nat32 = 0xFFFFFFFF
+    variable q_crear: bool
+    variable ambiguo: bool
+    ; el sitio que pide fat.cas para el último trozo de la ruta de lo que se
+    ; abre, se borra o se cambia de nombre (NINGUNO: por el nombre)
+    público variable pide_sitio: nat32 = 0xFFFFFFFF
 
     ; -------------------------------------------------------------------------
     ;  Lo de siempre
@@ -616,37 +630,68 @@ módulo Exfat
         devolver cierto
     fin
 
-    ; ¿es el de h_nombre el nombre que se busca?
-    función es_el_buscado(v: nat32): bool
+    ; ¿es el de h_nombre el nombre que se busca? 0: no; 1: se llama así, tal
+    ; cual; 2: casa con «_» por letras que no están en la 437; 3: por su
+    ; nombre corto (calculado)
+    función es_el_buscado(v: nat32): nat32
         variable i: nat32
-        variable bien: bool
+        variable bien, comodín: bool
         si h_largo = q_largo entonces
             bien := cierto
+            comodín := falso
             i := 0
             mientras bien y i < q_largo hacer
                 si upcase(v, h_nombre[i]) <> q_nombre[i] entonces
-                    si no (q_437[i] = '_' y sin_437(h_nombre[i])) entonces bien := falso fin
+                    si q_437[i] = '_' y sin_437(h_nombre[i]) entonces comodín := cierto sino bien := falso fin
                 fin
                 i := i + 1
             fin
-            si bien entonces devolver cierto fin
+            si bien y no comodín entonces devolver 1 fin
+            si bien entonces devolver 2 fin
         fin
         si q_corto entonces
             de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
             hazcorto(n437, corto)
-            devolver iguales_437(corto, q_437)
+            si iguales_437(corto, q_437) entonces devolver 3 fin
         fin
-        devolver falso
+        devolver 0
+    fin
+
+    ; por qué no ha dado nada la última búsqueda: MAL, NOMBRE_MALO con su
+    ; motivo (nombre ambiguo) o NO_HAY
+    función falta(): nat32
+        si fallo entonces devolver MAL fin
+        si ambiguo entonces
+            motivo := MOTIVO_AMBIGUO
+            devolver NOMBRE_MALO
+        fin
+        devolver NO_HAY
+    fin
+
+    ; (fat.cas) dónde empieza, en su carpeta, el último conjunto visto: el
+    ; sitio de la entrada que acaba de dar «entrada»
+    público función sitio_visto(): nat32
+        devolver h_pos
     fin
 
     ; busca el nombre (t, n octetos) en la carpeta d. Si está, cierto (y lo
     ; suyo en h_). Si no, deja en h_hueco dónde caben «necesita» entradas
     ; seguidas (NINGUNO: no caben; h_fin, dónde empieza el hueco del final)
     función busca_en(v: nat32, ref d: Dir, t: puntero a byte, n: nat32, necesita: nat32): bool
-        variable pos, hueco_ini, hueco_n, tipo_: nat32
+        variable pos, hueco_ini, hueco_n, tipo_, sitio, clase, casan, cuál: nat32
         variable e: arreglo [32] de byte
+        variable crear, acabada: bool
         h_hueco := NINGUNO
         h_fin := NINGUNO
+        ; (NOMBRES-DISCO 2) el sitio y el «crear» pedidos, para esta búsqueda y ninguna más
+        sitio := q_sitio
+        crear := q_crear
+        q_sitio := NINGUNO
+        q_crear := falso
+        ambiguo := falso
+        casan := 0
+        cuál := NINGUNO
+        acabada := falso
         si no pon_busca(v, t, n) entonces devolver falso fin
         pos := 0
         hueco_ini := NINGUNO
@@ -658,7 +703,8 @@ módulo Exfat
                 si hueco_ini = NINGUNO entonces hueco_ini := pos fin
                 h_fin := hueco_ini
                 si h_hueco = NINGUNO y (d.tam - hueco_ini) div 32 >= necesita entonces h_hueco := hueco_ini fin
-                devolver falso
+                acabada := cierto
+                romper
             fin
             si tipo_ yb 0x80 = 0 entonces
                 si hueco_ini = NINGUNO entonces
@@ -671,7 +717,15 @@ módulo Exfat
             sino si tipo_ = 0x85 entonces
                 hueco_ini := NINGUNO
                 si lee_set(v, d, pos) entonces
-                    si es_el_buscado(v) entonces devolver cierto fin
+                    clase := es_el_buscado(v)
+                    si sitio <> NINGUNO entonces
+                        si clase <> 0 y pos = sitio entonces devolver cierto fin
+                    sino si clase = 1 entonces
+                        devolver cierto
+                    sino si clase = 3 o (clase = 2 y no crear) entonces
+                        casan := casan + 1
+                        si cuál = NINGUNO entonces cuál := pos fin
+                    fin
                     pos := pos + h_n * 32
                 sino
                     si fallo entonces devolver falso fin
@@ -682,9 +736,17 @@ módulo Exfat
                 pos := pos + 32
             fin
         fin
-        ; (una carpeta llena hasta el final, sin entrada 0)
-        si hueco_ini <> NINGUNO entonces h_fin := hueco_ini sino h_fin := d.tam fin
-        devolver falso
+        si no acabada entonces
+            ; (una carpeta llena hasta el final, sin entrada 0)
+            si hueco_ini <> NINGUNO entonces h_fin := hueco_ini sino h_fin := d.tam fin
+        fin
+        si fallo o casan = 0 entonces devolver falso fin
+        si casan > 1 entonces
+            ambiguo := cierto
+            devolver falso
+        fin
+        ; uno solo: otra vez a él
+        devolver lee_set(v, d, cuál)
     fin
 
     ; lo que dice el conjunto de h_set de su cadena
@@ -766,10 +828,7 @@ módulo Exfat
                 fin
                 vueltas := vueltas + 1
                 si vueltas > 64 entonces devolver NO_HAY fin
-                si no busca_en(v, d, p, k, 1) entonces
-                    si fallo entonces devolver MAL fin
-                    devolver NO_HAY
-                fin
+                si no busca_en(v, d, p, k, 1) entonces devolver falta() fin
                 si set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
                 entra(v, d, hijo)
                 copiar_memoria(puntero(dirección(d)), puntero(dirección(hijo)), tamaño(Dir))
@@ -1460,6 +1519,14 @@ módulo Exfat
             atr := CARPETA
             devolver 0
         fin
+        ; (NOMBRES-DISCO 2) lo que ya está (leer, escribir), o por su sitio;
+        ; lo que se crea si no está: solo el que se llama así tal cual (o
+        ; por su nombre corto, si es de uno solo)
+        si modo = PARA_LEER o modo = PARA_ESCRIBIR o pide_sitio <> NINGUNO entonces
+            q_sitio := pide_sitio
+        sino
+            q_crear := cierto
+        fin
         si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces
             si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo = PARA_LEER entonces
@@ -1510,7 +1577,9 @@ módulo Exfat
             fin
         sino
             si fallo entonces devolver MAL fin
-            si modo = PARA_LEER o modo = PARA_ESCRIBIR entonces devolver NO_HAY fin
+            ; (un nombre corto que es de varios: al leer, ambiguo; al crear,
+            ; se hace uno nuevo con ese nombre tal cual, como en NTFS)
+            si modo = PARA_LEER o modo = PARA_ESCRIBIR o pide_sitio <> NINGUNO entonces devolver falta() fin
             si n = 1 y nombre[0] = '.' entonces devolver NOMBRE_MALO fin
             si n = 2 y nombre[0] = '.' y nombre[1] = '.' entonces devolver NOMBRE_MALO fin
             si no nombre_vale(nombre, n) entonces devolver NOMBRE_MALO fin
@@ -1817,16 +1886,15 @@ módulo Exfat
         si no vols[v].hay entonces devolver MAL fin
         si vols[v].ro entonces devolver PROTEGIDO fin
         fallo := falso
+        motivo := 0
         r := camina(v, ruta, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces
             si es_carpeta entonces devolver PROTEGIDO fin
             devolver ES_CARPETA
         fin
-        si no busca_en(v, d, nombre, n, 1) entonces
-            si fallo entonces devolver MAL fin
-            devolver NO_HAY
-        fin
+        q_sitio := pide_sitio
+        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
         si es_carpeta y set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
         si no es_carpeta y set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
         si set_atr() yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
@@ -1877,9 +1945,11 @@ módulo Exfat
         si no vols[v].hay entonces devolver MAL fin
         si vols[v].ro entonces devolver PROTEGIDO fin
         fallo := falso
+        motivo := 0
         r := camina(v, ruta, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver YA_EXISTE fin
+        q_crear := cierto
         si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces devolver YA_EXISTE fin
         si fallo entonces devolver MAL fin
         si n <= 2 y nombre[0] = '.' y (n = 1 o nombre[1] = '.') entonces devolver NOMBRE_MALO fin
@@ -1917,13 +1987,11 @@ módulo Exfat
         si no vols[v].hay entonces devolver MAL fin
         si nuevos <> 0xFFFFFFFF y vols[v].ro entonces devolver PROTEGIDO fin
         fallo := falso
+        motivo := 0
         r := camina(v, ruta, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver PROTEGIDO fin
-        si no busca_en(v, d, nombre, n, 1) entonces
-            si fallo entonces devolver MAL fin
-            devolver NO_HAY
-        fin
+        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
         a := set_atr()
         si nuevos = 0xFFFFFFFF entonces devolver a yb 0x37 fin
         ensucia(v)
@@ -1949,13 +2017,12 @@ módulo Exfat
         si no vols[v].hay entonces devolver MAL fin
         si vols[v].ro entonces devolver PROTEGIDO fin
         fallo := falso
+        motivo := 0
         r := camina(v, vieja, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver PROTEGIDO fin
-        si no busca_en(v, d, nombre, n, 1) entonces
-            si fallo entonces devolver MAL fin
-            devolver NO_HAY
-        fin
+        q_sitio := pide_sitio
+        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
         si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
         viejo_n := h_n
         pos := h_pos
@@ -1973,6 +2040,7 @@ módulo Exfat
         ; una carpeta, no dentro de sí misma
         si viejo[4] yb CARPETA <> 0 y (d2.primero = p32(dirección(viejo[32 + 20])) o vigila_visto o dentro_de(nueva, vieja)) entonces devolver NOMBRE_MALO fin
         misma := d.primero = d2.primero
+        q_crear := cierto
         si busca_en(v, d2, nombre2, n2, 2 + (n2 + 14) div 15) entonces
             ; ya hay algo con ese nombre: vale solo si es el mismo (cambiarle las mayúsculas)
             si no misma o h_pos <> pos entonces devolver YA_EXISTE fin
@@ -2059,10 +2127,7 @@ módulo Exfat
         r := camina(v, ruta, d, nombre, n)
         n := 0
         si r <> 0 entonces devolver r fin
-        si no busca_en(v, d, nombre, k_de(nombre), 1) entonces
-            si fallo entonces devolver MAL fin
-            devolver NO_HAY
-        fin
+        si no busca_en(v, d, nombre, k_de(nombre), 1) entonces devolver falta() fin
         si set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
         si p32(dirección(h_set[32 + 28])) <> 0 entonces devolver PROTEGIDO fin
         tam := p32(dirección(h_set[32 + 24]))

@@ -248,7 +248,7 @@ módulo Llamadas
     público constante MOTIVO_ESPECIAL = 8       ; un enlace o un archivo especial de Windows
     público constante MOTIVO_FORMATO = 9        ; una versión o forma de NTFS que aquí no se escribe
     público constante MOTIVO_TROCEADO = 10      ; demasiado troceado
-    público constante MOTIVO_AMBIGUO = 11       ; ese nombre corto es de varios archivos
+    público constante MOTIVO_AMBIGUO = 11       ; (con NOMBRE_MALO) nombre ambiguo: ese nombre (corto, o con «_») es de varios de su carpeta
     público función motivo_del_error(e: nat32): nat32
         variable m: nat32
         m := llamada(252, 0, e, 0)
@@ -259,6 +259,10 @@ módulo Llamadas
     ; por qué no ha podido ser, para decirlo
     público función texto_error(e: nat32): puntero a byte
         ; (NTFS-EXFAT) lo que dice el núcleo, si dice algo
+        ; (NOMBRES-DISCO 2) un nombre que casa con varios de su carpeta
+        si e = NOMBRE_MALO entonces
+            si motivo_del_error(e) = MOTIVO_AMBIGUO entonces devolver "nombre ambiguo: casa con varios de su carpeta (un nombre corto, o «_» por letras que aquí no se escriben); use el nombre largo, o Mi equipo" fin
+        fin
         si e = PROTEGIDO o e = DENEGADO entonces
             según nat16(motivo_del_error(e))
                 caso MOTIVO_NTFS: devolver "NTFS: este disco no se puede cambiar"
@@ -269,7 +273,6 @@ módulo Llamadas
                 caso MOTIVO_ESPECIAL: devolver "es un enlace o un archivo especial de Windows (NTFS): no se cambia desde aquí"
                 caso MOTIVO_FORMATO: devolver "NTFS de una versión o forma que aquí solo se lee"
                 caso MOTIVO_TROCEADO: devolver "NTFS: el archivo está demasiado troceado para cambiarlo desde aquí"
-                caso MOTIVO_AMBIGUO: devolver "ese nombre corto es de varios archivos (NTFS): use el nombre largo"
                 caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
                 caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"
             fin
@@ -809,6 +812,52 @@ módulo Llamadas
     ; acabado, o un error (es_error: la carpeta no es válida o el disco falla)
     público función entrada_larga_r(m: nat32, ref e: Entrada, nombre: puntero a byte): nat32
         devolver llamada(28, m, nat32(dirección(e)), nat32(nombre))
+    fin
+
+    ; ---- (NOMBRES-DISCO 2) la entrada de un sitio de su carpeta (la 266) ----
+    ; Dos archivos de una carpeta pueden enseñarse con el mismo nombre («日本.txt»
+    ; y «中国.txt» son los dos «__.txt»: las letras que no están en la 437
+    ; salen como «_»), y en exFAT, NTFS y los CD el nombre corto se calcula y
+    ; no es único. Quien recorre una carpeta y luego abre, borra o cambia de
+    ; nombre lo que ha visto, que guarde el sitio de cada entrada y lo pida
+    ; por él: se toca EXACTAMENTE la que se enseñó. Por el nombre solo, si
+    ; casa con varias, el núcleo no elige: NOMBRE_MALO («nombre ambiguo»).
+    público constante SIN_SITIO = 0xFFFFFFFF    ; sin sitio: por el nombre, como siempre
+
+    ; el sitio de la última entrada que ha dado la carpeta abierta m (con
+    ; entrada o entrada_larga); SIN_SITIO si no lo hay (o el núcleo es de antes)
+    público función sitio_entrada(m: nat32): nat32
+        variable r: nat32
+        r := llamada(266, 0, m, 0)
+        si es_error(r) entonces devolver SIN_SITIO fin
+        devolver r
+    fin
+
+    ; como abrir_para, borrar, borrar_carpeta y renombrar, pero lo que dice
+    ; la ruta (la carpeta y el nombre que se dio) ha de ser la entrada de ese
+    ; sitio (con SIN_SITIO, por el nombre). Si ya no está ahí, NO_HAY.
+    público función abrir_en(nombre: puntero a byte, modo: nat32, sitio: nat32): nat32
+        si sitio = SIN_SITIO entonces devolver llamada(7, nat32(nombre), modo, 0) fin
+        devolver llamada(266, 1 ob (modo << 8), nat32(nombre), sitio)
+    fin
+
+    público función borrar_en(nombre: puntero a byte, sitio: nat32): nat32
+        si sitio = SIN_SITIO entonces devolver llamada(21, nat32(nombre), 0, 0) fin
+        devolver llamada(266, 2, nat32(nombre), sitio)
+    fin
+
+    público función borrar_carpeta_en(nombre: puntero a byte, sitio: nat32): nat32
+        si sitio = SIN_SITIO entonces devolver llamada(24, nat32(nombre), 0, 0) fin
+        devolver llamada(266, 3, nat32(nombre), sitio)
+    fin
+
+    público función renombrar_en(vieja: puntero a byte, nueva: puntero a byte, sitio: nat32): nat32
+        variable p: arreglo [3] de nat32
+        si sitio = SIN_SITIO entonces devolver llamada(22, nat32(vieja), nat32(nueva), 0) fin
+        p[0] := nat32(vieja)
+        p[1] := nat32(nueva)
+        p[2] := sitio
+        devolver llamada(266, 4, nat32(dirección(p[0])), 0)
     fin
 
     ; lo que mide un archivo abierto

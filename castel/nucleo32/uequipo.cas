@@ -107,6 +107,8 @@ módulo UEquipo
         unidad: ent32                           ; (Mi equipo) su sitio en «us»
         miniatura: ent32                        ; -1: sin mirar; -2: no hay; -3: haciéndose; si no, su hueco
         propio: ent32                           ; (ICONOS-EXE) su icono de programa: -1 sin mirar; -2 no hay; -3 haciéndose; -4 de Windows 3.x; si no, su hueco (IC_PROPIO + él)
+        sitio: nat32                            ; (NOMBRES-DISCO 2) su sitio en su carpeta (SIN_SITIO: no se sabe): lo que se copia, mueve, borra o renombra es ESTE, no otro que se llame parecido
+        hc: nat32                               ; (para ver qué nombres cortos se repiten)
     fin
     variable items: puntero a Item
     variable n_items: nat32
@@ -651,6 +653,7 @@ módulo UEquipo
         items[k].unidad := -1
         items[k].miniatura := -1
         items[k].propio := -1                   ; (ICONOS-EXE)
+        items[k].sitio := SIN_SITIO
         n_items := n_items + 1
         devolver ent32(k)
     fin
@@ -814,7 +817,7 @@ módulo UEquipo
     fin
 
     ; un item de la carpeta que se lee
-    función item_de_entrada(ref e: Entrada, largo: puntero a byte, carpeta: puntero a byte): ent32
+    función item_de_entrada(ref e: Entrada, largo: puntero a byte, carpeta: puntero a byte, sitio: nat32): ent32
         variable k: ent32
         variable it: puntero a Item
         k := nuevo_item()
@@ -831,7 +834,76 @@ módulo UEquipo
         it.acceso := nat32(e.reservado) << 16
         it.clase := clase_archivo(dirección(it.corto[0]), it.carpeta, it.letra)
         une(dirección(it.ruta[0]), carpeta, dirección(it.corto[0]))
+        it.sitio := sitio
         devolver k
+    fin
+
+    ; (NOMBRES-DISCO 2) La ruta de cada item va con su nombre corto (cabe
+    ; siempre, sin espacios: es la que se da a los programas). En la FAT el
+    ; corto es único; en exFAT, NTFS y los CD se calcula del largo y se
+    ; repite (todas las fotos de una cámara son IMG_20~1.JPG): por esa ruta
+    ; se abría OTRO archivo (ahora el núcleo dice «nombre ambiguo»). Los
+    ; items cuyo nombre corto se repite en su carpeta llevan en la ruta su
+    ; nombre largo (si cabe). Los que además se llaman igual a la vista
+    ; («__.txt», letras que no están en la 437) solo se distinguen por su
+    ; sitio: copiar, mover, borrar y cambiar el nombre van por él.
+    variable cubos: arreglo [1024] de byte
+    función hash_item(ref it: Item): nat32
+        variable h, i: nat32
+        h := 2166136261
+        i := 0
+        mientras it.corto[i] <> 0 hacer
+            h := (h xob mayúscula(it.corto[i])) * 16777619
+            i := i + 1
+        fin
+        si lugar = L_BUSCAR entonces
+            i := 0
+            mientras it.extra[i] <> 0 hacer
+                h := (h xob mayúscula(it.extra[i])) * 16777619
+                i := i + 1
+            fin
+        fin
+        si h = 0 entonces h := 1 fin
+        devolver h
+    fin
+
+    función rutas_seguras()
+        variable i, j: nat32
+        variable it, otro: puntero a Item
+        variable repetido: bool
+        variable c: arreglo [MAX_RUTA] de byte
+        llenar(dirección(cubos[0]), 1024, 0)
+        i := 0
+        mientras i < n_items hacer
+            it := item(ent32(i))
+            it.hc := 0
+            ; (solo los que pueden repetirse: los calculados con «~» o con «_»)
+            si it.sitio <> SIN_SITIO y (buscar_car(dirección(it.corto[0]), '~') <> nulo o buscar_car(dirección(it.corto[0]), '_') <> nulo) entonces
+                it.hc := hash_item(valor(it))
+                si cubos[it.hc yb 1023] < 2 entonces cubos[it.hc yb 1023] := cubos[it.hc yb 1023] + 1 fin
+            fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < n_items hacer
+            it := item(ent32(i))
+            si it.hc <> 0 y cubos[it.hc yb 1023] >= 2 entonces
+                repetido := falso
+                j := 0
+                mientras j < n_items y no repetido hacer
+                    otro := item(ent32(j))
+                    si j <> i y otro.hc = it.hc y iguales_sin_caja(dirección(otro.corto[0]), dirección(it.corto[0])) entonces
+                        repetido := lugar <> L_BUSCAR o iguales_sin_caja(dirección(otro.extra[0]), dirección(it.extra[0]))
+                    fin
+                    j := j + 1
+                fin
+                si repetido entonces
+                    padre_de(dirección(it.ruta[0]), c)
+                    si longitud(c) + longitud(dirección(it.largo[0])) + 2 < MAX_RUTA entonces une(dirección(it.ruta[0]), c, dirección(it.largo[0])) fin
+                fin
+            fin
+            i := i + 1
+        fin
     fin
 
     función lee_carpeta()
@@ -848,9 +920,10 @@ módulo UEquipo
                 si e.nombre[0] = '.' o e.atributos yb 0x08 <> 0 entonces seguir fin
                 si no ocultos y e.atributos yb (OCULTO ob DE_SISTEMA) <> 0 entonces seguir fin
                 si iguales(dirección(e.nombre[0]), "MINIAT.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.LST") entonces seguir fin
-                si item_de_entrada(e, largo, ruta) < 0 entonces romper fin
+                si item_de_entrada(e, largo, ruta, sitio_entrada(m)) < 0 entonces romper fin
             fin
             cerrar(m)
+            rutas_seguras()                     ; (NOMBRES-DISCO 2)
         fin
         rehaz_rejilla()
     fin
@@ -1493,6 +1566,15 @@ módulo UEquipo
     fin
 
     ; abre el nodo n: sus carpetas, debajo
+    ; (NOMBRES-DISCO 2) la ruta r de una carpeta hija (hecha con su nombre
+    ; corto): si ese nombre corto es de varias de su carpeta (lo dice el
+    ; núcleo: nombre ambiguo), con el largo (si cabe)
+    función ruta_segura(r: puntero a byte, carpeta: puntero a byte, corto: puntero a byte, largo: puntero a byte)
+        si buscar_car(corto, '~') = nulo y buscar_car(corto, '_') = nulo entonces devolver fin
+        si atributos_de(r) <> NOMBRE_MALO entonces devolver fin
+        si largo[0] <> 0 y longitud(carpeta) + longitud(largo) + 2 < MAX_RUTA entonces une(r, carpeta, largo) fin
+    fin
+
     función abre_nodo(n: nat32)
         variable m: nat32
         variable e: Entrada
@@ -1511,6 +1593,7 @@ módulo UEquipo
             si e.nombre[0] = '.' o e.atributos yb CARPETA = 0 o e.atributos yb 0x08 <> 0 entonces seguir fin
             si no ocultos y e.atributos yb (OCULTO ob DE_SISTEMA) <> 0 entonces seguir fin
             une(r, dirección(nodos[n].ruta[0]), dirección(e.nombre[0]))
+            ruta_segura(r, dirección(nodos[n].ruta[0]), dirección(e.nombre[0]), largo)     ; (NOMBRES-DISCO 2)
             ; (en su sitio, por orden alfabético)
             pos := n + 1
             mientras pos < k y comparar_llano(largo, dirección(nodos[pos].nombre[0])) > 0 hacer pos := pos + 1 fin
@@ -2688,9 +2771,9 @@ módulo UEquipo
                 sino si no escribible(dirección(item(de_vista(i)).ruta[0])) entonces
                     d1(aviso, "En %c: no se puede borrar nada.", item(de_vista(i)).ruta[0])
                 sino si del_todo entonces
-                    añade_borrado(dirección(item(de_vista(i)).ruta[0]))
+                    añade_borrado_en(dirección(item(de_vista(i)).ruta[0]), item(de_vista(i)).sitio)     ; (NOMBRES-DISCO 2) el que se ve, por su sitio
                 sino
-                    añade_a_papelera(dirección(item(de_vista(i)).ruta[0]))
+                    añade_a_papelera_en(dirección(item(de_vista(i)).ruta[0]), item(de_vista(i)).sitio)
                 fin
                 n := n + 1
             fin
@@ -2770,7 +2853,7 @@ módulo UEquipo
         si copia entonces empieza(TR_COPIAR) sino empieza(TR_MOVER) fin
         i := 0
         mientras i < vistos() hacer
-            si marcado(de_vista(i)) entonces añade_copia(dirección(item(de_vista(i)).ruta[0]), a, no copia) fin
+            si marcado(de_vista(i)) entonces añade_copia_en(dirección(item(de_vista(i)).ruta[0]), item(de_vista(i)).sitio, a, no copia) fin
             i := i + 1
         fin
         trabaja()
@@ -2983,7 +3066,7 @@ módulo UEquipo
             e := crear_carpeta(n)
         sino
             copiar(r, dirección(item(de_quién).ruta[0]))
-            e := renombrar(r, n)
+            e := renombrar_en(r, n, item(de_quién).sitio)     ; (NOMBRES-DISCO 2) el que se ve, por su sitio
         fin
         suelta_sistema()
         si es_error(e) entonces
@@ -3089,7 +3172,7 @@ módulo UEquipo
         si it.carpeta entonces
             archivos := 0
             carpetas := 0
-            total := medir(dirección(it.ruta[0]), archivos, carpetas, 0)
+            total := medir_en(dirección(it.ruta[0]), it.sitio, archivos, carpetas, 0)
             tamaño_a_texto(total, t)
             d[0] := nat32(dirección(t[0]))
             d[1] := archivos
@@ -3331,22 +3414,27 @@ módulo UEquipo
         si nivel > 10 o corte_buscar o n_items >= MAX_ITEMS entonces devolver fin
         ; Esc corta
         si suceso(Controles.v, s, falso) y s.clase = EV_TECLA y s.a = 27 entonces corte_buscar := cierto fin
-        hijos := más_memoria(64 * 13)
+        hijos := más_memoria(64 * MAX_LARGO)
         n_hijos := 0
         m := abrir(carpeta)
         si es_error(m) entonces
-            si hijos <> nulo entonces menos_memoria(64 * 13) fin
+            si hijos <> nulo entonces menos_memoria(64 * MAX_LARGO) fin
             devolver
         fin
         mientras entrada_larga(m, e, largo) hacer
             si e.nombre[0] = '.' o e.atributos yb 0x08 <> 0 entonces seguir fin
             si no ocultos y e.atributos yb (OCULTO ob DE_SISTEMA) <> 0 entonces seguir fin
             si casa(largo, que_buscar) o casa(dirección(e.nombre[0]), que_buscar) entonces
-                k := item_de_entrada(e, largo, carpeta)
+                k := item_de_entrada(e, largo, carpeta, sitio_entrada(m))
                 si k >= 0 entonces copiar_hasta(dirección(item(k).extra[0]), carpeta, MAX_RUTA) fin
             fin
             si e.atributos yb CARPETA <> 0 y hijos <> nulo y n_hijos < 64 entonces
-                copiar_hasta(hijos + n_hijos * 13, dirección(e.nombre[0]), 13)
+                ; (NOMBRES-DISCO 2) con su nombre largo (el corto puede ser de varias), si cabe
+                si longitud(carpeta) + longitud(largo) + 2 < MAX_RUTA y largo[0] <> 0 entonces
+                    copiar_hasta(hijos + n_hijos * MAX_LARGO, largo, MAX_LARGO)
+                sino
+                    copiar_hasta(hijos + n_hijos * MAX_LARGO, dirección(e.nombre[0]), 13)
+                fin
                 n_hijos := n_hijos + 1
             fin
         fin
@@ -3354,12 +3442,12 @@ módulo UEquipo
         si en_subcarpetas entonces
             i := 0
             mientras i < n_hijos hacer
-                une(r, carpeta, hijos + i * 13)
+                une(r, carpeta, hijos + i * MAX_LARGO)
                 busca_en(r, nivel + 1)
                 i := i + 1
             fin
         fin
-        si hijos <> nulo entonces menos_memoria(64 * 13) fin
+        si hijos <> nulo entonces menos_memoria(64 * MAX_LARGO) fin
     fin
 
     función busca()
@@ -3384,6 +3472,7 @@ módulo UEquipo
         sino
             busca_en(buscado_en, 0)
         fin
+        rutas_seguras()                         ; (NOMBRES-DISCO 2)
         rehaz_rejilla()
     fin
 

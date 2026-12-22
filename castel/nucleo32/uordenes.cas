@@ -712,8 +712,15 @@ módulo UOrdenes
 
     ; copia un archivo en otro. Falso (y lo dice) si no puede.
     función copia(origen: puntero a byte, destino: puntero a byte): bool
+        devolver copia_en(origen, SIN_SITIO, destino)
+    fin
+
+    ; (NOMBRES-DISCO 2) el origen, la entrada de ese sitio de su carpeta (la
+    ; que se acaba de leer de ella): la que casa con el patrón, y no otra que
+    ; se llame parecido (dos «__.txt», con letras que no están en la 437)
+    función copia_en(origen: puntero a byte, sitio: nat32, destino: puntero a byte): bool
         variable de, a, n, puestos: nat32
-        de := abrir(origen)
+        de := abrir_en(origen, PARA_LEER, sitio)
         si es_error(de) entonces
             no_puedo("abrir", origen, de)
             devolver falso
@@ -756,17 +763,64 @@ módulo UOrdenes
     función su_nombre_largo(cuál: puntero a byte, destino: puntero a byte)
         variable su_carpeta, buscado: arreglo [LÍNEA] de byte
         variable m: nat32
+        variable visto: bool
+        visto := falso
         parte(cuál, su_carpeta, buscado, LÍNEA)
         copiar(destino, buscado)
         si su_carpeta[0] = 0 entonces m := abrir(".") sino m := abrir(su_carpeta) fin
         si es_error(m) entonces devolver fin
         mientras entrada_larga(m, e, largo) hacer
-            si iguales_sin_caja(dirección(e.nombre[0]), buscado) o iguales_sin_caja(largo, buscado) entonces
+            ; (NOMBRES-DISCO 2) primero, el que se llama así; si no, el
+            ; primero cuyo nombre corto es ese
+            si iguales_sin_caja(largo, buscado) entonces
                 si largo[0] <> 0 entonces copiar(destino, largo) fin
                 romper
             fin
+            si no visto y iguales_sin_caja(dirección(e.nombre[0]), buscado) entonces
+                si largo[0] <> 0 entonces copiar(destino, largo) fin
+                visto := cierto
+            fin
         fin
         cerrar(m)
+    fin
+
+    ; (NOMBRES-DISCO 2) dos archivos de una carpeta cuyos nombres solo se
+    ; distinguen por letras que no están en la 437 se ven con el mismo nombre
+    ; («__.txt»): COPY *.* dejaba en el destino uno solo, con lo del último
+    ; y sin decir nada. Se apuntan los nombres con «_» ya copiados en esta
+    ; orden: el segundo no se copia, y se dice
+    constante MAX_YA = 64
+    variable ya_copiados: arreglo [MAX_YA] de nat32
+    variable n_ya: nat32
+    función huella(nombre: puntero a byte, ref con_raya: bool): nat32
+        variable h, i, c: nat32
+        h := 2166136261
+        i := 0
+        con_raya := falso
+        mientras nombre[i] <> 0 hacer
+            c := nat32(nombre[i])
+            si c >= 'a' y c <= 'z' entonces c := c - 32 fin
+            si c = '_' entonces con_raya := cierto fin
+            h := h * 31 + c
+            i := i + 1
+        fin
+        devolver h
+    fin
+    función ya_copiado(nombre: puntero a byte): bool
+        variable h, i: nat32
+        variable con_raya: bool
+        h := huella(nombre, con_raya)
+        si no con_raya entonces devolver falso fin
+        i := 0
+        mientras i < n_ya hacer
+            si ya_copiados[i] = h entonces devolver cierto fin
+            i := i + 1
+        fin
+        si n_ya < MAX_YA entonces
+            ya_copiados[n_ya] := h
+            n_ya := n_ya + 1
+        fin
+        devolver falso
     fin
 
     función orden_copy(args: puntero a byte)
@@ -794,6 +848,7 @@ módulo UOrdenes
                 no_puedo("abrir", carpeta, m)
                 devolver
             fin
+            n_ya := 0
             ; (NOMBRES-LARGOS) por su nombre largo: la copia lo lleva también
             mientras entrada_larga(m, e, largo) hacer
                 si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) y longitud(carpeta) + longitud(largo) + 1 < LÍNEA y longitud(destino) + longitud(largo) + 2 < LÍNEA entonces
@@ -804,7 +859,11 @@ módulo UOrdenes
                     ; (VFAT) (NTFS-ESCRITURA) con su nombre largo (si cabe la ruta)
                     si largo[0] <> 0 y longitud(ruta2) + longitud(largo) < LÍNEA + 15 entonces concatenar(ruta2, largo) sino concatenar(ruta2, dirección(e.nombre[0])) fin
                     imprimir1("%s\n", nat32(dirección(ruta[0])))
-                    si copia(ruta, ruta2) entonces hechos := hechos + 1 fin
+                    si ya_copiado(largo) entonces
+                        imprimir1("  no se copia: en esta carpeta hay otro que aquí se llama igual, %s (sus letras no se pueden escribir), y ya se ha copiado. Copie este desde Mi equipo, o a otra carpeta.\n", nat32(dirección(largo[0])))
+                    sino si copia_en(ruta, sitio_entrada(m), ruta2) entonces
+                        hechos := hechos + 1
+                    fin
                     si corte() entonces romper fin
                 fin
             fin
@@ -822,7 +881,7 @@ módulo UOrdenes
     fin
 
     función orden_del(cuál: puntero a byte)
-        variable m, r, hechos: nat32
+        variable m, r, hechos, st: nat32
         si valor(cuál) = 0 entonces
             escribir("Falta el nombre del archivo: DEL archivo\n")
             devolver
@@ -844,8 +903,9 @@ módulo UOrdenes
             si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) entonces
                 copiar(ruta, carpeta)
                 concatenar(ruta, largo)              ; (NTFS-ESCRITURA) por el largo: en NTFS el corto no es único
-                r := borrar(ruta)
-                si con_aviso(r, ruta) entonces r := borrar(ruta) fin     ; (ADMIN-SISTEMA)
+                st := sitio_entrada(m)               ; (NOMBRES-DISCO 2) el que casa, por su sitio
+                r := borrar_en(ruta, st)
+                si con_aviso(r, ruta) entonces r := borrar_en(ruta, st) fin     ; (ADMIN-SISTEMA)
                 si es_error(r) entonces no_puedo("borrar", ruta, r) sino hechos := hechos + 1 fin
             fin
         fin
