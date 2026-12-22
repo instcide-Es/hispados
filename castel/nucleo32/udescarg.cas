@@ -77,6 +77,8 @@
 ;  ni se empieza si el servidor ya dice que es más). La galleta va solo al
 ;  servidor de url= (en una redirección a otro servidor, no). Las
 ;  direcciones, de hasta 2047 letras; los archivos, rutas de hasta 259.
+;  (GESTOR, 22/12/2026) Y NOMBRE.VEL: el límite de velocidad (K por segundo)
+;  que pone el gestor de descargas; se mira cada segundo (frena).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Udescarg
@@ -492,6 +494,8 @@ módulo Udescarg
         al_lado(cancela, ".CAN")
         al_lado(pausa_r, ".PAU")
         al_lado(info_r, ".INF")
+        al_lado(vel_r, ".VEL")                  ; (GESTOR) el límite de velocidad
+        lee_vel()
         copiar_hasta(registro_r, trabajo, RUTA_MAX)
         k := longitud(registro_r)
         mientras k > 0 y registro_r[k - 1] <> '\\' hacer k := k - 1 fin
@@ -667,10 +671,63 @@ módulo Udescarg
             escribir(".")
             próximo_punto := próximo_punto + 32768
         fin
+        si no a_pantalla entonces frena(n) fin             ; (GESTOR) el límite de velocidad
         devolver cierto
     fin
 
     variable cancelado: bool
+
+    ; (GESTOR, 22/12/2026) El límite de velocidad del gestor de descargas:
+    ; NOMBRE.VEL, junto al trabajo, con los K por segundo (sin él, o 0, sin
+    ; límite). Se mira al empezar y cada segundo (el gestor lo cambia mientras
+    ; baja: al poner otro límite o al repartirlo entre las que bajan a la
+    ; vez). Lo que llega se deja esperar (de 50 ms en 50 ms) hasta que lo
+    ; bajado no pasa de lo que toca por el tiempo; TCP frena al servidor solo.
+    ; La cuenta vuelve a empezar cada 3 s (no se junta una ráfaga después).
+    variable vel_r: arreglo [RUTA_MAX] de byte
+    variable vel_k, vel_t0, vel_n, vel_mirado: nat32
+
+    función lee_vel()
+        variable m, n: nat32
+        variable t: arreglo [16] de byte
+        vel_mirado := tics()
+        si vel_r[0] = 0 entonces devolver fin
+        n := 0
+        m := abrir(vel_r)
+        si no es_error(m) entonces
+            n := leer(m, t, 15)
+            cerrar(m)
+            si es_error(n) entonces n := 0 fin
+            t[n] := 0
+            texto_a_natural_hasta(t, n)
+        fin
+        si n > 40000 entonces n := 40000 fin
+        si n <> vel_k entonces
+            vel_k := n
+            vel_t0 := tics()
+            vel_n := 0
+        fin
+    fin
+
+    función frena(n: nat32)
+        variable dt, deja: nat32
+        si vel_r[0] = 0 entonces devolver fin
+        si tics() - vel_mirado >= 100 entonces lee_vel() fin
+        si vel_k = 0 entonces devolver fin
+        vel_n := vel_n + n
+        dt := 0
+        mientras cierto hacer
+            dt := tics() - vel_t0
+            deja := (vel_k * 1024 div 100) * dt
+            si vel_n <= deja entonces romper fin
+            si se_cancela() entonces romper fin
+            dormir(5)
+        fin
+        si dt >= 300 entonces
+            vel_t0 := tics()
+            vel_n := 0
+        fin
+    fin
 
     ; (MOTOR) «es más grande de lo que se deja bajar (50,0 MB)», al .INF
     función pon_demasiado()

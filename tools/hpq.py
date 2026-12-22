@@ -131,7 +131,7 @@ TIPOS = [
 # los de otros repositorios): lo mismo que sabe PAQUETES (upaquete.cas, tipo_por_nombre)
 TIPO_POR_NOMBRE = {
     'base': 'sistema', 'paquetes': 'sistema', 'equipo': 'sistema', 'hvprun': 'sistema',
-    'red': 'internet', 'tls': 'internet', 'navega': 'internet', 'ssh': 'internet',
+    'red': 'internet', 'tls': 'internet', 'navega': 'internet', 'ssh': 'internet', 'gestdesc': 'internet',     # (GESTOR) gestdesc
     'tailscal': 'internet', 'wifi': 'internet', 'correo': 'internet',  # (CORREO)
     'bluetoot': 'sistema',  # (BLUETOOTH)
     'bloc': 'oficina', 'oficina': 'oficina', 'pdf': 'oficina', 'pluma': 'oficina', 'agenda': 'oficina',   # (PLUMA32: pluma) (AGENDA)
@@ -159,7 +159,7 @@ GRUPOS = [
      ['pluma', 'cuentas', 'presenta', 'publica', 'facturas', 'datos', 'lector', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),     # (OFICINA-2) y los cinco de la oficina 2
     ('internet', 'Todo Internet y redes',
      'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
-     ['red', 'tls', 'navega', 'correo', 'ssh', 'tailscal', 'wifi']),
+     ['red', 'tls', 'navega', 'gestdesc', 'correo', 'ssh', 'tailscal', 'wifi']),
     ('juegos', 'Todos los juegos',
      'Los juegos de Hispa-Pentium, las consolas (Hispa-Nes, Hispa-System e Hispa-Spectrum), con el sonido y los programas de Windows (DirectX) para los de Windows',
      ['juegos', 'consolas', 'sonido', 'win32']),     # (CONSOLAS, 0.8.16) y las consolas
@@ -1058,6 +1058,14 @@ OPCIONALES = [
     ('comprim', '1.0.5', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
         ('BIN/COMPRIM.BIN', r'\HISPA\COMPRIM.BIN'), ('BIN/ZIP.BIN', r'\HISPA\ZIP.BIN'), ('BIN/UNZIP.BIN', r'\HISPA\UNZIP.BIN'),
         ('COMPRIM.TXT', r'\HISPA\COMPRIM.TXT'), ('COMPRIM.MNU', r'\HISPA\MENU\COMPRIM.MNU'), ('COMPRIM.ICP', r'\HISPA\MENU\COMPRIM.ICP')]),
+    # (GESTOR, 22/12/2026) Descargas, el gestor de descargas por dirección web
+    # (castel/nucleo32/gestdesc/paquete.sh; tipo «internet»). 1.0.0 de partida:
+    # la versión que se publique la decide quien publica. Con la red de esta
+    # rama (DESCARGA.BIN que lee NOMBRE.VEL, el límite de velocidad)
+    ('gestdesc', '1.0.0', 'Descargas: el gestor de descargas por dirección web (cola, pausar y seguir, paquetes, límite de velocidad y huella SHA-256)',
+     'base >= ' + VERSION_0830 + ', red >= ' + VERSION_0830, [
+        ('BIN/GESTDESC.BIN', r'\HISPA\GESTDESC.BIN'), ('GESTDESC.TXT', r'\HISPA\GESTDESC.TXT'),
+        ('GESTDESC.MNU', r'\HISPA\MENU\GESTDESC.MNU'), ('GESTDESC.ICP', r'\HISPA\MENU\GESTDESC.ICP')]),
     # (MIRADOR) el Mirador, el visor de imágenes (castel/nucleo32/mirador/paquete.sh; tipo «multimedia»)
     # (AGENDA) la Agenda (castel/nucleo32/agenda/paquete.sh; tipo «oficina»)
     # (0.8.8) pide la base 0.8.8: el escritorio lanza su vigilante (AGENDA
