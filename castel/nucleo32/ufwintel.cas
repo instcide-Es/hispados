@@ -195,11 +195,18 @@ módulo UfwIntel
         devolver falso
     fin
 
-    ; ¿hay red? (la IP de RED.BIN: por el cable, el móvil por USB...)
+    ; ¿hay red? (la IP de RED.BIN: por el cable, el móvil por USB...). Si
+    ; está pidiendo la IP (recién puesta en marcha: DHCP), se espera hasta 12 s
     función hay_red(): bool
-        variable ip: nat32
+        variable ip, e, i: nat32
         ip := 0
-        llamada(97, nat32(dirección(ip)), 0, 0)
+        e := estado_rápido(ip)
+        para i desde 1 hasta 60 hacer
+            si ip <> 0 o e <> RED_BUSCANDO entonces romper fin
+            dormir(20)
+            ip := 0
+            e := estado_rápido(ip)
+        fin
         devolver ip <> 0
     fin
 
@@ -907,6 +914,10 @@ módulo UfwIntel
         variable f: nat32
         copiando := falso
         primera_línea := 0
+        si pantalla <> P_ESPERA entonces
+            pantalla := P_ESPERA
+            pinta()
+        fin
         si no lee_fw_esperando() o fw.estado <> FWS_FALTA entonces
             pantalla := P_NADA
             foco := ID_CERRAR

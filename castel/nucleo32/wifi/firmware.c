@@ -358,8 +358,8 @@ unsigned fw_acaba(unsigned tarea)
 	t.abierto = 0;
 	sha_acaba(&t.sha, hex);
 	if (t.llevados != m->tam || strcmp(hex, m->huella)) {
-		hl_log(0, "Firmware: %s, %u octetos, huella SHA-256 %s: NO es la de la lista (%u octetos, %s): se borra\n",
-		       m->nombre, t.llevados, hex, m->tam, m->huella);
+		hl_log(0, "Firmware: %s, %u octetos, huella SHA-256 %s: NO es la de la lista: se borra\n", m->nombre, t.llevados, hex);
+		hl_log(0, "Firmware:   (la de la lista: %u octetos, %s)\n", m->tam, m->huella);
 		cierra_y_borra();
 		return FWE_HUELLA;
 	}

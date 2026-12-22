@@ -49,7 +49,7 @@ echo "bueno licmala html grande trozos huella bueno" > $X/srv/modos
 : > $X/srv/pedidos
 cp $X/d.img $X/a.img
 MEMORIA=128 ESCRIBE=1 DISCO=$X/a.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 4" \
-  ":hasta 90 1 FALTA EL FIRMWARE de la tarjeta" ":pausa 1" "redwifi /estado" ":pausa 2" "fwintel /estado" ":pausa 1" \
+  "redwifi /estado" ":hasta 90 1 FALTA EL FIRMWARE de la tarjeta" ":pausa 1" "redwifi /estado" ":pausa 2" "fwintel /estado" ":pausa 1" \
   "fwintel" ":hasta 60 1 Escriba SI y pulse Intro" ":tecla ret" ":pausa 2" \
   "fwintel" ":hasta 60 1 no se sigue" ":pausa 1" \
   "fwintel" ":hasta 60 2 Escriba SI y pulse Intro" "SI" ":hasta 60 1 se ha rechazado" ":pausa 1" \
@@ -75,7 +75,7 @@ mira "(FW-DESCARGA) una página web en vez del archivo, un tamaño de más (dici
   "^Ha llegado una página web en vez del archivo: se ha rechazado y no se ha guardado nada\.$" \
   "^.*El archivo no tiene el tamaño que debe (o pasa del tope): se ha cortado y no se ha guardado nada\.$" \
   "^.*La huella SHA-256 no es la que tiene que ser (ha dado [0-9a-f]\{64\}): lo llegado se ha borrado\.$" \
-  "^wifi: \(ERROR: \)\{0,1\}Firmware: $N, [0-9]* octetos, huella SHA-256 [0-9a-f]*: NO es la de la lista ([0-9]* octetos, [0-9a-f]*): se borra$"
+  "wifi: \(ERROR: \)\{0,1\}Firmware: $N, $(stat -c %s $X/srv/FALSO.UCO) octetos, huella SHA-256 [0-9a-f]\{64\}: NO es la de la lista: se borra$"
 if [ "$(grep -c "El archivo no tiene el tamaño que debe" $S)" = 2 ]; then ok "(FW-DESCARGA) los dos de 3 MB (con Content-Length y en trozos) se cortan"
 else ko "(FW-DESCARGA) los de 3 MB no se cortan los dos: $(grep -c "El archivo no tiene el tamaño que debe" $S)"; fi
 if sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/{p;/^C:.>fwintel$/q}' $S | grep -qi "\.uco\|ucode\|FWINTEL.TMP"; then ko "(FW-DESCARGA) tras los rechazos queda algo en \\FIRMWARE:"; sed -n '/^C:.>dir .firmware$/,/^C:.>fwintel$/{p;/^C:.>fwintel$/q}' $S | head -12 | sed 's/^/        /'
@@ -83,8 +83,8 @@ else ok "(FW-DESCARGA) tras los rechazos no queda nada en \\FIRMWARE (ni el temp
 mira "(FW-DESCARGA) aceptado: guardado (el .ucode y la licencia al lado) y la Wi-Fi lo lee sin reiniciar" \
   "^Hecho: $N está en C:.FIRMWARE, con la licencia de Intel al lado\. La Wi-Fi se pone en marcha\.$" \
   "^wifi: FW-PRUEBA: el firmware está y se ha leído; la tarjeta de mentira no arranca$"
-if [ "$(grep -c "^Falta el firmware de la Wi-Fi de Intel: " $S)" = 1 ] && grep -q "^No hace falta descargar ningún firmware de la Wi-Fi" $S \
-   && [ "$(grep -c "^  Falta el firmware de la Wi-Fi de Intel (.*FWINTEL lo descarga" $S)" = 1 ]; then ok "(FW-DESCARGA) luego ni REDWIFI /ESTADO ni FWINTEL /ESTADO lo ofrecen (ya está)"
+sed -n '/^Hecho: /,$p' $S > $X/a2.txt
+if grep -q "^No hace falta descargar ningún firmware de la Wi-Fi" $X/a2.txt && ! grep -q "Falta el firmware de la Wi-Fi de Intel" $X/a2.txt; then ok "(FW-DESCARGA) luego ni REDWIFI /ESTADO ni FWINTEL /ESTADO lo ofrecen (ya está)"
 else ko "(FW-DESCARGA) con el firmware ya puesto se sigue ofreciendo"; fi
 if saca $X/a.img "FIRMWARE/$N" $X/u.bin && cmp -s $X/u.bin $X/srv/FALSO.UCO && saca $X/a.img FIRMWARE/LICENCE.iwlwifi_firmware $X/l.bin && cmp -s $X/l.bin $X/srv/LICENCIA.TXT \
    && ! saca $X/a.img FIRMWARE/FWINTEL.TMP $X/t.bin && sano $X/a.img && grep -q "^$X/a.img: [0-9]* files" $P/fsck.txt; then
@@ -131,19 +131,25 @@ else ko "(FW-DESCARGA) lo copiado de la memoria no es igual"; fi
 
 # ---- 4. el escritorio: el botón, la licencia con «Cancelar» por omisión; sin red, los QR ----
 : > $X/srv/pedidos
-echo "bueno" > $X/srv/modos
+echo "bueno bueno" > $X/srv/modos
 cp $X/d.img $X/e.img
-CAPTURAS=$G MEMORIA=128 DISCO=$X/e.img ARRANQUE="escritorio conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" \
+CAPTURAS=$G MEMORIA=128 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="escritorio conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" \
   ":hasta 120 1 escritorio: paso: en marcha" ":pausa 8" ":clic 720 583" ":pausa 4" ":captura fwa" \
-  ":busca F 0 0 800 600 negrita Descargar el firmware de la Wi-Fi" ":clic @F" ":pausa 8" ":captura fwb" ":tecla ret" ":pausa 2" ":captura fwc" > $X/e.sal 2>&1
+  ":busca F 0 0 800 600 negrita Descargar el firmware de la Wi-Fi" ":clic @F" ":pausa 8" ":captura fwb" ":tecla ret" ":pausa 2" ":captura fwc" \
+  ":busca R 0 0 800 600 negrita Reintentar" ":clic @R" ":hasta 60 2 apretón de manos" ":pausa 4" ":busca A 0 0 800 600 negrita Aceptar y descargar" ":clic @A" ":pausa 20" ":captura fwe" > $X/e.sal 2>&1
 S=$X/e.sal
 mira "(FW-DESCARGA) el escritorio: el icono de la red abre la ventana del Wi-Fi" "^escritorio: lanzo .REDWIFI.BIN"
 mirabuscas "(FW-DESCARGA) el botón «Descargar el firmware de la Wi-Fi» de la ventana del Wi-Fi"
 miracap "(FW-DESCARGA) la ventana: qué es, la licencia (comprobada) y «Aceptar y descargar» / «Cancelar»" fwb negrita 0 0 800 600 "Descargar el firmware de la Wi-Fi" \
   texto 0 0 800 600 "LICENCIA DE MENTIRA de las pruebas de Hispa-DOS." negrita 0 0 800 600 "Aceptar y descargar" negrita 0 0 800 600 "Cancelar"
 miracap "(FW-DESCARGA) Intro con lo de por omisión: «Cancelar» (no se baja nada)" fwc negrita 0 0 800 600 "Cancelado: no se ha guardado nada."
-if [ "$(grep -c "intel/iwlwifi/" $X/srv/pedidos)" = 0 ] && [ "$(grep -c "LICENCE" $X/srv/pedidos)" = 1 ]; then ok "(FW-DESCARGA) en la ventana, Intro (Cancelar) no pide el .ucode (solo la licencia, para enseñarla)"
+miracap "(FW-DESCARGA) «Reintentar» y, con el ratón, «Aceptar y descargar»: hecho" fwe negrita 0 0 800 600 "Hecho: $N"
+if [ "$(grep -c "intel/iwlwifi/" $X/srv/pedidos)" = 1 ] && [ "$(grep -c "LICENCE" $X/srv/pedidos)" = 2 ] && [ "$(head -n 2 $X/srv/pedidos | grep -c "LICENCE")" = 2 ] \
+   && [ "$(sed -n 3p $X/srv/pedidos | grep -c "intel/iwlwifi/")" = 1 ]; then ok "(FW-DESCARGA) en la ventana, Intro (Cancelar) no pide el .ucode (solo la licencia, para enseñarla); tras aceptar, sí (una vez)"
 else ko "(FW-DESCARGA) la ventana pide lo que no debe:"; sed 's/^/        /' $X/srv/pedidos | head -4; fi
+if saca $X/e.img "FIRMWARE/$N" $X/u.bin && cmp -s $X/u.bin $X/srv/FALSO.UCO && saca $X/e.img FIRMWARE/LICENCE.iwlwifi_firmware $X/l.bin && cmp -s $X/l.bin $X/srv/LICENCIA.TXT; then
+  ok "(FW-DESCARGA) lo bajado desde la ventana, en C:\\FIRMWARE octeto a octeto"
+else ko "(FW-DESCARGA) lo bajado desde la ventana no está o no es igual"; fi
 cp $X/d.img $X/f.img
 CAPTURAS=$G MEMORIA=128 DISCO=$X/f.img ARRANQUE="escritorio conred" MODULOS= QEMU_MAS="$SINRED" $AQUI/nucleo32/probar.sh "" \
   ":monitor set_link nic0 off" ":hasta 120 1 escritorio: paso: en marcha" ":pausa 8" ":clic 720 583" ":pausa 4" \
