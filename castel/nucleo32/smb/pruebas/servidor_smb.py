@@ -210,6 +210,16 @@ class Conexion:
                 ses = self.sesiones.get(sid)
                 if not ses or 'c2s' not in ses: return
                 ct = m[52:] + m[4:20]
+                # (SM-19) el nonce del cliente: un contador puro que solo sube
+                # (8 octetos, el bajo primero) y el resto del campo a cero; nunca repetido
+                n16 = th[:16]; cuenta = struct.unpack('<Q', n16[:8])[0]
+                vistos = ses.setdefault('nonces', set())
+                if n16 in vistos: self.srv.apunta('nonce REPETIDO del cliente: %s' % n16.hex())
+                elif n16[8:] != b'\0' * 8 or cuenta <= ses.get('nonce_max', 0): self.srv.apunta('nonce que no es un contador que sube: %s' % n16.hex())
+                else:
+                    ses['nonce_max'] = cuenta
+                    if len(vistos) in (0, 9): self.srv.apunta('nonce del cliente: contador %d' % cuenta)
+                vistos.add(n16)
                 if self.cifra == 2: m = AESGCM(ses['c2s']).decrypt(th[:12], ct, th)
                 else: m = AESCCM(ses['c2s'], tag_length=16).decrypt(th[:11], ct, th)
                 cifrada = True
@@ -435,6 +445,8 @@ class Conexion:
                 self.srv.apunta('ntlm: la respuesta NTLMv2 no vale (usuario %s)' % usuario)
                 raise Fallo(LOGON)
             base = hmd5(owf, prueba)
+            # (SM-19) el reto del cliente (8 octetos de su azar: [MS-NLMP] 2.2.2.7)
+            self.srv.apunta('ntlm: reto del cliente %s' % ntr[32:40].hex())
             clave = rc4(base, ekey) if fl & 0x40000000 else base
             # el MIC, si viene (MsvAvFlags & 2)
             temp = ntr[16:]; i = 28; con_mic = False

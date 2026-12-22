@@ -160,9 +160,16 @@ static int envia(struct smb_conex *c, u16 orden, u32 n, u32 coste, u64 *id)
 		u8 *t = c->tx + 4;
 		memset(t, 0, TRANS);
 		t[0] = 0xFD, t[1] = 'S', t[2] = 'M', t[3] = 'B';
+		/* (SM-19) el nonce, un contador puro: [MS-SMB2] 2.2.41 solo pide que
+		 * no se repita en la sesión («MUST NOT be reused for all encrypted
+		 * messages within a session»; 3.1.4.3: «implementation-specific»).
+		 * 64 bits que solo suben mientras viva la conexión (no vuelven a
+		 * cero ni al volver a entrar) y el resto a cero (11 octetos para
+		 * CCM, 12 para GCM): no depende del azar. Si se acabaran, no se cifra más */
+		if (c->nonce == 0xFFFFFFFFFFFFFFFFull)
+			return falla(c, SMB_E_CIFRADO, "se han acabado los números de un solo uso del cifrado: hay que volver a conectar");
 		c->nonce++;
 		p64(t + 20, c->nonce);
-		c->t->azar(t + 28, 3);		/* (11 octetos para CCM, 12 para GCM: el resto, al azar) */
 		p32(t + 36, total);
 		p16(t + 42, 1);
 		p64(t + 44, c->sesion);
@@ -395,6 +402,9 @@ static int negocia(struct smb_conex *c)
 		return falla(c, SMB_E_DIALECTO, "el servidor no acepta ningún dialecto de SMB 2 o 3");
 	if ((r = cuerpo(c, 65, F_NEGOTIATE, &x)) != 0)
 		return r;
+	/* (SM-19) lo que dice el servidor (su GUID, su sal de 3.1.1), al azar */
+	if (c->t->remueve)
+		c->t->remueve(c->rx, c->n_rx);
 	c->modo_servidor = le16(x + 2);
 	c->dialecto = le16(x + 4);
 	for (i = 0, k = 0; i < nd; i++)
@@ -525,6 +535,10 @@ static int sesion(struct smb_conex *c)
 			/* («cifs/» y el servidor, de 63 letras como mucho: 68, que caben en spn[80]
 			 * y no llegan a NTLM_MAX_SPN) */
 			formatear((char *)spn, sizeof spn, "cifs/%s", c->servidor);
+			/* (SM-19) el reto del servidor, al azar, antes de sacar de él la
+			 * clave de sesión y el reto del cliente */
+			if (c->t->remueve)
+				c->t->remueve(c->rx, c->n_rx);
 			t = spnego_autentica(&nt, ptok, l, c->anonimo ? "" : c->usuario, c->dominio, c->hash_nt,
 					     c->estacion, (const char *)spn, c->t->hora(), c->t->azar, tok, sizeof tok);
 			if (t == NTLM_SIN_V2)

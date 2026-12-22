@@ -61,6 +61,23 @@ int gcm_abre(const u8 clave[16], const u8 nonce[12], const void *aad, size_t na,
  * contexto con su largo (en SMB llevan el 0 del final dentro) */
 void kdf_smb3(const u8 clave[16], const void *etiqueta, size_t ne, const void *contexto, size_t nx, u8 r[16]);
 
+/* (SM-19) El pozo propio de SMB.BIN: lo que saca depende de lo que dé el
+ * núcleo (su pozo, la llamada 210), del contador de ciclos y de los tics,
+ * pero TAMBIÉN de todo lo que se le haya echado antes (lo que manda cada
+ * servidor: su respuesta al NEGOTIATE, su reto de NTLM) y de un contador
+ * que no vuelve atrás: aunque el azar del núcleo fuera flojo (el primer
+ * arranque, sin semilla, sin TSC) o se repitiera, dos conexiones no sacan
+ * lo mismo.
+ *   remover: estado = SHA-256(0x03 | estado | d)
+ *   sacar, por cada 32 octetos: cuenta++;
+ *     h = SHA-256("Hispa-SMB azar" | estado | nucleo[32] | ciclos | tics | cuenta)
+ *     salen SHA-256(0x01 | h); estado = SHA-256(0x02 | h)
+ *   (los números, en 4 octetos, el bajo primero; lo que ya ha salido no se
+ *   puede volver a sacar del estado de después) */
+struct pozo_smb { u8 estado[32]; u32 cuenta; };
+void pozo_remueve(struct pozo_smb *p, const void *d, size_t n);
+void pozo_saca(struct pozo_smb *p, const u8 nucleo[32], u32 ciclos, u32 tics, u8 *d, size_t n);
+
 /* compara n octetos sin que el tiempo dependa de dónde difieren: 0 si son iguales */
 int iguales_ct(const void *a, const void *b, size_t n);
 /* borra de verdad (que el compilador no se lo salte) */

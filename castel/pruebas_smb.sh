@@ -66,6 +66,25 @@ for c in "c311g:--dialecto 311 --cifra --cifrado gcm:311:AES-128-GCM (3.1.1)" "c
   if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/$n.txt && grep -q "cifra 1" $Y/$n.txt && ! grep -q "Sanitizer\|runtime error" $Y/$n.txt; then ok "Linux: cifrado $q: todo lo de antes, cifrado"
   else ko "Linux: cifrado $q: $(grep -m 3 'FAIL\|entrar:\|Sanitizer' $Y/$n.txt | tr '\n' ' ')"; fi
 done
+# (SM-19) el nonce del cifrado: un contador puro por conexión (1, 2, 3...; el
+# resto del campo a cero), que el servidor de pruebas mira en cada mensaje
+r=1
+for n in c311g c311c c300 c302; do
+  grep -q "nonce del cliente: contador 1$" $Y/$n/ctl/registro && grep -q "nonce del cliente: contador 10$" $Y/$n/ctl/registro && ! grep -q "nonce REPETIDO\|nonce que no es" $Y/$n/ctl/registro || r=0
+done
+if [ $r = 1 ]; then ok "Linux (SM-19): en las cuatro sesiones cifradas (GCM y CCM), el nonce de cada mensaje del cliente es un contador que solo sube (1, 2, 3...; el resto, a cero): ninguno repetido, y no depende del azar"
+else ko "Linux (SM-19): el nonce del cifrado: $(grep -h -m 2 'nonce' $Y/c311g/ctl/registro $Y/c311c/ctl/registro $Y/c300/ctl/registro $Y/c302/ctl/registro | tr '\n' ' ' | cut -c1-300)"; fi
+# (SM-19) el azar: el cliente de pruebas usa el pozo de SMB.BIN con un «núcleo»
+# muerto (ceros, sin ciclos ni tics). Dos procesos sacarían lo mismo; como se
+# remueve lo que manda cada servidor (su GUID y su sal; su reto de NTLM), el
+# reto del cliente (8 octetos de su azar, que el servidor apunta) no se repite.
+# Con SMB_SIN_REMOVER=1 (sin lo de SM-19), sí: los dos, iguales
+for n in z1 z2; do srv $n --dialecto 302; cli $PU carlos 'Contraseña1' intercambio 302 entrar > $Y/$n.txt; para; done
+for n in z3 z4; do srv $n --dialecto 302; SMB_SIN_REMOVER=1 cli $PU carlos 'Contraseña1' intercambio 302 entrar > $Y/$n.txt; para; done
+rz() { grep -m1 -o "reto del cliente [0-9a-f]*" $Y/$1/ctl/registro; }
+if [ -n "$(rz z1)" ] && [ -n "$(rz z3)" ] && [ "$(rz z1)" != "$(rz z2)" ] && [ "$(rz z3)" = "$(rz z4)" ] && [ "$(rz z1)" != "$(rz z3)" ] && grep -q "^entrar: 0 " $Y/z1.txt && grep -q "^entrar: 0 " $Y/z4.txt; then
+  ok "Linux (SM-19): con el azar del núcleo MUERTO (siempre ceros), dos conexiones sacan retos de NTLM distintos, porque en el azar se remueve lo que manda cada servidor; sin removerlo salían iguales ($(rz z3 | cut -d' ' -f4))"
+else ko "Linux (SM-19): el azar con el núcleo muerto: $(rz z1) / $(rz z2) / sin remover: $(rz z3) / $(rz z4)"; fi
 # lo que tiene que fallar (o entrar de otra manera): «entrar: CÓDIGO»
 caso() {      # qué, lo esperado (expresión), opciones del servidor (con «|»), usuario, clave, recurso, dialecto
   local que=$1 esp=$2 o=$3

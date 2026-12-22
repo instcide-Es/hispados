@@ -129,6 +129,51 @@ static int vale(const char *t, int n)
 	return nombre_vale(u, (u32)(2 * n));
 }
 
+static int hex_igual(const u8 *d, const char *h, int n)
+{
+	u8 e[64];
+	return hex_a(h, e, sizeof e) == n && !memcmp(d, e, (size_t)n);
+}
+
+/* (SM-19) el pozo propio */
+static void pruebas_pozo(void)
+{
+	struct pozo_smb p, q;
+	u8 nuc[32], a[40], b[16], c[16], d[16], muerto[32];
+	static u8 vistos[2000][8];
+	int i, j, rep = 0;
+
+	for (i = 0; i < 32; i++)
+		nuc[i] = (u8)i;
+	memset(&p, 0, sizeof p);
+	pozo_saca(&p, nuc, 0x11223344, 0x55667788, a, 40);
+	pozo_remueve(&p, "reto del servidor", 17);
+	pozo_saca(&p, nuc, 0x11223344, 0x55667788, b, 16);
+	cierto("pozo de SMB.BIN (SM-19): el vector (hecho aparte con hashlib de Python): 40 octetos, remover, 16 más",
+	       hex_igual(a, "423f0d1af05f660a38b1e52eeada9217d209475b51c777e99e2abbaace8705d4a30286276fa0a835", 40) &&
+	       hex_igual(b, "324e2abfb122d4b2ec25e95ddc7aa5e3", 16));
+	/* el núcleo muerto (siempre ceros, sin ciclos ni tics): aun así no se repite nada */
+	memset(muerto, 0, sizeof muerto);
+	memset(&p, 0, sizeof p);
+	for (i = 0; i < 2000; i++) {
+		pozo_saca(&p, muerto, 0, 0, vistos[i], 8);
+		for (j = 0; j < i; j++)
+			if (!memcmp(vistos[i], vistos[j], 8))
+				rep++;
+	}
+	cierto("pozo: con el azar del núcleo MUERTO (siempre ceros), 2.000 sacadas de 8 octetos: ninguna repetida (el contador y el estado)", rep == 0);
+	/* dos arranques iguales con el núcleo muerto sacan lo mismo... hasta que un servidor dice algo distinto */
+	memset(&p, 0, sizeof p), memset(&q, 0, sizeof q);
+	pozo_saca(&p, muerto, 0, 0, b, 16), pozo_saca(&q, muerto, 0, 0, c, 16);
+	pozo_remueve(&p, "reto A", 6), pozo_remueve(&q, "reto B", 6);
+	pozo_saca(&p, muerto, 0, 0, a, 16), pozo_saca(&q, muerto, 0, 0, d, 16);
+	cierto("pozo: dos arranques iguales con el núcleo muerto dan lo mismo; tras remover el reto de cada servidor, ya no", !memcmp(b, c, 16) && memcmp(a, d, 16) != 0);
+	/* y lo ya sacado no vuelve aunque se remueva lo mismo otra vez */
+	pozo_remueve(&p, "reto A", 6);
+	pozo_saca(&p, muerto, 0, 0, c, 16);
+	cierto("pozo: remover otra vez lo mismo no hace volver lo ya sacado", memcmp(a, c, 16) != 0 && memcmp(b, c, 16) != 0);
+}
+
 static void pruebas_nombres(void)
 {
 	static const char *const malos[] = { "", ".", "..", "...", "..\\X", "..\\..\\HISPA\\X.BIN", "A\\B", "a/b", "c:d", "con espacio final ", "punto.",
@@ -345,6 +390,7 @@ int main(void)
 	pruebas_ntlm();
 	pruebas_av();
 	pruebas_nombres();
+	pruebas_pozo();
 	pruebas_smb311();
 	printf("== vectores: %d bien, %d mal ==\n", bien, mal);
 	return mal != 0;

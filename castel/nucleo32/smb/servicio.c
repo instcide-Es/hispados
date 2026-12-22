@@ -166,7 +166,6 @@ static void *mas_memoria(u32 n)
 /*  El azar: el pozo del núcleo (la llamada 210) y el contador de      */
 /*  ciclos, pasados por SHA-256                                        */
 /* ------------------------------------------------------------------ */
-static u32 cuenta_azar;
 
 static u32 tsc(void)
 {
@@ -175,29 +174,28 @@ static u32 tsc(void)
 	return a ^ d;
 }
 
+/* (SM-19) el pozo propio (cripto.c, pozo_saca): lo del núcleo, el contador
+ * de ciclos y los tics, más todo lo removido antes (lo que manda cada
+ * servidor, el número de cada conexión) y un contador que no vuelve atrás */
+static struct pozo_smb pozo;
+
 static void azar(u8 *d, u32 n)
 {
-	u8 k[48], h[32];
-	br_sha256_context s;
+	u8 k[32];
 
-	while (n) {
-		u32 t;
-		memset(k, 0, sizeof k);
-		sc(SC_AZAR, (u32)k, 32, 0);
-		t = tsc();
-		memcpy(k + 32, &t, 4);
-		t = tics();
-		memcpy(k + 36, &t, 4);
-		cuenta_azar++;
-		memcpy(k + 40, &cuenta_azar, 4);
-		br_sha256_init(&s);
-		br_sha256_update(&s, k, sizeof k);
-		br_sha256_out(&s, h);
-		t = n < 32 ? n : 32;
-		memcpy(d, h, t);
-		d += t, n -= t;
-	}
-	borra(k, sizeof k), borra(h, sizeof h);
+	memset(k, 0, sizeof k);
+	sc(SC_AZAR, (u32)k, 32, 0);
+	pozo_saca(&pozo, k, tsc(), tics(), d, n);
+	borra(k, sizeof k);
+}
+
+static void remueve(const u8 *d, u32 n)
+{
+	u32 t[2];
+
+	pozo_remueve(&pozo, d, n);
+	t[0] = tsc(), t[1] = tics();		/* (y cuándo ha llegado) */
+	pozo_remueve(&pozo, t, sizeof t);
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,7 +350,7 @@ static void t_cerrar(void *ctx, int h)
 	red_pide(O_CERRAR, (u32)h, 0, 0, 0, 0, 0, 0);
 }
 
-static const struct smb_transporte RT = { 0, t_conectar, t_enviar, t_recibir, t_cerrar, azar, hora_ft };
+static const struct smb_transporte RT = { 0, t_conectar, t_enviar, t_recibir, t_cerrar, azar, hora_ft, remueve };
 
 /* la IP de un texto «a.b.c.d» (0 si no lo es) */
 static u32 ip_de_texto(const char *t)
@@ -1388,6 +1386,14 @@ static int conecta(struct smb_conex *c, const char *ruta, const char *usuario, c
 	formatear(c->estacion, sizeof c->estacion, "HISPA");
 	c->anonimo = !c->usuario[0];
 	memcpy(c->hash_nt, hash, 16);
+	{
+		/* (SM-19) cada conexión, su número y a quién va, al azar: ninguna
+		 * empieza como otra aunque el núcleo diera lo mismo */
+		static u32 conexiones_hechas;
+		u32 t[3];
+		t[0] = ++conexiones_hechas, t[1] = ip, t[2] = puerto;
+		remueve((const u8 *)t, sizeof t);
+	}
 	smb_prepara(c, &RT);
 	c->exigir_firma = ajustes.exigir_firma;
 	return smb_entra(c);

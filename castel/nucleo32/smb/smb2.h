@@ -75,6 +75,10 @@ struct smb_transporte {
 	void (*cerrar)(void *ctx, int h);
 	void (*azar)(u8 *d, u32 n);
 	u64 (*hora)(void);						/* FILETIME de ahora (UTC) */
+	/* (SM-19; puede ser nulo) lo que manda el servidor antes de que el
+	 * cliente saque sus claves (su respuesta al NEGOTIATE, su reto de NTLM),
+	 * para removerlo en el azar: lo que saque «azar» después depende de ello */
+	void (*remueve)(const u8 *d, u32 n);
 };
 
 #define SMB_TOPE_DATOS 65536		/* lo más que se lee o se escribe de una vez */

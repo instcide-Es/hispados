@@ -70,10 +70,27 @@ static int t_recibir(void *ctx, int h, u8 *d, u32 cabe, u32 espera)
 }
 
 static void t_cerrar(void *ctx, int h) { (void)ctx; close(h); }
-static void t_azar(u8 *d, u32 n) { while (n--) *d++ = (u8)rand(); }
+/* (SM-19) el azar de las pruebas: el pozo de SMB.BIN (cripto.c) con un
+ * «núcleo» MUERTO (da siempre ceros, sin contador de ciclos ni tics): lo
+ * peor que puede pasar en un Pentium. Lo que sale solo cambia por lo que
+ * manda el servidor (remueve) y por el contador. Con SMB_SIN_REMOVER no se
+ * remueve nada: dos procesos sacan entonces lo mismo (para verlo). */
+static struct pozo_smb pozo;
+static int removidos;
+static void t_azar(u8 *d, u32 n)
+{
+	static const u8 muerto[32];
+	pozo_saca(&pozo, muerto, 0, 0, d, n);
+}
+static void t_remueve(const u8 *d, u32 n)
+{
+	removidos++;
+	if (!getenv("SMB_SIN_REMOVER"))
+		pozo_remueve(&pozo, d, n);
+}
 static u64 t_hora(void) { return (u64)time(0) * 10000000ull + 116444736000000000ull; }
 
-static const struct smb_transporte TR = { 0, t_conectar, t_enviar, t_recibir, t_cerrar, t_azar, t_hora };
+static const struct smb_transporte TR = { 0, t_conectar, t_enviar, t_recibir, t_cerrar, t_azar, t_hora, t_remueve };
 static struct smb_conex C;
 
 /* (los nombres de aquí van en UTF-8, como el fuente: a la 437, como en Hispa) */

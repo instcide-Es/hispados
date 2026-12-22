@@ -235,6 +235,52 @@ void sha256(const void *d, size_t n, u8 r[32])
 	br_sha256_out(&c, r);
 }
 
+/* (SM-19) el pozo propio de SMB.BIN (cripto.h) */
+void pozo_remueve(struct pozo_smb *p, const void *d, size_t n)
+{
+	br_sha256_context c;
+	u8 t = 0x03;
+
+	br_sha256_init(&c);
+	br_sha256_update(&c, &t, 1);
+	br_sha256_update(&c, p->estado, 32);
+	if (n)
+		br_sha256_update(&c, d, n);
+	br_sha256_out(&c, p->estado);
+	borra(&c, sizeof c);
+}
+
+void pozo_saca(struct pozo_smb *p, const u8 nucleo[32], u32 ciclos, u32 tics, u8 *d, size_t n)
+{
+	br_sha256_context c;
+	u8 h[32], s[32], b[12], t;
+
+	while (n) {
+		size_t k = n < 32 ? n : 32;
+		p->cuenta++;
+		pon_le32(b, ciclos), pon_le32(b + 4, tics), pon_le32(b + 8, p->cuenta);
+		br_sha256_init(&c);
+		br_sha256_update(&c, "Hispa-SMB azar", 14);
+		br_sha256_update(&c, p->estado, 32);
+		br_sha256_update(&c, nucleo, 32);
+		br_sha256_update(&c, b, 12);
+		br_sha256_out(&c, h);
+		t = 0x01;
+		br_sha256_init(&c);
+		br_sha256_update(&c, &t, 1);
+		br_sha256_update(&c, h, 32);
+		br_sha256_out(&c, s);
+		memcpy(d, s, k);
+		t = 0x02;
+		br_sha256_init(&c);
+		br_sha256_update(&c, &t, 1);
+		br_sha256_update(&c, h, 32);
+		br_sha256_out(&c, p->estado);
+		d += k, n -= k;
+	}
+	borra(&c, sizeof c), borra(h, sizeof h), borra(s, sizeof s);
+}
+
 void hmac_sha256(const u8 *clave, size_t nc, const void *d1, size_t n1, const void *d2, size_t n2, u8 r[32])
 {
 	br_hmac_key_context kc;
