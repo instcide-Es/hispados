@@ -2551,7 +2551,10 @@ módulo Semilla
         si instalado() y no hay_ajustes y (no hay_cuentas o implícitas) y hay_menú_del_disco() entonces primer_usuario_en_texto() fin
         si hay_cuentas y sesión = 0 entonces entra_en_texto(entra_solo) fin
         lanza("ORDENES.BIN", nulo)
-        si hay_cuentas y no escritorio_en_marcha entonces cierra_sesión_de_cuentas() fin
+        si hay_cuentas y no escritorio_en_marcha entonces
+            cierra_sesión_de_cuentas()
+            vacía_portapapeles()                ; (P-2 de Claude 1)
+        fin
     fin
 
     ; (CLAVES) ¿lo ha dejado INSTALAR? (con su menú de arranque, \HISPA\GRUB.CFG;

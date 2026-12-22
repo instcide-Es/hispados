@@ -3489,6 +3489,7 @@ módulo Escritorio
             cierra_admin()                      ; (AUDITORÍA A5) el Administrador de tareas no se queda abierto para el siguiente
             repintar_todo()
             cierra_sesión_de_cuentas()
+            vacía_portapapeles()                ; (P-2 de Claude 1) ni el texto ni la imagen son para el siguiente
             tras_salir := cierto
             escribir("escritorio: sesión cerrada\n")
             devolver

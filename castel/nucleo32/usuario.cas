@@ -4057,6 +4057,24 @@ módulo Usuario
     variable en_portaimagen: nat32
     variable última_imagen: bool
 
+    ; (P-2 de Claude 1, 22/12/2026) con cuentas, al salir un usuario el
+    ; portapapeles se vacía, el texto y la imagen por igual: lo que copió (una
+    ; contraseña, una foto) no es para el que entra después. Antes ninguno de
+    ; los dos se vaciaba. Lo llaman el escritorio y el modo texto al cerrar la sesión
+    público función vacía_portapapeles()
+        tomar(cerrojo_portapapeles)
+        si portapapeles <> nulo entonces liberar(portapapeles) fin
+        portapapeles := nulo
+        en_portapapeles := 0
+        sello_portapapeles := 0
+        si portaimagen <> nulo entonces liberar(portaimagen) fin
+        portaimagen := nulo
+        en_portaimagen := 0
+        última_imagen := falso
+        soltar(cerrojo_portapapeles)
+        escribir("usuarios: el portapapeles (el texto y la imagen), vaciado al salir el usuario\n")
+    fin
+
     ; a = 0: guarda los c octetos de b; a = 1: copia lo que hay a b (hasta
     ; c octetos) y dice cuántos; a = 2: cuántos hay; (AUDITORÍA 0.8.26) a = 3:
     ; el sello del programa que lo ha puesto (SELLO_EQUIPO: Mi equipo; así
