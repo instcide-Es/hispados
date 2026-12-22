@@ -459,7 +459,17 @@ class Conexion:
         nombre = nombre.replace('\\', '/').strip('/')
         partes = [p for p in nombre.split('/') if p]
         if any(p in ('.', '..') for p in partes): raise Fallo(0xC0000033)
-        return os.path.join(raiz, *partes) if partes else raiz
+        # sin distinguir mayúsculas, como Samba por omisión («case sensitive =
+        # auto») y Windows: cada parte, la que ya haya con otra caja
+        r = raiz
+        for p in partes:
+            c = os.path.join(r, p)
+            if not os.path.exists(c) and os.path.isdir(r):
+                for e in os.listdir(r):
+                    if e.lower() == p.lower():
+                        c = os.path.join(r, e); break
+            r = c
+        return r
 
     def atr(self, r):
         s = os.stat(r)

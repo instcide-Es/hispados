@@ -291,6 +291,66 @@ int nbns_pregunta(u8 *d, int cabe, u16 id)
 	return 50;
 }
 
+/* el nombre de primer nivel (RFC 1001 14.1): 16 octetos (el nombre en
+ * mayúsculas, con espacios, y el sufijo), cada medio octeto + 'A' */
+static void nb_nombre(u8 *d, const char *nombre, u8 suf)
+{
+	int i;
+
+	d[0] = 32;
+	for (i = 0; i < 16; i++) {
+		u8 c = ' ';
+		if (i == 15)
+			c = suf;
+		else if (i < (int)strlen(nombre)) {
+			c = (u8)nombre[i];
+			if (c >= 'a' && c <= 'z')
+				c -= 32;
+		}
+		d[1 + 2 * i] = (u8)('A' + (c >> 4));
+		d[2 + 2 * i] = (u8)('A' + (c & 15));
+	}
+	d[33] = 0;
+}
+
+int nbns_busca(u8 *d, int cabe, u16 id, const char *nombre)
+{
+	if (cabe < 50 || strlen(nombre) > 15)
+		return -1;
+	memset(d, 0, 12);
+	d[0] = (u8)(id >> 8), d[1] = (u8)id;
+	d[2] = 0x01, d[3] = 0x10;	/* RD y B (de difusión) */
+	d[5] = 1;
+	nb_nombre(d + 12, nombre, 0x20);	/* el servidor de archivos */
+	d[46] = 0, d[47] = 0x20;	/* NB */
+	d[48] = 0, d[49] = 1;
+	return 50;
+}
+
+int nbns_busca_lee(const u8 *d, int n, u16 id, u32 *ip)
+{
+	int p = 12;
+	u16 l;
+
+	if (n < 12 || n > 2000 || be16(d) != id || !(d[2] & 0x80) || (d[3] & 0x0F) != 0 || be16(d + 6) < 1)
+		return -1;
+	if ((d[p] & 0xC0) == 0xC0)
+		p += 2;
+	else {
+		if (d[p] != 32 || p + 34 > n)
+			return -1;
+		p += 34;
+	}
+	if (p + 10 > n || be16(d + p) != 0x20)
+		return -1;
+	l = be16(d + p + 8);
+	p += 10;
+	if (l < 6 || l > n - p)
+		return -1;
+	*ip = (u32)d[p + 2] | (u32)d[p + 3] << 8 | (u32)d[p + 4] << 16 | (u32)d[p + 5] << 24;
+	return *ip ? 0 : -1;
+}
+
 int nbns_lee(struct entorno *z, u32 ip, const u8 *d, int n)
 {
 	int p, i, nn;

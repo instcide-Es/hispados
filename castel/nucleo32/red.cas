@@ -56,6 +56,18 @@
 ;        se las pasa a RED.BIN por la 90, como un programa más (rwifi.cas)
 ;                                                     -> (SIN_WIFI: no hay)
 ;
+;   270  (SMB) pedir al SERVICIO DE LAS UNIDADES DE RED (SMB.BIN,
+;        nucleo32/smb/): como la 90, pero el pedido va a SMB.BIN (las
+;        órdenes P_: conectar una unidad, quitarla, buscar en la red, los
+;        recursos de un equipo...; redes.cas, pide_smb). El núcleo pone en
+;        el pedido quién lo hace (su usuario, relleno[0]) y si viene del
+;        propio núcleo (relleno[1] = 1: las órdenes K_ de los archivos de
+;        una unidad de red, unired.cas, que un programa no puede mandar).
+;        SMB.BIN se apunta con la 91 (sin puertos; solo con SELLO_SMB) y
+;        pide a RED.BIN sus conexiones TCP y UDP por la 90. Los octetos de
+;        un pedido de SMB (pueden llevar una contraseña) se borran del
+;        hueco en cuanto se contestan              -> (SIN_SMB: no hay)
+;
 ;  Si el servicio se acaba (o lo acaban), el núcleo apaga el DMA de su
 ;  tarjeta antes de devolver su memoria, quita los registros de su vista y
 ;  contesta SIN_RED a los que esperaban.

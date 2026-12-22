@@ -31,6 +31,8 @@
 # BCM43XX.TXT); con «wifisim», además un RED.INI con «WifiSimulada=SI» (la
 # radio de mentira: las pruebas).
 # (BLUETOOTH) Con «bt», también el servicio Bluetooth (BT.BIN, nucleo32/bt/hacer.sh).
+# (SMB) Con «smb» (y «red»), también el servicio de las unidades de red
+# (SMB.BIN, nucleo32/smb/hacer.sh: necesita gcc con -m32) y UNIRED.BIN.
 # (PANEL) Con «panel», también el Panel de control (PANEL.BIN) y la hora por
 # Internet (HORARED.BIN), que el escritorio pone en marcha al arrancar.
 # La imagen se le da a QEMU como disco IDE: DISCO=IMAGEN nucleo32/probar.sh ...
@@ -49,8 +51,9 @@ SSH=
 WIFI=
 PANEL=
 BT=
+SMB=
 for o in "${@:3}"; do
-  case $o in oficina) OFICINA=oficina ;; red) RED=red ;; tls) TLS=tls ;; navegador) NAVEGADOR=navegador ;; ssh) SSH=ssh ;; escudo) ESCUDO=escudo ;; wifi) WIFI=wifi ;; wifisim) WIFI=wifisim ;; panel) PANEL=panel ;; bt) BT=bt ;; esac
+  case $o in oficina) OFICINA=oficina ;; red) RED=red ;; tls) TLS=tls ;; navegador) NAVEGADOR=navegador ;; ssh) SSH=ssh ;; escudo) ESCUDO=escudo ;; wifi) WIFI=wifi ;; wifisim) WIFI=wifisim ;; panel) PANEL=panel ;; bt) BT=bt ;; smb) SMB=smb ;; esac
 done
 T=$(mktemp -d)
 trap 'rm -rf $T' EXIT
@@ -109,6 +112,13 @@ if [ "$RED" = red ]; then
     python3 -I $AQUI/../ccastel.py $AQUI/uhttps.cas -o $T/uhttps.asm > /dev/null
     nasm -f bin $T/uhttps.asm -o $T/HTTPS.BIN
     mcopy -i $V $T/TLS.BIN $T/HTTPS.BIN ::
+  fi
+  # (SMB) el servicio de las unidades de red y la orden UNIRED (RED USAR...)
+  if [ "$SMB" = smb ]; then
+    bash $AQUI/smb/hacer.sh $T/SMB.BIN
+    python3 -I $AQUI/../ccastel.py $AQUI/uunired.cas -o $T/uunired.asm > /dev/null
+    nasm -f bin $T/uunired.asm -o $T/UNIRED.BIN
+    mcopy -i $V $T/SMB.BIN $T/UNIRED.BIN ::
   fi
   # (SSH) el cliente y el servidor SSH, WireGuard y Tailscale (nucleo32/hispac/hacer.sh)
   if [ "$SSH" = ssh ]; then

@@ -151,6 +151,12 @@
 ;  (SONIDO) 190 a 199: el sonido, con el servicio de sonido (SONIDO.BIN):
 ;       los canales de los programas, el volumen, los sonidos del sistema y
 ;       tocar un .WAV (la 194); los cuenta sonido.cas
+;  270  (SMB) pedir al servicio de las unidades de red (SMB.BIN): la cuenta
+;       red.cas
+;  271  (SMB) solo SMB.BIN (si no, NO_VALE): EBX = 0, poner una unidad de
+;       red (ECX: una Pon_red: la letra o 0, el montaje, el usuario dueño,
+;       de solo lectura, el nombre) -> la letra, o YA_EXISTE; EBX = 1,
+;       quitarla (ECX: la letra; EDX: su montaje, que tiene que ser suyo)
 ;  264  (LETRAS-ANILLO3) las letras suavizadas del sistema (LETRAS.HLS, las
 ;       que ha leído y mirado el núcleo entero), a la vista del programa y de
 ;       solo lectura, en 0xBF000000: una sola copia para todos -> dónde, o 0

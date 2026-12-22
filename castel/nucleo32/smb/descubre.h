@@ -42,6 +42,11 @@ int mdns_pregunta(u8 *d, int cabe);		/* PTR de _smb._tcp, _device-info, _worksta
 int nbns_pregunta(u8 *d, int cabe, u16 id);	/* NBSTAT de «*» */
 int wsd_pregunta(u8 *d, int cabe, const char *uuid);	/* el Probe (XML de SOAP) */
 
+/* (para conectar a un nombre sin DNS) la pregunta de NetBIOS por un nombre
+ * (RFC 1002 4.2.12, NAME QUERY REQUEST, de difusión) y su respuesta: la IP */
+int nbns_busca(u8 *d, int cabe, u16 id, const char *nombre);
+int nbns_busca_lee(const u8 *d, int n, u16 id, u32 *ip);
+
 /* las respuestas: 0 si se entienden (y se apuntan en z), < 0 si no */
 int mdns_lee(struct entorno *z, u32 ip_origen, const u8 *d, int n);
 int nbns_lee(struct entorno *z, u32 ip_origen, const u8 *d, int n);
