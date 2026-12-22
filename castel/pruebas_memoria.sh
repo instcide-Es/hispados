@@ -7,7 +7,7 @@
 #
 # Con QEMU (i440fx) y -m 256, 1024, 2048, 3072, 3584, 4096 y 8192 (QEMU deja
 # 3 GB debajo de los 4 GB y el resto encima, en el E820; (PAE) con PAE, que
-# el qemu32 de QEMU tiene, se usa también: la parte 89, pruebas_pae.sh):
+# el qemu32 de QEMU tiene, se usa también: la parte 92, pruebas_pae.sh):
 #   1. la memoria vista al arrancar («memoria: N MB») y la alta («memoria
 #      alta: de 0x40000000 a ...», solo con más de 1 GB);
 #   2. que se usa de verdad: PRUEBA.BIN «llena N M» pide N MB, los llena con
@@ -40,7 +40,7 @@ $AQUI/nucleo32/disco.sh $K/d.img 16 > $K/disco.txt 2>&1 || { ko "no se puede hac
 # m: los MB de QEMU; vista: lo que tiene que decir; llena1 y llena2: lo que
 # piden los dos PRUEBA.BIN (en MB)
 # ((PAE) con 3584, 4096 y 8192, el qemu32 de QEMU tiene PAE: también la de encima
-# de los 4 GB (la parte 89): QEMU deja 3 GB debajo y lo demás encima)
+# de los 4 GB (la parte 92): QEMU deja 3 GB debajo y lo demás encima)
 for caso in "256 256 80 80" "1024 1024 300 300" "2048 2048 700 700" "3072 3072 1200 1100" "3584 3584 1200 1100" "4096 4096 1200 1100" "8192 8192 1200 1100"; do
   set -- $caso; m=$1; vista=$2; llena1=$3; llena2=$4
   sal=$K/m$m.txt

@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# pruebas_pae.sh - la parte 89 (SOLO=pae) de pruebas.sh, que lee este
+# pruebas_pae.sh - la parte 92 (SOLO=pae) de pruebas.sh, que lee este
 # archivo («.»): (PAE, 0.8.31) Hispa-Pentium usa la memoria de encima de los
 # 4 GB con la paginación de PAE (paginas.cas, marcos.cas; docs/PENTIUM.md,
 # «La memoria de encima de los 4 GB: PAE»); con los ayudantes de pruebas.sh

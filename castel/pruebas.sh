@@ -368,6 +368,10 @@
 #      CBPRUEBA.BIN: por el SMBIOS, Chromebook (un portátil: ACPI en marcha) o tableta (clasequipo.cas), y
 #      los informes y las órdenes del touchpad de Elan por I2C (elan.cas); y sinfwintel.sh: usb.sh y los
 #      demás guiones de imágenes y paquetes fallan si llevan el firmware de Intel.
+#  93. (ACCESOS-MUCHOS, SOLO=accesos) Más de 32 accesos de programas (pruebas_accesos.sh): con 40
+#      en \HISPA\MENU, el del paquete recién instalado (el 41) sale en el menú Inicio y en el tapiz
+#      y abre su programa; PAQUETES avisa si el acceso no vale, si su programa no está o si no cabe
+#      (130 de 128: el núcleo lo dice, la llamada 68, 4), y la ventana lo enseña en un cuadro.
 #  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
 #      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
 #      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y
@@ -587,7 +591,7 @@
 #      con -m 256 a 8192, la memoria vista, dos programas que llenan y releen
 #      más de 1 GB entre los dos, el DMA del disco en la memoria baja,
 #      «sinmemoriaalta» y «termo» (solo 1 GB) y 64 MB como siempre.
-#  89. (PAE, 0.8.31, SOLO=pae) La memoria de encima de los 4 GB con PAE (pruebas_pae.sh):
+#  92. (PAE, 0.8.31, SOLO=pae) La memoria de encima de los 4 GB con PAE (pruebas_pae.sh):
 #      con -m 4096, 6144 y 8192, PAE y NX, dos programas que llenan y releen
 #      (con el patrón contrario) casi todo encima de los 4 GB, la memoria que
 #      vuelve, NX en la pila, «come», y sin PAE («-cpu pentium», «sinpae»,
@@ -665,7 +669,7 @@
 #   SOLO=hostil ./pruebas.sh      la primera y la 84 (0.8.30: los discos dañados, DD-1 a DD-11; pruebas_hostil.sh)
 #   SOLO=arrseguro ./pruebas.sh   la primera y la 87 (ARRANQUE-SEGURO: el driver que tumba el arranque se desactiva solo; pruebas_arrseguro.sh)
 #   SOLO=memoria ./pruebas.sh     la primera y la 88 (0.8.31: la memoria de encima de 1 GB; pruebas_memoria.sh)
-#   SOLO=pae ./pruebas.sh         la primera y la 89 (0.8.31: la memoria de encima de los 4 GB, PAE; pruebas_pae.sh)
+#   SOLO=pae ./pruebas.sh         la primera y la 92 (0.8.31: la memoria de encima de los 4 GB, PAE; pruebas_pae.sh)
 #   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
@@ -677,6 +681,7 @@
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
 #   SOLO=chromebook ./pruebas.sh  la primera y la 89 (CHROMEBOOK: el Dell Chromebook 11: Chromebook o tableta por el SMBIOS y el touchpad de Elan; pruebas_chromebook.sh)
 #   SOLO=wififw ./pruebas.sh      la primera y la 90 (FW-DESCARGA: «Descargar el firmware de la Wi-Fi» contra un kernel.org de mentira; pruebas_wififw.sh)
+#   SOLO=accesos ./pruebas.sh     la primera y la 93 (ACCESOS-MUCHOS: más de 32 accesos de programas y los avisos de PAQUETES; pruebas_accesos.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
@@ -846,7 +851,7 @@ PY
 . $AQUI/pruebas_hostil.sh          # (0.8.30) la parte 84, como parte_hostil
 . $AQUI/pruebas_arrseguro.sh       # (ARRANQUE-SEGURO) la parte 87, como parte_arrseguro
 . $AQUI/pruebas_memoria.sh         # (MEMORIA ALTA, 0.8.31) la parte 88, como parte_memoria
-. $AQUI/pruebas_pae.sh             # (PAE, 0.8.31) la parte 89, como parte_pae
+. $AQUI/pruebas_pae.sh             # (PAE, 0.8.31) la parte 92, como parte_pae
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
@@ -866,6 +871,7 @@ PY
 . $AQUI/pruebas_latencia.sh        # (LATENCIA) la parte 86, como parte_latencia
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_chromebook.sh      # (CHROMEBOOK) la parte 89, como parte_chromebook
+. $AQUI/pruebas_accesos.sh         # (ACCESOS-MUCHOS) la parte 93, como parte_accesos
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
@@ -902,7 +908,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8175,6 +8181,8 @@ if parte08 latencia; then parte_latencia; else echo "  (SOLO=${SOLO08:-$SOLO}: s
 if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los touchpads HID sobre I2C)"; fi
 # ------------------------- 89. (CHROMEBOOK) el Dell Chromebook 11 «Candy»: Chromebook o tableta, y el touchpad de Elan (pruebas_chromebook.sh)
 if parte08 chromebook; then parte_chromebook; else echo "  (SOLO=${SOLO08:-$SOLO}: sin lo del Chromebook)"; fi
+# ------------------------- 93. (ACCESOS-MUCHOS) más de 32 accesos de programas y los avisos de PAQUETES (pruebas_accesos.sh)
+if parte08 accesos; then parte_accesos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los accesos de más de 32 programas)"; fi
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
 if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
 # ------------------------- 65. (TABLETA) el modo tableta y el teclado en pantalla (pruebas_tableta.sh)
@@ -8208,7 +8216,7 @@ if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 arrseguro; then parte_arrseguro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el arranque seguro)"; fi
 # ------------------------- 88. (MEMORIA ALTA, 0.8.31) la memoria de encima de 1 GB (pruebas_memoria.sh)
 if parte08 memoria; then parte_memoria; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de 1 GB)"; fi
-if parte08 pae; then parte_pae; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de los 4 GB, PAE)"; fi   # (PAE) la 89
+if parte08 pae; then parte_pae; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de los 4 GB, PAE)"; fi   # (PAE) la 92
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

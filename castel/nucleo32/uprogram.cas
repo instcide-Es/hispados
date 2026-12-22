@@ -157,6 +157,8 @@ módulo UProgram
     variable admin: bool                        ; ¿es administrador quien la usa? (instalar, quitar)
     variable modo_admin: bool                   ; (0.8.18, ADMIN-VENTANA) la ventana, en modo administrador (lo dice el núcleo)
     variable res_texto: arreglo [700] de byte   ; el resumen de un grupo instalado
+    variable avisos_txt: arreglo [700] de byte  ; (ACCESOS-MUCHOS) lo que PAQUETES avisa de los accesos de lo instalado
+    variable de_grupo: bool                     ; lo instalado es un grupo: esos avisos van en su resumen
 
     ; ---- la ventana ----
     variable vista: nat32
@@ -996,7 +998,14 @@ módulo UProgram
             fin
             p := siguiente_línea(p)
         fin
+        de_grupo := cierto
         tras_instalar()
+        de_grupo := falso
+        ; (ACCESOS-MUCHOS) y lo que se avisa de sus accesos, en el resumen
+        si avisos_txt[0] <> 0 y longitud(res_texto) + longitud(avisos_txt) + 2 < 690 entonces
+            concatenar(res_texto, " ")
+            concatenar(res_texto, avisos_txt)
+        fin
         si pregunta = PR_NADA entonces
             Textos32.copiar(preg_texto, res_texto)
             pregunta := PR_RESUMEN
@@ -1769,8 +1778,30 @@ módulo UProgram
     ; después de PAQUETES INSTALA o ACTUALIZA: lo que ha dicho, y si hay que reiniciar
     variable hecho_txt: arreglo [120] de byte    ; lo que se dice si sale bien
 
+    ; (ACCESOS-MUCHOS, 22/12/2026) lo que PAQUETES avisa de los accesos de lo
+    ; recién instalado («paquetes: aviso: ...»: el acceso no cabe en el menú,
+    ; no vale o su programa no está): se enseña en un cuadro con «Entendido»
+    ; (antes no se decía nada: «instalado» y el programa sin acceso)
+    función recoge_avisos()
+        variable p: puntero a byte
+        variable x: arreglo [420] de byte
+        avisos_txt[0] := 0
+        p := salida
+        mientras valor(p) <> 0 hacer
+            si empieza_por(p, "paquetes: aviso: ") entonces
+                trozo(p + 17, 0, x, 420)
+                si longitud(avisos_txt) + longitud(x) + 2 < 700 entonces
+                    si avisos_txt[0] <> 0 entonces concatenar(avisos_txt, " ") fin
+                    concatenar(avisos_txt, x)
+                fin
+            fin
+            p := siguiente_línea(p)
+        fin
+    fin
+
     función tras_instalar()
         aviso_de_salida()
+        recoge_avisos()
         ; (DESCARGA-VIVA) si algo no se ha podido traer, lo dice (no «Todo al día»)
         si ha_dicho("  instalado ") y no ha_dicho("no se han podido traer") entonces Textos32.copiar(aviso, hecho_txt) fin
         si ha_dicho("reiniciar|") entonces
@@ -1785,6 +1816,12 @@ módulo UProgram
         lee()
         Textos32.copiar(aviso, dicho)
         llena_árbol()
+        ; (ACCESOS-MUCHOS) el aviso de los accesos, en su cuadro (si no hay otro)
+        si avisos_txt[0] <> 0 y pregunta = PR_NADA y no de_grupo entonces
+            Textos32.copiar(preg_texto, avisos_txt)
+            pregunta := PR_NO_SE_PUEDE
+            foco := ID_NO
+        fin
     fin
 
     función instala()

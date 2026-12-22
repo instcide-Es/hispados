@@ -1457,22 +1457,33 @@ módulo Escritorio
     ; vuelve a leer los accesos de los paquetes (accesos.cas); si han
     ; cambiado, los iconos del tapiz se rehacen (al arrancar, los iconos los
     ; pone quien arranca). (MENÚ: el menú ya no cambia de alto: inicio.cas)
-    variable firma_accesos: arreglo [600] de byte
+    ; (ACCESOS-MUCHOS) la firma, a la medida de los accesos que caben (cada
+    ; uno, su nombre, de 31 letras como mucho, «*» y «|»): eran 600 octetos, en
+    ; la pila, y con muchos accesos de nombre largo se escribía más allá
+    constante CABE_FIRMA = MAX_ACCESOS * 34 + 8
+    variable firma_accesos: arreglo [CABE_FIRMA] de byte
+    variable firma_nueva: arreglo [CABE_FIRMA] de byte
     función pon_accesos()
         variable i, k: nat32
-        variable firma: arreglo [600] de byte
         si v_fondo <> 0 entonces apunta_sitios() fin      ; (ICONOS) antes de leer: los nombres de ahora son los de los iconos
         lee_accesos()
-        firma[0] := 0
+        firma_nueva[0] := 0
+        k := 0
         i := 0
-        mientras i < n_accesos hacer
-            copiar_hasta(dirección(firma[longitud(firma)]), nombre_de(i), 600 - longitud(firma))
-            si en_escritorio(i) entonces añadir_car(firma, '*') fin
-            añadir_car(firma, '|')
+        mientras i < n_accesos y k + 34 < CABE_FIRMA hacer
+            copiar_hasta(dirección(firma_nueva[k]), nombre_de(i), 32)
+            k := k + longitud(dirección(firma_nueva[k]))
+            si en_escritorio(i) entonces
+                firma_nueva[k] := '*'
+                k := k + 1
+            fin
+            firma_nueva[k] := '|'
+            k := k + 1
+            firma_nueva[k] := 0
             i := i + 1
         fin
-        si iguales(firma, firma_accesos) entonces devolver fin
-        copiar(firma_accesos, firma)
+        si iguales(firma_nueva, firma_accesos) entonces devolver fin
+        copiar(firma_accesos, firma_nueva)
         si v_fondo = 0 entonces devolver fin
         ; (ICONOS) los iconos del tapiz, otra vez: los que ya estaban, donde
         ; estaban; los nuevos, en la primera celda libre (o todos en orden)

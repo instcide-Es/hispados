@@ -24,7 +24,8 @@
 ;  magia «HPIC», el ancho y el alto (32 y 32, en dos palabras de 32 bits, la
 ;  baja primero) y 32 x 32 puntos 0xAARRGGBB (A = 0: transparente; lo hace
 ;  tools/hpicono.py). Sin icono, uno de programa genérico. Como mucho
-;  MAX_ACCESOS; (VENTANA-ÚNICA) con «unica=si», el programa (con esos
+;  MAX_ACCESOS (128; si hay más, los que sobran no salen y se dice en el
+;  registro: «accesos: ... no caben»); (VENTANA-ÚNICA) con «unica=si», el programa (con esos
 ;  argumentos) es de una sola ventana: abrirlo otra vez trae delante la que
 ;  ya está (unica.cas; los del sistema ya lo son sin decirlo). Se leen
 ;  cada vez que se abre el menú Inicio (así, lo que se instala con el
@@ -35,7 +36,12 @@ módulo Accesos
 
     importar Fat, Unidades, Monton, Usuario, Textos32, Unica, Cuentas, Permisos, Formato    ; (INSTALA) Cuentas: la carpeta del que ha entrado; (AUDITORÍA 0.8.25, M1) Permisos
 
-    público constante MAX_ACCESOS = 32          ; (MENÚ) eran 6: ahora van en «Todos los programas»
+    ; (MENÚ) eran 6: ahora van en «Todos los programas». (ACCESOS-MUCHOS) Y
+    ; luego 32: con todos los paquetes del catálogo ya son 35 y los últimos
+    ; instalados (ClicGest, en el Chromebook de Carlos) no salían ni en el menú
+    ; ni en el tapiz, sin decir nada. Ahora, los de Usuario.CABEN_ACCESOS (lo
+    ; da la llamada 68, 4: PAQUETES avisa si uno no cabe) y, si sobran, se dice
+    público constante MAX_ACCESOS = CABEN_ACCESOS
     público constante LADO_ICONO = 32
 
     tipo Acceso = estructura
@@ -236,10 +242,19 @@ módulo Accesos
     ; de una sola ventana); ni con el nombre de uno del sistema (un
     ; «Navegador» que no es el Navegador); y su icono, solo si lo podría leer
     variable n_del_sistema: nat32
+    ; (ACCESOS-MUCHOS) los .MNU que no han cabido en la última lectura (y los
+    ; de la anterior: se dice una vez, cuando cambia, no cada vez que se abre
+    ; el menú)
+    público variable sin_sitio: nat32
+    variable sin_sitio_dicho: nat32
     función lee_uno(carpeta: puntero a byte, archivo: puntero a byte, del_usuario: bool)
         variable m, n, k, u: nat32
         variable r: puntero a byte
-        si n_accesos >= MAX_ACCESOS entonces devolver fin
+        si n_accesos >= MAX_ACCESOS entonces
+            sin_sitio := sin_sitio + 1
+            si sin_sitio_dicho = 0 entonces imprimir2("accesos: %s%s no cabe (la tabla de accesos está llena)\n", nat32(carpeta), nat32(archivo)) fin
+            devolver
+        fin
         copiar(ruta, carpeta)
         concatenar(ruta, archivo)
         m := abrir_archivo(del_sistema, ruta, PARA_LEER)
@@ -299,7 +314,9 @@ módulo Accesos
         ; (AUDITORÍA 0.8.25) en la del usuario, como mucho 512 entradas: con miles
         ; de archivos (los escribe cualquier programa suyo) el menú tardaba cada
         ; vez que se abría
-        mientras r = 1 y n_accesos < MAX_ACCESOS y (no del_usuario o vistas < 512) hacer
+        ; (ACCESOS-MUCHOS) con la tabla llena se sigue mirando (los del sistema:
+        ; para contar los que no caben y decirlo), sin leer ningún .MNU más
+        mientras r = 1 y (n_accesos < MAX_ACCESOS o no del_usuario) y (no del_usuario o vistas < 512) hacer
             vistas := vistas + 1
             n := 0
             mientras e.nombre[n] <> 0 y n < 12 hacer
@@ -361,6 +378,7 @@ módulo Accesos
             accesos[i].icono := nulo
         fin
         n_accesos := 0
+        sin_sitio := 0
         olvida_accesos()                        ; (VENTANA-ÚNICA) las reglas de los .MNU, otra vez
         si del_sistema = 0xFFFFFFFF entonces devolver 0 fin
         si no unidad_en_memoria() entonces
@@ -371,6 +389,11 @@ módulo Accesos
             lee_carpeta_del_usuario()           ; (INSTALA) los de los instaladores de Windows (sin paquete: su «tipo=»)
         fin
         acceso_instalar()
+        ; (ACCESOS-MUCHOS) los que no caben, dichos una vez (hasta que cambien)
+        si sin_sitio <> sin_sitio_dicho entonces
+            si sin_sitio <> 0 entonces imprimir2("accesos: %u accesos de programas no caben (caben %u): no salen ni en el menú Inicio ni en el tapiz\n", sin_sitio, MAX_ACCESOS) fin
+            sin_sitio_dicho := sin_sitio
+        fin
         devolver n_accesos
     fin
 

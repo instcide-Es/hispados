@@ -566,7 +566,7 @@ código de otros sistemas.
 - **Lo que da QEMU** (i440fx): con 4 GB o más, 3 GB debajo y el resto
   encima; el `qemu32` de QEMU tiene PAE (sin NX: `-cpu qemu32,+nx`);
   `-cpu pentium` no tiene PAE (y QEMU no le deja más de 4 GB).
-- **Las pruebas**: la parte 89, `SOLO=pae` (`pruebas_pae.sh`): con -m 4096 y
+- **Las pruebas**: la parte 92, `SOLO=pae` (`pruebas_pae.sh`): con -m 4096 y
   8192, PAE y NX, dos programas que llenan, releen y releen con el patrón
   contrario casi todo encima de los 4 GB (el código del programa también,
   copiado por la ventana), la memoria que vuelve al acabar, NX en la pila,
@@ -750,7 +750,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 65 | **escribirlos**. Solo con `instalar` en la línea del cargador, en un disco de dentro que no lleve la unidad del sistema (nunca en una memoria USB); las unidades de ese disco dejan de estar montadas | `escribir_disco` | 0 |
 | 66 | **reiniciar** el equipo | `reiniciar` | (no vuelve) |
 | 67 | **poner en hora el reloj del PC**: la fecha (EBX) y la hora (ECX), como las guarda la FAT | `poner_reloj` | 0 |
-| 68 | **los ajustes** (`HISPA.INI`): EBX = 0, leerlos otra vez; 1, el nombre del usuario, a ECX; 2, ¿está el sistema instalado en el disco?; 3, el nombre del equipo | `releer_ajustes`, `nombre_usuario`, `sistema_instalado`, `nombre_equipo` | |
+| 68 | **los ajustes** (`HISPA.INI`): EBX = 0, leerlos otra vez; 1, el nombre del usuario, a ECX; 2, ¿está el sistema instalado en el disco?; 3, el nombre del equipo; 4 (22/12/2026), cuántos accesos de programas caben en el menú Inicio y en el tapiz (128; un núcleo de antes, un error: eran 32) | `releer_ajustes`, `nombre_usuario`, `sistema_instalado`, `nombre_equipo`, `caben_accesos` | |
 | 130 | **quitar con seguridad** la memoria USB de la unidad de letra EBX (desde la 0.8): lo pendiente se escribe, la memoria se para y sus unidades dejan de estar | `quitar_memoria` | 0 (`QUITADA`), ya se puede quitar; 1, no hay tal unidad; 2, no es una memoria USB; 3 (`ES_DEL_SISTEMA`), el sistema corre desde ella |
 | 131 | las veces que han **aparecido o desaparecido unidades** (además, a las ventanas de los programas les llega `EV_UNIDADES`) | `cambios_unidades` | ese número |
 | 134 | (REPRODUCTOR) **el CD de música** del lector de la letra EBX: ECX = 0, la tabla de las pistas (una `Toc_cd`) a EDX; 1, leer sectores de sonido (una `Pide_sonido` en EDX: el lba, cuántos —hasta 64—, adónde; 2.352 octetos cada uno); 2, en crudo (sección 14 sexdecies) | `cd_pistas`, `cd_sonido` | 0, `NO_HAY` o `MAL` |
@@ -2012,11 +2012,53 @@ El escritorio lo pone en el menú Inicio, debajo de «Mi equipo» (el menú crec
 lo que haga falta) y, con `escritorio=si`, como icono del tapiz. Se vuelven a
 leer cada vez que se abre el menú: lo que se instala con el escritorio en
 marcha sale la vez siguiente (y si han cambiado, los iconos del tapiz se
-ordenan otra vez). Hasta seis. El icono es un **`.ICP`**: la magia `HPIC`, el
+ordenan otra vez). Al principio, hasta seis; luego 32; desde el 22/12/2026,
+**128** (véase abajo, «Más de 32 accesos»). El icono es un **`.ICP`**: la magia `HPIC`, el
 ancho y el alto (32 y 32, dos palabras de 32 bits) y 32 x 32 puntos
 `0xAARRGGBB` (de A = 0x80 para arriba se pinta; lo demás es transparente); lo
 hace **`tools/hpicono.py ENTRADA.png SALIDA.ICP`** de un PNG de 32 x 32. En el
 menú se pinta a la mitad (16 x 16). Sin icono, una ventanita.
+
+**Más de 32 accesos, y el aviso de PAQUETES** (rama `chromebook-accesos`,
+22/12/2026, «(ACCESOS-MUCHOS)»). En el Dell Chromebook 11, instalado en el
+eMMC y con todos los grupos del catálogo puestos, Carlos instaló ClicGest
+desde «Programas y actualizaciones» («instalado clicgest 0.2.7») y su acceso
+no salió ni en el menú Inicio ni en el tapiz: solo se abría con Inicio >
+Ejecutar. El `.MNU` y el `.ICP` estaban bien puestos en `C:\HISPA\MENU`; lo
+que pasaba es que `accesos.cas` tenía sitio para **32** accesos
+(`MAX_ACCESOS`) y los `.MNU` se leen en el orden de la carpeta (el de
+instalación): con el sistema recién instalado hay 6 y los grupos del catálogo
+ponen 28 más, así que ClicGest, que no es de ningún grupo y se instala el
+último, era el **35**. Los que pasaban de 32 se quedaban fuera **sin decir
+nada** (en esa prueba, también Escudo y el Asistente de compatibilidad). Con
+menos de 32 no pasa: por eso no se había visto.
+
+- **Caben 128** (`Usuario.CABEN_ACCESOS`; `Accesos.MAX_ACCESOS`, los iconos
+  del tapiz de `organiza.cas`, los programas del menú de `inicio.cas`
+  (`40 + MAX_ACCESOS`) y la firma con que el escritorio ve si han cambiado
+  salen de él). Los que no quepan se cuentan (`Accesos.sin_sitio`) y se dice
+  en el registro, una vez: «accesos: \HISPA\MENU\X.MNU no cabe…» y
+  «accesos: N accesos de programas no caben (caben 128)…».
+- **La llamada 68, 4** (`Llamadas.caben_accesos()`): cuántos caben. Un núcleo
+  de antes no la conoce (da un error): eran 32.
+- **PAQUETES avisa** (`mira_accesos`, tras cada «instalado» o «reparado»): de
+  cada `.MNU` que el paquete deja en `\HISPA\MENU` mira, como lo hará el
+  escritorio, que se pueda leer, que diga `nombre=` y `programa=`, qué puesto
+  tiene entre los `.MNU` de la carpeta (si pasa de los que caben, no saldrá)
+  y que su programa esté. Si algo falla, una línea «paquetes: aviso: …» por
+  acceso (el programa queda instalado; se dice cómo abrirlo: Inicio >
+  Ejecutar y su ruta). La ventana «Programas y actualizaciones» las enseña en
+  un cuadro con «Entendido» (en el resumen, si se instalaba un grupo).
+- De paso: la firma de los accesos del escritorio eran 600 octetos en la pila
+  y con muchos nombres largos se podía escribir más allá; ahora va a la
+  medida, fuera de la pila.
+
+Con un núcleo de antes (hasta la 0.8.31 de la rama `chromebook-candy`), **el
+apaño**: abrir el programa con Inicio > Ejecutar (`clicgest`), o quitar algún
+paquete con accesos que no se use (los juegos son 8: `paquetes quita juegos`,
+comprobado) y abrir el menú Inicio otra vez. Reinstalar el paquete **no** lo arregla (su `.MNU`
+sigue siendo de los últimos de la carpeta). Las pruebas: `SOLO=accesos`
+(`castel/pruebas_accesos.sh`, la parte 93).
 
 **Mayús+Tab** (desde la misma fecha): con el escritorio en marcha, el teclado
 la da como la tecla `TECLA_MAYÚS_TAB` (`0x10F`, en `Llamadas`), para que los
