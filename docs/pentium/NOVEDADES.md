@@ -94,6 +94,10 @@ Lo que sigue dice en cada caso si está probado solo en la mesa.
 - Con cuentas de usuario, **al cerrar la sesión se vacía el portapapeles**
   (el texto y la imagen): lo copiado no es para el que entra después.
 - Las descargas grandes del Navegador siguen aunque se cierre.
+- **Descargas, el gestor de descargas** (paquete nuevo, **gestdesc 0.8.31**;
+  Inicio > Internet > Descargas): se pegan una o varias direcciones web y
+  las baja en cola; se pueden pausar y seguir, poner un límite de velocidad
+  y comprobar la huella SHA-256. Lo grande del Navegador va a su lista.
 
 **El arranque seguro**
 
@@ -152,8 +156,8 @@ descargas), **HTTPS (tls) 0.8.31**, **Wi-Fi 0.8.31** (el botón del firmware),
 **Programas y actualizaciones (paquetes) 1.9.11**, **Pintura 2.0.7**,
 **Navegador 0.3.0**, **Pluma 2.0.9**, **Cuentas 2.0.6**, **Presentaciones**,
 **Publicaciones**, **Facturas** y **Datos 2.0.4**, **Lector de PDF 2.0.3**,
-**Mirador 1.0.6**, **Termómetro 1.2.4**, **Escudo 0.2.5** y **Correo
-1.0.10**. Los demás, como en la 0.8.30.
+**Mirador 1.0.6**, **Termómetro 1.2.4**, **Escudo 0.2.5**, **Correo
+1.0.10** y el nuevo **Descargas (gestdesc) 0.8.31**. Los demás, como en la 0.8.30.
 
 ## 0.8.30 (de pruebas y de seguridad)
 

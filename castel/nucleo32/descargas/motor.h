@@ -127,4 +127,44 @@ int dsc_es_url(const char *t);
 int dsc_utf8_a_437(const char *t, char *d, int cabe);
 int dsc_437_a_utf8(const char *t, char *d, int cabe);
 
+/* =============================================================================
+ *  (GESTOR, 22/12/2026) Lo que necesita el gestor de descargas (GESTDESC.BIN,
+ *  castel/nucleo32/gestdesc) y lo que usan los demás para mandarle algo
+ * ============================================================================= */
+/* el límite de velocidad de un trabajo, en K por segundo (0: sin límite):
+ * deja NOMBRE.VEL junto al .TRA, y DESCARGA lo mira cada segundo (vale
+ * también para uno que ya baja). 0 bien */
+int dsc_pon_velocidad(int n, unsigned kbs);
+/* los archivos, con las rutas en UTF-8 (como los del motor): leer entero
+ * (cuántos, o -1), escribir entero (0 bien), ¿existe?, borrar, cambiar de
+ * nombre (0 bien), el largo (o -1) y hacer una carpeta (1 si está) */
+int dsc_lee_todo(const char *ruta8, char *d, int cabe);
+int dsc_escribe_todo(const char *ruta8, const char *t, unsigned n);
+int dsc_existe(const char *ruta8);
+void dsc_borra(const char *ruta8);
+int dsc_renombra(const char *viejo8, const char *nuevo8);
+int dsc_largo(const char *ruta8);
+int dsc_haz_carpeta(const char *ruta8);
+/* lo bajado a medias de un destino: DESTINO con otra extensión («.PAR» o
+ * «.PAI»: foto.jpg -> foto.PAR, como lo hace DESCARGA) */
+void dsc_a_medias(const char *destino8, const char *ext, char *d, int cabe);
+
+/* El gestor de descargas: el cerrojo que toma mientras está abierto (la
+ * llamada 239), si está instalado (X:\HISPA\GESTDESC.BIN o X:\GESTDESC.BIN)
+ * y si está abierto */
+#define DSC_CERROJO_GESTOR "GESTDESC"
+int dsc_gestor_instalado(void);
+int dsc_gestor_abierto(void);
+/* manda una descarga a la lista del gestor: deja un GXXXXXXX.ENT en la
+ * carpeta del motor (lo recoge en cuanto lo ve) y, si no está abierto y hay
+ * escritorio, lo abre. destino (el archivo, ruta entera: se baja con ese
+ * nombre) o carpeta (adonde: el nombre, el de la dirección o el del
+ * servidor); galleta, sha (la huella SHA-256 en hexadecimal) y paquete (el
+ * nombre de un paquete de enlaces), o NULL. Da 0 si se ha dejado y el gestor
+ * está o se abre; 1 si se ha dejado pero no hay escritorio para abrirlo (la
+ * bajará al abrirlo); -1 si no hay gestor o no se ha podido (quien llama la
+ * baja él, como antes) */
+int dsc_al_gestor(const char *url, const char *destino, const char *carpeta, unsigned max,
+		  const char *galleta, const char *sha, const char *paquete);
+
 #endif

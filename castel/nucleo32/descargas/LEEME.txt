@@ -7,8 +7,10 @@ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
                       el avance, cancelar, pausar y reanudar (Range),
                       reintentos, soltar (que siga sin el programa), los
                       nombres saneados y las carpetas del usuario. La usan el
-                      Navegador (lo grande) y abre_url.c; la usará el gestor
-                      de descargas.
+                      Navegador (lo grande), abre_url.c y (GESTOR) Descargas,
+                      el gestor de descargas (../gestdesc: dsc_al_gestor deja
+                      una descarga en su lista; NOMBRE.VEL, el límite de
+                      velocidad que DESCARGA lee en marcha).
   abre_url.h / .c     abrir una dirección web desde el cuadro de Abrir (Pluma,
                       Cuentas, Pintura, la oficina 2, el Lector de PDF, el
                       Mirador): se baja a TEMP\WEB.TMP con una ventana de

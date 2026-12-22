@@ -41,8 +41,11 @@ static char letra_sistema(void) { return hl_letra_sistema(); }
 #define L_BORRAR 21
 #define L_RENOMBRAR 22
 #define L_CARPETA 23
+#define L_LARGO 13
 #define L_SUELTO 41
 #define L_USUARIOS 200
+#define L_CERROJO 239		/* (GESTOR) los cerrojos con nombre: 2, de quién es */
+#define DATO_ESCRITORIO 13
 #define M_LEER 0
 #define M_CREAR 2
 #define DATO_HZ 9
@@ -820,7 +823,129 @@ void dsc_olvida(int n)
 		al_lado(w, ".INF", p, sizeof p); borra(p);
 		al_lado(w, ".CAN", p, sizeof p); borra(p);
 		al_lado(w, ".PAU", p, sizeof p); borra(p);
+		al_lado(w, ".VEL", p, sizeof p); borra(p);	/* (GESTOR) */
 		borra(w->tra);
 	}
 	pon0(w, sizeof *w);
+}
+
+/* =============================================================================
+ *  (GESTOR, 22/12/2026) Para el gestor de descargas (castel/nucleo32/gestdesc)
+ *  y para quien le manda algo (el Navegador, la orden DESCARGA de la consola)
+ * ============================================================================= */
+int dsc_pon_velocidad(int n, unsigned kbs)
+{
+	char p[DSC_RUTA], t[16];
+	if (n < 0 || n >= DSC_MAX || cola[n].i.estado == DSC_LIBRE) return -1;
+	al_lado(&cola[n], ".VEL", p, sizeof p);
+	if (!kbs) { borra(p); return 0; }
+	num(t, kbs, sizeof t);
+	cat(t, "\r\n", sizeof t);
+	return escribe_todo(p, t, lg(t));
+}
+int dsc_lee_todo(const char *ruta8, char *d, int cabe) { return lee_todo(ruta8, d, cabe); }
+int dsc_escribe_todo(const char *ruta8, const char *t, unsigned n) { return escribe_todo(ruta8, t, n); }
+int dsc_existe(const char *ruta8) { return existe(ruta8); }
+void dsc_borra(const char *ruta8) { borra(ruta8); }
+int dsc_haz_carpeta(const char *ruta8) { return haz_carpeta(ruta8); }
+int dsc_renombra(const char *viejo8, const char *nuevo8)
+{
+	char a[DSC_RUTA + 8], b[DSC_RUTA + 8];
+	dsc_utf8_a_437(viejo8, a, sizeof a);
+	dsc_utf8_a_437(nuevo8, b, sizeof b);
+	return ES_ERROR(sc4(L_RENOMBRAR, (up)a, (up)b, 0)) ? -1 : 0;
+}
+int dsc_largo(const char *ruta8)
+{
+	u32 m = abre(ruta8, M_LEER), r;
+	if (ES_ERROR(m)) return -1;
+	r = sc4(L_LARGO, m, 0, 0);
+	sc4(L_CERRAR, m, 0, 0);
+	return ES_ERROR(r) ? -1 : (int)r;
+}
+void dsc_a_medias(const char *destino8, const char *ext, char *d, int cabe)
+{
+	trabajo w;
+	cp(w.i.destino, destino8, sizeof w.i.destino);
+	destino_con(&w, ext, d, cabe);
+}
+
+/* ¿está GESTDESC.BIN en el sistema? (como Escudo: X:\HISPA o X:\) */
+int dsc_gestor_instalado(void)
+{
+	char p[40];
+	p[0] = letra_sistema(); p[1] = 0;
+	cat(p, ":\\HISPA\\GESTDESC.BIN", sizeof p);
+	if (existe(p)) return 1;
+	p[0] = letra_sistema(); p[1] = 0;
+	cat(p, ":\\GESTDESC.BIN", sizeof p);
+	return existe(p);
+}
+int dsc_gestor_abierto(void)
+{
+	u32 r = sc4(L_CERROJO, 2, (up)DSC_CERROJO_GESTOR, 0);
+	return !ES_ERROR(r) && r != 0;
+}
+/* lo que va en un valor de la entrada: sin saltos de línea ni letras de control */
+static int con_control(const char *v)
+{
+	for (; v && *v; v++) if ((u8)*v < ' ' || *v == 0x7F) return 1;
+	return 0;
+}
+static void pon_valor(char *t, int cabe, const char *clave, const char *v)
+{
+	int n, k;
+	if (!v || !v[0]) return;
+	cat(t, clave, cabe);
+	cat(t, "=", cabe);
+	n = (int)lg(t);
+	for (k = 0; v[k] && n < cabe - 3; k++) if ((u8)v[k] >= ' ' && v[k] != 0x7F) t[n++] = v[k];
+	t[n] = 0;
+	cat(t, "\r\n", cabe);
+}
+int dsc_al_gestor(const char *url, const char *destino, const char *carpeta, unsigned max,
+		  const char *galleta, const char *sha, const char *paquete)
+{
+	static char t[DSC_URL * 2 + DSC_RUTA * 2 + 400];
+	char c[DSC_RUTA], tmp[DSC_RUTA], ent[DSC_RUTA], nn[16];
+	u32 s, r;
+	int l, i;
+	if (!url || !dsc_es_url(url) || lg(url) >= DSC_URL - 1) { error_ult = "solo se mandan direcciones http:// o https://"; return -1; }
+	if (!dsc_gestor_instalado()) { error_ult = "el gestor de descargas no está instalado"; return -1; }
+	/* (nada se recorta ni se limpia en silencio: si no vale, se dice) */
+	if (con_control(url) || con_control(destino) || con_control(carpeta) || con_control(paquete)) { error_ult = "lleva letras de control"; return -1; }
+	if ((destino && lg(destino) >= DSC_RUTA - 12) || (carpeta && lg(carpeta) >= DSC_RUTA - 12)) { error_ult = "la ruta es demasiado larga"; return -1; }
+	if (galleta && lg(galleta) >= DSC_URL - 1) { error_ult = "la galleta es demasiado larga"; return -1; }
+	if (dsc_carpeta(c, sizeof c)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
+	while (*url == ' ') url++;
+	t[0] = 0;
+	pon_valor(t, sizeof t, "url", url);
+	pon_valor(t, sizeof t, "destino", destino);
+	pon_valor(t, sizeof t, "carpeta", carpeta);
+	if (max) { num(nn, max, sizeof nn); pon_valor(t, sizeof t, "max", nn); }
+	pon_valor(t, sizeof t, "galleta", galleta);
+	pon_valor(t, sizeof t, "sha", sha);
+	pon_valor(t, sizeof t, "paquete", paquete);
+	/* un nombre libre: G y siete cifras hexadecimales; se escribe como .TMP y
+	 * se le cambia el nombre a .ENT ya entero (el gestor nunca ve uno a medias) */
+	s = tics() * 2654435761u ^ (u32)lg(url);
+	for (l = 0; l < 64; l++, s += 0x9E3779B9u) {
+		static const char hx[] = "0123456789ABCDEF";
+		nn[0] = 'G';
+		for (i = 0; i < 7; i++) nn[1 + i] = hx[(s >> (i * 4)) & 15];
+		nn[8] = 0;
+		cp(ent, c, sizeof ent); cat(ent, "\\", sizeof ent); cat(ent, nn, sizeof ent);
+		cp(tmp, ent, sizeof tmp);
+		cat(ent, ".ENT", sizeof ent);
+		cat(tmp, ".TMP", sizeof tmp);
+		if (!existe(ent) && !existe(tmp)) break;
+	}
+	if (l == 64) { error_ult = "no se encuentra un nombre libre para la entrada"; return -1; }
+	if (escribe_todo(tmp, t, lg(t)) || dsc_renombra(tmp, ent)) { borra(tmp); error_ult = "no se puede dejar la descarga al gestor"; return -1; }
+	if (dsc_gestor_abierto()) return 0;
+	r = sc4(L_DATO, DATO_ESCRITORIO, 0, 0);
+	if (r != 1) return 1;
+	/* («\GESTDESC.BIN»: con la raíz, el núcleo mira antes \HISPA) */
+	r = sc4(L_SUELTO, (up)"\\GESTDESC.BIN", (up)"", 0);
+	return ES_ERROR(r) ? 1 : 0;
 }

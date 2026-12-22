@@ -87,7 +87,8 @@
 # X:\EQUIPO, sin MSDM ni SLIC; el intérprete de órdenes; X o Y al revés; y lo
 # instalado con el núcleo de la memoria) y un RED.INI con Registro=SI.
 # (JUNTA-0831) Con NAVEGADOR=1, el Navegador sin instalar (\NAVEGA y su
-# acceso en \MENU); con PAQUETES_MAS=carpeta, más paquetes .HPQ para
+# acceso en \MENU) y Descargas, el gestor de descargas (\GESTDESC.BIN y su
+# acceso, Inicio > Internet > Descargas); con PAQUETES_MAS=carpeta, más paquetes .HPQ para
 # X:\PAQUETES (y su catálogo, hecho otra vez). Piden más sitio: USB_MB=128.
 # (CONSOLAS) Con CONSOLAS=1, Hispa-Nes, Hispa-System e Hispa-Spectrum
 # (nucleo32/consolas) en \JUEGOS y sus accesos en \MENU (la memoria de prueba
@@ -257,6 +258,11 @@ if [ -n "${NAVEGADOR:-}" ]; then
   NAVEGA_PROGRAMA='\NAVEGA\NAVEGA.BIN' NAVEGA_ICONO='\MENU\NAVEGA.ICP' bash $AQUI/navega/hacer.sh $W/nav/NAVEGA > /dev/null
   cp -r $W/nav/NAVEGA $W/m/
   cp $W/nav/NAVEGA.MNU $W/nav/NAVEGA.ICP $W/m/MENU/
+  # y Descargas, el gestor de descargas (lo grande del Navegador va a su lista): en la raíz, como Escudo
+  mkdir -p $W/gd/BIN
+  GESTDESC_PROGRAMA='\GESTDESC.BIN' GESTDESC_ICONO='\MENU\GESTDESC.ICP' bash $AQUI/gestdesc/hacer.sh $W/gd/BIN > /dev/null
+  cp $W/gd/BIN/GESTDESC.BIN $W/m/
+  cp $W/gd/GESTDESC.MNU $W/gd/GESTDESC.ICP $W/m/MENU/
 fi
 # (JUNTA-0831) con PAQUETES_MAS=carpeta, los .HPQ de esa carpeta (los que no van con el sistema: el Navegador,
 # Pluma...; los de cada paquete.sh) van también a X:\PAQUETES, y el catálogo de la memoria se hace otra vez con

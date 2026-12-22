@@ -377,6 +377,10 @@
 #      en \HISPA\MENU, el del paquete recién instalado (el 41) sale en el menú Inicio y en el tapiz
 #      y abre su programa; PAQUETES avisa si el acceso no vale, si su programa no está o si no cabe
 #      (130 de 128: el núcleo lo dice, la llamada 68, 4), y la ventana lo enseña en un cuadro.
+#  94. (GESTOR, SOLO=gestor) Descargas, el gestor de descargas (pruebas_gestor.sh): la lista en el
+#      anfitrión (gestdesc/prueba_cola.c, ASan) y, con nucleo32/gestdesc/servidor_pruebas.py, un paquete
+#      con huellas SHA-256, pausar y seguir con Range, el límite, cancelar, Escudo, la orden DESCARGA,
+#      cerrar y volver a arrancar (sigue donde iba) y el Navegador (MotorDesde): a 1366 x 768 y 1024 x 768.
 #  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
 #      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
 #      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y
@@ -689,6 +693,7 @@
 #   SOLO=wififw ./pruebas.sh      la primera y la 90 (FW-DESCARGA: «Descargar el firmware de la Wi-Fi» contra un kernel.org de mentira; pruebas_wififw.sh)
 #   SOLO=admsis ./pruebas.sh      la primera y la 91 (ADMIN-SISTEMA: el aviso de la carpeta del sistema a un administrador; pruebas_admsis.sh)
 #   SOLO=accesos ./pruebas.sh     la primera y la 93 (ACCESOS-MUCHOS: más de 32 accesos de programas y los avisos de PAQUETES; pruebas_accesos.sh)
+#   SOLO=gestor ./pruebas.sh      la primera y la 94 (GESTOR: Descargas, el gestor de descargas por dirección web; pruebas_gestor.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
@@ -880,6 +885,7 @@ PY
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_chromebook.sh      # (CHROMEBOOK) la parte 89, como parte_chromebook
 . $AQUI/pruebas_accesos.sh         # (ACCESOS-MUCHOS) la parte 93, como parte_accesos
+. $AQUI/pruebas_gestor.sh          # (GESTOR) la parte 94, como parte_gestor
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
@@ -916,7 +922,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom|gestor) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8366,6 +8372,8 @@ if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 chromebook; then parte_chromebook; else echo "  (SOLO=${SOLO08:-$SOLO}: sin lo del Chromebook)"; fi
 # ------------------------- 93. (ACCESOS-MUCHOS) más de 32 accesos de programas y los avisos de PAQUETES (pruebas_accesos.sh)
 if parte08 accesos; then parte_accesos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los accesos de más de 32 programas)"; fi
+# ------------------------- 94. (GESTOR) Descargas, el gestor de descargas por dirección web (pruebas_gestor.sh)
+if parte08 gestor; then parte_gestor; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el gestor de descargas)"; fi
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
 if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
 # ------------------------- 65. (TABLETA) el modo tableta y el teclado en pantalla (pruebas_tableta.sh)

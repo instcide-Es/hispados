@@ -1,0 +1,55 @@
+Descargas: el gestor de descargas de Hispa-Pentium
+==================================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Baja archivos de Internet por su dirección (http:// o https://), en cola,
+y los deja en una carpeta. Se abre desde el menú Inicio (Internet,
+«Descargas»), con la orden DESCARGA de la Consola o desde el Navegador.
+
+Añadir enlaces
+  «Añadir enlaces» (o Ctrl+N, Insert): se pegan una o varias direcciones,
+  una por línea. Detrás de una dirección se puede poner su huella SHA-256
+  (separada por un espacio): al acabar, se comprueba. Si se escribe un
+  nombre de paquete, todas van juntas en él (con su total). La carpeta, por
+  omisión, es Mis documentos\Descargas del usuario (sin usuarios,
+  C:\DESCARGA); «Elegir...» busca otra.
+  Ctrl+V en la lista abre el cuadro con lo copiado.
+  «Vigilar el portapapeles»: si se copia una dirección en otro programa,
+  arriba sale «Se ha copiado una dirección» con [Añadirla] y [No]. Se
+  quita con la casilla.
+
+La lista
+  Cada descarga dice su nombre, el tamaño, cuánto va (la barra y el %),
+  la velocidad, lo que falta y su estado, siempre con palabras (en cola,
+  bajando, en pausa, comprobando, hecha, fallida, cancelada...), y la
+  carpeta. Los paquetes van en una fila con su nombre y lo que suman; se
+  pliegan y despliegan con un clic en la flecha, Intro o Izquierda/Derecha.
+
+Botones y teclas
+  Pausar, Reanudar, Cancelar, Reintentar, Quitar, Abrir la carpeta, Subir
+  y Bajar (en la cola). El botón secundario abre lo mismo en un menú.
+  Tab y Mayús+Tab      de la lista a los botones
+  Flechas, RePág...    elegir en la lista
+  Espacio              pausar, seguir o reintentar la elegida
+  Supr                 quitarla de la lista (pregunta; el archivo se queda)
+  Intro o dos clics    abrir su carpeta
+  Ctrl+Arriba/Abajo    subirla o bajarla en la cola
+  «A la vez» (1 a 4): cuántas bajan al mismo tiempo. «Límite de velocidad»:
+  sin límite o lo que se elija, repartido entre las que bajan.
+  «Más...»: pausar todo, reanudar todo, quitar las acabadas.
+
+Al cerrar y al volver
+  La lista se guarda (GESTOR.LST, en AJUSTES\DESCARGAS del usuario; sin
+  usuarios, en C:\DESCARGA\TRABAJOS). Al
+  cerrar, lo que baja se pone en pausa; al volver a abrir (o tras
+  reiniciar), sigue desde donde iba, si el servidor lo permite (Range).
+
+Seguridad
+  Nada de lo bajado se abre ni se ejecuta solo. Si hay Escudo, revisa cada
+  archivo al acabar y lo dice en el estado. Una huella o un tamaño que no
+  coinciden se dicen en el estado («¡Huella SHA-256 distinta!»).
+
+Desde la Consola
+  DESCARGA dirección [carpeta]    la pone en la cola (y abre el gestor)
+  (DESCARGAR dirección, como siempre, baja en la consola misma.)

@@ -14,6 +14,9 @@
  *  aunque se cierre el Navegador, se puede pausar y reanudar, y se reintenta
  *  si se corta la red. La línea de estado dice lo que lleva y, al acabar,
  *  dónde está. Nada de lo bajado se ejecuta nunca.
+ *  (GESTOR, 22/12/2026) Si está Descargas, el gestor de descargas
+ *  (GESTDESC.BIN), lo grande va a su lista en vez de al motor suelto
+ *  (dsc_al_gestor: si el gestor no está abierto, se abre); sin él, como antes.
  *  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * ============================================================================= */
 #include <stdio.h>
@@ -66,6 +69,17 @@ static int al_motor(struct download_context *ctx, const char *ruta437, unsigned 
   max = total >= 0xF0000000ull ? 0xFFFFFFFFu : (unsigned)(total + (total >> 4) + 65536);
   dsc_437_a_utf8(ruta437, r8, sizeof r8);
   gal = http_galleta_de_url(nsurl_access(u));
+  /* (GESTOR) con el gestor de descargas instalado, a su lista (si no está
+   * abierto, se abre): allí se ve, se pausa, se reintenta y sigue al volver
+   * a abrirlo. Sin él (o si no se puede), al motor, suelta, como antes */
+  k = dsc_al_gestor(nsurl_access(u), r8, NULL, max, gal, NULL, NULL);
+  if (k >= 0) {
+    free(gal);
+    snprintf(t, sizeof t, "Es grande: la descarga de %s va al gestor de descargas (Descargas).", r8);
+    frontal_aviso_estado(t);
+    pent_serie("navega: descarga: al gestor %s -> %s (%u octetos)", nsurl_access(u), ruta437, (unsigned)total);
+    return 1;
+  }
   k = dsc_nueva(nsurl_access(u), r8, max, gal, DSC_ESCUDO);
   free(gal);
   if (k < 0 || dsc_suelta(k) != 0) {

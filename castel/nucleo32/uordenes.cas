@@ -25,6 +25,9 @@
 ;    FORMATEAR X:          (DISCOS) da formato a una unidad: FORMATEA.BIN
 ;    PARTICIONES [n]       (DISCOS) las particiones de los discos: PARTICIO.BIN
 ;                          (las dos, programas: el nombre, con ocho letras)
+;    DESCARGA url [carpeta] (GESTOR) la pone en la cola del gestor de descargas
+;                          (GESTDESC /COLA); sin gestor, o con DESCARGAR, la
+;                          baja DESCARGA.BIN como siempre
 ;    ADMIN [NO]            (PROTEGE) el modo administrador: tocar los archivos
 ;                          del sistema (\HISPA); el núcleo lo pregunta en la
 ;                          pantalla. ADMIN NO lo deja
@@ -350,6 +353,7 @@ módulo UOrdenes
         escribir("  ADMIN [NO]      el modo administrador: poder cambiar los archivos del sistema\n")
         escribir("                  (\\HISPA); el sistema lo pregunta en la pantalla. ADMIN NO lo deja\n")
         escribir("  IPCONFIG, PING, DESCARGAR  la red (IPCONFIG /?, PING, DESCARGAR /?)\n")
+        escribir("  DESCARGA dirección [carpeta]  la pone en la cola del gestor de descargas\n")
         escribir("  SALIR           acaba el intérprete de órdenes\n")
         escribir("Cualquier otro nombre es un programa del disco (PROGRAMA o PROGRAMA.BIN) o un\n")
         escribir("archivo de órdenes (.BAT), con lo que se escriba detrás como sus argumentos.\n")
@@ -357,6 +361,29 @@ módulo UOrdenes
         escribir("Ctrl+C acaba el programa que corre. Las flechas traen las órdenes de antes.\n")
         escribir("Tab completa los nombres de archivos y carpetas (otra vez, el siguiente;\n")
         escribir("Mayús+Tab, el de antes). Con espacios, entre comillas: CD \"Mis juegos\"\n")
+    fin
+
+    ; (GESTOR, 22/12/2026) ¿empieza por http:// o https://?
+    función es_dirección_web(t: puntero a byte): bool
+        variable p: arreglo [12] de byte
+        copiar_hasta(p, t, 9)
+        a_mayúsculas(p)
+        devolver empieza_por(p, "HTTP://") o empieza_por(p, "HTTPS://")
+    fin
+
+    ; (GESTOR) DESCARGA dirección [carpeta]: GESTDESC /COLA la deja en la
+    ; lista del gestor de descargas (y lo abre si hace falta). Falso si no está
+    ; el gestor (la baja DESCARGA.BIN, como antes)
+    función orden_descarga(qué: puntero a byte): bool
+        variable a: arreglo [LÍNEA + 8] de byte
+        variable t: nat32
+        copiar(a, "/COLA ")
+        copiar_hasta(dirección(a[6]), qué, LÍNEA)
+        ; («\GESTDESC.BIN»: sin letra, el núcleo lo busca en el sistema)
+        t := lanzar("\\GESTDESC.BIN", a)
+        si es_error(t) entonces devolver falso fin
+        esperar(t)
+        devolver cierto
     fin
 
     ; (PROTEGE) ADMIN: el modo administrador (lo pregunta el núcleo, en la
@@ -1254,6 +1281,11 @@ módulo UOrdenes
             orden_pause()
         sino si iguales(mayús, "ADMIN") o iguales(mayús, "ADMINISTRADOR") entonces
             orden_admin(resto)                          ; (PROTEGE)
+        sino si iguales(mayús, "DESCARGA") y (es_dirección_web(resto) o resto[0] = 0) entonces
+            ; (GESTOR) «DESCARGA dirección [carpeta]»: a la cola del gestor de
+            ; descargas (sola: cómo se usa); si no está instalado, DESCARGA.BIN
+            ; la baja aquí (o dice cómo se usa DESCARGAR)
+            si no orden_descarga(resto) entonces lanza(resto) fin
         sino si iguales(mayús, "SALIR") o iguales(mayús, "EXIT") entonces
             acabar := cierto
         sino

@@ -18415,14 +18415,166 @@ dirección web (se baja, sin Escudo pregunta, se inserta; un programa no; un
 404 lo dice; Esc cancela sin restos). La de siempre del Navegador
 (`SOLO=navegador`) espera ahora el nombre largo de la descarga.
 
-## 14 quinquequinquagies. La 0.8.31, la junta del 22/12/2026 (rama pentium-0831-junta, de pruebas y sin publicar)
+## 14 quinquequinquagies. Descargas, el gestor de descargas por dirección web (rama gestor-descargas, 22/12/2026, «(GESTOR)»)
+
+*22/12/2026.* Carlos: «Necesitamos en Hispa-Pentium un gestor de descargas por
+dirección web. Algo parecido a JDownloader». JDownloader solo ha servido de
+inspiración (qué espera la gente de un gestor así); el código es de sala
+limpia, sobre **el motor común de las descargas** de la sección anterior
+(`descargas/motor.c` y `DESCARGA.BIN /TRABAJO=`), que no se rehace.
+
+### El programa: Descargas (GESTDESC.BIN)
+
+`castel/nucleo32/gestdesc/`: `gestdesc.c` (la ventana, con la biblioteca de
+Comprimidos, `comprim/ui.c` y `base.c`), `cola.c` (la lista: la cola, los
+paquetes, comprobar y guardar), `sha256.c` (la huella, FIPS 180-4, de sala
+limpia), `hacer.sh` (el programa, su acceso `GESTDESC.MNU` —«Descargas», en
+Internet, `unica=si`— y su icono `GESTDESC.ICP`, de `gestdesc32.png` con
+`tools/hpicono.py`), `paquete.sh` y `LEEME.txt`. Un programa del anillo 3 de
+unos 82 KB, enlazado en 0x40000000 como el Mirador.
+
+- **Añadir enlaces** (botón, Ctrl+N o Insert): un cuadro con varias líneas
+  donde se pegan (Ctrl+V) o se escriben una o varias direcciones http:// o
+  https://, una por línea. Detrás de cada una puede ir su **huella SHA-256**
+  (`url  9f86d0...`, también `sha256:...` o `sha256=...`). Cuenta en vivo las
+  que hay y dice qué línea no vale. Con varias, van juntas en un **paquete**
+  (con el nombre que se escriba o «Paquete del 22/12 a las 10:30»). La
+  **carpeta**, por omisión `Mis documentos\Descargas` del usuario (sin
+  usuarios, `C:\DESCARGA`); «Elegir...» abre un cuadro para buscar otra (y si
+  no existe, pregunta si se hace). Ctrl+V en la lista abre el cuadro con lo
+  copiado.
+- **Vigilar el portapapeles** (casilla, activada de serie; se guarda): si se
+  copia una dirección en otro programa, arriba sale «Se ha copiado una
+  dirección: ...» con **[Añadirla]** y **[No]**. Lo que ya estaba copiado al
+  abrir no se ofrece, ni lo que copia el propio gestor.
+- **La lista**: Nombre, Tamaño, Avance (barra y %), Velocidad, Falta,
+  **Estado (siempre con palabras**: «En cola», «En cola (sigue donde iba)»,
+  «Bajando», «En pausa», «Comprobando» o «Calculando la huella (NN %)»,
+  «Escudo la revisa», «Hecha», «Hecha: huella correcta», «¡Huella SHA-256
+  distinta!», «¡Tamaño distinto!», «Hecha (programa: no se abre)», «No se ha
+  podido: (el porqué)», «Cancelada», «¡Escudo: algo malo!»; el color acompaña, nunca va
+  solo: Carlos es daltónico) y Carpeta. Los paquetes, una fila con ▼/►, su
+  nombre, cuántas lleva, lo que suman y «x de n hechas, y bajando». La elegida,
+  con fondo, una barra a la izquierda y un marco. Abajo, dos renglones: lo de
+  la elegida (la dirección, el error entero, lo de Escudo) y el resumen. El
+  título, «Descargas (NN %)».
+- **Botones**: Añadir enlaces, Pausar, Reanudar, Cancelar, Reintentar,
+  Quitar, Abrir la carpeta (Mi equipo, en ella), Subir y Bajar (en la cola: una
+  suelta o el paquete entero; dentro de un paquete, entre las suyas). «A la
+  vez» [−] n [+] (1 a 4, 2 de serie), «Límite de velocidad» (un menú: sin
+  límite, 64, 128, 256, 512 KB/s, 1, 2, 5 o 10 MB/s, repartido entre las que
+  bajan) y «Más...» (Pausar todo, Reanudar todo, Quitar las acabadas, Abrir la
+  carpeta de las descargas). El botón secundario en una fila: el mismo menú,
+  con «Copiar la dirección». Lo que no se puede, en gris.
+- **Teclado**: Tab y Mayús+Tab (la lista y los botones, con un marco en el que
+  tiene el foco), las flechas, RePág, AvPág, Inicio y Fin, **Espacio** (pausar,
+  seguir o reintentar), **Supr** (quitar: pregunta si no está acabada; el
+  archivo acabado se queda, lo de a medias se borra), Intro o dos clics (abrir
+  la carpeta; en un paquete, plegarlo), Izquierda/Derecha (plegar y
+  desplegar), Ctrl+↑/↓ (subir y bajar), Esc. Ratón, rueda y touchpad.
+- **Tamaños**: la ventana es de 1180 x 660 como mucho, y menos si la pantalla
+  no da (984 de ancho a 1024 x 768); las columnas y los botones se reparten por
+  el ancho (los botones, en filas si no caben).
+- **Uno solo**: el cerrojo «GESTDESC» del núcleo (la llamada 239) y
+  `unica=si`: otro que se abra no hace otra ventana.
+
+### Lo que hace con cada descarga
+
+1. **En cola** hasta que le toca (según «A la vez»). Entonces, un trabajo del
+   motor (`dsc_nueva`): DESCARGA.BIN en segundo plano, con su `.TRA`.
+2. **Bajando**: el avance y la velocidad (media de los últimos segundos) y lo
+   que falta. **Pausar** escribe el `.PAU` del motor; **Reanudar** vuelve a
+   lanzar el trabajo con la misma dirección y el mismo destino, y DESCARGA
+   sigue el `.PAR` con `Range` (si el servidor no lo acepta, empieza de nuevo).
+3. **El nombre**: si no se ha dado uno, el del servidor (Content-Disposition
+   o el de la dirección tras las redirecciones, con la extensión de su tipo si
+   no la trae), saneado otra vez (`dsc_nombre_seguro`: sin carpetas, letras de
+   control ni nombres del DOS), sin pisar otro archivo de la carpeta ni de la
+   lista. Nada se recorta en silencio: una dirección o una ruta demasiado
+   larga, o con letras de control, se rechaza y se dice.
+4. **Comprobando**: el tamaño (el que dijo el servidor) y, si se pegó, la
+   huella SHA-256, a trozos de 512 KB para que la ventana no se pare.
+5. **Escudo**, si está instalado: `ESCUDO /DESCARGA "archivo"` (**con
+   comillas**: los nombres que pone el servidor llevan espacios, « (2)»...;
+   lo lanza el propio gestor, `gd_escudo_lanza`, no `dsc_escudo`), **sin
+   esperar** (se mira cuándo acaba). 0: limpio; 1: algo malo (Escudo pregunta
+   qué hacer: cuarentena, borrarlo o dejarlo) y se dice; **cualquier otro
+   código: «Escudo NO ha podido revisarlo», nunca «limpio»**.
+6. **Nada de lo bajado se abre ni se ejecuta solo**; un programa (por el
+   nombre o por lo de dentro, `dsc_es_programa`) lo dice en el estado.
+
+**La cola sobrevive a cerrar y a reiniciar**: `GESTOR.LST` (texto, en la
+carpeta del motor: `AJUSTES\DESCARGAS` del usuario; sin usuarios,
+`C:\DESCARGA\TRABAJOS`), con «A la vez», el límite, la casilla del
+portapapeles, los paquetes y cada descarga (estado, lo bajado, la huella, el
+destino, la dirección, la galleta y el error). Se escribe en `GESTOR.NUE` y se
+cambia de nombre (un corte de luz no la deja a medias). Al cerrar la ventana,
+lo que baja **se para** (pausa del motor, hasta 5 s) y se guarda «en cola»;
+al volver a abrir Descargas, sigue donde iba.
+
+### El límite de velocidad: NOMBRE.VEL
+
+DESCARGA.BIN (`udescarg.cas`) lee, junto al `.TRA`, **`NOMBRE.VEL`** (los KB/s,
+en texto; 0 o sin archivo, sin límite) y lo vuelve a mirar cada segundo: el
+gestor lo cambia en marcha (`dsc_pon_velocidad`) al repartir el límite entre
+las que bajan. Frena durmiendo entre escritura y escritura (ventanas de 3 s).
+`dsc_olvida` borra también el `.VEL`.
+
+### Desde el Navegador y desde la Consola
+
+- **Navegador**: lo grande (más de `MotorDesde=` MB) iba al motor suelto; ahora,
+  si está el gestor, va **a su lista** (`dsc_al_gestor`: deja `Gxxxxxxx.ENT`
+  —`clave=valor`, escrito como `.TMP` y renombrado— en la carpeta del motor y,
+  si el gestor no está abierto y hay escritorio, lo lanza con la llamada 41).
+  La línea de estado dice «Es grande: la descarga de ... va al gestor de
+  descargas (Descargas)». Sin el gestor, como antes.
+- **Consola**: `DESCARGA dirección [carpeta]` (la palabra exacta y una
+  dirección http/https) la pone en la cola del gestor (`GESTDESC /COLA`: la
+  carpeta relativa, a la actual; si no existe, lo dice). Sin escritorio la deja
+  para cuando se abra Descargas. `DESCARGA` sola dice cómo se usa. `DESCARGAR
+  dirección [archivo]` (la de siempre, la baja en la consola) no cambia; sin el
+  gestor instalado, `DESCARGA` también hace lo de siempre.
+- El gestor mira las `.ENT` cada segundo.
+
+### El paquete
+
+`gestdesc/paquete.sh SALIDA` deja `GESTDESC.HPQ` (tipo «internet», en el grupo
+«Todo Internet y redes») y su línea del catálogo. En `tools/hpq.py`
+(OPCIONALES) va como **0.8.31** y pide `base >= 0.8.31, red >= 0.8.31` (el
+límite de velocidad necesita el DESCARGA.BIN nuevo, que va en «red»): así
+quedó al juntarlo (sección 14 sexquinquagies).
+
+### Las pruebas
+
+`SOLO=gestor ./pruebas.sh` (`pruebas_gestor.sh`, parte 94), con el servidor de
+`gestdesc/servidor_pruebas.py` (6 MB a 400 KB/s, 3 MB a 100 KB/s, 1,5 MB sin
+freno, un corte a los 600 KB, un 404, una redirección con
+Content-Disposition, un programa y EICAR):
+0. la lista en el anfitrión con ASan y UBSan (`gestdesc/prueba_cola.c`: SHA-256
+   con los vectores de FIPS, las líneas con huella, nombres sin pisar,
+   paquetes, subir y bajar, guardar y cargar, la `.ENT`);
+1. a **1366 x 768** (1360 en QEMU: su VBE no da 1366), con Escudo: Ejecutar «gestdesc»; «Añadir enlaces» con
+   siete direcciones en el paquete «Prueba uno» (huella buena y mala, 404,
+   redirección con el nombre del servidor, un programa, el corte que sigue con
+   Range y EICAR, que Escudo aparta); lo grande, **Espacio** lo pausa y lo
+   sigue (con Range); el límite de 128 KB/s (1,5 MB tardan más de 8 s);
+   Cancelar, Reintentar y **Supr**; Tab; Escudo con un nombre con espacios
+   (con comillas) y su aviso de EICAR; los archivos iguales que los del
+   servidor, el disco sano y `GESTOR.LST`;
+2. la orden `DESCARGA` en la consola sin escritorio (la `.ENT`, la carpeta que
+   no existe, el uso);
+3. a **1024 x 768**: el gestor la recoge, baja, y se cierra a mitad;
+4. **otro arranque**: sigue donde iba, con Range, e igual que la del servidor;
+5. el Navegador con `MotorDesde=1`: lo grande va al gestor, que se abre solo.
+## 14 sexquinquagies. La 0.8.31, la junta del 22/12/2026 (rama pentium-0831-junta, de pruebas y sin publicar)
 
 Sobre `wifi-firmware-descarga` (e01ea022: la `rel-0831` e3bd0e80 más
 `chromebook-candy` abdefb37, el botón del firmware Wi-Fi y F-2/F-2b) se
 juntaron, con `merge --no-ff` y en este orden: `pentium-pae` (28757493),
 `chromebook-accesos` (5c4fa34d), `admin-carpetas-sistema` (776dad1f),
 `chromebook-sonido` (b7cde29c) y `navegador-zoom-urls` (e7707f79).
-`gestor-descargas` no (se junta después).
+Y después, ya con los arreglos de las auditorías, `gestor-descargas`
+(d37c2dbe: Descargas, el gestor de descargas, sección 14 quinquequinquagies).
 
 **Los choques y cómo se resolvieron** (sin perder nada de ninguna rama):
 
@@ -18435,9 +18587,18 @@ juntaron, con `merge --no-ff` y en este orden: `pentium-pae` (28757493),
   sonido (6: sin el sonido) siguen.
 - `pruebas.sh`: la lista de partes, con todas. **Renumeradas las partes**: la
   89 es `chromebook`, la 90 `wififw`, la 91 `admsis`; **`pae` pasa de 89 a
-  92** y **`accesos` de 90 a 93** (`navzoom` y `sonido` no llevan número).
+  92**, **`accesos` de 90 a 93** y **`gestor` de 90 a 94** (`navzoom` y
+  `sonido` no llevan número).
 - `PENTIUM.md`: las dos secciones «14 terquinquagies» se quedan; la del
-  Navegador pasa a llamarse **14 quatuorquinquagies**.
+  Navegador pasa a llamarse **14 quatuorquinquagies**, la del gestor de
+  descargas (venía como «14 quattuorquinquagies») **14 quinquequinquagies**,
+  y esta, 14 sexquinquagies.
+- El gestor de descargas con lo de N-1: `dsc_escudo` es el de aquí (el gestor
+  no lo tocó); el gestor lanza Escudo por su cuenta (`gd_escudo_lanza`, con
+  comillas, y lo busca igual: `\HISPA` y la raíz) y toma por «no revisado»
+  todo lo que no sea 0 o 1, así que los códigos nuevos de Escudo (3, 4, 5) le
+  valen sin cambio; si Escudo está y no se puede lanzar, ahora dice «no ha
+  podido revisarlo» (decía «no está instalado»).
 - `grubmods.py`: una sola (la de `pentium-pae`); todo GRUB EFI pasa por
   `efi_mods` de `uefi.sh`.
 - Sin repetidos: los sellos (`SELLO_ORDENES` = 27), los `DATO_` 22 a 25, las
@@ -18448,11 +18609,12 @@ paquete a paquete con `/www/hispados/pentium`, hecho en el mismo equipo):
 red, tls y wifi 0.8.31; paquetes 1.9.11; pintura 2.0.7; navega 0.3.0 (pide
 red >= 0.8.31); pluma 2.0.9; cuentas 2.0.6; presenta, publica, facturas y
 datos 2.0.4; lector 2.0.3; mirador 1.0.6; termo 1.2.4; escudo 0.2.5; correo
-1.0.10. Base 0.8.31, equipo 0.9.20, sonido 1.5.2, win32 1.9.4 y consolas
+1.0.10; y el nuevo gestdesc 0.8.31 (pide base y red >= 0.8.31). Base 0.8.31, equipo 0.9.20, sonido 1.5.2, win32 1.9.4 y consolas
 1.2.2 ya subían en `rel-0831`.
 
 **`usb.sh`, dos opciones nuevas**: `NAVEGADOR=1` (el Navegador sin instalar
-en la memoria, en `\NAVEGA`, como `disco.sh navegador`) y
+en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
+`\GESTDESC.BIN`, con su acceso en Inicio > Internet) y
 `PAQUETES_MAS=carpeta` (sus .HPQ a `X:\PAQUETES`, con el catálogo rehecho).
 
 **Lo de las auditorías de Claude 1 del 22/12, arreglado aquí**:
@@ -18472,7 +18634,8 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`) y
 `PRUEBA_CHROMEBOOK=1 NAVEGADOR=1 PAQUETES_MAS=... FIRMWARE_DIR=...` (el
 firmware SOF del sonido con su licencia; ningún firmware de Intel para el
 Wi-Fi: `sinfwintel.sh`). Arrancando de la memoria se prueban la memoria de
-4 GB (PAE), el sonido, el botón del firmware Wi-Fi y el Navegador; los 128
+4 GB (PAE), el sonido, el botón del firmware Wi-Fi, el Navegador y
+Descargas; los 128
 accesos, el aviso de la carpeta del sistema y «Abrir» con una dirección web
 son del sistema instalado.
 
