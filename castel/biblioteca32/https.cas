@@ -68,6 +68,9 @@ módulo Https
     ; como antes (lo que no puede esperar, como el Navegador, no lo pone)
     público variable https_reintentar: bool
     público variable https_espera_red: nat32
+    ; (FW-DESCARGA) el «User-Agent» que se manda (nulo: «Hispa-Pentium/0.8»):
+    ; uno genérico, sin nada del equipo (FWINTEL: «Hispa/0.8.31»)
+    público variable https_agente: puntero a byte
 
     constante CABE_BUF = 8192
     constante ESPERA = 3000                     ; tics (30 s) sin que llegue nada: se deja
@@ -539,7 +542,9 @@ módulo Https
             pon(":")
             pon_n(u_puerto)
         fin
-        pon("\r\nUser-Agent: Hispa-Pentium/0.8\r\nAccept: */*\r\nConnection: keep-alive\r\n")
+        pon("\r\nUser-Agent: ")
+        si https_agente <> nulo entonces pon(https_agente) sino pon("Hispa-Pentium/0.8") fin
+        pon("\r\nAccept: */*\r\nConnection: keep-alive\r\n")
         pon_galletas()
         si cuerpo <> nulo o n > 0 o iguales(método, "POST") o iguales(método, "PUT") entonces
             pon("Content-Length: ")

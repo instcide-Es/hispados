@@ -1,0 +1,461 @@
+; =============================================================================
+;  qr.cas - códigos QR para los programas de Hispa-Pentium («modelo usuario»):
+;  un texto (una dirección de internet) en un código QR, para enseñarlo en la
+;  pantalla y que se lea con la cámara de un móvil. Hecho aquí, de la norma
+;  (ISO/IEC 18004: el modo de octetos, la corrección de errores de
+;  Reed-Solomon sobre GF(256), los patrones fijos, el reparto de los datos
+;  en zigzag, las ocho máscaras con su puntuación y la información de
+;  formato y de versión con sus códigos BCH), sin código de nadie.
+;
+;  Hasta la versión 10 (57 x 57 módulos): 213 octetos con el nivel M de
+;  corrección (se recupera ~15 % del código) o 271 con el L (~7 %). Se elige la
+;  versión más pequeña en la que cabe con el M; si no cabe con el M, con el L.
+;
+;    importar Qr
+;    si qr_hacer(texto, longitud(texto)) entonces
+;        ; qr_lado módulos por lado; qr_oscuro(x, y): ese módulo es oscuro
+;        ; (alrededor hay que dejar 4 módulos claros: la «zona tranquila»)
+;    fin
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Qr
+
+    público constante QR_MAX_LADO = 57
+    constante CABE = 3249                       ; 57 * 57
+
+    público variable qr_lado: nat32             ; módulos por lado (0: no hay código)
+    público variable qr_versión: nat32          ; de 1 a 10
+    público variable qr_nivel_m: bool           ; cierto: el nivel M; falso: el L
+    público variable qr_máscara: nat32
+    variable mods: arreglo [CABE] de byte     ; 1 oscuro, 0 claro (fila * lado + columna)
+    variable fijo: arreglo [CABE] de byte       ; 1: de los patrones fijos o del formato (no lleva datos)
+
+    ; ---- las tablas de la norma (versiones 1 a 10) ----
+    variable total_cw: arreglo [10] de nat16 = (26, 44, 70, 100, 134, 172, 196, 242, 292, 346)
+    variable ec_l: arreglo [10] de byte = (7, 10, 15, 20, 26, 18, 20, 24, 30, 18)
+    variable bloques_l: arreglo [10] de byte = (1, 1, 1, 1, 1, 2, 2, 2, 2, 4)
+    variable ec_m: arreglo [10] de byte = (10, 16, 26, 18, 24, 16, 18, 22, 22, 26)
+    variable bloques_m: arreglo [10] de byte = (1, 1, 1, 2, 2, 4, 4, 4, 5, 5)
+    ; los centros de los patrones de alineación (el primero siempre es 6)
+    variable alin: arreglo [30] de byte = (0, 0, 0,  18, 0, 0,  22, 0, 0,  26, 0, 0,  30, 0, 0,  34, 0, 0,
+                                           22, 38, 0,  24, 42, 0,  26, 46, 0,  28, 50, 0)
+
+    variable buscador_p: arreglo [11] de byte = (1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0)   ; (lo que parece un buscador)
+    variable datos: arreglo [400] de byte       ; las palabras de datos, seguidas
+    variable final: arreglo [400] de byte       ; datos y corrección, entrelazados
+    variable ec: arreglo [40] de byte
+    variable divisor: arreglo [40] de byte
+    variable bits_n: nat32                      ; los bits ya puestos en «datos»
+
+    ; ---------------------------------------------------------------- GF(256)
+    ; multiplicar en GF(2^8) con el polinomio x^8 + x^4 + x^3 + x^2 + 1 (0x11D)
+    función gf_mul(x: nat32, w: nat32): nat32
+        variable z, i: nat32
+        z := 0
+        i := 8
+        mientras i > 0 hacer
+            i := i - 1
+            z := (z << 1) xob ((z >> 7) * 0x11D)
+            z := z xob (((w >> i) yb 1) * x)
+        fin
+        devolver z yb 0xFF
+    fin
+
+    ; el divisor (el polinomio generador sin su 1 de delante) de grado g
+    función pon_divisor(g: nat32)
+        variable i, j, raíz: nat32
+        para i desde 0 hasta g - 1 hacer divisor[i] := 0 fin
+        divisor[g - 1] := 1
+        raíz := 1
+        para i desde 0 hasta g - 1 hacer
+            para j desde 0 hasta g - 1 hacer
+                divisor[j] := byte(gf_mul(divisor[j], raíz))
+                si j + 1 < g entonces divisor[j] := divisor[j] xob divisor[j + 1] fin
+            fin
+            raíz := gf_mul(raíz, 2)
+        fin
+    fin
+
+    ; la corrección (g palabras, en «ec») de las n palabras de datos desde p
+    función corrección(p: puntero a byte, n: nat32, g: nat32)
+        variable i, k, f: nat32
+        para i desde 0 hasta g - 1 hacer ec[i] := 0 fin
+        para k desde 0 hasta n - 1 hacer
+            f := p[k] xob ec[0]
+            para i desde 0 hasta g - 2 hacer ec[i] := ec[i + 1] fin
+            ec[g - 1] := 0
+            para i desde 0 hasta g - 1 hacer ec[i] := ec[i] xob byte(gf_mul(divisor[i], f)) fin
+        fin
+    fin
+
+    ; ------------------------------------------------------------ los datos
+    función pon_bits(v: nat32, n: nat32)
+        variable i, b: nat32
+        i := n
+        mientras i > 0 hacer
+            i := i - 1
+            b := (v >> i) yb 1
+            si b <> 0 entonces datos[bits_n >> 3] := datos[bits_n >> 3] ob byte(0x80 >> (bits_n yb 7)) fin
+            bits_n := bits_n + 1
+        fin
+    fin
+
+    ; las palabras de datos que caben en (versión v, nivel)
+    función de_datos(v: nat32, m: bool): nat32
+        si m entonces devolver total_cw[v - 1] - nat32(ec_m[v - 1]) * bloques_m[v - 1] fin
+        devolver total_cw[v - 1] - nat32(ec_l[v - 1]) * bloques_l[v - 1]
+    fin
+
+    ; ---------------------------------------------------------- los módulos
+    función pon(x: ent32, yy: ent32, oscuro: bool)
+        variable k: nat32
+        si x < 0 o yy < 0 o x >= ent32(qr_lado) o yy >= ent32(qr_lado) entonces devolver fin
+        k := nat32(yy) * qr_lado + nat32(x)
+        si oscuro entonces mods[k] := 1 sino mods[k] := 0 fin
+        fijo[k] := 1
+    fin
+
+    función abs_(a: ent32): ent32
+        si a < 0 entonces devolver -a fin
+        devolver a
+    fin
+
+    función buscador(cx: ent32, cy: ent32)
+        variable dx, dy, d: ent32
+        dy := -4
+        mientras dy <= 4 hacer
+            dx := -4
+            mientras dx <= 4 hacer
+                d := abs_(dx)
+                si abs_(dy) > d entonces d := abs_(dy) fin
+                pon(cx + dx, cy + dy, d <> 2 y d <> 4)
+                dx := dx + 1
+            fin
+            dy := dy + 1
+        fin
+    fin
+
+    función alineación(cx: ent32, cy: ent32)
+        variable dx, dy, d: ent32
+        dy := -2
+        mientras dy <= 2 hacer
+            dx := -2
+            mientras dx <= 2 hacer
+                d := abs_(dx)
+                si abs_(dy) > d entonces d := abs_(dy) fin
+                pon(cx + dx, cy + dy, d <> 1)
+                dx := dx + 1
+            fin
+            dy := dy + 1
+        fin
+    fin
+
+    ; la información de formato (el nivel y la máscara, con su BCH), en sus dos sitios
+    función formato(máscara: nat32)
+        variable d, r, bits, i, n: nat32
+        n := qr_lado
+        si qr_nivel_m entonces d := 0 sino d := 1 fin
+        d := (d << 3) ob máscara
+        r := d
+        para i desde 1 hasta 10 hacer r := (r << 1) xob ((r >> 9) * 0x537) fin
+        bits := ((d << 10) ob (r yb 0x3FF)) xob 0x5412
+        para i desde 0 hasta 5 hacer pon(8, ent32(i), (bits >> i) yb 1 <> 0) fin
+        pon(8, 7, (bits >> 6) yb 1 <> 0)
+        pon(8, 8, (bits >> 7) yb 1 <> 0)
+        pon(7, 8, (bits >> 8) yb 1 <> 0)
+        para i desde 9 hasta 14 hacer pon(14 - ent32(i), 8, (bits >> i) yb 1 <> 0) fin
+        para i desde 0 hasta 7 hacer pon(ent32(n - 1 - i), 8, (bits >> i) yb 1 <> 0) fin
+        para i desde 8 hasta 14 hacer pon(8, ent32(n - 15 + i), (bits >> i) yb 1 <> 0) fin
+        pon(8, ent32(n - 8), cierto)                ; (el módulo oscuro de siempre)
+    fin
+
+    ; la información de versión (de la 7 en adelante)
+    función versión_info()
+        variable r, bits, i, a, b: nat32
+        si qr_versión < 7 entonces devolver fin
+        r := qr_versión
+        para i desde 1 hasta 12 hacer r := (r << 1) xob ((r >> 11) * 0x1F25) fin
+        bits := (qr_versión << 12) ob (r yb 0xFFF)
+        para i desde 0 hasta 17 hacer
+            a := qr_lado - 11 + i mod 3
+            b := i div 3
+            pon(ent32(a), ent32(b), (bits >> i) yb 1 <> 0)
+            pon(ent32(b), ent32(a), (bits >> i) yb 1 <> 0)
+        fin
+    fin
+
+    función patrones()
+        variable i, j, n, k, pi, pj: nat32
+        variable pos: arreglo [4] de nat32
+        n := qr_lado
+        para i desde 0 hasta n * n - 1 hacer
+            mods[i] := 0
+            fijo[i] := 0
+        fin
+        ; las líneas de tiempo
+        para i desde 0 hasta n - 1 hacer
+            pon(6, ent32(i), i mod 2 = 0)
+            pon(ent32(i), 6, i mod 2 = 0)
+        fin
+        ; los tres buscadores (con su separador claro alrededor)
+        buscador(3, 3)
+        buscador(ent32(n) - 4, 3)
+        buscador(3, ent32(n) - 4)
+        ; las alineaciones
+        si qr_versión >= 2 entonces
+            pos[0] := 6
+            k := 1
+            para i desde 0 hasta 2 hacer
+                si alin[(qr_versión - 1) * 3 + i] <> 0 entonces
+                    pos[k] := alin[(qr_versión - 1) * 3 + i]
+                    k := k + 1
+                fin
+            fin
+            para i desde 0 hasta k - 1 hacer
+                para j desde 0 hasta k - 1 hacer
+                    ; (no donde están los buscadores)
+                    si no ((i = 0 y j = 0) o (i = 0 y j = k - 1) o (i = k - 1 y j = 0)) entonces
+                        pi := pos[i]
+                        pj := pos[j]
+                        alineación(ent32(pi), ent32(pj))
+                    fin
+                fin
+            fin
+        fin
+        ; los sitios del formato (se ponen de verdad con la máscara) y de la versión
+        formato(0)
+        versión_info()
+    fin
+
+    ; los datos (con su corrección) en zigzag, de abajo a la derecha
+    función reparte(n_cw: nat32)
+        variable derecha, vert, j, x, yy, i, total_bits, k: nat32
+        variable arriba: bool
+        i := 0
+        total_bits := n_cw * 8
+        derecha := qr_lado - 1
+        mientras derecha >= 1 hacer
+            si derecha = 6 entonces derecha := 5 fin
+            para vert desde 0 hasta qr_lado - 1 hacer
+                para j desde 0 hasta 1 hacer
+                    x := derecha - j
+                    arriba := (derecha + 1) yb 2 = 0
+                    si arriba entonces yy := qr_lado - 1 - vert sino yy := vert fin
+                    k := yy * qr_lado + x
+                    si fijo[k] = 0 entonces
+                        si i < total_bits y (final[i >> 3] >> (7 - (i yb 7))) yb 1 <> 0 entonces mods[k] := 1 sino mods[k] := 0 fin
+                        i := i + 1
+                    fin
+                fin
+            fin
+            si derecha < 2 entonces romper fin
+            derecha := derecha - 2
+        fin
+    fin
+
+    función de_máscara(m: nat32, x: nat32, yy: nat32): bool
+        según nat16(m)
+            caso 0: devolver (x + yy) mod 2 = 0
+            caso 1: devolver yy mod 2 = 0
+            caso 2: devolver x mod 3 = 0
+            caso 3: devolver (x + yy) mod 3 = 0
+            caso 4: devolver (x div 3 + yy div 2) mod 2 = 0
+            caso 5: devolver (x * yy) mod 2 + (x * yy) mod 3 = 0
+            caso 6: devolver ((x * yy) mod 2 + (x * yy) mod 3) mod 2 = 0
+            si no: devolver ((x + yy) mod 2 + (x * yy) mod 3) mod 2 = 0
+        fin
+        devolver falso
+    fin
+
+    ; (dos veces la misma máscara la quita)
+    función enmascara(m: nat32)
+        variable x, yy, k: nat32
+        para yy desde 0 hasta qr_lado - 1 hacer
+            para x desde 0 hasta qr_lado - 1 hacer
+                k := yy * qr_lado + x
+                si fijo[k] = 0 y de_máscara(m, x, yy) entonces mods[k] := mods[k] xob 1 fin
+            fin
+        fin
+    fin
+
+    función en(x: nat32, yy: nat32): nat32
+        devolver mods[yy * qr_lado + x]
+    fin
+
+    ; ¿empieza en (x, yy) un 1011101 con cuatro claros delante o detrás? (fila o columna)
+    función parece_buscador(x: nat32, yy: nat32, fila: bool): bool
+        variable a, b: bool
+        variable i, v: nat32
+        a := cierto
+        b := cierto
+        para i desde 0 hasta 10 hacer
+            si fila entonces v := en(x + i, yy) sino v := en(x, yy + i) fin
+            si v <> buscador_p[i] entonces a := falso fin
+            si v <> buscador_p[10 - i] entonces b := falso fin
+        fin
+        devolver a o b
+    fin
+
+    ; la puntuación de la norma (cuanto menos, mejor): rachas, cuadros 2x2,
+    ; lo que parece un buscador y el equilibrio entre claros y oscuros
+    función puntuación(): nat32
+        variable x, yy, n, p, racha, c, oscuros, total, d: nat32
+        n := qr_lado
+        p := 0
+        ; rachas de 5 o más del mismo color: 3, y uno más por cada uno de más
+        ; (en las filas y en las columnas)
+        para yy desde 0 hasta n - 1 hacer
+            racha := 1
+            para x desde 1 hasta n - 1 hacer
+                si en(x, yy) = en(x - 1, yy) entonces
+                    racha := racha + 1
+                sino
+                    si racha >= 5 entonces p := p + racha - 2 fin
+                    racha := 1
+                fin
+            fin
+            si racha >= 5 entonces p := p + racha - 2 fin
+        fin
+        para x desde 0 hasta n - 1 hacer
+            racha := 1
+            para yy desde 1 hasta n - 1 hacer
+                si en(x, yy) = en(x, yy - 1) entonces
+                    racha := racha + 1
+                sino
+                    si racha >= 5 entonces p := p + racha - 2 fin
+                    racha := 1
+                fin
+            fin
+            si racha >= 5 entonces p := p + racha - 2 fin
+        fin
+        ; cuadros de 2x2 del mismo color: 3 cada uno
+        para yy desde 0 hasta n - 2 hacer
+            para x desde 0 hasta n - 2 hacer
+                c := en(x, yy)
+                si en(x + 1, yy) = c y en(x, yy + 1) = c y en(x + 1, yy + 1) = c entonces p := p + 3 fin
+            fin
+        fin
+        ; lo que parece un buscador (1011101 con cuatro claros a un lado): 40
+        para yy desde 0 hasta n - 1 hacer
+            para x desde 0 hasta n - 11 hacer
+                si parece_buscador(x, yy, cierto) entonces p := p + 40 fin
+                si parece_buscador(yy, x, falso) entonces p := p + 40 fin
+            fin
+        fin
+        ; el equilibrio: 10 por cada 5 % que se aparte del 50 % de oscuros
+        oscuros := 0
+        total := n * n
+        para x desde 0 hasta total - 1 hacer oscuros := oscuros + mods[x] fin
+        si oscuros * 20 >= total * 10 entonces d := oscuros * 20 - total * 10 sino d := total * 10 - oscuros * 20 fin
+        d := (d + total - 1) div total
+        si d > 0 entonces p := p + (d - 1) * 10 fin
+        devolver p
+    fin
+
+    ; -------------------------------------------------------------- hacerlo
+    ; el código de los n octetos de t: cierto si cabe (hasta 271)
+    público función qr_hacer(t: puntero a byte, n: nat32): bool
+        variable v, cw, nd, ecn, nb, corto, largos, i, j, k, b, mejor, pm, m, cuenta: nat32
+        variable nivel: bool
+        variable inicio: arreglo [8] de nat32
+        qr_lado := 0
+        ; la versión más pequeña: con el nivel M; si no cabe, con el L
+        v := 0
+        nivel := cierto
+        mientras v = 0 hacer
+            para i desde 1 hasta 10 hacer
+                si v = 0 entonces
+                    si i <= 9 entonces cuenta := 8 sino cuenta := 16 fin
+                    si 4 + cuenta + n * 8 <= de_datos(i, nivel) * 8 entonces v := i fin
+                fin
+            fin
+            si v = 0 entonces
+                si no nivel entonces devolver falso fin
+                nivel := falso
+            fin
+        fin
+        qr_versión := v
+        qr_nivel_m := nivel
+        qr_lado := 17 + 4 * v
+        nd := de_datos(v, nivel)
+        cw := total_cw[v - 1]
+        si nivel entonces
+            ecn := ec_m[v - 1]
+            nb := bloques_m[v - 1]
+        sino
+            ecn := ec_l[v - 1]
+            nb := bloques_l[v - 1]
+        fin
+        ; los datos: modo de octetos (0100), cuántos, los octetos, el fin
+        ; (hasta cuatro ceros), hasta el octeto, y el relleno (EC 11 EC 11...)
+        para i desde 0 hasta 399 hacer datos[i] := 0 fin
+        bits_n := 0
+        pon_bits(4, 4)
+        si v <= 9 entonces pon_bits(n, 8) sino pon_bits(n, 16) fin
+        i := 0
+        mientras i < n hacer
+            pon_bits(t[i], 8)
+            i := i + 1
+        fin
+        k := nd * 8 - bits_n
+        si k > 4 entonces k := 4 fin
+        pon_bits(0, k)
+        si bits_n yb 7 <> 0 entonces pon_bits(0, 8 - (bits_n yb 7)) fin
+        b := 0xEC
+        mientras bits_n < nd * 8 hacer
+            pon_bits(b, 8)
+            b := b xob (0xEC xob 0x11)
+        fin
+        ; los bloques: los cortos primero, y la corrección de cada uno
+        corto := nd div nb
+        largos := nd mod nb
+        k := 0
+        para i desde 0 hasta nb - 1 hacer
+            inicio[i] := k
+            k := k + corto
+            si i >= nb - largos entonces k := k + 1 fin
+        fin
+        ; entrelazados: la palabra i de cada bloque, de la primera a la última
+        k := 0
+        para i desde 0 hasta corto hacer
+            para j desde 0 hasta nb - 1 hacer
+                si i < corto o j >= nb - largos entonces
+                    final[k] := datos[inicio[j] + i]
+                    k := k + 1
+                fin
+            fin
+        fin
+        pon_divisor(ecn)
+        para j desde 0 hasta nb - 1 hacer
+            si j >= nb - largos entonces m := corto + 1 sino m := corto fin
+            corrección(dirección(datos[inicio[j]]), m, ecn)
+            para i desde 0 hasta ecn - 1 hacer final[nd + i * nb + j] := ec[i] fin
+        fin
+        ; los módulos: patrones, datos y la mejor máscara
+        patrones()
+        reparte(cw)
+        mejor := 0
+        pm := 0xFFFFFFFF
+        para m desde 0 hasta 7 hacer
+            enmascara(m)
+            formato(m)
+            k := puntuación()
+            si k < pm entonces
+                pm := k
+                mejor := m
+            fin
+            enmascara(m)
+        fin
+        enmascara(mejor)
+        formato(mejor)
+        qr_máscara := mejor
+        devolver cierto
+    fin
+
+    ; ¿es oscuro el módulo de la columna x y la fila yy? (fuera: claro)
+    público función qr_oscuro(x: nat32, yy: nat32): bool
+        si x >= qr_lado o yy >= qr_lado entonces devolver falso fin
+        devolver mods[yy * qr_lado + x] <> 0
+    fin
+
+fin Qr.
