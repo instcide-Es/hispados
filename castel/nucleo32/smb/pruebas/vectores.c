@@ -3,7 +3,9 @@
  *   MD4: RFC 1320 A.5; MD5: RFC 1321 A.5; HMAC-MD5: RFC 2104 (y RFC 2202);
  *   AES-CMAC: RFC 4493 4; AES-CCM: RFC 3610 8 (paquete 1); AES-GCM: los
  *   casos 1 a 4 de «The Galois/Counter Mode of Operation» (McGrew y Viega);
- *   NTLMv2: [MS-NLMP] 4.2.4 (y 4.2.1, los valores comunes);
+ *   NTLMv2: [MS-NLMP] 4.2.4 (y 4.2.1, los valores comunes); y el sitio
+ *   de los AV_PAIR del reto (retos de 1.200 a 2.000 octetos de AV: caben
+ *   o se rechazan, nunca se escribe fuera);
  *   SMB 3.1.1: los vectores de «SMB 3.1.1 Pre-authentication integrity in
  *   Windows 10» (Microsoft Open Specifications, apéndices A.2 y B): la
  *   cadena SHA-512, la clave de firma y la firma AES-CMAC de la última
@@ -111,6 +113,143 @@ static void pruebas_ntlm(void)
 	compara("EncryptedRandomSessionKey (RC4 de 55...55 con la KeyExchangeKey)", cifrada, "c5dad2544fc9799094ce1ce90bc9d03e");
 }
 
+/* ---- SM-6: el sitio de los AV_PAIR ([MS-NLMP] 2.2.1.2 y 2.2.2.1) ---- */
+static void azar_fijo(u8 *d, u32 n) { while (n--) *d++ = 0xAA; }
+
+/* un CHALLENGE con «ninfo» octetos de información del destino (con la hora
+ * del servidor, o sin ella, y un AV de relleno), dentro de SPNEGO: da su
+ * largo. cab: 56 (con la versión) o 48 (sin ella) */
+static u32 reto_grande(u8 *d, u32 ninfo, int con_hora, u32 cab)
+{
+	static u8 m[2048];
+	u32 k = cab, n = 0, relleno;
+
+	memset(m, 0, sizeof m);
+	memcpy(m, "NTLMSSP", 8);
+	m[8] = 2;
+	m[12] = 0, m[14] = 0, m[16] = (u8)cab;		/* TargetName: vacío */
+	m[20] = 0x15, m[21] = 0x82, m[22] = 0x8a, m[23] = 0xe2;
+	memcpy(m + 24, "\1\2\3\4\5\6\7\10", 8);
+	m[40] = (u8)ninfo, m[41] = (u8)(ninfo >> 8), m[42] = m[40], m[43] = m[41], m[44] = (u8)cab;
+	if (con_hora) {
+		m[k] = 7, m[k + 2] = 8;
+		memset(m + k + 4, 0x11, 8);
+		k += 12;
+	}
+	relleno = cab + ninfo - k - 8;		/* (su cabecera de 4 y el final de 4) */
+	m[k] = 3, m[k + 2] = (u8)relleno, m[k + 3] = (u8)(relleno >> 8);
+	memset(m + k + 4, 'x', relleno);
+	k += 4 + relleno + 4;
+	d[n++] = 0xa1, d[n++] = 0x82, d[n++] = (u8)((k + 17) >> 8), d[n++] = (u8)(k + 17);
+	d[n++] = 0x30, d[n++] = 0x82, d[n++] = (u8)((k + 13) >> 8), d[n++] = (u8)(k + 13);
+	d[n++] = 0xa0, d[n++] = 3, d[n++] = 0x0a, d[n++] = 1, d[n++] = 1;
+	d[n++] = 0xa2, d[n++] = 0x82, d[n++] = (u8)((k + 4) >> 8), d[n++] = (u8)(k + 4);
+	d[n++] = 0x04, d[n++] = 0x82, d[n++] = (u8)(k >> 8), d[n++] = (u8)k;
+	memcpy(d + n, m, k);
+	return n + k;
+}
+
+static int autentica_con(u32 ninfo, int con_hora, u32 cab, const char *usuario, const char *spn, u8 *tok, u32 cabe)
+{
+	static struct ntlm nt;
+	static u8 resp[2200];
+	u8 h[16] = { 0 };
+	u32 n = reto_grande(resp, ninfo, con_hora, cab);
+
+	memset(&nt, 0, sizeof nt);
+	spnego_inicio(&nt, tok, cabe);
+	return spnego_autentica(&nt, resp, n, usuario, "DOM", h, "HISPA", spn, 0, azar_fijo, tok, cabe);
+}
+
+static void pruebas_av(void)
+{
+	/* «cifs/» y 74 letras: 79, lo más largo que hace smb2.c (su spn[80]) */
+	static const char SPN79[] = "cifs/abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv";
+	static char spn100[101], spn101[102], largo[300];
+	static u8 tok[3000];
+	u32 i, mal_n = 0, ult_bien = 0, prim_mal = 0, bien_n = 0;
+	int r;
+
+	printf("== NTLM: el sitio de los AV_PAIR del reto (SM-6) ==\n");
+	memset(spn100, 's', 100);
+	memset(spn101, 's', 101);
+	memset(largo, 'u', 299);
+	r = autentica_con(1332, 1, 56, "usuario", SPN79, tok, sizeof tok);
+	cierto("un reto con 1.332 octetos de AV y un SPN de 79 letras: se rechaza (no cabe), sin escribir fuera", r == NTLM_RETO_GRANDE);
+	/* de 1.200 a 1.400, uno a uno: con la hora y el SPN de 79 letras el
+	 * cliente añade 8 + 4 + 158 + 4 = 174; caben 1.400: los AV del
+	 * servidor (sin su final de 4), hasta 1.226: la información, hasta 1.230 */
+	for (i = 1200; i <= 1400; i++) {
+		r = autentica_con(i, 1, 56, "usuario", SPN79, tok, sizeof tok);
+		if (r > 0) {
+			bien_n++, ult_bien = i;
+		} else if (r == NTLM_RETO_GRANDE) {
+			if (!prim_mal)
+				prim_mal = i;
+		} else {
+			mal_n++;
+		}
+	}
+	cierto("AV de 1.200 a 1.400 (con hora, SPN de 79): o entra o «no cabe», nunca otra cosa", mal_n == 0);
+	cierto("la raya, donde dicen las cuentas: 1.230 entra y 1.231 no", ult_bien == 1230 && prim_mal == 1231 && bien_n == 31);
+	/* sin la hora no se añade MsvAvFlags (8 menos): hasta 1.238 */
+	cierto("sin la hora del servidor (8 menos): 1.238 entra y 1.239 no",
+	       autentica_con(1238, 0, 56, "usuario", SPN79, tok, sizeof tok) > 0 &&
+	       autentica_con(1239, 0, 56, "usuario", SPN79, tok, sizeof tok) == NTLM_RETO_GRANDE);
+	/* sin SPN: 8 + 4 = 12: hasta 1.388 de AV, 1.392 de información */
+	cierto("sin SPN (solo las banderas y el final): 1.392 entra y 1.393 no",
+	       autentica_con(1392, 1, 56, "usuario", "", tok, sizeof tok) > 0 &&
+	       autentica_con(1393, 1, 56, "usuario", "", tok, sizeof tok) == NTLM_RETO_GRANDE);
+	cierto("el SPN más largo que se admite (100 letras): 1.188 entra y 1.189 no",
+	       autentica_con(1188, 1, 56, "usuario", spn100, tok, sizeof tok) > 0 &&
+	       autentica_con(1189, 1, 56, "usuario", spn100, tok, sizeof tok) == NTLM_RETO_GRANDE);
+	cierto("un AV de 2.000 octetos (el reto entero, 2.048): se rechaza",
+	       autentica_con(2000, 1, 48, "usuario", SPN79, tok, sizeof tok) == NTLM_RETO_GRANDE);
+	cierto("y lo mismo sin usuario (anónimo): 1.404 entra (no se añade nada) y 2.000 no",
+	       autentica_con(1404, 1, 56, "", SPN79, tok, sizeof tok) > 0 &&
+	       autentica_con(2000, 1, 48, "", SPN79, tok, sizeof tok) == NTLM_RETO_GRANDE);
+	/* lo del cliente tampoco se recorta en silencio */
+	cierto("un SPN de 101 letras, un usuario de 129, un dominio de 65 o un equipo de 33: «no cabe» (nada se recorta)",
+	       autentica_con(100, 1, 56, "usuario", spn101, tok, sizeof tok) == NTLM_NO_CABE &&
+	       autentica_con(100, 1, 56, largo + 299 - 129, "", tok, sizeof tok) == NTLM_NO_CABE);
+	{
+		static struct ntlm nt;
+		static u8 resp[2200];
+		u8 h[16] = { 0 };
+		u32 n = reto_grande(resp, 100, 1, 56);
+		int a, b, c;
+		memset(&nt, 0, sizeof nt);
+		spnego_inicio(&nt, tok, sizeof tok);
+		a = spnego_autentica(&nt, resp, n, "u", largo + 299 - 65, h, "HISPA", "", 0, azar_fijo, tok, sizeof tok);
+		b = spnego_autentica(&nt, resp, n, "u", "DOM", h, largo + 299 - 33, "", 0, azar_fijo, tok, sizeof tok);
+		c = spnego_autentica(&nt, resp, n, largo + 299 - 128, largo + 299 - 64, h, largo + 299 - 32, spn100, 0, azar_fijo, tok, sizeof tok);
+		cierto("el dominio de 65 y el equipo de 33, «no cabe»; con todo al tope (128, 64, 32 y 100), entra", a == NTLM_NO_CABE && b == NTLM_NO_CABE && c > 0);
+	}
+	/* lo más grande que puede salir: todo al tope y los AV justos (1.188 + 212 = 1.400) */
+	{
+		static struct ntlm nt;
+		static u8 resp[2200];
+		u8 h[16] = { 0 };
+		u32 n = reto_grande(resp, 1188, 1, 56);
+		memset(&nt, 0, sizeof nt);
+		spnego_inicio(&nt, tok, sizeof tok);
+		r = spnego_autentica(&nt, resp, n, largo + 299 - 128, largo + 299 - 64, h, largo + 299 - 32, spn100, 0, azar_fijo, tok, sizeof tok);
+		/* AUTHENTICATE 88 + 128 + 256 + 64 + 24 + (16 + 28 + 1.400 + 4) + 16 = 2.024; con SPNEGO, 2.024 + 16 + 20 */
+		cierto("el mensaje más grande posible: 2.024 de AUTHENTICATE (2.060 con SPNEGO), y cabe", r == 2060);
+		memset(&nt, 0, sizeof nt);
+		spnego_inicio(&nt, tok, sizeof tok);
+		cierto("y si quien llama no da sitio (2.059), «no cabe»",
+		       spnego_autentica(&nt, resp, n, largo + 299 - 128, largo + 299 - 64, h, largo + 299 - 32, spn100, 0, azar_fijo, tok, 2059) == NTLM_NO_CABE);
+	}
+	{
+		static char clave[300];
+		u8 h[16];
+		memset(clave, 'c', 257);
+		cierto("una contraseña de 256 letras se resume; una de 257, «no cabe» (no se recorta)",
+		       ntlm_hash_nt(clave, 256, h) == 0 && ntlm_hash_nt(clave, 257, h) == NTLM_NO_CABE);
+	}
+}
+
 /* SMB 3.1.1: la cadena de la preautenticación y la firma (apéndice B del blog) */
 static void pruebas_smb311(void)
 {
@@ -152,6 +291,7 @@ int main(void)
 {
 	pruebas_cripto();
 	pruebas_ntlm();
+	pruebas_av();
 	pruebas_smb311();
 	printf("== vectores: %d bien, %d mal ==\n", bien, mal);
 	return mal != 0;

@@ -292,6 +292,12 @@ static int cuerpo(struct smb_conex *c, u16 tam, const u8 **b)
 /* ------------------------------------------------------------------ */
 /*  NEGOTIATE                                                          */
 /* ------------------------------------------------------------------ */
+_Static_assert(sizeof ((struct smb_conex *)0)->servidor + 5 <= 80 && 80 <= NTLM_MAX_SPN, "el SPN cabe");
+_Static_assert(sizeof ((struct smb_conex *)0)->usuario - 1 <= NTLM_MAX_USUARIO && sizeof ((struct smb_conex *)0)->dominio - 1 <= NTLM_MAX_DOMINIO &&
+	       sizeof ((struct smb_conex *)0)->estacion - 1 <= NTLM_MAX_ESTACION, "lo de la conexión cabe en NTLM");
+/* el SESSION_SETUP más grande: 64 + 24 + el token; el búfer de envío da para mucho más */
+_Static_assert(CAB + 24 + NTLM_TOPE_TOKEN <= SMB_TAM_BUF, "el token cabe en el pedido");
+
 static const u16 DIALECTOS[5] = { 0x202, 0x210, 0x300, 0x302, 0x311 };
 
 static int negocia(struct smb_conex *c)
@@ -415,7 +421,7 @@ static int negocia(struct smb_conex *c)
 static int sesion(struct smb_conex *c)
 {
 	static struct ntlm nt;
-	static u8 tok[2400];
+	static u8 tok[NTLM_TOPE_TOKEN];	/* (lo más que sale de ntlm.c; el NEGOTIATE del principio son 74) */
 	u8 *b = M(c) + CAB, pa[64], spn[80];
 	const u8 *x;
 	u32 n, desp, l;
@@ -473,11 +479,17 @@ static int sesion(struct smb_conex *c)
 				return falla(c, SMB_E_NTLM, "la autenticación pide más pasos de los de NTLM");
 			if (c->dialecto == 0x311)
 				sha512_dos(pa, 64, c->rx, c->n_rx, pa);
+			/* («cifs/» y el servidor, de 63 letras como mucho: 68, que caben en spn[80]
+			 * y no llegan a NTLM_MAX_SPN) */
 			formatear((char *)spn, sizeof spn, "cifs/%s", c->servidor);
 			t = spnego_autentica(&nt, c->rx + desp, l, c->anonimo ? "" : c->usuario, c->dominio, c->hash_nt,
 					     c->estacion, (const char *)spn, c->t->hora(), c->t->azar, tok, sizeof tok);
 			if (t == NTLM_SIN_V2)
 				return falla(c, SMB_E_NTLM, "el servidor no admite NTLMv2 (y NTLMv1 no se usa: es inseguro)");
+			if (t == NTLM_RETO_GRANDE)
+				return falla(c, SMB_E_NTLM, "el servidor manda demasiada información en el reto de autenticación (no cabe): no se sigue");
+			if (t == NTLM_NO_CABE)
+				return falla(c, SMB_E_NTLM, "el usuario, el dominio o el nombre del servidor son demasiado largos");
 			if (t < 0)
 				return falla(c, SMB_E_NTLM, "la respuesta de autenticación del servidor no se entiende");
 			continue;

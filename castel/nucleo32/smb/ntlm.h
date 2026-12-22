@@ -27,6 +27,17 @@
 #define NTLM_MAL_SPNEGO (-4)		/* la respuesta SPNEGO no se entiende */
 #define NTLM_RECHAZO (-5)		/* SPNEGO: «reject» */
 #define NTLM_MAL_MIC (-6)		/* el mechListMIC del servidor no vale */
+#define NTLM_RETO_GRANDE (-7)		/* el reto trae más información del destino (AV_PAIR) de la que cabe */
+
+/* los topes de lo que da quien llama, en letras de la 437 (más: NTLM_NO_CABE;
+ * nada se recorta). De ellos salen las cuentas de los búferes de ntlm.c */
+#define NTLM_MAX_CLAVE 256
+#define NTLM_MAX_USUARIO 128
+#define NTLM_MAX_DOMINIO 64
+#define NTLM_MAX_ESTACION 32
+#define NTLM_MAX_SPN 100
+/* lo más que mide el token de spnego_autentica (las cuentas, en ntlm.c) */
+#define NTLM_TOPE_TOKEN 2060
 
 struct ntlm {
 	u32 banderas;
@@ -44,8 +55,10 @@ struct ntlm {
 /* lo que se pide para el azar */
 typedef void (*ntlm_azar)(u8 *d, u32 n);
 
-void ntlm_hash_nt(const char *clave437, u32 n, u8 hash[16]);	/* MD4 de la contraseña en UTF-16LE */
-void ntlm_ntowfv2(const u8 hash[16], const char *usuario437, const char *dominio437, u8 r[16]);
+/* MD4 de la contraseña en UTF-16LE. 0, o NTLM_NO_CABE (más de NTLM_MAX_CLAVE letras) */
+int ntlm_hash_nt(const char *clave437, u32 n, u8 hash[16]);
+/* 0, o NTLM_NO_CABE */
+int ntlm_ntowfv2(const u8 hash[16], const char *usuario437, const char *dominio437, u8 r[16]);
 void ntlm_respuesta_v2(const u8 ntowf[16], const u8 reto[8], const u8 *temp, u32 n, u8 prueba[16], u8 base[16]);
 void ntlm_lmv2(const u8 ntowf[16], const u8 reto[8], const u8 cc[8], u8 r[24]);
 
@@ -53,7 +66,9 @@ void ntlm_lmv2(const u8 ntowf[16], const u8 reto[8], const u8 cc[8], u8 r[24]);
 int spnego_inicio(struct ntlm *n, u8 *d, u32 cabe);
 /* con lo que ha contestado el servidor (SPNEGO NegTokenResp con el
  * CHALLENGE), el segundo token. hora: la de ahora en FILETIME (por si el
- * servidor no da la suya). Usuario vacío: anónimo */
+ * servidor no da la suya). Usuario vacío: anónimo. cabe: con
+ * NTLM_TOPE_TOKEN cabe siempre. Si el reto trae más AV_PAIR de los que
+ * caben con lo que añade el cliente, NTLM_RETO_GRANDE */
 int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario437, const char *dominio437,
 		     const u8 hash[16], const char *estacion437, const char *spn437, u64 hora, ntlm_azar azar,
 		     u8 *d, u32 cabe);

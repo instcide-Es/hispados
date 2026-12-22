@@ -114,7 +114,8 @@ int main(int argc, char **argv)
 	{
 		char clave[128];
 		utf8_a_437((const u8 *)argv[3], (int)strlen(argv[3]), clave, sizeof clave);
-		ntlm_hash_nt(clave, (u32)strlen(clave), C.hash_nt);
+		if (ntlm_hash_nt(clave, (u32)strlen(clave), C.hash_nt))
+			return 2;
 		memset(clave, 0, sizeof clave);
 	}
 	smb_prepara(&C, &TR);

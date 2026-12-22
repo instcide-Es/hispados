@@ -229,6 +229,7 @@ int main(int argc, char **argv)
 	int nm, nn, i;
 	u32 n;
 	u32 ip = 192 | 168 << 8 | 1 << 16 | 50u << 24;
+	long ntlm_bien = 0, ntlm_grande = 0;
 
 	rs ^= (u64)(argc > 2 ? atol(argv[2]) : time(0)) * 0x9E3779B97F4A7C15ull;
 	/* ---- casos hechos a mano ---- */
@@ -311,15 +312,51 @@ int main(int argc, char **argv)
 		} else {
 			/* un CHALLENGE de NTLM mutado dentro de SPNEGO */
 			static struct ntlm nt;
-			static u8 tok[3000], resp[2600];
+			static u8 tok[3000], resp[2600];	/* (resp: 21 de SPNEGO y hasta 2.400 de reto) */
 			u8 h[16] = { 0 };
 			static const u8 reto[] = { 0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0, 2, 0, 0, 0, 0x0e, 0, 0x0e, 0, 0x38, 0, 0, 0,
 				0x15, 0x82, 0x8a, 0xe2, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0x24, 0, 0x24, 0, 0x46, 0, 0, 0,
 				10, 0, 0, 0, 0, 0, 0, 15, 'P', 0, 'R', 0, 'U', 0, 'E', 0, 'B', 0, 'A', 0, 'S', 0,
 				2, 0, 0x0e, 0, 'P', 0, 'R', 0, 'U', 0, 'E', 0, 'B', 0, 'A', 0, 'S', 0, 7, 0, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 0, 2, 0, 'S', 0, 6, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-			u32 k = sizeof reto;
-			memcpy(b, reto, k);
-			k = muta(b, k, 2400);
+			/* (SM-6) los SPN: el corto, el más largo que hace smb2.c (79) y el tope de ntlm.c (100) */
+			static const char *const spns[3] = { "cifs/x",
+				"cifs/abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv",
+				"cifs/abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopq" };
+			u32 k = sizeof reto, que = azar32() % 4;
+			if (que < 2) {
+				memcpy(b, reto, k);
+				k = muta(b, k, 2400);
+			} else {
+				/* la semilla grande: la información del destino, de 1.100 a
+				 * 1.500 octetos (alrededor de lo que cabe en ntlm.c, 1.400
+				 * con lo que añade el cliente), en uno o en muchos AV_PAIR;
+				 * la mitad de las veces sin mutar, para dar con la raya */
+				u32 quiere = 1100 + azar32() % 401, ni = 0, con_hora = azar32() & 1;
+				u8 *av = b + 56;
+				memcpy(b, reto, 56);
+				b[12] = b[13] = b[14] = b[15] = 0;	/* TargetName vacío */
+				if (con_hora) {
+					av[0] = 7, av[1] = 0, av[2] = 8, av[3] = 0;
+					azar(av + 4, 8);
+					ni = 12;
+				}
+				while (ni + 4 < quiere) {
+					static const u8 tipos[6] = { 1, 2, 3, 4, 5, 8 };
+					u32 ln = (que == 2) ? quiere - ni - 4 : azar32() % 120;
+					if (ln > quiere - ni - 4)
+						ln = quiere - ni - 4;
+					av[ni] = tipos[azar32() % 6], av[ni + 1] = 0, av[ni + 2] = (u8)ln, av[ni + 3] = (u8)(ln >> 8);
+					memset(av + ni + 4, 'A', ln);
+					ni += 4 + ln;
+				}
+				memset(av + ni, 0, 4);
+				ni += 4;
+				b[40] = b[42] = (u8)ni, b[41] = b[43] = (u8)(ni >> 8);
+				b[44] = 56, b[45] = b[46] = b[47] = 0;
+				k = 56 + ni;
+				if (azar32() & 1)
+					k = muta(b, k, 2400);
+			}
 			/* a1 82 LL LL 30 82 LL LL a0 03 0a 01 01 a2 82 LL LL 04 82 LL LL ... */
 			n = 0;
 			resp[n++] = 0xa1, resp[n++] = 0x82, resp[n++] = (u8)((k + 17) >> 8), resp[n++] = (u8)(k + 17);
@@ -329,13 +366,21 @@ int main(int argc, char **argv)
 			resp[n++] = 0x04, resp[n++] = 0x82, resp[n++] = (u8)(k >> 8), resp[n++] = (u8)k;
 			memcpy(resp + n, b, k);
 			n += k;
-			if (azar32() & 1) n = muta(resp, n, sizeof resp);
+			if (que < 2 && (azar32() & 1)) n = muta(resp, n, sizeof resp);
 			memset(&nt, 0, sizeof nt);
 			spnego_inicio(&nt, tok, sizeof tok);
-			spnego_autentica(&nt, resp, n, (azar32() & 1) ? "usuario" : "", "DOM", h, "HISPA", "cifs/x", hora(), azar, tok, sizeof tok);
+			{
+				int e = spnego_autentica(&nt, resp, n, (azar32() % 4) ? "usuario" : "", "DOM", h, "HISPA", spns[azar32() % 3], hora(), azar, tok,
+							 (azar32() % 8) ? NTLM_TOPE_TOKEN : azar32() % 3000);
+				if (e > 0) ntlm_bien++;
+				else if (e == NTLM_RETO_GRANDE) ntlm_grande++;
+			}
 			spnego_final(&nt, resp, n);
 		}
 	}
+	if (vueltas >= 10000)
+		cierto("NTLM: la semilla grande llega a los dos lados de la raya (retos que entran y retos que no caben)", ntlm_bien > 0 && ntlm_grande > 0);
+	printf("   (NTLM: %ld retos que entran, %ld que no caben)\n", ntlm_bien, ntlm_grande);
 	/* ---- las conversaciones de SMB2 grabadas ---- */
 	for (i = 3; i < argc; i++) {
 		u8 *s = lee_archivo(argv[i], &n);

@@ -23,37 +23,95 @@ static void pon16(u8 *p, u32 v) { p[0] = (u8)v, p[1] = (u8)(v >> 8); }
 static void pon32(u8 *p, u32 v) { p[0] = (u8)v, p[1] = (u8)(v >> 8), p[2] = (u8)(v >> 16), p[3] = (u8)(v >> 24); }
 
 /* ------------------------------------------------------------------ */
+/*  Los búferes de este archivo y sus cuentas (SM-6)                   */
+/* ------------------------------------------------------------------ */
+/* Regla: ningún búfer se llena «hasta el tope menos algo» para añadir
+ * luego. Antes de escribir se sabe cuánto se va a escribir y se compara
+ * con lo que mide el búfer; si no cabe, se rechaza (NTLM_RETO_GRANDE lo
+ * del servidor, NTLM_NO_CABE lo de quien llama). Nada se recorta. Cada
+ * letra de la 437 son 2 octetos en UTF-16 (de_437 da un u16).
+ *
+ * av[TOPE_AV = 1.400], los AV_PAIR que van en la respuesta:
+ *     los del servidor (sin su final ni los que pone el cliente)   nav
+ *   + MsvAvFlags, si el servidor dio la hora                       4 + 4
+ *   + MsvAvTargetName, si hay SPN                 4 + 2 * letras del SPN
+ *   + MsvAvEOL                                                     4
+ *   Se comprueba dos veces: cada AV del servidor contra TOPE_AV al
+ *   copiarlo, y la suma entera (cabe_av) antes de añadir lo del cliente.
+ *   Lo más que añade el cliente: 8 + 4 + 2 * 100 + 4 = 216.
+ * temp[TOPE_TEMP = 28 + 1.400 + 4 = 1.432]: 28 de cabecera, av, 4 ceros.
+ * msg[TOPE_MSG = 2.024], el AUTHENTICATE:
+ *     88 la parte fija (con la versión y el MIC)
+ *   + 128 el dominio (64 letras) + 256 el usuario (128) + 64 el equipo (32)
+ *   + 24 la respuesta LMv2
+ *   + 16 + 1.432 la respuesta NTLMv2 (NTProofStr y temp)
+ *   + 16 la clave de sesión cifrada
+ *   = 88 + 448 + 24 + 1.448 + 16 = 2.024
+ * El token SPNEGO que sale (NTLM_TOPE_TOKEN = 2.060): 2.024 + 4 (OCTET
+ *   STRING) + 4 ([2]) + 20 (mechListMIC) + 4 (SEQUENCE) + 4 ([1]).
+ * Los demás:
+ *   ntlm_hash_nt u[512]: 2 * 256 letras de contraseña (más: NTLM_NO_CABE).
+ *   ntlm_ntowfv2 u[384]: 2 * (128 de usuario + 64 de dominio).
+ *   clave_de b[16 + 60]: la clave y la frase más larga, de 58 letras y
+ *     su cero (59; se comprueba).
+ *   spnego_inicio: 40 de NEGOTIATE + 34 de SPNEGO = 74 (pide 120).
+ *   n->neg[48]: 40. n->reto[2.048]: el CHALLENGE, que se rechaza si mide
+ *     más. n->servidor[64] y n->dominio[64]: utf16_a_437 con su tope. */
+#define TOPE_AV 1400
+#define TOPE_TEMP (28 + TOPE_AV + 4)
+#define TOPE_MSG (88 + 2 * NTLM_MAX_DOMINIO + 2 * NTLM_MAX_USUARIO + 2 * NTLM_MAX_ESTACION + 24 + 16 + TOPE_TEMP + 16)
+_Static_assert(TOPE_MSG == 2024, "las cuentas de msg[]");
+_Static_assert(TOPE_MSG + 36 == NTLM_TOPE_TOKEN, "las cuentas del token");
+_Static_assert(8 + 4 + 2 * NTLM_MAX_SPN + 4 < TOPE_AV, "lo del cliente cabe en av[]");
+_Static_assert(TOPE_TEMP <= 0xFFFF - 16, "la respuesta NT cabe en su campo de 16 bits");
+
+static u32 letras(const char *t)
+{
+	return t ? (u32)strlen(t) : 0;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Las cuentas de NTLMv2 ([MS-NLMP] 3.3.2)                            */
 /* ------------------------------------------------------------------ */
-void ntlm_hash_nt(const char *clave, u32 n, u8 hash[16])
+int ntlm_hash_nt(const char *clave, u32 n, u8 hash[16])
 {
-	u8 u[512];
+	u8 u[2 * NTLM_MAX_CLAVE];
 	u32 i, k = 0;
 
-	for (i = 0; i < n && k + 2 <= sizeof u; i++) {
+	if (n > NTLM_MAX_CLAVE) {	/* (no se recorta: saldría el resumen de otra contraseña) */
+		memset(hash, 0, 16);
+		return NTLM_NO_CABE;
+	}
+	for (i = 0; i < n; i++) {
 		u16 c = de_437((u8)clave[i]);
 		u[k++] = (u8)c, u[k++] = (u8)(c >> 8);
 	}
 	md4(u, k, hash);
 	borra(u, sizeof u);
+	return 0;
 }
 
 /* NTOWFv2 = HMAC_MD5(MD4(contraseña), MAYÚSCULAS(usuario) . dominio), en UTF-16LE */
-void ntlm_ntowfv2(const u8 hash[16], const char *usuario, const char *dominio, u8 r[16])
+int ntlm_ntowfv2(const u8 hash[16], const char *usuario, const char *dominio, u8 r[16])
 {
-	u8 u[600];
+	u8 u[2 * (NTLM_MAX_USUARIO + NTLM_MAX_DOMINIO)];
 	u32 k = 0;
 
-	while (*usuario && k + 2 <= 300) {
+	if (letras(usuario) > NTLM_MAX_USUARIO || letras(dominio) > NTLM_MAX_DOMINIO) {
+		memset(r, 0, 16);
+		return NTLM_NO_CABE;
+	}
+	while (*usuario) {
 		u16 c = mayus_utf16(de_437((u8)*usuario++));
 		u[k++] = (u8)c, u[k++] = (u8)(c >> 8);
 	}
-	while (*dominio && k + 2 <= sizeof u) {
+	while (*dominio) {
 		u16 c = de_437((u8)*dominio++);
 		u[k++] = (u8)c, u[k++] = (u8)(c >> 8);
 	}
 	hmac_md5(hash, 16, u, k, 0, 0, 0, 0, r);
 	borra(u, sizeof u);
+	return 0;
 }
 
 void ntlm_respuesta_v2(const u8 ntowf[16], const u8 reto[8], const u8 *temp, u32 n, u8 prueba[16], u8 base[16])
@@ -246,9 +304,13 @@ static int campo(const u8 *m, u32 n, u32 donde, const u8 **p, u32 *l)
 /* las claves de la firma de NTLM ([MS-NLMP] 3.4.5.2 y 3.4.5.3) */
 static void clave_de(const u8 sesion[16], const char *magia, u8 r[16])
 {
-	u8 b[16 + 80];
+	u8 b[16 + 60];
 	u32 n = (u32)strlen(magia) + 1;
 
+	if (n > sizeof b - 16) {	/* (las cuatro frases de abajo miden 59 con su cero) */
+		memset(r, 0, 16);
+		return;
+	}
 	memcpy(b, sesion, 16);
 	memcpy(b + 16, magia, n);
 	md5(b, 16 + n, r);
@@ -281,11 +343,13 @@ static void firma_ntlm(const struct ntlm *n, int del_cliente, const u8 *m, u32 l
 /* ------------------------------------------------------------------ */
 /*  AUTHENTICATE                                                       */
 /* ------------------------------------------------------------------ */
-static u32 pon_utf16(u8 *d, const char *t, u32 cabe)
+/* t en UTF-16LE: 2 * letras(t) octetos. Quien llama ha mirado antes que
+ * caben (aquí no se recorta) */
+static u32 pon_utf16(u8 *d, const char *t)
 {
 	u32 k = 0;
 
-	while (*t && k + 2 <= cabe) {
+	while (*t) {
 		u16 c = de_437((u8)*t++);
 		d[k++] = (u8)c, d[k++] = (u8)(c >> 8);
 	}
@@ -298,11 +362,16 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 {
 	struct resp_spnego r;
 	const u8 *m, *info, *nom;
-	u32 nm, ninfo, nnom, bs, i, k, nt_n, lm_n, pos, l, nav;
+	u32 nm, ninfo, nnom, bs, i, k, nt_n, lm_n, pos, l, nav, nspn, cabe_av;
 	u8 reto[8], cc[8], ntowf[16], prueba[16], base[16], aleat[16], cifrada[16], mic[16];
-	static u8 temp[1600], av[1400], msg[2600];
+	static u8 temp[TOPE_TEMP], av[TOPE_AV], msg[TOPE_MSG];	/* (las cuentas, arriba) */
 	int con_hora = 0, x;
 
+	/* lo de quien llama, con sus topes (de ellos salen las cuentas de msg[]) */
+	nspn = letras(spn);
+	if (!usuario || !dominio || !estacion || letras(usuario) > NTLM_MAX_USUARIO || letras(dominio) > NTLM_MAX_DOMINIO ||
+	    letras(estacion) > NTLM_MAX_ESTACION || nspn > NTLM_MAX_SPN)
+		return NTLM_NO_CABE;
 	x = lee_resp(resp, nr, &r);
 	if (x)
 		return x;
@@ -349,8 +418,9 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 		if (id == 1)			/* MsvAvNbComputerName */
 			utf16_a_437(info + i + 4, ln, n->servidor, sizeof n->servidor);
 		if (id != 6 && id != 9 && id != 10) {	/* (Flags, TargetName y ChannelBindings los pone el cliente) */
-			if (nav + 4 + ln > sizeof av - 64)
-				return NTLM_MAL_RETO;
+			/* (nav <= sizeof av siempre; ln es de 16 bits: sin desbordes) */
+			if (4 + (u32)ln > sizeof av - nav)
+				return NTLM_RETO_GRANDE;
 			memcpy(av + nav, info + i, 4 + ln);
 			nav += 4 + ln;
 		}
@@ -375,19 +445,26 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 		l = pos;
 		goto envolver;
 	}
+	/* lo que el cliente añade a los AV del servidor, contado ANTES de
+	 * escribirlo: si con lo del servidor no cabe en av[], el reto se
+	 * rechaza (ni se escribe fuera ni se quita nada de lo que hay que mandar) */
+	cabe_av = (con_hora ? 8 : 0) + (nspn ? 4 + 2 * nspn : 0) + 4;
+	if (cabe_av > sizeof av - nav)
+		return NTLM_RETO_GRANDE;
 	/* MsvAvFlags: 2, el MIC va dentro (si el servidor dio la hora: 3.1.5.1.2) */
 	if (con_hora) {
 		pon16(av + nav, 6), pon16(av + nav + 2, 4), pon32(av + nav + 4, 2);
 		nav += 8;
 	}
 	/* MsvAvTargetName: el SPN («cifs/servidor») */
-	if (spn && spn[0]) {
-		k = pon_utf16(av + nav + 4, spn, 200);
+	if (nspn) {
+		k = pon_utf16(av + nav + 4, spn);
 		pon16(av + nav, 9), pon16(av + nav + 2, k);
 		nav += 4 + k;
 	}
 	pon32(av + nav, 0);		/* MsvAvEOL */
 	nav += 4;
+	/* (nav <= sizeof av = TOPE_AV: temp y msg miden lo que hace falta para eso) */
 	/* temp y la respuesta NTLMv2 */
 	azar(cc, 8);
 	memset(temp, 0, 28);
@@ -398,14 +475,15 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 	memcpy(temp + 28, av, nav);
 	memset(temp + 28 + nav, 0, 4);
 	l = 28 + nav + 4;
-	ntlm_ntowfv2(hash, usuario, dominio, ntowf);
+	if (ntlm_ntowfv2(hash, usuario, dominio, ntowf))	/* (no pasa: los largos se han mirado al entrar) */
+		return NTLM_NO_CABE;
 	ntlm_respuesta_v2(ntowf, reto, temp, l, prueba, base);
 	/* el mensaje: dominio, usuario, equipo, LM, NT, la clave cifrada */
-	k = pon_utf16(msg + pos, dominio, 128);
+	k = pon_utf16(msg + pos, dominio);	/* (<= 128, 256 y 64: mirado al entrar) */
 	pon16(msg + 28, k), pon16(msg + 30, k), pon32(msg + 32, pos), pos += k;
-	k = pon_utf16(msg + pos, usuario, 256);
+	k = pon_utf16(msg + pos, usuario);
 	pon16(msg + 36, k), pon16(msg + 38, k), pon32(msg + 40, pos), pos += k;
-	k = pon_utf16(msg + pos, estacion, 64);
+	k = pon_utf16(msg + pos, estacion);
 	pon16(msg + 44, k), pon16(msg + 46, k), pon32(msg + 48, pos), pos += k;
 	if (con_hora) {
 		memset(msg + pos, 0, 24);	/* con la hora del servidor, LMv2 a cero (3.3.2) */
@@ -415,8 +493,10 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 	lm_n = 24;
 	pon16(msg + 12, lm_n), pon16(msg + 14, lm_n), pon32(msg + 16, pos), pos += lm_n;
 	nt_n = 16 + l;
-	if (pos + nt_n + 16 > sizeof msg)
+	if (pos + nt_n + 16 > sizeof msg) {	/* (no pasa: TOPE_MSG es la suma de los topes; por si alguien cambia uno) */
+		borra(ntowf, 16), borra(base, 16), borra(prueba, 16), borra(temp, sizeof temp), borra(msg, sizeof msg);
 		return NTLM_NO_CABE;
+	}
 	memcpy(msg + pos, prueba, 16);
 	memcpy(msg + pos + 16, temp, l);
 	pon16(msg + 20, nt_n), pon16(msg + 22, nt_n), pon32(msg + 24, pos), pos += nt_n;
@@ -445,9 +525,13 @@ int spnego_autentica(struct ntlm *n, const u8 *resp, u32 nr, const char *usuario
 	}
 	borra(ntowf, 16), borra(base, 16), borra(aleat, 16), borra(temp, sizeof temp);
 envolver:
-	/* NegTokenResp: [2] responseToken y, con clave, [3] mechListMIC */
-	if (l + 64 > cabe)
+	/* NegTokenResp: [2] responseToken y, con clave, [3] mechListMIC: a los
+	 * l del mensaje se suman 4 + 4 de las dos primeras envolturas, 20 del
+	 * mechListMIC y 4 + 4 de las dos últimas: 36 como mucho */
+	if (l + 36 > cabe) {
+		borra(msg, sizeof msg);
 		return NTLM_NO_CABE;
+	}
 	memcpy(d, msg, l);
 	l = envuelve(d, cabe, 0x04, l);
 	l = envuelve(d, cabe, 0xa2, l);

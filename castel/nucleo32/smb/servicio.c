@@ -1365,8 +1365,12 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 		*n_d = texto(resp, p->cabe, "el pedido no vale");
 		return NO_VALE;
 	}
-	ntlm_hash_nt(clave, (u32)strlen(clave), hash);
+	r = ntlm_hash_nt(clave, (u32)strlen(clave), hash);
 	borra((void *)clave, (u32)strlen(clave));	/* (la contraseña, fuera: solo queda el resumen) */
+	if (r) {
+		*n_d = texto(resp, p->cabe, "la contraseña es demasiado larga (256 letras como mucho)");
+		return NO_VALE;
+	}
 	for (i = 0; i < MAX_MONTAJES; i++)
 		if (!montajes[i].usado) {
 			m = &montajes[i];
@@ -1732,8 +1736,12 @@ static u32 p_recursos(struct pedido *p, u8 *d, u32 *n_d)
 		c = mas_memoria(sizeof *c);
 	if (!c)
 		return SIN_MEMORIA;
-	ntlm_hash_nt(clave, (u32)strlen(clave), hash);
+	r = ntlm_hash_nt(clave, (u32)strlen(clave), hash);
 	borra((void *)clave, (u32)strlen(clave));
+	if (r) {
+		*n_d = texto(resp, p->cabe, "la contraseña es demasiado larga (256 letras como mucho)");
+		return NO_VALE;
+	}
 	while (*srv == '\\')
 		srv++;
 	formatear(ruta, sizeof ruta, "\\\\%s\\IPC$", srv);
