@@ -83,6 +83,7 @@ for caso in "4096 1024 1500 1500" "8192 5120 1600 1600"; do
   pae_maquina m$m $m "" "-cpu qemu32,+nx" memoria paginas ordenes mem "prueba llena $l1 $l2" ":hasta 2400 2 llena: al acabar" mem "prueba pilaejecuta" ":hasta 60 1 excepción 14" mem salir dma memoria monton apagar
   mira "(-m $m, PAE y NX) arranca con PAE y NX y ve los $m MB ($encima encima de los 4 GB)" "^memoria: $m MB, [0-9]* marcos libres; paginación activa" \
     "^paginación: PAE: sí, con NX$" "^memoria superior (encima de 4 GB, con PAE): $encima MB, [0-9]* marcos libres (para los programas)$" "^  PAE: sí, con NX$" \
+    "^  límites del asa (mapear_64, marco_de): bien$" \
     "^PAE: sí, con NX. Encima de los 4 GB: $encima MB ([0-9]* MB libres).$"
   pae_llena "-m $m" $l1 $l2
   tot=$(( ${pae_s1:-0} + ${pae_s2:-0} ))

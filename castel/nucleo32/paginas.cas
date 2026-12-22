@@ -123,6 +123,9 @@ módulo Paginas
         variable hi: nat32
         si pae entonces
             hi := e[1] yb DIRECCIÓN_ALTA
+            ; (P-2) el asa solo cabe con el marco por debajo de 2^31 (alta <
+            ; 0x800, 8 TB): más arriba no es nuestra; 0 (ningún marco)
+            si hi >= 0x800 entonces devolver 0 fin
             si hi <> 0 entonces devolver asa_super((hi << 20) ob (valor(e) >> 12)) fin
         fin
         devolver valor(e) yb DIRECCIÓN
@@ -194,8 +197,50 @@ módulo Paginas
     ; pantalla del firmware por encima de los 4 GB). Solo con PAE
     público función mapear_64(dir: nat32, virtual: nat32, alta: nat32, baja: nat32, bits: nat32): bool
         si alta = 0 entonces devolver mapear(dir, virtual, baja yb DIRECCIÓN, bits) fin
-        si no pae o alta >= 0x80000 entonces devolver falso fin
+        ; (P-2) el asa cabe con el marco por debajo de 2^31 (alta < 0x800), y
+        ; el procesador alcanza «bits_dirección» bits (alta < 2^(bits-32))
+        si no pae o alta >= 0x800 entonces devolver falso fin
+        si bits_dirección < 43 y alta >= nat32(1) << (bits_dirección - 32) entonces devolver falso fin
         devolver mapear(dir, virtual, asa_super((alta << 20) ob (baja >> 12)), bits)
+    fin
+
+    ; (P-2, para la orden «paginas» de la semilla) los límites del asa: con
+    ; PAE, mapear_64 no acepta la parte alta >= 0x800 ni más de lo que
+    ; alcanza el procesador, marco_de no da asa de una entrada así, y lo que
+    ; sí cabe (alta 1) se pone y se quita bien. Da 0 si todo va bien (y un
+    ; bit por cada cosa que falla); 0xFFFFFFFF si no se puede probar (sin PAE,
+    ; o la última página de la zona a la demanda ocupada). Solo pone a la
+    ; vista (nunca toca la memoria de esas direcciones)
+    público función prueba_límites_64(): nat32
+        variable v, f, mal: nat32
+        variable e: arreglo [2] de nat32
+        si no pae entonces devolver 0xFFFFFFFF fin
+        v := DEMANDA_FINAL - PÁGINA
+        si banderas_de(directorio_núcleo, v) <> 0 entonces devolver 0xFFFFFFFF fin
+        mal := 0
+        si mapear_64(directorio_núcleo, v, 0x800, 0, ESCRIBIR) entonces
+            mal := mal ob 1
+            desmapear(directorio_núcleo, v)
+        fin
+        si bits_dirección < 43 entonces
+            si mapear_64(directorio_núcleo, v, nat32(1) << (bits_dirección - 32), 0, ESCRIBIR) entonces
+                mal := mal ob 2
+                desmapear(directorio_núcleo, v)
+            fin
+        fin
+        e[0] := 0x1003
+        e[1] := 0x800
+        si marco_de(dirección(e[0])) <> 0 entonces mal := mal ob 4 fin
+        si bits_dirección > 32 entonces
+            si mapear_64(directorio_núcleo, v, 1, 0x5000, ESCRIBIR) entonces
+                f := traducir(directorio_núcleo, v)
+                si f <> asa_super(0x100005) entonces mal := mal ob 8 fin
+                si desmapear(directorio_núcleo, v) <> asa_super(0x100005) entonces mal := mal ob 16 fin
+            sino
+                mal := mal ob 32
+            fin
+        fin
+        devolver mal
     fin
 
     ; (PAE) los marcos [m0, m1) de encima de los 4 GB, fuera del mapa de los
@@ -246,6 +291,7 @@ módulo Paginas
         si e = nulo entonces devolver 0 fin
         si valor(e) yb PRESENTE = 0 entonces devolver 0 fin
         f := marco_de(e)
+        si f = 0 entonces devolver 0 fin                      ; (P-2) fuera de lo que da un asa
         si f yb 1 <> 0 entonces devolver f fin
         devolver f ob (virtual yb (PÁGINA - 1))
     fin
@@ -271,6 +317,11 @@ módulo Paginas
         e := entrada(dir, virtual, falso, 0)
         si e = nulo entonces devolver falso fin
         si valor(e) yb PRESENTE = 0 entonces devolver falso fin
+        si pae entonces                                       ; (P-2) la dirección entera, sin pasar por el asa
+            alta := e[1] yb DIRECCIÓN_ALTA
+            baja := (valor(e) yb DIRECCIÓN) ob (virtual yb (PÁGINA - 1))
+            devolver cierto
+        fin
         f := marco_de(e)
         si f yb 1 <> 0 entonces
             alta := f >> 21

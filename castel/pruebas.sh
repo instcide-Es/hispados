@@ -1583,6 +1583,7 @@ mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo"
 ARRANQUE=conpae $AQUI/nucleo32/probar.sh "" paginas apagar > $P/conpae.sal 2>&1
 S=$P/conpae.sal
 mira "(PAE) con «conpae», PAE aunque no haya memoria encima de los 4 GB (16 tablas de 2 MB)" "^  PAE: sí" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 16 tablas"
+mira "(PAE, P-2) los límites del asa: mapear_64 no acepta la parte alta >= 0x800 ni más de lo que alcanza el procesador; marco_de tampoco da asa; lo que cabe, bien" "^  límites del asa (mapear_64, marco_de): bien$"
 ARRANQUE="conpae sinpae" $AQUI/nucleo32/probar.sh "" paginas apagar > $P/sinpae.sal 2>&1
 S=$P/sinpae.sal
 mira "(PAE) «sinpae» manda sobre «conpae»: la paginación de 32 bits de siempre" "^  PAE: no (la tiene el procesador" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"

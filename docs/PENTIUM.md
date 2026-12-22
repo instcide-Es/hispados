@@ -500,6 +500,12 @@ código de otros sistemas.
   de media con el núcleo de antes y 4,0 s con este (y 4,1 s con PAE). Con
   PAE las tablas ocupan el doble de la memoria baja (las de un programa de
   1,8 GB, unos 2,8 MB más); el núcleo, 2 marcos más.
+- **Los límites del asa** (P-2): el asa es `(marco << 1) | 1` en 32 bits,
+  así que solo caben marcos por debajo de 2^31 (8 TB): `mapear_64` no
+  acepta direcciones con la parte alta ≥ `0x800` ni más allá de lo que
+  alcanza el procesador (2^`bits_dirección`), y `marco_de` no da asa de una
+  entrada así (0). `física_64` lee la dirección entera, sin pasar por el
+  asa.
 - **Pendiente.** Las zonas PCI de 64 bits por encima de los 4 GB (el xHCI
   que OVMF pone ahí) se podrían poner a la vista con `mapear_64`; los
   programas siguen teniendo 2 GB cada uno (la memoria de encima de los 4 GB

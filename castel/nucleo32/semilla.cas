@@ -391,6 +391,14 @@ módulo Semilla
         si cr0 yb 0x80000000 <> 0 entonces escribir("paginación: activa") sino escribir("paginación: apagada") fin
         imprimir2(" (CR0 = 0x%08X), directorio en 0x%08X\n", cr0, leer_cr3())
         imprimir1("  PAE: %s\n", nat32(texto_pae()))
+        si pae entonces
+            n := prueba_límites_64()
+            si n = 0 entonces
+                escribir("  límites del asa (mapear_64, marco_de): bien\n")
+            sino si n <> 0xFFFFFFFF entonces
+                imprimir1("  límites del asa (mapear_64, marco_de): MAL (%x)\n", n)
+            fin
+        fin
         n := cuenta_páginas(directorio_núcleo, 0, (límite - 1) >> 22, tablas)
         imprimir3("  identidad: de 0 a 0x%08X, %u páginas en %u tablas (solo el anillo 0)\n", límite - 1, n, tablas)
         mt := cuenta_páginas(directorio_núcleo, MONTÓN_INICIO >> 22, (MONTÓN_INICIO >> 22) + MONTÓN_TABLAS - 1, t2)
