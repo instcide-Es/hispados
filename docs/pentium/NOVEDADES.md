@@ -8,10 +8,12 @@ Los fallos de seguridad se cuentan sin detalles que sirvan para aprovecharlos.
 **El Navegador sigue en pruebas**: mientras tanto, mejor no usarlo en páginas
 que no sean de fiar.
 
-## 0.8.31 (en preparación, de pruebas): más de 1 GB de memoria, el arranque seguro y un escritorio más suelto
+## 0.8.31 (en preparación, de pruebas): toda la memoria del equipo, el arranque seguro, un escritorio más suelto, el Dell Chromebook 11 y el zoom del Navegador
 
 **Todavía sin publicar**: falta probar la memoria de prueba en equipos de
-verdad con 2 GB o más.
+verdad con 2 GB o más, y lo del Dell Chromebook 11 (la memoria de encima de
+los 4 GB, el sonido y el botón del firmware de la Wi-Fi) en el propio equipo.
+Lo que sigue dice en cada caso si está probado solo en la mesa.
 
 **Más de 1 GB de memoria**
 
@@ -20,13 +22,72 @@ verdad con 2 GB o más.
   con 4 u 8 GB, unos 3,5 GB). Antes se quedaba en 1 GB aunque el equipo
   tuviera 8. La de encima de 1 GB es para los programas; la de abajo sigue
   siendo la del núcleo y la de los aparatos (discos, USB, red, sonido), que
-  la necesitan ahí. Lo de encima de los 4 GB sigue sin verse (hará falta PAE).
+  la necesitan ahí. Lo de encima de los 4 GB, con PAE (el apartado siguiente).
 - El Administrador de tareas, «Acerca de», el Panel de control y la orden MEM
   dicen la memoria que se usa de verdad.
 - Los programas de Windows viejos que preguntan cuánta memoria hay reciben
   como mucho 2 GB, como en Windows (con 3 GB, algunos se creían sin memoria).
 - Si algo fallara con tanta memoria, «sinmemoriaalta» en la línea del
   arranque vuelve a lo de antes (1 GB).
+
+**La memoria de encima de los 4 GB (PAE)**
+
+- **Con PAE, Hispa-Pentium usa también la memoria que el equipo tiene por
+  encima de los 4 GB** (el Dell Chromebook 11 de 4 GB tiene 2 GB ahí y se
+  quedaba en 1967 MB). El núcleo sigue siendo de 32 bits. PAE solo se enciende
+  si el procesador lo tiene **y** hay memoria ahí arriba: en los demás
+  equipos todo sigue igual. Con NX (lo que no es programa no se puede
+  ejecutar) si el procesador lo tiene. **Probado en QEMU; en un equipo de
+  verdad, todavía no.**
+- El Administrador de tareas y la orden MEM dicen si PAE está en uso y
+  cuánta memoria hay encima de los 4 GB.
+- En la línea del arranque: «sinpae» (como antes), «sinnx» (PAE sin NX) y
+  «conpae» (PAE aunque no haya memoria arriba).
+- **El arranque de las memorias hechas con GRUB 2.14** en equipos con UEFI
+  como ese Chromebook (se quedaban en negro al entrar en el núcleo): la
+  imagen del cargador lleva ahora los módulos que hacen falta, sea cual sea
+  el GRUB con que se haga. Y el arranque deja un rastro en la pantalla
+  («paso 1» a «paso 5») para saber dónde se queda si se queda.
+
+**El Dell Chromebook 11 (3120, «Candy»)**
+
+- El teclado de dentro, la fila de arriba (atrás, el volumen...), el
+  touchpad de Elan, la batería, la tapa y el botón de
+  encendido, que **pregunta antes de apagar** (con «Cancelar» elegido; esto,
+  en todos los equipos).
+- **El sonido** (el LPE de Intel con el chip MAX98090 y el firmware libre
+  SOF): altavoces, auriculares y la salida a mano en Configuración > Sonido.
+  **Sin probar todavía en el equipo de verdad.**
+- **El Wi-Fi de Intel (7260): el botón «Descargar el firmware de la
+  Wi-Fi»**. Ese firmware no es libre y no va con Hispa-Pentium; el botón
+  enseña la licencia de Intel y, si se acepta, lo baja de kernel.org,
+  comprueba su huella y pone el Wi-Fi en marcha sin reiniciar. Sin red:
+  «Copiar desde una memoria USB».
+
+**Los programas instalados y la carpeta del sistema**
+
+- **Caben 128 accesos de programas** en el menú Inicio y en el tapiz (eran
+  32: con todos los grupos del catálogo instalados, los últimos —ClicGest,
+  Escudo— no salían, sin decir nada). Y «Programas y actualizaciones» avisa
+  si el acceso de un paquete no va a salir.
+- **La carpeta del sistema (C:\HISPA), como en Windows XP**: a una persona
+  administradora ya no se le niega cambiar algo ahí con Mi equipo o con la
+  Consola: sale un aviso del sistema («Continuar» / «Cancelar», con Cancelar
+  elegido; la contraseña, la primera vez de la sesión). A un usuario normal
+  se le sigue negando.
+
+**El Navegador (0.3.0) y abrir desde Internet**
+
+- **Zoom**: Ctrl +, Ctrl −, Ctrl 0, Ctrl con la rueda, y un botón con el
+  porcentaje en la barra. Vuelve a colocar la página (no agranda los puntos)
+  y se recuerda por sitio.
+- **Botón derecho sobre una imagen o un enlace**: «Guardar imagen como...»,
+  «Copiar imagen», «Guardar enlace como...» y copiar su dirección.
+- **El cuadro de Abrir** de Pluma, Cuentas, Pintura, Presentaciones,
+  Publicaciones, Facturas, Datos, el Lector de PDF y el Mirador **acepta una
+  dirección http:// o https://**: la baja (hasta 64 MB), la pasa por Escudo
+  y la abre. Un programa no se abre nunca así.
+- Las descargas grandes del Navegador siguen aunque se cierre.
 
 **El arranque seguro**
 
@@ -74,13 +135,18 @@ verdad con 2 GB o más.
   pedir mucha memoria al abrirla.
 - Una pulsación de Control muy corta (más corta que una vuelta del
   escritorio) puede perderse.
-- La memoria de encima de los 4 GB (PAE).
 
-**Los paquetes que suben**: **base 0.8.31** (el núcleo: la memoria alta, el
-arranque seguro, el puntero de rescate, el compositor por zonas y ESCRITORIO
-LATENCIA), **Mi equipo 0.9.20** (DISPOSIT /ARRANQUE y /REACTIVAR),
-**Sonido 1.5.2**, **Programas de Windows (win32) 1.9.4** y **Consolas 1.2.2**.
-Los demás, como en la 0.8.30.
+**Los paquetes que suben**: **base 0.8.31** (el núcleo: la memoria alta y
+PAE, el arranque seguro, el puntero de rescate, el compositor por zonas,
+ESCRITORIO LATENCIA, el Chromebook, los 128 accesos y el aviso de la carpeta
+del sistema), **Mi equipo 0.9.20** (DISPOSIT /ARRANQUE y /REACTIVAR; el aviso
+de la carpeta del sistema), **Sonido 1.5.2** (y el MAX98090), **Programas de
+Windows (win32) 1.9.4**, **Consolas 1.2.2**, **Red 0.8.31** (el motor de las
+descargas), **HTTPS (tls) 0.8.31**, **Wi-Fi 0.8.31** (el botón del firmware),
+**Programas y actualizaciones (paquetes) 1.9.11**, **Pintura 2.0.7**,
+**Navegador 0.3.0**, **Pluma 2.0.9**, **Cuentas 2.0.6**, **Presentaciones**,
+**Publicaciones**, **Facturas** y **Datos 2.0.4**, **Lector de PDF 2.0.3**,
+**Mirador 1.0.6** y **Termómetro 1.2.4**. Los demás, como en la 0.8.30.
 
 ## 0.8.30 (de pruebas y de seguridad)
 

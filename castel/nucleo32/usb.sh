@@ -86,6 +86,9 @@
 # instalado; con ACPI, «fichaequipo»: aprende \I2C.TXT y deja las tablas en
 # X:\EQUIPO, sin MSDM ni SLIC; el intérprete de órdenes; X o Y al revés; y lo
 # instalado con el núcleo de la memoria) y un RED.INI con Registro=SI.
+# (JUNTA-0831) Con NAVEGADOR=1, el Navegador sin instalar (\NAVEGA y su
+# acceso en \MENU); con PAQUETES_MAS=carpeta, más paquetes .HPQ para
+# X:\PAQUETES (y su catálogo, hecho otra vez). Piden más sitio: USB_MB=128.
 # (CONSOLAS) Con CONSOLAS=1, Hispa-Nes, Hispa-System e Hispa-Spectrum
 # (nucleo32/consolas) en \JUEGOS y sus accesos en \MENU (la memoria de prueba
 # de las consolas; sin ninguna ROM del Spectrum).
@@ -129,6 +132,7 @@ OUT=${1:?uso: usb.sh IMAGEN}
 # (sinfwintel.sh) el firmware de Intel no va en las imágenes: si FIRMWARE_DIR
 # lo trae, se dice ya (antes de compilar nada) y no se hace la imagen
 if [ -n "${FIRMWARE_DIR:-}" ]; then bash $AQUI/sinfwintel.sh usb.sh "$FIRMWARE_DIR"; fi
+if [ -n "${PAQUETES_MAS:-}" ]; then bash $AQUI/sinfwintel.sh usb.sh "$PAQUETES_MAS"; fi     # (JUNTA-0831)
 W=$(mktemp -d /dev/shm/pgraf-usb.XXXX)
 L=
 trap '[ -n "$L" ] && { umount $W/m 2>/dev/null || true; losetup -d $L 2>/dev/null || true; }; rm -rf $W' EXIT
@@ -245,6 +249,21 @@ if [ -n "${CONSOLAS:-}" ]; then
   cp $W/co/BIN/SMS/* $W/m/JUEGOS/SMS/
   cp $W/co/BIN/ZX/* $W/m/JUEGOS/ZX/
   cp $W/co/*.MNU $W/co/*.ICP $W/m/MENU/
+fi
+# (JUNTA-0831) con NAVEGADOR=1, el Navegador en la memoria, sin instalar (como «disco.sh navegador»):
+# en \NAVEGA y su acceso (el icono del tapiz e Inicio > Internet) en \MENU. Unos 8 MB
+if [ -n "${NAVEGADOR:-}" ]; then
+  mkdir -p $W/nav/NAVEGA $W/m/MENU
+  NAVEGA_PROGRAMA='\NAVEGA\NAVEGA.BIN' NAVEGA_ICONO='\MENU\NAVEGA.ICP' bash $AQUI/navega/hacer.sh $W/nav/NAVEGA > /dev/null
+  cp -r $W/nav/NAVEGA $W/m/
+  cp $W/nav/NAVEGA.MNU $W/nav/NAVEGA.ICP $W/m/MENU/
+fi
+# (JUNTA-0831) con PAQUETES_MAS=carpeta, los .HPQ de esa carpeta (los que no van con el sistema: el Navegador,
+# Pluma...; los de cada paquete.sh) van también a X:\PAQUETES, y el catálogo de la memoria se hace otra vez con
+# ellos. Sin firma: lo instalado los usa solo si se le pide (PAQUETES ... /DESDE=X:\PAQUETES)
+if [ -n "${PAQUETES_MAS:-}" ]; then
+  cp "$PAQUETES_MAS"/*.HPQ $W/m/PAQUETES/
+  python3 -I $AQUI/../../tools/hpq.py catalogo $W/m/PAQUETES > /dev/null
 fi
 mkdir -p $W/m/boot/grub
 { cat <<'G'

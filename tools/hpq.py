@@ -501,6 +501,11 @@ VERSION_0830 = '0.8.30'
 # (0.8.31, 18/12/2026, de pruebas) la memoria de encima de 1 GB (sin PAE), el arranque seguro, el puntero de rescate,
 # el compositor por zonas con firma, ESCRITORIO LATENCIA y, en las consolas y el sonido, MEZCLA-80 y el ritmo
 VERSION_0831 = '0.8.31'
+# (0.8.31, la junta del 22/12/2026, rama pentium-0831-junta, de pruebas) además: PAE (la memoria de encima de los 4 GB),
+# el Dell Chromebook 11 (el teclado, el touchpad de Elan, el sonido MAX98090), el botón del firmware de la Wi-Fi de Intel,
+# 128 accesos, el aviso de la carpeta del sistema, el zoom del Navegador, el motor de las descargas y Abrir con una
+# dirección web. Suben los que cambian frente a lo publicado (comparados archivo a archivo con /www/hispados/pentium):
+# red, tls y wifi 0.8.31, paquetes 1.9.11, pintura 2.0.7, navega 0.3.0 y los de la oficina que abren direcciones web
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -615,7 +620,9 @@ SISTEMA = [
     # (0.8.23) 1.9.8: la barra al bajar un paquete grande (el antivirus, al 81 %) y lo que dice arrancado de la memoria (ACER-PAQUETES)
     # (0.8.25) 1.9.9: la selección de texto de los campos (controles.cas)
     # (0.8.28) 1.9.10: ACTUALIZ y PROGRAMA lanzan «\PAQUETES.BIN» con la barra (el del sistema)
-    ('paquetes', '1.9.10', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
+    # (0.8.31) 1.9.11: (ACCESOS-MUCHOS) avisa si el acceso de un paquete no vale, si su programa no está o si no cabe
+    # (caben los que diga el núcleo, la llamada 68, 4: 128; con una base de antes, 32)
+    ('paquetes', '1.9.11', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -644,7 +651,9 @@ SISTEMA = [
     # (0.8.22) la red 0.8.22: la RTL8139 ya no se queda sorda tras una descarga grande (anillo de 32 K,
     # avisos tras CAPR, vigilante, envío abortado reanudado, umbral máximo); IPCONFIG /TODO y PING con el ARP
     # (0.8.23) la red 0.8.23: el vigilante de la RTL8139 en una red callada (B2) y PING con la entrada ARP caducada (B8)
-    ('red', VERSION_0830, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.31) la red 0.8.31: (MOTOR) DESCARGA.BIN es también el motor de las descargas («/TRABAJO=»: pausa y sigue,
+    # reintentos, nombres saneados, tope de tamaño); lo usan el Navegador 0.3.0 y Abrir con una dirección web
+    ('red', VERSION_0831, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
@@ -653,7 +662,8 @@ SISTEMA = [
     # (0.8.22) 0.8.12: HTTPS.BIN cambia de verdad (la biblioteca de la red, redes.cas: detalle_red)
     # (0.8.23) 0.8.13: las autoridades de más, de \HISPA\RAICES y \RAICES de la unidad del sistema (seg-0822)
     # (0.8.28) 0.8.28: (AUDITORÍA 0.8.28 de Claude 1, T1) TLS.BIN no renegocia (BR_OPT_NO_RENEGOTIATION) y enviar() tiene plazo
-    ('tls', VERSION_0830, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.31) 0.8.31: HTTPS.BIN cambia de verdad (la biblioteca de los programas: https.cas)
+    ('tls', VERSION_0831, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
@@ -693,8 +703,9 @@ SISTEMA = [
     # (0.8.23) la 0.8.23: el nombre de la red conectada, para el Administrador de tareas (un núcleo de antes no hace nada)
     # (0.8.25) 0.8.25: REDWIFI, con la selección de texto de los campos (controles.cas)
     # (FW-DESCARGA) FWINTEL.BIN, «Descargar el firmware de la Wi-Fi»: el de Intel, de kernel.org, solo si el
-    # usuario lo pide y acepta la licencia (el firmware de Intel NUNCA va en el paquete). (Al publicarlo, otra versión)
-    ('wifi', VERSION_0830, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # usuario lo pide y acepta la licencia (el firmware de Intel NUNCA va en el paquete). La 0.8.31: con FWINTEL.BIN,
+    # el botón en REDWIFI y, en WIFI.LOG, la huella del .ucode que se carga (F-2, F-2b)
+    ('wifi', VERSION_0831, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('FWINTEL.BIN', r'\HISPA\FWINTEL.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -751,7 +762,9 @@ SISTEMA = [
     # (VFAT, 0.8.18) 2.0.2: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.3: (auditoría del 02/12, BAJOS) la oficina común y stb_truetype con sus topes
     # (0.8.23) 2.0.4: la biblioteca común de la oficina, al día con la de Hispa-64 (la oficina 2)
-    ('pintura', '2.0.6', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
+    # (0.8.31) 2.0.7: (ABRIR-URL) Abrir y «pegar desde un archivo» con una dirección http(s) (con el motor de las descargas:
+    # red 0.8.31; sin él, lo dice) y el portapapeles del sistema con imágenes (la llamada 40, códigos 4 a 7: base 0.8.31)
+    ('pintura', '2.0.7', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
         ('PINTURA.BIN', r'\HISPA\PINTURA.BIN'), ('PINTURA.TXT', r'\HISPA\PINTURA.TXT'),
         ('PINTURA.MNU', r'\HISPA\MENU\PINTURA.MNU'), ('PINTURA.ICP', r'\HISPA\MENU\PINTURA.ICP')]),
     # [WIN32] los programas de Windows de 32 bits y DirectX (docs/pentium/WIN32.md)
@@ -980,8 +993,10 @@ OPCIONALES = [
     # libcss/NetSurf/cssvar.c: docs/PENTIUM.md, «navega 0.2.8»; se hizo como «0.2.6» sobre la 0.8.16)
     # (0.8.20) 0.2.9: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) 0.2.10: «Usar esta como página de inicio» (INICIO.TXT de cada usuario)
-    ('navega', '0.2.12', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
-     'base >= ' + VERSION_0820 + ', red >= 0.8.1, tls >= 0.8.1', [
+    # (0.8.31) 0.3.0: (NAVEGADOR-ZOOM) el zoom, los menús de imagen y de enlace («Guardar imagen como...», «Copiar imagen»),
+    # el cuadro «Guardar como» y las descargas grandes con el motor (DESCARGA.BIN de red 0.8.31: por eso la pide)
+    ('navega', '0.3.0', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+     'base >= ' + VERSION_0820 + ', red >= ' + VERSION_0831 + ', tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
      + [('NAVEGA/RECURSOS/' + n, '\\HISPA\\NAVEGA\\RECURSOS\\' + n) for n in NAVEGA_RECURSOS]
@@ -1015,7 +1030,8 @@ OPCIONALES = [
     # (VFAT, 0.8.18) 2.0.4: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.5: PLUMA.BIN cambia de verdad
     # (0.8.23) 2.0.6: la oficina 2 (la biblioteca común, abre los .PLU de Hispa-8086, la carpeta de cada usuario)
-    ('pluma', '2.0.8', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
+    # (0.8.31) 2.0.9: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('pluma', '2.0.9', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
      'base >= ' + VERSION_0818, [
         ('PLUMA.BIN', r'\HISPA\PLUMA.BIN'), ('PLUMA/LEEME.TXT', r'\HISPA\PLUMA\LEEME.TXT'),
         ('PLUMA/DICCIO.DAT', r'\HISPA\PLUMA\DICCIO.DAT'),
@@ -1025,7 +1041,8 @@ OPCIONALES = [
     # (VFAT, 0.8.18) 2.0.1: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.2: (auditoría del 02/12, BAJOS) las funciones con sus topes
     # (0.8.23) 2.0.3: la oficina 2 (la biblioteca común, abre los .CTA y .DIF de Hispa-8086, la carpeta de cada usuario)
-    ('cuentas', '2.0.5', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
+    # (0.8.31) 2.0.6: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('cuentas', '2.0.6', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
      'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
@@ -1034,23 +1051,28 @@ OPCIONALES = [
     # con la cara de Pluma 2 y Cuentas 2. Con cada uno instalado, el menú lo enseña en lugar del de Hispa-386
     # (0.8.24) presenta, publica y facturas 2.0.1: original= de la copia de recuperación, comprobado también en
     # Hispa-Pentium («/», ruta_original.c); datos 2.0.1: eso y los INTEGER y MONEY exactos, el menos de −0,01
-    ('presenta', '2.0.3', 'Presentaciones 2: diapositivas con temas, el pase a pantalla completa y el clasificador (.HPRE, .PPTX y .ODP; exporta a PDF)',
+    # (0.8.31) 2.0.4: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('presenta', '2.0.4', 'Presentaciones 2: diapositivas con temas, el pase a pantalla completa y el clasificador (.HPRE, .PPTX y .ODP; exporta a PDF)',
      'base >= ' + VERSION_0820, [
         ('PRESENTA.BIN', r'\HISPA\PRESENTA.BIN'), ('PRESENTA/LEEME.TXT', r'\HISPA\PRESENTA\LEEME.TXT'),
         ('MENU/PRESENTA.MNU', r'\HISPA\MENU\PRESENTA.MNU'), ('MENU/PRESENTA.ICP', r'\HISPA\MENU\PRESENTA.ICP')]),
-    ('publica', '2.0.3', 'Publicaciones 2: carteles, dípticos, trípticos y tarjetas con marcos enlazados y guías (.HPUB; exporta a PDF)',
+    # (0.8.31) 2.0.4: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('publica', '2.0.4', 'Publicaciones 2: carteles, dípticos, trípticos y tarjetas con marcos enlazados y guías (.HPUB; exporta a PDF)',
      'base >= ' + VERSION_0820, [
         ('PUBLICA.BIN', r'\HISPA\PUBLICA.BIN'), ('PUBLICA/LEEME.TXT', r'\HISPA\PUBLICA\LEEME.TXT'),
         ('MENU/PUBLICA.MNU', r'\HISPA\MENU\PUBLICA.MNU'), ('MENU/PUBLICA.ICP', r'\HISPA\MENU\PUBLICA.ICP')]),
-    ('facturas', '2.0.3', 'Facturas 2: clientes, productos, series sin huecos, IVA, recargo e IRPF, rectificativas, la factura en PDF y el libro en CSV',
+    # (0.8.31) 2.0.4: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('facturas', '2.0.4', 'Facturas 2: clientes, productos, series sin huecos, IVA, recargo e IRPF, rectificativas, la factura en PDF y el libro en CSV',
      'base >= ' + VERSION_0820, [
         ('FACTURAS.BIN', r'\HISPA\FACTURAS.BIN'), ('FACTURAS/LEEME.TXT', r'\HISPA\FACTURAS\LEEME.TXT'),
         ('MENU/FACTURAS.MNU', r'\HISPA\MENU\FACTURAS.MNU'), ('MENU/FACTURAS.ICP', r'\HISPA\MENU\FACTURAS.ICP')]),
-    ('datos', '2.0.3', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
+    # (0.8.31) 2.0.4: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('datos', '2.0.4', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
      'base >= ' + VERSION_0820, [
         ('DATOS.BIN', r'\HISPA\DATOS.BIN'), ('DATOS/LEEME.TXT', r'\HISPA\DATOS\LEEME.TXT'),
         ('MENU/DATOS.MNU', r'\HISPA\MENU\DATOS.MNU'), ('MENU/DATOS.ICP', r'\HISPA\MENU\DATOS.ICP')]),
-    ('lector', '2.0.2', 'Lector de PDF 2: leer los PDF con zoom, miniaturas, índice, buscar y rellenar formularios',
+    # (0.8.31) 2.0.3: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('lector', '2.0.3', 'Lector de PDF 2: leer los PDF con zoom, miniaturas, índice, buscar y rellenar formularios',
      'base >= ' + VERSION_0820, [
         ('LECTOR.BIN', r'\HISPA\LECTOR.BIN'), ('LECTOR/LEEME.TXT', r'\HISPA\LECTOR\LEEME.TXT'),
         ('MENU/LECTOR.MNU', r'\HISPA\MENU\LECTOR.MNU'), ('MENU/LECTOR.ICP', r'\HISPA\MENU\LECTOR.ICP')]),
@@ -1073,7 +1095,8 @@ OPCIONALES = [
         ('MENU/AGENDA.MNU', r'\HISPA\MENU\AGENDA.MNU'), ('MENU/AGENDA.ICP', r'\HISPA\MENU\AGENDA.ICP')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: mirador 1.0.2
     # (0.8.18, seg-stb-image) stb_image 2.30 (GHSL-2023-145, 147, 149 y 150; layers * stride): mirador 1.0.3
-    ('mirador', '1.0.5', 'El Mirador: ver imágenes (BMP, PNG, JPG, GIF animados, ICO...), girar, diapositivas, pantalla completa y fondo de escritorio', 'base >= 0.8.6', [
+    # (0.8.31) 1.0.6: (ABRIR-URL) el cuadro de Abrir acepta una dirección http(s) (con el motor de las descargas, red 0.8.31; sin él, lo dice)
+    ('mirador', '1.0.6', 'El Mirador: ver imágenes (BMP, PNG, JPG, GIF animados, ICO...), girar, diapositivas, pantalla completa y fondo de escritorio', 'base >= 0.8.6', [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
