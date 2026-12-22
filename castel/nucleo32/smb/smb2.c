@@ -496,6 +496,16 @@ static int sesion(struct smb_conex *c)
 		}
 		/* hecho: ¿invitado?, las claves y la firma de esta última respuesta */
 		c->banderas_sesion = le16(x + 2);
+		/* (SM-1) con usuario dado, una sesión de invitado (o nula) no es una
+		 * conexión: es que el servidor (o alguien en medio: SESSION_SETUP llega
+		 * sin firma) no ha aceptado ese usuario, y lo que viniera después iría
+		 * sin firma ni cifrado. Invitado, solo si se ha pedido entrar sin usuario
+		 * ([MS-SMB2] 3.2.5.3.1: SMB2_SESSION_FLAG_IS_GUEST 1 e IS_NULL 2) */
+		if (!c->anonimo && (c->banderas_sesion & 3)) {
+			ntlm_olvida(&nt);
+			borra(tok, sizeof tok);
+			return falla(c, SMB_E_NO_USUARIO, "el servidor no ha aceptado su usuario: ha ofrecido entrar como invitado");
+		}
 		c->invitado = (c->banderas_sesion & 3) != 0 || !nt.con_clave;
 		if (spnego_final(&nt, c->rx + desp, l))
 			return falla(c, SMB_E_NTLM, "la respuesta final de autenticación no vale (mechListMIC)");

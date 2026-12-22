@@ -82,9 +82,11 @@ caso "la firma del servidor mala (3.1.1): no se sigue" "-103" "--mal-firma" carl
 caso "la firma del servidor mala (2.0.2): no se sigue" "-103" "--mal-firma|--dialecto|202" carlos 'Contraseña1' intercambio 202
 caso "VALIDATE_NEGOTIATE que no cuadra (3.0.2: un intermediario que rebaja el dialecto)" "-116" "--dialecto|302|--mal-validar" carlos 'Contraseña1' intercambio 302
 caso "un servidor que solo sabe SMB1: no se usa (inseguro)" "-109" "--solo-smb1" carlos 'Contraseña1' intercambio 311
-caso "un invitado (usuario desconocido, el servidor lo deja)" "0 .* invitado 1" "--invitado" visita x intercambio 311
-caso "un invitado cuando el servidor exige firmar: no (sin clave no se puede firmar)" "-108" "--invitado|--exige-firma" visita x intercambio 311
-caso "sin usuario (anónimo), si el servidor lo deja" "0 " "--invitado" "" "" intercambio 311
+caso "con usuario dado, el servidor ofrece entrar como invitado (usuario desconocido): es un ERROR, no una conexión" "-117 (el servidor no ha aceptado su usuario: ha ofrecido entrar como invitado)" "--invitado" visita x intercambio 311
+caso "lo mismo con el usuario y la contraseña buenos (alguien en medio que contesta «invitado»), en 3.1.1" "-117 (el servidor no ha aceptado su usuario" "--todos-invitados" carlos 'Contraseña1' intercambio 311
+caso "y en 2.0.2" "-117 (el servidor no ha aceptado su usuario" "--todos-invitados|--dialecto|202" carlos 'Contraseña1' intercambio 202
+caso "sin usuario (se pide entrar como invitado), si el servidor lo deja: entra, como invitado" "0 .* invitado 1" "--invitado" "" "" intercambio 311
+caso "sin usuario cuando el servidor exige firmar: no (sin clave no se puede firmar)" "-108" "--invitado|--exige-firma" "" "" intercambio 311
 caso "sin usuario, si el servidor no lo deja: «el servidor no deja entrar sin usuario»" "-115" "--dialecto|311" "" "" intercambio 311
 # el corte: el servidor corta la conexión y se vuelve a entrar
 for d in 311 202; do

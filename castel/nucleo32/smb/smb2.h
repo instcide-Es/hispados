@@ -27,6 +27,7 @@
 #define SMB_E_DESCONECTADO (-114)	/* aún no hay sesión */
 #define SMB_E_INVITADO (-115)		/* el servidor no deja entrar como invitado */
 #define SMB_E_VALIDAR (-116)		/* la comprobación del dialecto (VALIDATE_NEGOTIATE) no cuadra: alguien en medio */
+#define SMB_E_NO_USUARIO (-117)		/* se dio usuario y el servidor contesta con una sesión de invitado: no se entra */
 
 /* ---- algunos NTSTATUS ([MS-ERREF] 2.3) ---- */
 #define ST_OK 0x00000000u
@@ -87,7 +88,7 @@ struct smb_conex {
 	char recurso[96];		/* el recurso compartido */
 	char usuario[64], dominio[64], estacion[16];
 	u8 hash_nt[16];			/* MD4 de la contraseña (para volver a entrar si se cae) */
-	int anonimo;			/* sin usuario */
+	int anonimo;			/* sin usuario: lo único con lo que se acepta una sesión de invitado */
 	int exigir_firma;		/* (pruebas, y SMB.INI) firmar siempre, aunque el servidor no lo pida */
 	u32 dialecto_max;		/* el más alto que se ofrece (0x311 normalmente) */
 	/* lo acordado */

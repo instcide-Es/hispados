@@ -17,6 +17,9 @@
 #     --exige-firma        SecurityMode con SIGNING_REQUIRED
 #     --cifra              exige cifrado (SessionFlags ENCRYPT_DATA)
 #     --invitado           los usuarios que no existen entran como invitado
+#     --todos-invitados    (pruebas) a todos, con usuario bueno o no, se les
+#                          contesta con una sesión de invitado (lo que haría
+#                          alguien en medio para dejar la sesión sin firma)
 #     --cifrado ccm|gcm    (3.1.1) el que prefiere
 #     --corta N            corta la conexión al pedido número N (una vez)
 #     --mal-firma          (pruebas) firma mal las respuestas
@@ -397,6 +400,8 @@ class Conexion:
         if not usuario and len(ntr) == 0:
             if not a.invitado: raise Fallo(LOGON)
             invitado = True; sflags = 2
+        elif a.todos_invitados:
+            invitado = True; sflags = 1
         elif usuario.lower() not in self.srv.usuarios:
             if not a.invitado: raise Fallo(LOGON)
             invitado = True; sflags = 1
@@ -630,6 +635,7 @@ if __name__ == '__main__':
     p.add_argument('--cifra', action='store_true')
     p.add_argument('--cifra-recurso', action='store_true')
     p.add_argument('--invitado', action='store_true')
+    p.add_argument('--todos-invitados', action='store_true')
     p.add_argument('--cifrado', default='gcm')
     p.add_argument('--corta', type=int, default=0)
     p.add_argument('--mal-firma', action='store_true')
