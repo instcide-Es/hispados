@@ -364,6 +364,24 @@ módulo Rpila
             copiar_memoria(dirección(trama[34]), datos, n)
             devolver al_túnel(h, 20 + n)
         fin
+        ; (SMB) a un grupo de multidifusión (224.0.0.0/4: el de mDNS,
+        ; 224.0.0.251; el de WS-Discovery, 239.255.255.250), sin pasar por la
+        ; puerta: a la MAC 01:00:5E más los 23 bits bajos de la IP (RFC 1112
+        ; 6.4). TTL 255 en 224.0.0.x (lo pide mDNS, RFC 6762 11), 1 en los demás
+        si (destino yb 0xF0) = 0xE0 entonces
+            h[8] := 1
+            si destino yb 0xFFFFFF = 0x0000E0 entonces h[8] := 255 fin
+            pon16(h + 10, suma_ip(h, 20))
+            copiar_memoria(dirección(trama[34]), datos, n)
+            trama[0] := 0x01
+            trama[1] := 0x00
+            trama[2] := 0x5E
+            trama[3] := byte((destino >> 8) yb 0x7F)
+            trama[4] := byte(destino >> 16)
+            trama[5] := byte(destino >> 24)
+            copiar_memoria(dirección(trama[6]), mac, 6)
+            devolver enviar_trama(dirección(trama[0]), 34 + n)
+        fin
         pon16(h + 10, suma_ip(h, 20))
         copiar_memoria(dirección(trama[34]), datos, n)
         si destino = DIFUSIÓN o destino = (mi_ip ob nob máscara) entonces

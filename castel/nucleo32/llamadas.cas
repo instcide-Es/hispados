@@ -89,9 +89,10 @@ módulo Llamadas
     público constante MEDIO_SD = 6              ; (SDHCI) una tarjeta SD (sdhci.cas)
     público constante MEDIO_EMMC = 7            ; (SDHCI) un eMMC (el disco de dentro de las tabletas)
     público constante MEDIO_PCCARD = 8          ; (TRAVELMATE-2) una tarjeta PC Card ATA de 16 bits (una CF con su adaptador)
+    público constante MEDIO_RED = 9             ; (SMB) una unidad de red (clase 5, «SMB»; quitable 3: se desconecta con SMB.BIN)
     público tipo Info_unidad = estructura
         letra: byte                             ; 0: un disco sin ningún volumen que se pueda leer
-        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; 0: nada
+        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; (SMB) 5: de red; 0: nada
         medio: byte                             ; MEDIO_...
         solo_lectura: byte
         total_k, libre_k: nat32                 ; en K (libre_k = 0xFFFFFFFF: no se sabe)

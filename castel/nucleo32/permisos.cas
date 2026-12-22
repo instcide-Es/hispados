@@ -87,6 +87,10 @@ módulo Permisos
     público constante SELLO_USUARIOS = 24       ; (USUARIOS) Configuración › Usuarios (USUARIOS.BIN)
     público constante SELLO_CORREO = 25         ; (CORREO) Correo: sus cuentas y sus mensajes (\HISPA\CORREO, secreto)
     público constante SELLO_BT = 26             ; (BLUETOOTH) el servicio Bluetooth (BT.BIN): BT.INI y BT.LLV
+    ; (SMB) el servicio de las unidades de red (SMB.BIN): sus conexiones
+    ; recordadas (\HISPA\SMB\, secreto). El 30, lejos de los que van
+    ; poniendo las otras ramas (27, 28...)
+    público constante SELLO_SMB = 30
     ; (hasta 31)
 
     ; un bit por sello, para las listas de quién escribe
@@ -115,6 +119,7 @@ módulo Permisos
     constante B_USUARIOS = 0x1000000
     constante B_CORREO = 0x2000000              ; (CORREO)
     constante B_BT = 0x4000000                  ; (BLUETOOTH)
+    constante B_SMB = 0x40000000                ; (SMB)
     ; (USUARIOS) los renglones que solo valen si quien lanza el programa es
     ; administrador (o el sistema): la configuración de SSH y de los túneles
     constante SOLO_ADMIN = 0xD00                ; B_SSHD, B_WG y B_TAILSCAL
@@ -233,6 +238,7 @@ módulo Permisos
         regla("AZAR.SEM", NADIE, cierto)                   ; la semilla del pozo del azar (pozo.cas)
         programa("CORREO.BIN", SELLO_CORREO, falso)        ; (CORREO)
         programa("BT.BIN", SELLO_BT, cierto)                ; (BLUETOOTH) el servicio Bluetooth
+        programa("SMB.BIN", SELLO_SMB, cierto)              ; (SMB) el servicio de las unidades de red
         ; ---- el arranque ----
         regla_admin("GRUB.CFG", B_ASISTE, falso)           ; (y el escritorio, que es el núcleo: la medida de la pantalla)
         regla_admin("GRUBENV", B_ACTUALIZ, falso)          ; (lo pone PAQUETES; ACTUALIZ da el núcleo nuevo por bueno)
@@ -290,6 +296,7 @@ módulo Permisos
         regla_propia("BT.INI", B_BT, cierto)               ; (BLUETOOTH) los emparejados y sus claves (WIFIMEM: de este equipo)
         regla_propia("BT.LLV", B_BT, cierto)               ; la llave que las cifra
         regla("BT.LOG", B_BT, falso)
+        regla_propia("SMB\\", B_SMB, cierto)               ; (SMB) las unidades de red recordadas de cada usuario y la llave que cifra sus claves: solo SMB.BIN
         regla("SONIDO.INI", B_SONIDO, falso)               ; (pentium-sonido) el volumen y los sonidos del sistema
         regla("ESCUDO\\", B_ESCUDO, falso)                 ; sus opciones, el cortafuegos (CORTAFUE.INI), el registro y las firmas
         regla("CUARENTE\\", B_ESCUDO, cierto)              ; la cuarentena: lo apartado solo lo vuelve a sacar Escudo
@@ -376,6 +383,7 @@ módulo Permisos
         regla("USUARIOS.BIN", NADIE, falso)
         regla("CORREO.BIN", NADIE, falso)                  ; (CORREO)
         regla("BT.BIN", NADIE, falso)                      ; (BLUETOOTH)
+        regla("SMB.BIN", NADIE, falso)                     ; (SMB)
         ; (auditoría 02/12/2026, MEDIO) los tres que tienen sello y faltaban: en
         ; la memoria de arranque, cualquiera escribía \PANEL.BIN y se llevaba
         ; SELLO_PANEL; \HORARED.BIN, SELLO_HORA (poner la hora: así se saltaba

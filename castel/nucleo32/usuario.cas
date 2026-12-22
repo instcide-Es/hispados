@@ -181,7 +181,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe, Caras, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro: la llamada 265 y los servicios que tumban el arranque; (LETRAS-ANILLO3) Caras: la llamada 264; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe, Caras, Arrseguro, Unired     ; (SMB) Unired: las unidades de red; (ARRANQUE-SEGURO) Arrseguro: la llamada 265 y los servicios que tumban el arranque; (LETRAS-ANILLO3) Caras: la llamada 264; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -533,6 +533,7 @@ módulo Usuario
             actual.unidad := u + 1
             devolver 0
         fin
+        si es_de_red(u) entonces devolver carpeta_de_red(u, ruta) fin     ; (SMB)
         m := abrir_archivo(u, ruta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver m fin
         si no es_carpeta(m) entonces
@@ -569,6 +570,102 @@ módulo Usuario
         fin
         actual.unidad := u + 1
         devolver 0
+    fin
+
+    ; (SMB) la carpeta de trabajo, en una unidad de red: como se ha escrito
+    ; (el servidor no distingue mayúsculas)
+    función carpeta_de_red(u: nat32, ruta: puntero a byte): nat32
+        variable m, n, i: nat32
+        m := Unired.abre(u, ruta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver m fin
+        si no Unired.es_carpeta_red(m) entonces
+            Unired.cierra(m)
+            devolver NO_CARPETA
+        fin
+        Unired.cierra(m)
+        n := longitud(ruta)
+        si n >= MAX_CARPETA entonces devolver NO_VALE fin
+        si n = 1 entonces n := 0 fin
+        para i desde 0 hasta n hacer actual.carpeta[i] := ruta[i] fin
+        actual.carpeta[n] := 0
+        actual.unidad := u + 1
+        devolver 0
+    fin
+
+    ; (SMB) la llamada 271, solo de SMB.BIN: a = 0, poner una unidad de red
+    ; (b: una Pon_red; da la letra, o un error); a = 1, quitarla (b: la letra;
+    ; c: su montaje, que tiene que ser el suyo)
+    tipo Pon_red = estructura
+        letra: nat32                            ; (0: la primera libre de la Z: hacia atrás)
+        montaje: nat32
+        uid: nat32                              ; de quién es
+        solo_leer: nat32
+        nombre: arreglo [64] de byte            ; «\\servidor\recurso» (en la 437)
+        recurso: arreglo [24] de byte
+    fin
+
+    función atender_smb(a: nat32, b: nat32, c: nat32): nat32
+        variable p: puntero a Pon_red
+        variable u: nat32
+        si no es_smb() entonces devolver NO_VALE fin
+        si a = 0 entonces
+            si no puede(b, tamaño(Pon_red), falso) entonces devolver NO_VALE fin
+            p := puntero(b)
+            p.nombre[63] := 0
+            p.recurso[23] := 0
+            u := pon_red(p.letra)
+            si u = NINGUNA entonces devolver YA_EXISTE fin
+            Unired.pon_unidad(u, p.montaje, p.uid, p.solo_leer <> 0, dirección(p.nombre[0]), dirección(p.recurso[0]))
+            imprimir2("smb: unidad de red %c: (montaje %u)\n", unidades[u].letra, p.montaje)
+            devolver unidades[u].letra
+        fin
+        si a = 1 entonces
+            u := por_letra(b)
+            si u = NINGUNA o no es_de_red(u) entonces devolver NO_HAY fin
+            si Unired.montaje_red(u) <> c entonces devolver NO_VALE fin
+            Unired.quita_unidad(u)
+            quita_red(u)
+            devolver 0
+        fin
+        devolver NO_VALE
+    fin
+
+    ; (SMB) SMB.BIN se ha ido: sus unidades, fuera
+    función smb_fuera()
+        variable u: nat32
+        smb_se_fue := falso
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si es_de_red(u) entonces quita_red(u) fin
+        fin
+        Unired.todo_fuera()
+    fin
+
+    ; (SMB) pone en marcha el servicio de las unidades de red (SMB.BIN), como
+    ; lanza_tls. Falso si no está (y no se vuelve a intentar)
+    función lanza_smb(): bool
+        variable t: puntero a Tarea
+        variable e, k, id: nat32
+        si sin_smb entonces devolver falso fin
+        si hay_smb() entonces devolver cierto fin
+        t := cargar_servicio("SMB.BIN", nulo, e)          ; (PROTEGE) de \HISPA, con su sello
+        si t = nulo entonces
+            sin_smb := cierto
+            devolver falso
+        fin
+        t.padre := 0
+        t.terminal := 0
+        t.salida := SIN_SALIDA
+        t.carpeta[0] := 0
+        t.unidad := 0
+        id := t.id
+        k := 0
+        mientras no hay_smb() y k < 300 hacer
+            dormir(1)
+            k := k + 1
+            t := tarea_de(id)
+            si t = nulo o t.estado = ACABADA entonces romper fin
+        fin
+        devolver hay_smb()
     fin
 
     ; -------------------------------------------------------------------------
@@ -1198,6 +1295,7 @@ módulo Usuario
             caso 7:
                 si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
                 si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
+                si es_de_red(u) entonces devolver Unired.abre(u, ruta, b) fin     ; (SMB) una unidad de red: la ve el servidor (sus permisos), no la zona del sistema
                 ; (PROTEGE) la zona protegida y los secretos
                 si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
                 si b <> PARA_LEER y no puede_escribir(u, ruta) entonces devolver DENEGADO fin
@@ -1212,11 +1310,13 @@ módulo Usuario
                     r := desmapear(actual.cr3, b yb 0xFFFFF000)
                     si r <> 0 entonces soltar_marco(r) fin
                 fin
+                si Unired.es_suyo(a) entonces devolver Unired.lee(a, puntero(b), c) fin      ; (SMB)
                 si prueba_k <> 0 y c = PRUEBA_K_LARGO y no es_de_módulo(a) entonces devolver leer_con_prueba(a, b, c) fin
                 si es_de_módulo(a) entonces devolver leer_módulo(a, puntero(b), c) fin
                 devolver leer_archivo(a, puntero(b), c)
             caso 9:
                 si es_de_módulo(a) entonces devolver cerrar_módulo(a) fin
+                si Unired.es_suyo(a) entonces devolver Unired.cierra(a) fin        ; (SMB)
                 devolver cerrar_archivo(a)
             caso 10:
                 devolver atender_lanzar(a, b)
@@ -1253,13 +1353,16 @@ módulo Usuario
             caso 12:
                 si no puede(b, tamaño(Entrada), cierto) entonces devolver NO_VALE fin
                 si es_de_módulo(a) entonces devolver entrada_módulo(a, puntero(b), nulo) fin
+                si Unired.es_suyo(a) entonces devolver Unired.entrada_red(a, puntero(b), nulo, 0) fin     ; (SMB)
                 devolver leer_entrada(a, puntero(b))
             caso 28:
                 si no puede(b, tamaño(Entrada), cierto) o no puede(c, MAX_LARGO, cierto) entonces devolver NO_VALE fin
                 si es_de_módulo(a) entonces devolver entrada_módulo(a, puntero(b), puntero(c)) fin
+                si Unired.es_suyo(a) entonces devolver Unired.entrada_red(a, puntero(b), puntero(c), MAX_LARGO) fin     ; (SMB)
                 devolver leer_entrada_larga(a, puntero(b), puntero(c), MAX_LARGO)
             caso 13:
                 si es_de_módulo(a) entonces devolver tamaño_módulo(a) fin
+                si Unired.es_suyo(a) entonces devolver Unired.tamaño_red(a) fin     ; (SMB)
                 devolver tamaño_archivo(a)
             caso 14:
                 r := 0
@@ -1285,11 +1388,14 @@ módulo Usuario
                 devolver mover_quiebre(a)
             caso 18:
                 si no puede(b, c, falso) entonces devolver NO_VALE fin
+                si Unired.es_suyo(a) entonces devolver Unired.escribe(a, puntero(b), c) fin     ; (SMB)
                 devolver escribir_archivo(a, puntero(b), c)
             caso 19:
                 si es_de_módulo(a) entonces devolver mover_módulo(a, b, c) fin
+                si Unired.es_suyo(a) entonces devolver Unired.mueve(a, b, c) fin       ; (SMB)
                 devolver mover_archivo(a, b, c)
             caso 20:
+                si Unired.es_suyo(a) entonces devolver Unired.corta(a) fin           ; (SMB)
                 devolver cortar_archivo(a)
             caso 21..24:
                 devolver atender_carpetas(n, a, b)
@@ -1332,6 +1438,7 @@ módulo Usuario
                     actual.salida := SIN_SALIDA
                     devolver 0
                 fin
+                si Unired.es_suyo(a) entonces devolver NO_VALE fin     ; (SMB) (la salida de un programa, a un archivo de red: aún no)
                 r := serie_de(a)
                 si r = 0 entonces devolver NO_VALE fin
                 actual.salida := a
@@ -1392,6 +1499,14 @@ módulo Usuario
                 devolver montar_imagen(u, ruta)
             caso 134, 135:
                 devolver atender_reproductor(n, a, b, c)        ; (REPRODUCTOR) el CD de música y la bandeja
+            caso 270:
+                ; (SMB) pedir al servicio de las unidades de red (SMB.BIN), como
+                ; la 90; si no está, se pone en marcha (una vez)
+                r := atender_red(n, a, b, c)
+                si r = SIN_SMB y lanza_smb() entonces r := atender_red(n, a, b, c) fin
+                devolver r
+            caso 271:
+                devolver atender_smb(a, b, c)           ; (SMB) solo SMB.BIN: poner y quitar unidades de red
             caso 90..101:                               ; (WIFI) la 100, el servicio Wi-Fi; (MÓVIL) la 101, el móvil por USB
                 r := atender_red(n, a, b, c)
                 ; si no hay servicio de red, se pone en marcha (una vez) y se
@@ -3471,6 +3586,21 @@ módulo Usuario
                         para d desde 1 hasta módulos() hacer k := k + módulo_final(d - 1) - módulo_inicio(d - 1) fin
                         i.total_k := (k + 1023) div 1024
                         copiar_memoria(dirección(i.nombre[0]), "en memoria", 11)
+                    sino si es_de_red(u) entonces
+                        ; (SMB) una unidad de red: clase 5 («SMB»), medio MEDIO_RED (9);
+                        ; el nombre, «\\servidor\recurso»; la etiqueta, el recurso
+                        i.clase := 5
+                        i.medio := 9
+                        i.quitable := 3                         ; (se «desconecta»)
+                        si no Unired.solo_leer_red(u) entonces i.solo_lectura := 0 fin
+                        si Unired.espacio(u, d, k) entonces
+                            i.total_k := d
+                            i.libre_k := k
+                        sino
+                            i.libre_k := 0xFFFFFFFF
+                        fin
+                        copiar_hasta(dirección(i.nombre[0]), Unired.nombre_red(u), 41)
+                        copiar_hasta(dirección(i.etiqueta[0]), Unired.recurso_red(u), 12)
                     sino
                         d := unidades[u].disco
                         i.clase := volúmenes[u].clase
@@ -3530,6 +3660,19 @@ módulo Usuario
         si u >= MAX_UNIDADES entonces devolver SIN_DISCO fin
         ; (en la unidad en memoria no se borra ni se crea nada)
         si en_memoria(u) entonces devolver PROTEGIDO fin
+        ; (SMB) en una unidad de red, lo dice el servidor
+        si es_de_red(u) entonces
+            según n
+                caso 21: devolver Unired.cambia(u, 0, ruta, nulo, 0)
+                caso 22:
+                    si no ruta_de_usuario(b, ruta2, u2) entonces devolver NO_VALE fin
+                    si u2 <> u entonces devolver NO_VALE fin
+                    devolver Unired.cambia(u, 1, ruta, ruta2, 0)
+                caso 23: devolver Unired.cambia(u, 3, ruta, nulo, 0)
+            fin
+            si es_carpeta_de_alguien(u, ruta) entonces devolver EN_USO fin
+            devolver Unired.cambia(u, 4, ruta, nulo, 0)
+        fin
         ; (PROTEGE) en la zona protegida, solo quien tiene permiso
         si no puede_escribir(u, ruta) entonces devolver DENEGADO fin
         ; (AUDITORÍA FABLE A5) las carpetas con secretos sellados: ni cambiarles
@@ -3566,6 +3709,7 @@ módulo Usuario
                 si b <> 0xFFFFFFFF entonces devolver PROTEGIDO fin
                 devolver SOLO_LECTURA
             fin
+            si es_de_red(u) entonces devolver Unired.cambia(u, 2, ruta, nulo, b) fin      ; (SMB)
             si b <> 0xFFFFFFFF y no puede_escribir(u, ruta) entonces devolver DENEGADO fin     ; (PROTEGE)
             ; (AUDITORÍA V3) la visita: ni si existe. (auditoría 02/12/2026,
             ; BAJO) ni otro usuario: si un archivo está en la carpeta privada de
@@ -4056,6 +4200,8 @@ módulo Usuario
         cerrar_ventanas_de(actual.id)
         soltar_terminales_de(actual.id)
         acabó(actual)
+        Unired.cerrar_todos_red(actual.id)          ; (SMB) lo abierto en las unidades de red (SMB.BIN cierra lo suyo con el aviso)
+        si smb_se_fue entonces smb_fuera() fin  ; (SMB) era SMB.BIN: sus unidades se van
         acabó_sonido(actual)                    ; (SONIDO)
         acabó_bt(actual)                        ; (BLUETOOTH)
         quita_iconos_de(actual.id)              ; (REPRODUCTOR) su icono de la bandeja
