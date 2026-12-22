@@ -59,6 +59,24 @@
 ;  K, se borra y, a los K octetos, DESCARGA se queda parada para siempre sin
 ;  decir nada (como una llamada a la red que no vuelve): para probar que
 ;  PAQUETES lo nota y lo vuelve a lanzar.
+;  (MOTOR, 22/12/2026, rama navegador-zoom-urls) DESCARGA es también EL MOTOR
+;  COMÚN DE LAS DESCARGAS: el Navegador («Guardar enlace como...», lo grande
+;  que deja al motor), el «Abrir» de los programas con una dirección web y el
+;  gestor de descargas que vendrá lo usan igual (por la biblioteca de C
+;  descargas/motor.c o lanzándolo a mano). Con /TRABAJO=X:\...\NOMBRE.TRA lo
+;  que hay que hacer va en ese archivo (renglones «clave=valor» en la 437:
+;  url=, destino=, max= y, si hace falta, galleta=: la dirección no cabe
+;  siempre en los argumentos y la galleta no tiene que verse en ellos), y
+;  junto a él: NOMBRE.AVA (el avance de siempre), NOMBRE.CAN (si aparece, se
+;  cancela: lo bajado se borra), NOMBRE.PAU (si aparece, SE PAUSA: lo bajado
+;  se queda en el .PAR y, al lanzarlo otra vez, sigue con «Range»; acaba con
+;  6), NOMBRE.INF (al acabar: el código, lo que ha dicho el servidor, el
+;  Content-Type, el nombre de Content-Disposition, cuánto y, si ha fallado,
+;  por qué, en español) y una línea por descarga en REGISTRO.TXT de esa
+;  carpeta. Con max=, lo que pase de ahí no se baja (acaba con 7 y se borra:
+;  ni se empieza si el servidor ya dice que es más). La galleta va solo al
+;  servidor de url= (en una redirección a otro servidor, no). Las
+;  direcciones, de hasta 2047 letras; los archivos, rutas de hasta 259.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Udescarg
@@ -79,13 +97,32 @@ módulo Udescarg
     constante MAX_VUELTAS = 40                  ; (PAQ-SIGUE) intentos en total, aunque se avance entre corte y corte
 
     variable args: arreglo [600] de byte
-    variable url: arreglo [512] de byte
+    ; (MOTOR) direcciones de hasta 2047 letras (antes 511: las de las
+    ; imágenes con su «?...» no cabían) y rutas de hasta 259 (MAX_RUTA)
+    constante URL_MAX = 2048
+    constante RUTA_MAX = 264
+    variable url: arreglo [URL_MAX] de byte
     variable nombre: arreglo [256] de byte      ; el del servidor
-    variable camino: arreglo [512] de byte
-    variable archivo: arreglo [128] de byte
-    variable línea: arreglo [1024] de byte
-    variable ubicación: arreglo [512] de byte
-    variable petición: arreglo [1200] de byte
+    variable camino: arreglo [URL_MAX] de byte
+    variable archivo: arreglo [RUTA_MAX] de byte
+    variable línea: arreglo [4096] de byte
+    variable ubicación: arreglo [URL_MAX] de byte
+    variable petición: arreglo [4800] de byte
+    ; (MOTOR) /TRABAJO=archivo: lo que hay que hacer, y los archivos de al lado
+    variable trabajo: arreglo [RUTA_MAX] de byte
+    variable tr_buf: arreglo [6144] de byte
+    variable pausa_r: arreglo [RUTA_MAX] de byte     ; NOMBRE.PAU: si aparece, se pausa
+    variable info_r: arreglo [RUTA_MAX] de byte      ; NOMBRE.INF: cómo ha acabado
+    variable registro_r: arreglo [RUTA_MAX] de byte  ; REGISTRO.TXT de la carpeta del trabajo
+    variable máximo: nat32                      ; lo que se deja bajar (0: sin límite)
+    variable galleta: arreglo [URL_MAX] de byte ; Cookie: solo a servidor0
+    variable servidor0: arreglo [256] de byte
+    variable pausado, demasiado: bool
+    variable con_escudo: bool                   ; escudo=1: lo bajado, a Escudo (ESCUDO /DESCARGA) al acabar
+    variable http_código: nat32                 ; lo último que ha dicho el servidor
+    variable tipo_c: arreglo [64] de byte       ; su Content-Type (sin «; charset...»)
+    variable nombre_c: arreglo [208] de byte    ; el nombre de su Content-Disposition (tal cual, sin letras de control)
+    variable motivo: arreglo [240] de byte      ; por qué no se ha podido, en español (para el .INF)
     variable buf: arreglo [CABE] de byte
     variable bn, bi: nat32
     variable puerto, sock, error_red: nat32
@@ -121,8 +158,8 @@ módulo Udescarg
     variable sin_junta: bool
     variable junta_n: nat32
     variable en_disco: nat32                    ; los octetos que ya están en el archivo
-    variable avance: arreglo [128] de byte      ; /AVANCE=archivo (o nada)
-    variable cancela: arreglo [128] de byte     ; (RÁPIDO) /CANCELA=archivo: si aparece, se para
+    variable avance: arreglo [RUTA_MAX] de byte ; /AVANCE=archivo (o nada)
+    variable cancela: arreglo [RUTA_MAX] de byte    ; (RÁPIDO) /CANCELA=archivo: si aparece, se para
     variable total_, próximo_avance: nat32
     ; (CORTES) para seguir desde donde iba
     variable etiqueta: arreglo [100] de byte    ; su «ETag» (o nada)
@@ -131,9 +168,9 @@ módulo Udescarg
     variable intentos: nat32
     variable falló_disco: bool
     ; (PAQ-SIGUE)
-    variable url0: arreglo [512] de byte        ; la dirección pedida (antes de las redirecciones): la del .PAI
-    variable par_ruta: arreglo [128] de byte    ; NOMBRE.PAR: donde va lo que llega hasta que está entero
-    variable pai_ruta: arreglo [128] de byte    ; NOMBRE.PAI: qué es (la dirección, ETag y Last-Modified)
+    variable url0: arreglo [URL_MAX] de byte    ; la dirección pedida (antes de las redirecciones): la del .PAI
+    variable par_ruta: arreglo [RUTA_MAX] de byte   ; NOMBRE.PAR: donde va lo que llega hasta que está entero
+    variable pai_ruta: arreglo [RUTA_MAX] de byte   ; NOMBRE.PAI: qué es (la dirección, ETag y Last-Modified)
     variable en_uso: bool                       ; el .PAR lo tiene abierto otro (otro DESCARGA bajando lo mismo)
     variable qué_av: arreglo [100] de byte      ; lo que dice el avance: «Bajando» o «Sigue donde se cortó (...)»
     ; (DESCARGA-VIVA)
@@ -156,6 +193,8 @@ módulo Udescarg
         fin
         i := 0
         mientras p[i] <> 0 y p[i] <> '/' y p[i] <> ':' y p[i] <> '?' y i < 255 hacer
+            ; (MOTOR) ni espacios, ni letras de control, ni «usuario@»
+            si p[i] <= ' ' o p[i] = '@' o p[i] = '\\' entonces devolver falso fin
             nombre[i] := p[i]
             i := i + 1
         fin
@@ -177,7 +216,10 @@ módulo Udescarg
             camino[0] := '/'
             k := 1
         fin
-        mientras p[i] <> 0 y k < 510 hacer
+        mientras p[i] <> 0 y p[i] <> '#' y k < URL_MAX - 2 hacer      ; ((MOTOR) lo de detrás de «#» no se manda)
+            ; (MOTOR) sin espacios ni letras de control en la petición (que
+            ; una dirección no pueda colar otra cabecera con un salto de línea)
+            si p[i] <= ' ' entonces devolver falso fin
             camino[k] := p[i]
             i := i + 1
             k := k + 1
@@ -242,6 +284,236 @@ módulo Udescarg
         fin
     fin
 
+
+    ; ---- (MOTOR) lo que se dice a quien lo ha pedido ----
+    ; motivo := «qué: por qué»
+    función pon_motivo(qué: puntero a byte, porqué: puntero a byte)
+        variable d: arreglo [2] de nat32
+        d[0] := nat32(qué)
+        d[1] := nat32(porqué)
+        formatear(motivo, 240, "%s: %s", d)
+    fin
+
+    ; dónde empieza «trozo» en t, sin mirar mayúsculas (nulo si no está)
+    función busca_sin_caja(t: puntero a byte, trozo: puntero a byte): puntero a byte
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 hacer
+            si empieza_por_sin_caja(dirección(t[i]), trozo) entonces devolver dirección(t[i]) fin
+            i := i + 1
+        fin
+        devolver nulo
+    fin
+
+    ; el Content-Type, sin «; charset=...» ni espacios (hasta 63 letras)
+    función copia_tipo(p: puntero a byte)
+        variable k: nat32
+        k := 0
+        mientras p[k] > ' ' y p[k] < 0x7F y p[k] <> ';' y k < 63 hacer
+            tipo_c[k] := minúscula(p[k])
+            k := k + 1
+        fin
+        tipo_c[k] := 0
+    fin
+
+    ; el valor de una cifra hexadecimal (o 16 si no lo es)
+    función cifra_hex(c: byte): nat32
+        c := minúscula(c)
+        si c >= '0' y c <= '9' entonces devolver nat32(c - '0') fin
+        si c >= 'a' y c <= 'f' entonces devolver nat32(c - 'a' + 10) fin
+        devolver 16
+    fin
+
+    ; pone una letra en nombre_c (sin las de control: ni saltos de línea ni
+    ; el 0, que cortaría el nombre; hasta 200)
+    función pon_letra_nombre(ref k: nat32, c: byte)
+        si c < ' ' o c = 0x7F o k >= 200 entonces devolver fin
+        nombre_c[k] := c
+        k := k + 1
+        nombre_c[k] := 0
+    fin
+
+    ; el nombre de «Content-Disposition: attachment; filename="..."» o de
+    ; «filename*=UTF-8''...» (este manda: va en UTF-8, con %XX). Tal cual: lo
+    ; sanea quien lo usa (descargas/motor.c: sin carpetas, sin «..», sin
+    ; nombres del DOS como CON, sin las letras que no valen en un nombre)
+    función nombre_de_disposición(p: puntero a byte)
+        variable q: puntero a byte
+        variable k, h1, h2: nat32
+        variable comillas: bool
+        k := 0
+        nombre_c[0] := 0
+        q := busca_sin_caja(p, "filename*=")
+        si q <> nulo entonces
+            q := q + 10
+            ; «UTF-8'idioma'»: lo de hasta la segunda comilla simple
+            h1 := 0
+            mientras valor(q + h1) <> 0 y valor(q + h1) <> ';' y valor(q + h1) <> 0x27 hacer h1 := h1 + 1 fin
+            si valor(q + h1) = 0x27 entonces
+                q := q + h1 + 1
+                mientras valor(q) <> 0 y valor(q) <> ';' y valor(q) <> 0x27 hacer q := q + 1 fin
+                si valor(q) = 0x27 entonces q := q + 1 fin
+            fin
+            mientras valor(q) <> 0 y valor(q) <> ';' y valor(q) > ' ' hacer
+                si valor(q) = '%' entonces
+                    h1 := cifra_hex(valor(q + 1))
+                    h2 := 16
+                    si h1 < 16 entonces h2 := cifra_hex(valor(q + 2)) fin
+                    si h1 < 16 y h2 < 16 entonces
+                        pon_letra_nombre(k, byte(h1 * 16 + h2))
+                        q := q + 3
+                        seguir
+                    fin
+                fin
+                pon_letra_nombre(k, valor(q))
+                q := q + 1
+            fin
+            si k > 0 entonces devolver fin
+        fin
+        q := busca_sin_caja(p, "filename=")
+        si q = nulo entonces devolver fin
+        q := q + 9
+        comillas := valor(q) = 0x22
+        si comillas entonces q := q + 1 fin
+        mientras valor(q) <> 0 hacer
+            si comillas entonces
+                si valor(q) = 0x22 entonces romper fin
+                si valor(q) = '\\' y valor(q + 1) <> 0 entonces q := q + 1 fin
+            sino si valor(q) = ';' o valor(q) = ' ' entonces
+                romper
+            fin
+            pon_letra_nombre(k, valor(q))
+            q := q + 1
+        fin
+    fin
+
+    ; (MOTOR) el .INF del trabajo (cómo ha acabado) y su línea en REGISTRO.TXT
+    función escribe_info(c: nat32)
+        variable x: arreglo [900] de byte
+        variable lr: arreglo [2600] de byte
+        variable d: arreglo [8] de nat32
+        variable m, f, h: nat32
+        si info_r[0] = 0 entonces devolver fin
+        si motivo[0] = 0 entonces
+            si c = 3 entonces Textos32.copiar(motivo, "cancelada")
+            sino si c = 4 entonces Textos32.copiar(motivo, "el servidor no lo tiene (404)")
+            sino si c = 5 entonces Textos32.copiar(motivo, "ya lo está bajando otro programa")
+            sino si c = 1 y http_código >= 300 y http_código <> 200 entonces
+                d[0] := http_código
+                formatear(motivo, 240, "el servidor no lo da (ha dicho %u)", d)
+            fin
+        fin
+        d[0] := c
+        d[1] := http_código
+        d[2] := nat32(dirección(tipo_c[0]))
+        d[3] := nat32(dirección(nombre_c[0]))
+        d[4] := total_
+        d[5] := escritos
+        d[6] := nat32(dirección(motivo[0]))
+        formatear(x, 900, "codigo=%u\r\nhttp=%u\r\ntipo=%s\r\nnombre=%s\r\ntotal=%u\r\nhecho=%u\r\nerror=%s\r\n", d)
+        m := crear(info_r)
+        si no es_error(m) entonces
+            escribir_archivo(m, x, longitud(x))
+            cerrar(m)
+        fin
+        si registro_r[0] = 0 entonces devolver fin
+        ; «AAAA-MM-DD HH:MM código octetos dirección -> archivo»
+        f := dato(DATO_FECHA)
+        h := f yb 0xFFFF
+        f := f >> 16
+        d[0] := 1980 + (f >> 9)
+        d[1] := (f >> 5) yb 15
+        d[2] := f yb 31
+        d[3] := h >> 11
+        d[4] := (h >> 5) yb 63
+        d[5] := c
+        d[6] := escritos
+        formatear(lr, 120, "%u-%02u-%02u %02u:%02u %u %u ", d)
+        concatenar(lr, url0)
+        concatenar(lr, " -> ")
+        concatenar(lr, archivo)
+        concatenar(lr, "\r\n")
+        m := abrir_para(registro_r, PARA_AÑADIR)
+        si es_error(m) entonces m := crear(registro_r) fin
+        si no es_error(m) entonces
+            escribir_archivo(m, lr, longitud(lr))
+            cerrar(m)
+        fin
+    fin
+
+    ; (MOTOR) el trabajo: lee NOMBRE.TRA y pone los nombres de al lado. Falso
+    ; si no se puede leer o le falta la dirección o el destino
+    función lee_trabajo(): bool
+        variable m, n, i, j, k: nat32
+        variable l: puntero a byte
+        m := abrir_para(trabajo, PARA_LEER)
+        si es_error(m) entonces
+            imprimir1("DESCARGAR: no se puede leer el trabajo %s.\n", nat32(dirección(trabajo[0])))
+            devolver falso
+        fin
+        n := leer(m, tr_buf, 6143)
+        cerrar(m)
+        si es_error(n) entonces devolver falso fin
+        tr_buf[n] := 0
+        url[0] := 0
+        archivo[0] := 0
+        i := 0
+        mientras i < n hacer
+            j := i
+            mientras j < n y tr_buf[j] <> '\r' y tr_buf[j] <> '\n' hacer j := j + 1 fin
+            tr_buf[j] := 0
+            l := dirección(tr_buf[i])
+            si empieza_por_sin_caja(l, "url=") entonces copiar_hasta(url, l + 4, URL_MAX)
+            sino si empieza_por_sin_caja(l, "destino=") entonces copiar_hasta(archivo, l + 8, RUTA_MAX - 6)
+            sino si empieza_por_sin_caja(l, "max=") entonces texto_a_natural_hasta(l + 4, máximo)
+            sino si empieza_por_sin_caja(l, "galleta=") entonces copiar_hasta(galleta, l + 8, URL_MAX)
+            sino si empieza_por_sin_caja(l, "escudo=1") entonces con_escudo := cierto
+            fin
+            i := j + 1
+        fin
+        ; (la galleta, sin saltos de línea: no puede colar otra cabecera)
+        k := 0
+        mientras galleta[k] <> 0 hacer
+            si galleta[k] < ' ' entonces galleta[k] := ' ' fin
+            k := k + 1
+        fin
+        si url[0] = 0 o archivo[0] = 0 entonces
+            escribir("DESCARGAR: al trabajo le falta url= o destino=.\n")
+            devolver falso
+        fin
+        ; (solo http:// y https://: ni file:, ni ftp:, ni una sin decirlo)
+        si no empieza_por_sin_caja(url, "http://") y no empieza_por_sin_caja(url, "https://") entonces
+            imprimir1("DESCARGAR: solo se bajan direcciones http:// o https:// (%s).\n", nat32(dirección(url[0])))
+            Textos32.copiar(motivo, "solo se bajan direcciones http:// o https://")
+            devolver falso
+        fin
+        ; los de al lado: BASE.AVA, BASE.CAN, BASE.PAU, BASE.INF y REGISTRO.TXT
+        al_lado(avance, ".AVA")
+        al_lado(cancela, ".CAN")
+        al_lado(pausa_r, ".PAU")
+        al_lado(info_r, ".INF")
+        copiar_hasta(registro_r, trabajo, RUTA_MAX)
+        k := longitud(registro_r)
+        mientras k > 0 y registro_r[k - 1] <> '\\' hacer k := k - 1 fin
+        registro_r[k] := 0
+        si k + 13 < RUTA_MAX entonces concatenar(registro_r, "REGISTRO.TXT") sino registro_r[0] := 0 fin
+        ; lo de antes (una pausa o un «cancelar» que ya se atendieron), fuera
+        borrar(cancela)
+        borrar(pausa_r)
+        borrar(info_r)
+        devolver cierto
+    fin
+
+    ; t := el trabajo con otra extensión
+    función al_lado(t: puntero a byte, ext: puntero a byte)
+        variable i: nat32
+        copiar_hasta(t, trabajo, RUTA_MAX - 6)
+        i := longitud(t)
+        mientras i > 0 y t[i - 1] <> '.' y t[i - 1] <> '\\' y t[i - 1] <> ':' hacer i := i - 1 fin
+        si i > 0 y t[i - 1] = '.' entonces t[i - 1] := 0 fin
+        concatenar(t, ext)
+    fin
+
     ; ---- leer de la conexión ----
     función llena(): bool
         variable r, quieto, t0, alto: nat32
@@ -300,7 +572,7 @@ módulo Udescarg
                 devolver n > 0
             fin
             si c = '\n' entonces romper fin
-            si c <> '\r' y n < 1022 entonces
+            si c <> '\r' y n < 4094 entonces
                 línea[n] := c
                 n := n + 1
             fin
@@ -328,6 +600,7 @@ módulo Udescarg
                 escribir("\nDESCARGAR: no queda sitio en el disco.\n")
             fin
             falló_disco := cierto                   ; (CORTES) (esto no se arregla volviendo a probar)
+            Textos32.copiar(motivo, "no se puede escribir en el disco (¿está lleno?)")     ; (MOTOR)
             en_disco := en_disco + r
             escritos := en_disco
             devolver falso
@@ -339,6 +612,13 @@ módulo Udescarg
     función guarda(p: puntero a byte, n: nat32): bool
         variable k, cabe, t0, alto: nat32
         si n = 0 entonces devolver cierto fin
+        ; (MOTOR) con max=, lo que pase de ahí no se baja (el servidor no dijo
+        ; cuánto era, o dijo menos de lo que manda)
+        si máximo <> 0 y n > máximo - escritos entonces
+            pon_demasiado()
+            demasiado := cierto
+            devolver falso
+        fin
         si a_pantalla entonces
             escribir_trozo(p, n)
             escritos := escritos + n
@@ -392,11 +672,29 @@ módulo Udescarg
 
     variable cancelado: bool
 
+    ; (MOTOR) «es más grande de lo que se deja bajar (50,0 MB)», al .INF
+    función pon_demasiado()
+        variable t: arreglo [24] de byte
+        variable d: arreglo [1] de nat32
+        si demasiado entonces devolver fin
+        tamaño_texto(máximo, t)
+        d[0] := nat32(dirección(t[0]))
+        formatear(motivo, 240, "es más grande de lo que se deja bajar (%s)", d)
+        imprimir1("\nDESCARGAR: %s.\n", nat32(dirección(motivo[0])))
+        demasiado := cierto
+    fin
+
     ; (CORTES) ¿se ha pedido cancelar (CANCELA.TXT)? Lo dice una vez
     función se_cancela(): bool
         si cancelado entonces devolver cierto fin
         si cancela[0] <> 0 y hay_archivo(cancela) entonces
             escribir("\nDESCARGAR: cancelado.\n")
+            cancelado := cierto
+        sino si pausa_r[0] <> 0 y hay_archivo(pausa_r) entonces
+            ; (MOTOR) pausar: se para como al cancelar, pero lo bajado se queda
+            ; en el .PAR (acaba() da 6) y la próxima vez se sigue desde ahí
+            escribir("\nDESCARGAR: en pausa (lo bajado se queda para seguir).\n")
+            pausado := cierto
             cancelado := cierto
         fin
         devolver cancelado
@@ -589,6 +887,7 @@ módulo Udescarg
         r := resolver(nombre, ip)
         si es_error_red(r) entonces
             imprimir2("DESCARGAR: no se encuentra %s: %s.\n", nat32(dirección(nombre[0])), nat32(texto_error_red(r)))
+            pon_motivo("no se encuentra el servidor", texto_error_red(r))      ; (MOTOR)
             si pasajero(r) entonces devolver CORTADO fin        ; (CORTES)
             devolver 0
         fin
@@ -599,6 +898,7 @@ módulo Udescarg
             sock := conectar_seguro(nombre, puerto, ESPERA_NORMAL)
             si es_error_red(sock) entonces
                 imprimir2("\nDESCARGAR: no hay conexión segura con %s: %s.\n", nat32(dirección(nombre[0])), nat32(texto_error_red(sock)))
+                pon_motivo("no hay conexión segura con el servidor", texto_error_red(sock))   ; (MOTOR)
                 si pasajero(sock) entonces devolver CORTADO fin  ; (CORTES)
                 ; (PAQ-SIGUE) a mitad (ya iba bien): el apretón de manos cortado, otra vez
                 si creado y sock = TLS_FALLO entonces devolver CORTADO fin
@@ -610,6 +910,7 @@ módulo Udescarg
             sock := conectar(ip, puerto, ESPERA_NORMAL)
             si es_error_red(sock) entonces
                 imprimir1("\nDESCARGAR: %s.\n", nat32(texto_error_red(sock)))
+                pon_motivo("no hay conexión con el servidor", texto_error_red(sock))   ; (MOTOR)
                 si pasajero(sock) entonces devolver CORTADO fin  ; (CORTES)
                 devolver 0
             fin
@@ -617,12 +918,19 @@ módulo Udescarg
         fin
         d[0] := nat32(dirección(camino[0]))
         d[1] := nat32(dirección(nombre[0]))
-        formatear(petición, 1200, "GET %s HTTP/1.1\r\nHost: %s", d)
+        formatear(petición, 4800, "GET %s HTTP/1.1\r\nHost: %s", d)
         si (no segura y puerto <> 80) o (segura y puerto <> 443) entonces
             formatear(línea, 16, ":%u", puntero(dirección(puerto)))
             concatenar(petición, línea)
         fin
         concatenar(petición, "\r\nUser-Agent: Hispa-Pentium/0.8 DESCARGAR\r\nAccept: */*\r\nConnection: close\r\n")
+        ; (MOTOR) la galleta, solo al servidor de la dirección pedida (y por
+        ; donde se pidió: con https, solo cifrada)
+        si galleta[0] <> 0 y iguales_sin_caja(nombre, servidor0) y (segura o no empieza_por_sin_caja(url0, "https://")) entonces
+            concatenar(petición, "Cookie: ")
+            concatenar(petición, galleta)
+            concatenar(petición, "\r\n")
+        fin
         ; (CORTES) seguir desde donde iba: el resto, si es el mismo archivo
         a_rango := creado y escritos > 0 y no a_pantalla
         si a_rango entonces
@@ -674,6 +982,7 @@ módulo Udescarg
             devolver 0
         fin
         imprimir1("El servidor dice: %s\n", nat32(dirección(línea[0])))
+        http_código := código                   ; (MOTOR)
         ; las cabeceras
         trozos := falso
         con_largo := falso
@@ -692,7 +1001,14 @@ módulo Udescarg
             p := cabecera("transfer-encoding:")
             si p <> nulo y buscar_sin_caja(p, "chunked") entonces trozos := cierto fin
             p := cabecera("location:")
-            si p <> nulo entonces copiar_hasta(ubicación, p, 512) fin
+            si p <> nulo entonces copiar_hasta(ubicación, p, URL_MAX) fin
+            ; (MOTOR) qué es y cómo se llama, para quien lo pide (el .INF)
+            si código = 200 o código = 206 entonces
+                p := cabecera("content-type:")
+                si p <> nulo entonces copia_tipo(p) fin
+                p := cabecera("content-disposition:")
+                si p <> nulo entonces nombre_de_disposición(p) fin
+            fin
             ; (CORTES) lo que dice qué archivo es (para pedir luego el resto) y el trozo que manda
             si código = 200 entonces
                 p := cabecera("etag:")
@@ -735,11 +1051,18 @@ módulo Udescarg
             cerrar_conexión(sock)
             devolver código
         fin
+        ; (MOTOR) con max=: si el servidor ya dice que es más, ni se empieza
+        si máximo <> 0 y ((con_largo y código = 200 y largo > máximo) o (total_ > máximo)) entonces
+            pon_demasiado()
+            cerrar_conexión(sock)
+            devolver 0
+        fin
         ; el archivo
         si no creado entonces
             si no a_pantalla y con_largo y no cabe(largo) entonces
                 ; (seguridad, 21/11) lo que dice el servidor que mide no cabe: ni se empieza
                 imprimir2("DESCARGAR: %s no cabe: son %u octetos y no queda tanto sitio en esa unidad.\n", nat32(dirección(archivo[0])), largo)
+                Textos32.copiar(motivo, "no cabe: no queda tanto sitio en esa unidad")     ; (MOTOR)
                 cerrar_conexión(sock)
                 devolver 0
             fin
@@ -752,6 +1075,7 @@ módulo Udescarg
                         en_uso := cierto
                     sino
                         imprimir2("DESCARGAR: no se puede crear %s: %s.\n", nat32(dirección(par_ruta[0])), nat32(texto_error(salida)))
+                        pon_motivo("no se puede crear el archivo", texto_error(salida))   ; (MOTOR)
                     fin
                     cerrar_conexión(sock)
                     devolver 0
@@ -951,6 +1275,9 @@ módulo Udescarg
             sino si empieza_por_sin_caja(pal, "/CANCELA=") entonces
                 copiar_hasta(cancela, dirección(pal[9]), 128)
                 Textos32.copiar(args, tras_palabra(args, s))
+            sino si empieza_por_sin_caja(pal, "/TRABAJO=") entonces
+                copiar_hasta(trabajo, dirección(pal[9]), 128)  ; (MOTOR)
+                Textos32.copiar(args, tras_palabra(args, s))
             sino
                 s := s + 1
             fin
@@ -967,14 +1294,28 @@ módulo Udescarg
                 cancela[0] := 0
             fin
         fin
+        ; (MOTOR) con /TRABAJO=, todo sale de él (la dirección, el destino, max=...)
+        si trabajo[0] <> 0 entonces
+            si no lee_trabajo() entonces
+                si info_r[0] = 0 entonces al_lado(info_r, ".INF") fin
+                escribe_info(1)
+                devolver 1
+            fin
+        fin
         si avance[0] <> 0 entonces mira_cuelga() fin               ; (las pruebas)
-        si no palabra(args, 0, url, 512) o iguales(url, "/?") entonces
+        si trabajo[0] <> 0 entonces
+            Textos32.copiar(pal, "x")                   ; (MOTOR) (el destino ya está en «archivo»)
+        sino si no palabra(args, 0, url, 512) o iguales(url, "/?") entonces
             escribir("Uso: DESCARGAR http[s]://servidor[:puerto]/camino [archivo]\n")
             escribir("  Baja ese archivo por HTTP o HTTPS y lo guarda (con «-» como archivo, a la pantalla).\n")
             devolver 1
         fin
-        dado := palabra(args, 1, pal, 128)
-        a_pantalla := dado y iguales(pal, "-")
+        si trabajo[0] <> 0 entonces
+            dado := cierto
+        sino
+            dado := palabra(args, 1, pal, 128)
+        fin
+        a_pantalla := trabajo[0] = 0 y dado y iguales(pal, "-")
         Textos32.copiar(url0, url)                  ; (PAQ-SIGUE)
         Textos32.copiar(qué_av, "Bajando")
         empezó := tics()
@@ -985,11 +1326,15 @@ módulo Udescarg
         mientras cierto hacer
             si no parte_url(url) entonces
                 imprimir1("DESCARGAR: la dirección no vale: %s\n", nat32(dirección(url[0])))
+                Textos32.copiar(motivo, "la dirección no vale")       ; (MOTOR)
                 devolver acaba(1)
             fin
+            si vueltas = 0 entonces Textos32.copiar(servidor0, nombre) fin    ; (MOTOR) el de la galleta
             ; (CORTES) el archivo, el mismo aunque se vuelva a probar
             si no creado entonces
-                si dado entonces copiar_hasta(archivo, pal, 128) sino nombre_de_archivo() fin
+                si trabajo[0] <> 0 entonces
+                    ; (MOTOR) el destino es el del trabajo
+                sino si dado entonces copiar_hasta(archivo, pal, 128) sino nombre_de_archivo() fin
                 con_extensión(par_ruta, ".PAR")                                 ; (PAQ-SIGUE)
                 con_extensión(pai_ruta, ".PAI")
                 si intentos = 0 y vueltas = 0 entonces sigue_a_medias() fin      ; (0.8.10)
@@ -1036,17 +1381,31 @@ módulo Udescarg
                 ; a http, sí (antes se seguía sin decir nada)
                 si segura y (ubicación[0] ob 0x20) = 'h' y (ubicación[1] ob 0x20) = 't' y (ubicación[2] ob 0x20) = 't' y (ubicación[3] ob 0x20) = 'p' y ubicación[4] = ':' entonces
                     imprimir1("DESCARGAR: el servidor manda de https a http (%s): no se sigue (sin cifrar, cualquiera en medio lo podría cambiar).\n", nat32(dirección(ubicación[0])))
+                    Textos32.copiar(motivo, "el servidor manda de una dirección cifrada (https) a una sin cifrar (http): no se sigue")   ; (MOTOR)
                     devolver acaba(1)
                 fin
                 imprimir1("Redirigido a %s\n", nat32(dirección(ubicación[0])))
-                si ubicación[0] = '/' entonces
+                si ubicación[0] = '/' y ubicación[1] = '/' entonces
+                    ; ((MOTOR) «//servidor/camino»: el mismo esquema)
+                    si segura entonces Textos32.copiar(url, "https:") sino Textos32.copiar(url, "http:") fin
+                    concatenar_corto(url, ubicación, URL_MAX)
+                sino si ubicación[0] = '/' entonces
                     ; (en el mismo servidor)
                     d[0] := nat32(dirección(nombre[0]))
                     d[1] := puerto
                     d[2] := nat32(dirección(ubicación[0]))
-                    si segura entonces formatear(url, 512, "https://%s:%u%s", d) sino formatear(url, 512, "http://%s:%u%s", d) fin
+                    si segura entonces formatear(url, URL_MAX, "https://%s:%u%s", d) sino formatear(url, URL_MAX, "http://%s:%u%s", d) fin
+                sino si empieza_por_sin_caja(ubicación, "http://") o empieza_por_sin_caja(ubicación, "https://") entonces
+                    copiar_hasta(url, ubicación, URL_MAX)
                 sino
-                    copiar_hasta(url, ubicación, 512)
+                    ; ((MOTOR) relativa a la carpeta de ahora: «otra.jpg»; y nada
+                    ; de otros esquemas, como file: o ftp:)
+                    si buscar_car(ubicación, ':') <> nulo y (buscar_car(ubicación, '/') = nulo o buscar_car(ubicación, ':') < buscar_car(ubicación, '/')) entonces
+                        imprimir1("DESCARGAR: el servidor manda a una dirección que no es http ni https (%s): no se sigue.\n", nat32(dirección(ubicación[0])))
+                        Textos32.copiar(motivo, "el servidor manda a una dirección que no es http ni https")
+                        devolver acaba(1)
+                    fin
+                    relativa()
                 fin
                 seguir
             fin
@@ -1059,6 +1418,7 @@ módulo Udescarg
             devolver acaba(1)
         fin
         si acaba(0) <> 0 entonces devolver 1 fin               ; (PAQ-SIGUE) (no se ha podido poner con su nombre)
+        si con_escudo entonces a_escudo() fin                   ; (MOTOR)
         s := tics() - empezó
         si s = 0 entonces s := 1 fin
         si no a_pantalla entonces
@@ -1076,6 +1436,60 @@ módulo Udescarg
             imprimir(" (%u K/s; la red %u,%u s, el disco %u,%u s).\n", d)
         fin
         devolver 0
+    fin
+
+    ; (MOTOR) lo bajado, a Escudo (el del SISTEMA: \HISPA\ESCUDO.BIN de su
+    ; unidad, nunca uno de la carpeta de trabajo ni de una memoria USB): solo
+    ; dice algo si encuentra un virus. Sin Escudo, se apunta en el .INF
+    función a_escudo()
+        variable p: arreglo [40] de byte
+        variable a: arreglo [300] de byte
+        variable t, m: nat32
+        p[0] := letra_del_sistema()
+        p[1] := 0
+        concatenar(p, ":\\HISPA\\ESCUDO.BIN")
+        m := abrir(p)
+        si es_error(m) entonces
+            escribir("DESCARGAR: Escudo (el antivirus) no está instalado: lo bajado no se ha revisado.\n")
+            devolver
+        fin
+        cerrar(m)
+        Textos32.copiar(a, "/DESCARGA ")
+        concatenar_corto(a, archivo, 300)
+        t := lanzar_suelto(p, a)
+        si es_error(t) entonces escribir("DESCARGAR: Escudo no se ha podido lanzar: lo bajado no se ha revisado.\n") sino imprimir1("DESCARGAR: %s, a Escudo.\n", nat32(dirección(archivo[0]))) fin
+    fin
+
+    ; (MOTOR) d := d y t, sin pasar de cabe
+    función concatenar_corto(d: puntero a byte, t: puntero a byte, cabe: nat32)
+        variable i, k: nat32
+        i := longitud(d)
+        k := 0
+        mientras t[k] <> 0 y i + 1 < cabe hacer
+            d[i] := t[k]
+            i := i + 1
+            k := k + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; (MOTOR) una redirección relativa («otra.jpg»): la carpeta del camino de
+    ; ahora y ella
+    función relativa()
+        variable d: arreglo [3] de nat32
+        variable k, i: nat32
+        k := 0
+        i := 0
+        mientras camino[i] <> 0 y camino[i] <> '?' hacer
+            si camino[i] = '/' entonces k := i + 1 fin
+            i := i + 1
+        fin
+        camino[k] := 0
+        d[0] := nat32(dirección(nombre[0]))
+        d[1] := puerto
+        d[2] := nat32(dirección(camino[0]))
+        si segura entonces formatear(url, URL_MAX, "https://%s:%u%s", d) sino formatear(url, URL_MAX, "http://%s:%u%s", d) fin
+        concatenar_corto(url, ubicación, URL_MAX)
     fin
 
     ; (las pruebas, DESCARGA-VIVA) CUELGA.PRU junto al archivo del avance: a
@@ -1122,7 +1536,7 @@ módulo Udescarg
     ; (0.8.10) NOMBRE.PAR / NOMBRE.PAI: el archivo con la extensión cambiada
     función con_extensión(t: puntero a byte, ext: puntero a byte)
         variable i, k: nat32
-        copiar_hasta(t, archivo, 120)
+        copiar_hasta(t, archivo, RUTA_MAX - 6)
         k := longitud(t)
         i := k
         mientras i > 0 y t[i - 1] <> '.' y t[i - 1] <> '\\' y t[i - 1] <> ':' hacer i := i - 1 fin
@@ -1133,7 +1547,7 @@ módulo Udescarg
     ; (0.8.10) NOMBRE.PAI: la dirección pedida, su ETag y su Last-Modified
     ; (PAQ-SIGUE) se escribe en cuanto se sabe qué archivo es, no al final
     función escribe_pai()
-        variable x: arreglo [700] de byte
+        variable x: arreglo [2400] de byte
         variable m: nat32
         Textos32.copiar(x, url0)
         concatenar(x, "\r\n")
@@ -1163,7 +1577,7 @@ módulo Udescarg
     ; (0.8.10) ¿hay NOMBRE.PAR de esta misma dirección? Entonces se sigue con él
     ; (PAQ-SIGUE) abierto para escribir: si lo tiene otro, «en uso» (y no se toca)
     función sigue_a_medias()
-        variable x: arreglo [700] de byte
+        variable x: arreglo [2400] de byte
         variable m, q, n, i, j: nat32
         si a_pantalla entonces devolver fin
         m := abrir_para(par_ruta, PARA_ESCRIBIR)
@@ -1177,7 +1591,7 @@ módulo Udescarg
         n := 0
         q := abrir_para(pai_ruta, PARA_LEER)
         si no es_error(q) entonces
-            n := leer(q, x, 699)
+            n := leer(q, x, 2399)
             cerrar(q)
             si es_error(n) entonces n := 0 fin
         fin
@@ -1202,7 +1616,7 @@ módulo Udescarg
         i := j + 2
         j := i
         mientras j < n y x[j] <> '\r' hacer j := j + 1 fin
-        si j < 700 entonces x[j] := 0 fin
+        si j < 2400 entonces x[j] := 0 fin
         si i < n entonces copiar_hasta(modificado, dirección(x[i]), 64) fin
         escritos := largo_de(m)
         si escritos = 0 entonces
@@ -1227,6 +1641,9 @@ módulo Udescarg
     ; acabar (1): se queda para la próxima vez; lo demás: fuera
     función acaba(c: nat32): byte
         variable r: nat32
+        ; (MOTOR) en pausa: 6 (lo bajado se queda); demasiado grande: 7 (fuera)
+        si pausado y c = 3 entonces c := 6 fin
+        si demasiado y c <> 0 entonces c := 7 fin
         si creado y no a_pantalla entonces
             ; (0.8.18) lo juntado, al archivo antes de cerrarlo; si ahora no cabe, no se ha bajado
             si no vuelca() y c = 0 entonces c := 1 fin
@@ -1242,14 +1659,15 @@ módulo Udescarg
                 sino
                     borrar(pai_ruta)
                 fin
-            sino si c = 1 entonces
-                guarda_a_medias()                       ; (0.8.10)
+            sino si c = 1 o c = 6 entonces
+                guarda_a_medias()                       ; (0.8.10) ((MOTOR) y en pausa)
             sino
                 borrar(par_ruta)
                 borrar(pai_ruta)
             fin
         fin
         creado := falso
+        escribe_info(c)                                 ; (MOTOR)
         devolver byte(c)
     fin
 

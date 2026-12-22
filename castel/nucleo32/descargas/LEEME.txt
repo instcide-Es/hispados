@@ -1,0 +1,22 @@
+descargas/ - el motor de las descargas de Hispa-Pentium (docs/PENTIUM.md,
+«El motor de las descargas», rama navegador-zoom-urls, 22/12/2026).
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+  motor.h / motor.c   la biblioteca, para cualquier programa (sin biblioteca
+                      de C: int 0x80): la cola de DESCARGA.BIN /TRABAJO=,
+                      el avance, cancelar, pausar y reanudar (Range),
+                      reintentos, soltar (que siga sin el programa), los
+                      nombres saneados y las carpetas del usuario. La usan el
+                      Navegador (lo grande) y abre_url.c; la usará el gestor
+                      de descargas.
+  abre_url.h / .c     abrir una dirección web desde el cuadro de Abrir (Pluma,
+                      Cuentas, Pintura, la oficina 2, el Lector de PDF, el
+                      Mirador): se baja a TEMP\WEB.TMP con una ventana de
+                      avance propia (la dibuja el núcleo), pasa por Escudo y
+                      nunca abre un programa.
+  prueba_motor.c      la prueba en el anfitrión (con -DDM_ANFITRION: un núcleo
+                      de mentira sobre una carpeta); la lanza pruebas.sh
+                      (SOLO=navzoom).
+
+DESCARGA.BIN es castel/nucleo32/udescarg.cas (con /TRABAJO=RUTA).
+Solo para Hispa-Pentium: en el anfitrión, int 0x80 sería otra cosa.

@@ -374,6 +374,23 @@ static char *gal_para(const Url *u, int cruzada, int sub, int post, int para_js)
   if (d) { d[n++] = '\r'; d[n++] = '\n'; d[n] = 0; }
   return d;
 }
+/* [PENTIUM] (MOTOR) las galletas de una dirección («a=b; c=d», sin «Cookie:»
+ * ni el fin de línea; malloc, o NULL si no hay): las de la página misma (no
+ * cruzada), para que el motor de las descargas (descargas/motor.c) pueda
+ * seguir con una descarga grande que le deja el Navegador */
+char *http_galleta_de_url(const char *url) {
+  Url u;
+  char *c, *r = NULL;
+  u32 n;
+  if (!url_parte(url, &u)) return NULL;
+  c = gal_para(&u, 0, 0, 0, 0);
+  free(u.ruta);
+  if (!c) return NULL;
+  n = strlen(c);
+  if (n > 10 && (r = malloc(n - 9))) { memcpy(r, c + 8, n - 10); r[n - 10] = 0; }
+  free(c);
+  return r;
+}
 /* el archivo de las galletas (GALLETAS.TXT, junto al programa): una por
  * línea, «dominio TAB exacto TAB ruta TAB segura TAB solo_http TAB samesite
  * TAB caduca TAB nombre TAB valor». Solo las que caducan (las de sesión se

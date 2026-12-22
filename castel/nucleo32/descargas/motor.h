@@ -1,0 +1,130 @@
+/* =============================================================================
+ *  descargas/motor.h - EL MOTOR COMÚN DE LAS DESCARGAS de Hispa-Pentium, para
+ *  los programas en C (docs/PENTIUM.md, «El motor de las descargas»).
+ *  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ *
+ *  Quien baja de verdad es DESCARGA.BIN (udescarg.cas: HTTP y HTTPS con
+ *  TLS.BIN, las redirecciones acotadas, seguir con «Range» lo cortado, los
+ *  reintentos cuando la red se va, max=, pausar y cancelar). Esto es lo de
+ *  este lado: la COLA de un programa (varios trabajos, N a la vez), el
+ *  progreso, cancelar, pausar y reanudar, los reintentos de más, dejar un
+ *  trabajo al motor para que siga aunque se cierre el programa, y los nombres
+ *  saneados. Lo usan el Navegador («Guardar imagen/enlace como...», y lo
+ *  grande, que deja al motor), el «Abrir» de los programas con una dirección
+ *  web (oficina/comun/abre_url.c) y lo usará el gestor de descargas.
+ *
+ *  Cada trabajo es un archivo NOMBRE.TRA en la carpeta del motor del usuario
+ *  (dm_carpeta: X:\USUARIOS\<suya>\AJUSTES\DESCARGAS; sin usuarios,
+ *  X:\HISPA\DESCARGAS) con «url=», «destino=», «max=» y, si hace falta,
+ *  «galleta=»; a su lado DESCARGA deja NOMBRE.AVA (el avance: «hecho total
+ *  texto»), NOMBRE.INF (cómo ha acabado) y REGISTRO.TXT (una línea por
+ *  descarga); y mira NOMBRE.CAN (cancelar) y NOMBRE.PAU (pausar). Así otro
+ *  programa (el gestor) puede ver y seguir lo que este ha dejado.
+ *
+ *  Todo en UTF-8 (rutas incluidas: se pasan a la 437 del núcleo por dentro).
+ *  Sin la biblioteca de C: solo las llamadas al sistema (vale para el
+ *  Navegador, la oficina y lo que venga).
+ * ============================================================================= */
+#ifndef DESCARGAS_MOTOR_H
+#define DESCARGAS_MOTOR_H
+
+#define DM_MAX 16			/* trabajos de un programa a la vez (en su cola) */
+#define DM_RUTA 264			/* lo más largo de una ruta (MAX_RUTA del núcleo: 260) */
+#define DM_URL 2048			/* lo más largo de una dirección */
+#define DM_MAX_DEFECTO (256u * 1024 * 1024)	/* lo que se deja bajar si no se dice (256 MB) */
+
+enum dm_estado {
+	DM_LIBRE = 0,		/* (el hueco no se usa) */
+	DM_ESPERA,		/* en la cola */
+	DM_BAJANDO,
+	DM_PAUSADA,		/* lo bajado está en DESTINO.PAR: dm_reanuda sigue desde ahí */
+	DM_HECHA,
+	DM_FALLIDA,		/* error: por qué, en dm_info.error */
+	DM_CANCELADA,
+	DM_SUELTA		/* se ha dejado al motor (sigue aunque se cierre el programa) */
+};
+
+typedef struct {
+	int estado;		/* DM_* */
+	unsigned hecho, total;	/* octetos (total 0: no se sabe) */
+	int codigo;		/* el de DESCARGA.BIN al acabar (0 bien, 1 fallo, 3 cancelada, 4 404, 5 en uso, 6 en pausa, 7 demasiado grande) */
+	int http;		/* lo último que dijo el servidor */
+	int intentos;		/* las veces que se ha lanzado */
+	char url[DM_URL];
+	char destino[DM_RUTA];	/* UTF-8 */
+	char tipo[64];		/* su Content-Type («image/png») */
+	char nombre[208];	/* el nombre que da el servidor (Content-Disposition), ya saneado (UTF-8) */
+	char texto[200];	/* lo que dice el avance («Bajando», «Reintentando (2 de 5)»...), UTF-8 */
+	char error[260];	/* por qué no se ha podido, en español (UTF-8) */
+} dm_info;
+
+/* la carpeta del motor del usuario (UTF-8); 0 bien */
+int dm_carpeta(char *d, int cabe);
+/* la carpeta de las descargas del usuario (UTF-8): con usuarios,
+ * X:\USUARIOS\<suya>\DOCUMENT\Descargas (se hace si no está); sin ellos,
+ * X:\DESCARGA. 0 bien */
+int dm_carpeta_descargas(char *d, int cabe);
+/* la carpeta de paso del usuario (lo que se abre desde una dirección web):
+ * X:\USUARIOS\<suya>\TEMP\WEB.TMP; sin usuarios, X:\WEB.TMP. 0 bien; si no
+ * se puede hacer, -1 (se falla CERRADO: nunca a una carpeta de todos) */
+int dm_carpeta_paso(char *d, int cabe);
+
+/* un trabajo nuevo, a la cola: la dirección (solo http:// y https://), el
+ * archivo de destino (UTF-8, ruta entera), lo más que se deja bajar (0:
+ * DM_MAX_DEFECTO), la galleta (Cookie, o NULL: solo va al servidor de la
+ * dirección) y DM_ESCUDO si, al acabar bien, DESCARGA se lo tiene que dar a
+ * Escudo (ESCUDO /DESCARGA: lo que sigue el motor solo, sin el programa que
+ * lo pidió). Da su número (>= 0) o -1 (con el porqué en dm_ultimo_error) */
+#define DM_ESCUDO 1
+int dm_nueva(const char *url, const char *destino, unsigned max, const char *galleta, int banderas);
+/* sin esperar: arranca lo que toque de la cola y mira lo que va; llamarlo a
+ * menudo (en el bucle de sucesos: cada vez cuesta poco) */
+void dm_atiende(void);
+/* cómo va el trabajo n; 0 bien, -1 si no existe */
+int dm_info_de(int n, dm_info *i);
+int dm_estado(int n);
+int dm_cancela(int n);		/* lo bajado a medias se borra */
+int dm_pausa(int n);		/* se queda en DESTINO.PAR */
+int dm_reanuda(int n);		/* sigue desde ahí («Range»: si el servidor no lo deja, desde el principio) */
+/* lo bajado a medias (DESTINO.PAR y .PAI) de uno fallido o en pausa, fuera */
+void dm_borra_a_medias(int n);
+/* que lo siga el motor aunque se cierre este programa (DESCARGA suelta, con
+ * el mismo trabajo); el gestor de descargas lo verá en dm_carpeta */
+int dm_suelta(int n);
+/* se olvida (y se borran su .TRA, .AVA e .INF; no el destino) */
+void dm_olvida(int n);
+/* cuántos a la vez (1 a 4; de serie, 2) y cuántas veces más se lanza uno que
+ * ha fallado por la red (de serie, 2) */
+void dm_pon_simultaneas(int n);
+void dm_pon_reintentos(int n);
+const char *dm_ultimo_error(void);
+
+/* ---- los nombres (todo UTF-8) ---- */
+/* un nombre de archivo que vale y no hace daño: sin carpetas («../», «C:\»),
+ * sin letras de control ni las que no valen en un nombre (\ / : * ? " < > |),
+ * sin puntos ni espacios al principio ni al final, sin los nombres del DOS
+ * (CON, PRN, AUX, NUL, COM1..9, LPT1..9), hasta 120 letras (con la extensión
+ * a salvo); si no queda nada, «descarga» */
+void dm_nombre_seguro(const char *nombre, char *d, int cabe);
+/* el nombre de una dirección: lo último del camino, sin «?» ni «#», con los
+ * %XX descodificados y saneado; si no hay, «descarga» */
+void dm_nombre_de_url(const char *url, char *d, int cabe);
+/* la extensión que toca a un Content-Type («image/png» -> «png»), o NULL */
+const char *dm_ext_de_tipo(const char *tipo);
+/* ¿es un programa, o algo que se ejecuta? (.BIN .EXE .COM .BAT .CMD .PIF .SCR
+ * .MSI .JS .VBS .WSF .LNK .HPQ .HTA .JAR .PS1 .REG .CPL .DLL .SYS .DRV) */
+int dm_es_programa(const char *nombre);
+/* si ya hay un archivo con ese nombre, «foto (2).jpg», «foto (3).jpg»...
+ * (en la misma ruta, UTF-8); 0 bien, -1 si no se encuentra uno libre */
+int dm_unico(char *ruta, int cabe);
+/* lo bajado, a Escudo (ESCUDO /DESCARGA, el del sistema), esperando a que
+ * acabe: 1 si ha encontrado algo malo, 0 si no, -1 si no hay Escudo */
+int dm_escudo(const char *ruta8);
+/* ¿es una dirección web (http:// o https://)? */
+int dm_es_url(const char *t);
+
+/* ---- de la 437 del núcleo a UTF-8 y al revés (para quien lo necesite) ---- */
+int dm_utf8_a_437(const char *t, char *d, int cabe);
+int dm_437_a_utf8(const char *t, char *d, int cabe);
+
+#endif
