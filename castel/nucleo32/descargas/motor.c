@@ -5,7 +5,7 @@
  *  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  *
  *  Sin la biblioteca de C (ni stdio ni string.h): lo poco que hace falta va
- *  aquí, y las llamadas al sistema con int 0x80 (con DM_ANFITRION, las da
+ *  aquí, y las llamadas al sistema con int 0x80 (con DSC_ANFITRION, las da
  *  la prueba: descargas/prueba_motor.c).
  * ============================================================================= */
 #include "motor.h"
@@ -14,9 +14,9 @@ typedef unsigned int u32;
 typedef unsigned char u8;
 typedef unsigned long up;	/* lo que cabe en un puntero (en Hispa-Pentium, 32 bits) */
 
-#ifdef DM_ANFITRION
-u32 dm_sc_prueba(u32 n, up a, up b, up c);
-static u32 sc4(u32 n, up a, up b, up c) { return dm_sc_prueba(n, a, b, c); }
+#ifdef DSC_ANFITRION
+u32 dsc_sc_prueba(u32 n, up a, up b, up c);
+static u32 sc4(u32 n, up a, up b, up c) { return dsc_sc_prueba(n, a, b, c); }
 static char letra_sistema(void) { return 'C'; }
 #else
 static u32 sc4(u32 n, up a, up b, up c)
@@ -80,15 +80,15 @@ static int iguales_sin_caja(const char *a, const char *b)
 static void pon0(void *p, u32 n) { u8 *q = p; while (n--) *q++ = 0; }
 
 static const char *error_ult = "";
-const char *dm_ultimo_error(void) { return error_ult; }
+const char *dsc_ultimo_error(void) { return error_ult; }
 
 static int existe(const char *ruta8);
 /* (ABRIR-URL) lo bajado, a Escudo, esperando: el del SISTEMA (X:\HISPA o
  * X:\, nunca uno de otra unidad ni de la carpeta de trabajo). 1 si ha
  * encontrado algo malo; 0 si no; -1 si no hay Escudo o no se ha podido */
-int dm_escudo(const char *ruta8)
+int dsc_escudo(const char *ruta8)
 {
-	char p[40], a[DM_RUTA + 16], r[DM_RUTA + 8];
+	char p[40], a[DSC_RUTA + 16], r[DSC_RUTA + 8];
 	u32 t;
 	int k;
 	for (k = 0; k < 2; k++) {
@@ -97,7 +97,7 @@ int dm_escudo(const char *ruta8)
 		if (existe(p)) break;
 	}
 	if (k == 2) return -1;
-	dm_utf8_a_437(ruta8, r, sizeof r);
+	dsc_utf8_a_437(ruta8, r, sizeof r);
 	cp(a, "/DESCARGA ", sizeof a);
 	cat(a, r, sizeof a);
 	t = sc4(L_LANZAR, (up)p, (up)a, 0);
@@ -153,7 +153,7 @@ static int a437(u32 u)
 	for (k = 0; k < 128; k++) if (alto437[k] == u) return 0x80 + k;
 	return '_';
 }
-int dm_utf8_a_437(const char *t, char *d, int cabe)
+int dsc_utf8_a_437(const char *t, char *d, int cabe)
 {
 	int l = 0, n;
 	u32 u;
@@ -161,7 +161,7 @@ int dm_utf8_a_437(const char *t, char *d, int cabe)
 	if (cabe > 0) d[l] = 0;
 	return l;
 }
-int dm_437_a_utf8(const char *t, char *d, int cabe)
+int dsc_437_a_utf8(const char *t, char *d, int cabe)
 {
 	int l = 0;
 	while (*t && l + 5 < cabe) {
@@ -177,8 +177,8 @@ int dm_437_a_utf8(const char *t, char *d, int cabe)
  * ============================================================================= */
 static u32 abre(const char *ruta8, u32 modo)
 {
-	char r[DM_RUTA + 8];
-	dm_utf8_a_437(ruta8, r, sizeof r);
+	char r[DSC_RUTA + 8];
+	dsc_utf8_a_437(ruta8, r, sizeof r);
 	return sc4(L_ABRIR, (up)r, modo, 0);
 }
 static int existe(const char *ruta8)
@@ -190,15 +190,15 @@ static int existe(const char *ruta8)
 }
 static void borra(const char *ruta8)
 {
-	char r[DM_RUTA + 8];
-	dm_utf8_a_437(ruta8, r, sizeof r);
+	char r[DSC_RUTA + 8];
+	dsc_utf8_a_437(ruta8, r, sizeof r);
 	sc4(L_BORRAR, (up)r, 0, 0);
 }
 static int haz_carpeta(const char *ruta8)
 {
-	char r[DM_RUTA + 8];
+	char r[DSC_RUTA + 8];
 	u32 e;
-	dm_utf8_a_437(ruta8, r, sizeof r);
+	dsc_utf8_a_437(ruta8, r, sizeof r);
 	e = sc4(L_CARPETA, (up)r, 0, 0);
 	return !ES_ERROR(e) || e == 0xFFFFFFF7u /* ya existe */;
 }
@@ -248,19 +248,19 @@ static u32 a_num(const char *t) { u32 v = 0; while (*t >= '0' && *t <= '9') v = 
 /* «X:\USUARIOS\ANA» (UTF-8) o 0 si no hay usuarios */
 static int casa(char *d, int cabe)
 {
-	char t[DM_RUTA], u[DM_RUTA];
+	char t[DSC_RUTA], u[DSC_RUTA];
 	u32 r = sc4(L_USUARIOS, 0, 0, 0);
 	if (ES_ERROR(r) || r == 0 || r >= 1000) return 0;
 	r = sc4(L_USUARIOS, 4, (up)t, sizeof t - 1);
 	if (ES_ERROR(r) || r <= 2 || r >= sizeof t - 1 || t[0] != '\\') return -1;
 	t[r] = 0;
 	while (r > 3 && t[r - 1] == '\\') t[--r] = 0;
-	dm_437_a_utf8(t, u, sizeof u);
+	dsc_437_a_utf8(t, u, sizeof u);
 	d[0] = letra_sistema(); d[1] = ':'; d[2] = 0;
 	cat(d, u, cabe);
 	return 1;
 }
-int dm_carpeta(char *d, int cabe)
+int dsc_carpeta(char *d, int cabe)
 {
 	int c = casa(d, cabe);
 	if (c < 0) return -1;
@@ -277,7 +277,7 @@ int dm_carpeta(char *d, int cabe)
 	cat(d, "\\DESCARGAS", cabe);
 	return haz_carpeta(d) ? 0 : -1;
 }
-int dm_carpeta_descargas(char *d, int cabe)
+int dsc_carpeta_descargas(char *d, int cabe)
 {
 	int c = casa(d, cabe);
 	if (c < 0) return -1;
@@ -291,7 +291,7 @@ int dm_carpeta_descargas(char *d, int cabe)
 	cat(d, "\\Descargas", cabe);
 	return haz_carpeta(d) ? 0 : -1;
 }
-int dm_carpeta_paso(char *d, int cabe)
+int dsc_carpeta_paso(char *d, int cabe)
 {
 	int c = casa(d, cabe);
 	if (c < 0) { cp(d, "?", cabe); return -1; }
@@ -309,7 +309,7 @@ int dm_carpeta_paso(char *d, int cabe)
 /* =============================================================================
  *  Los nombres
  * ============================================================================= */
-int dm_es_url(const char *t)
+int dsc_es_url(const char *t)
 {
 	while (*t == ' ') t++;
 	return empieza_sin_caja(t, "http://") || empieza_sin_caja(t, "https://");
@@ -321,7 +321,7 @@ static const char *extension(const char *n)
 	for (; *n; n++) { if (*n == '.') p = n + 1; else if (*n == '\\' || *n == '/') p = 0; }
 	return p ? p : "";
 }
-int dm_es_programa(const char *nombre)
+int dsc_es_programa(const char *nombre)
 {
 	static const char *const ext[] = { "bin", "exe", "com", "bat", "cmd", "pif", "scr", "msi", "js", "jse", "vbs", "vbe", "wsf", "wsh",
 		"lnk", "hpq", "hta", "jar", "ps1", "reg", "cpl", "dll", "sys", "drv", "ocx", "inf", "scf", "url", 0 };
@@ -332,7 +332,7 @@ int dm_es_programa(const char *nombre)
 	 * puntos detrás, que el disco quita: «virus.exe .») */
 	cp(e, "", sizeof e);
 	{
-		char t[DM_RUTA];
+		char t[DSC_RUTA];
 		int n;
 		cp(t, nombre, sizeof t);
 		n = (int)lg(t);
@@ -349,7 +349,7 @@ static int prohibida(u32 u)
 	return u < 0x20 || u == 0x7F || u == '\\' || u == '/' || u == ':' || u == '*' || u == '?' || u == '"' || u == '<' || u == '>' || u == '|'
 	       || u == 0xFFFD || (u >= 0x80 && u < 0xA0) || u == 0x200E || u == 0x200F || (u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069);
 }
-void dm_nombre_seguro(const char *nombre, char *d, int cabe)
+void dsc_nombre_seguro(const char *nombre, char *d, int cabe)
 {
 	static const char *const dos[] = { "con", "prn", "aux", "nul", "clock$", "conin$", "conout$", 0 };
 	char t[600], base[16];
@@ -395,7 +395,7 @@ void dm_nombre_seguro(const char *nombre, char *d, int cabe)
 	}
 }
 static int hexv(int c) { c = minus(c); return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
-void dm_nombre_de_url(const char *url, char *d, int cabe)
+void dsc_nombre_de_url(const char *url, char *d, int cabe)
 {
 	char t[600];
 	const char *p = url, *ini, *fin;
@@ -415,9 +415,9 @@ void dm_nombre_de_url(const char *url, char *d, int cabe)
 		else t[l++] = *p;
 	}
 	t[l] = 0;
-	dm_nombre_seguro(l ? t : "descarga", d, cabe);
+	dsc_nombre_seguro(l ? t : "descarga", d, cabe);
 }
-const char *dm_ext_de_tipo(const char *tipo)
+const char *dsc_ext_de_tipo(const char *tipo)
 {
 	static const char *const t[] = {
 		"image/png", "png", "image/jpeg", "jpg", "image/jpg", "jpg", "image/gif", "gif", "image/bmp", "bmp", "image/x-ms-bmp", "bmp",
@@ -436,9 +436,9 @@ const char *dm_ext_de_tipo(const char *tipo)
 	for (k = 0; t[k]; k += 2) if (iguales_sin_caja(tipo, t[k])) return t[k + 1];
 	return 0;
 }
-int dm_unico(char *ruta, int cabe)
+int dsc_unico(char *ruta, int cabe)
 {
-	char base[DM_RUTA], ext[40], t[DM_RUTA + 16], nn[12];
+	char base[DSC_RUTA], ext[40], t[DSC_RUTA + 16], nn[12];
 	const char *e;
 	int k, n;
 	if (!existe(ruta)) return 0;
@@ -454,7 +454,7 @@ int dm_unico(char *ruta, int cabe)
 		cat(t, ")", sizeof t);
 		cat(t, ext, sizeof t);
 		n = (int)lg(t);
-		if (n >= cabe || n >= DM_RUTA - 6) return -1;
+		if (n >= cabe || n >= DSC_RUTA - 6) return -1;
 		if (!existe(t)) { cp(ruta, t, cabe); return 0; }
 	}
 	return -1;
@@ -464,19 +464,19 @@ int dm_unico(char *ruta, int cabe)
  *  La cola
  * ============================================================================= */
 typedef struct {
-	dm_info i;
-	char tra[DM_RUTA];	/* NOMBRE.TRA (UTF-8); los de al lado, con otra extensión */
+	dsc_info i;
+	char tra[DSC_RUTA];	/* NOMBRE.TRA (UTF-8); los de al lado, con otra extensión */
 	u32 tarea;		/* la de DESCARGA mientras baja (0: ninguna) */
 	u32 desde;		/* (tics) cuándo se pidió parar, o cuándo vuelve a probar */
 	int parando;		/* 1 cancelar, 2 pausar, 3 pausar para soltarla */
 	unsigned max;
 	u32 visto;		/* (tics) cuándo se miró el avance */
 } trabajo;
-static trabajo cola[DM_MAX];
+static trabajo cola[DSC_MAX];
 static int simultaneas = 2, reintentos = 2;
 
-void dm_pon_simultaneas(int n) { simultaneas = n < 1 ? 1 : n > 4 ? 4 : n; }
-void dm_pon_reintentos(int n) { reintentos = n < 0 ? 0 : n > 5 ? 5 : n; }
+void dsc_pon_simultaneas(int n) { simultaneas = n < 1 ? 1 : n > 4 ? 4 : n; }
+void dsc_pon_reintentos(int n) { reintentos = n < 0 ? 0 : n > 5 ? 5 : n; }
 
 static u32 tics(void) { return sc4(L_TICS, 0, 0, 0); }
 static u32 hz(void) { u32 h = sc4(L_DATO, DATO_HZ, 0, 0); return ES_ERROR(h) || !h ? 100 : h; }
@@ -514,19 +514,19 @@ static void url_a_trabajo(const char *u, char *d, int cabe)
 	d[l] = 0;
 }
 
-int dm_nueva(const char *url, const char *destino, unsigned max, const char *galleta, int banderas)
+int dsc_nueva(const char *url, const char *destino, unsigned max, const char *galleta, int banderas)
 {
-	char carpeta[DM_RUTA], t[DM_URL * 2 + DM_RUTA + 200], x[DM_URL + 8], d437[DM_RUTA], nn[16];
+	char carpeta[DSC_RUTA], t[DSC_URL * 2 + DSC_RUTA + 200], x[DSC_URL + 8], d437[DSC_RUTA], nn[16];
 	trabajo *w = 0;
 	int k, l;
 	u32 s;
-	if (!url || !dm_es_url(url)) { error_ult = "solo se bajan direcciones http:// o https://"; return -1; }
+	if (!url || !dsc_es_url(url)) { error_ult = "solo se bajan direcciones http:// o https://"; return -1; }
 	while (*url == ' ') url++;
-	if (lg(url) >= DM_URL - 1) { error_ult = "la dirección es demasiado larga"; return -1; }
-	if (!destino || !destino[0] || lg(destino) >= DM_RUTA - 8) { error_ult = "falta el archivo de destino (o la ruta es demasiado larga)"; return -1; }
-	for (k = 0; k < DM_MAX; k++) if (cola[k].i.estado == DM_LIBRE) { w = &cola[k]; break; }
+	if (lg(url) >= DSC_URL - 1) { error_ult = "la dirección es demasiado larga"; return -1; }
+	if (!destino || !destino[0] || lg(destino) >= DSC_RUTA - 8) { error_ult = "falta el archivo de destino (o la ruta es demasiado larga)"; return -1; }
+	for (k = 0; k < DSC_MAX; k++) if (cola[k].i.estado == DSC_LIBRE) { w = &cola[k]; break; }
 	if (!w) { error_ult = "hay demasiadas descargas a la vez"; return -1; }
-	if (dm_carpeta(carpeta, sizeof carpeta)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
+	if (dsc_carpeta(carpeta, sizeof carpeta)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
 	pon0(w, sizeof *w);
 	/* un nombre libre para el trabajo: D y ocho cifras hexadecimales */
 	s = tics() * 2654435761u ^ (u32)k;
@@ -545,21 +545,21 @@ int dm_nueva(const char *url, const char *destino, unsigned max, const char *gal
 	if (l == 64) { error_ult = "no se encuentra un nombre libre para el trabajo"; return -1; }
 	cp(w->i.url, url, sizeof w->i.url);
 	cp(w->i.destino, destino, sizeof w->i.destino);
-	w->max = max ? max : DM_MAX_DEFECTO;
+	w->max = max ? max : DSC_MAX_DEFECTO;
 	/* el .TRA: en la 437 (el destino) y en ASCII (la dirección) */
 	url_a_trabajo(url, x, sizeof x);
 	cp(t, "url=", sizeof t);
 	cat(t, x, sizeof t);
 	cat(t, "\r\ndestino=", sizeof t);
-	dm_utf8_a_437(destino, d437, sizeof d437);
+	dsc_utf8_a_437(destino, d437, sizeof d437);
 	cat(t, d437, sizeof t);
 	cat(t, "\r\nmax=", sizeof t);
 	num(nn, w->max, sizeof nn);
 	cat(t, nn, sizeof t);
 	cat(t, "\r\n", sizeof t);
-	if (banderas & DM_ESCUDO) cat(t, "escudo=1\r\n", sizeof t);
+	if (banderas & DSC_ESCUDO) cat(t, "escudo=1\r\n", sizeof t);
 	if (galleta && galleta[0]) {
-		char g[DM_URL];
+		char g[DSC_URL];
 		int i, j = 0;
 		for (i = 0; galleta[i] && j < (int)sizeof g - 1; i++) if ((u8)galleta[i] >= ' ') g[j++] = galleta[i];
 		g[j] = 0;
@@ -568,33 +568,33 @@ int dm_nueva(const char *url, const char *destino, unsigned max, const char *gal
 		cat(t, "\r\n", sizeof t);
 	}
 	if (escribe_todo(w->tra, t, lg(t))) { error_ult = "no se puede escribir el trabajo de la descarga"; return -1; }
-	w->i.estado = DM_ESPERA;
+	w->i.estado = DSC_ESPERA;
 	cp(w->i.texto, "En espera", sizeof w->i.texto);
 	return k;
 }
 
 static int lanza(trabajo *w, int suelto)
 {
-	char a[DM_RUTA + 16], r[DM_RUTA + 16];
+	char a[DSC_RUTA + 16], r[DSC_RUTA + 16];
 	u32 t;
-	char p[DM_RUTA];
+	char p[DSC_RUTA];
 	/* lo de antes (una pausa o un «cancelar» ya atendidos), fuera: así no se para nada más empezar */
 	al_lado(w, ".PAU", p, sizeof p); borra(p);
 	al_lado(w, ".CAN", p, sizeof p); borra(p);
-	dm_utf8_a_437(w->tra, r, sizeof r);
+	dsc_utf8_a_437(w->tra, r, sizeof r);
 	cp(a, "/TRABAJO=", sizeof a);
 	cat(a, r, sizeof a);
 	/* («\DESCARGA.BIN»: con la raíz, el núcleo mira antes \HISPA; nunca el de la carpeta de trabajo) */
 	t = sc4(suelto ? L_SUELTO : L_LANZAR, (up)"\\DESCARGA.BIN", (up)a, 0);
 	if (ES_ERROR(t) || !t) {
-		w->i.estado = DM_FALLIDA;
+		w->i.estado = DSC_FALLIDA;
 		cp(w->i.error, "no se puede poner en marcha DESCARGA.BIN (el motor de las descargas)", sizeof w->i.error);
 		return -1;
 	}
 	w->i.intentos++;
-	if (suelto) { w->tarea = 0; w->i.estado = DM_SUELTA; return 0; }
+	if (suelto) { w->tarea = 0; w->i.estado = DSC_SUELTA; return 0; }
 	w->tarea = t;
-	w->i.estado = DM_BAJANDO;
+	w->i.estado = DSC_BAJANDO;
 	w->visto = 0;
 	cp(w->i.texto, "Conectando", sizeof w->i.texto);
 	return 0;
@@ -603,7 +603,7 @@ static int lanza(trabajo *w, int suelto)
 /* el avance: «hecho total texto nombre» */
 static void lee_avance(trabajo *w)
 {
-	char a[DM_RUTA], t[320], *p;
+	char a[DSC_RUTA], t[320], *p;
 	int k = 0;
 	al_lado(w, ".AVA", a, sizeof a);
 	if (lee_todo(a, t, sizeof t) <= 0) return;
@@ -622,28 +622,28 @@ static void lee_avance(trabajo *w)
 		if (fin > p) fin[-1] = 0;
 		k = 1;
 	}
-	if (k) dm_437_a_utf8(p, w->i.texto, sizeof w->i.texto);
+	if (k) dsc_437_a_utf8(p, w->i.texto, sizeof w->i.texto);
 }
 
 /* el .INF: cómo ha acabado */
 static void lee_info(trabajo *w)
 {
-	char a[DM_RUTA], t[1200], v[600];
+	char a[DSC_RUTA], t[1200], v[600];
 	al_lado(w, ".INF", a, sizeof a);
 	w->i.http = 0;
 	w->i.tipo[0] = w->i.nombre[0] = 0;
 	if (lee_todo(a, t, sizeof t) <= 0) return;
 	if (valor_de(t, "http", v, sizeof v)) w->i.http = (int)a_num(v);
 	if (valor_de(t, "tipo", v, sizeof v)) cp(w->i.tipo, v, sizeof w->i.tipo);
-	if (valor_de(t, "nombre", v, sizeof v) && v[0]) dm_nombre_seguro(v, w->i.nombre, sizeof w->i.nombre);
+	if (valor_de(t, "nombre", v, sizeof v) && v[0]) dsc_nombre_seguro(v, w->i.nombre, sizeof w->i.nombre);
 	if (valor_de(t, "total", v, sizeof v) && a_num(v)) w->i.total = a_num(v);
 	if (valor_de(t, "hecho", v, sizeof v)) w->i.hecho = a_num(v);
-	if (valor_de(t, "error", v, sizeof v) && v[0]) dm_437_a_utf8(v, w->i.error, sizeof w->i.error);
+	if (valor_de(t, "error", v, sizeof v) && v[0]) dsc_437_a_utf8(v, w->i.error, sizeof w->i.error);
 }
 
 static void borra_a_medias(trabajo *w)
 {
-	char p[DM_RUTA];
+	char p[DSC_RUTA];
 	destino_con(w, ".PAR", p, sizeof p); borra(p);
 	destino_con(w, ".PAI", p, sizeof p); borra(p);
 }
@@ -656,29 +656,29 @@ static void ha_acabado(trabajo *w, u32 codigo)
 	lee_info(w);
 	switch (codigo) {
 	case 0:
-		w->i.estado = DM_HECHA;
+		w->i.estado = DSC_HECHA;
 		cp(w->i.texto, "Hecha", sizeof w->i.texto);
 		w->i.error[0] = 0;
 		break;
 	case 3:
-		w->i.estado = DM_CANCELADA;
+		w->i.estado = DSC_CANCELADA;
 		borra_a_medias(w);
 		cp(w->i.texto, "Cancelada", sizeof w->i.texto);
 		break;
 	case 6:
 		if (w->parando == 3) { w->parando = 0; lanza(w, 1); return; }	/* (soltarla: sigue el motor, desde ahí) */
-		w->i.estado = DM_PAUSADA;
+		w->i.estado = DSC_PAUSADA;
 		cp(w->i.texto, "En pausa", sizeof w->i.texto);
 		break;
 	default:
 		/* (la red: otra vez, un poco después; DESCARGA ya lo ha intentado él) */
 		if (codigo == 1 && w->i.http == 0 && w->parando == 0 && w->i.intentos <= reintentos) {
-			w->i.estado = DM_ESPERA;
+			w->i.estado = DSC_ESPERA;
 			w->desde = tics() + hz() * 2 * (u32)w->i.intentos;
 			cp(w->i.texto, "Esperando para reintentar", sizeof w->i.texto);
 			return;
 		}
-		w->i.estado = DM_FALLIDA;
+		w->i.estado = DSC_FALLIDA;
 		if (!w->i.error[0]) {
 			const char *e = codigo == 4 ? "el servidor no lo tiene (404)" : codigo == 5 ? "ya lo está bajando otro programa"
 				      : codigo == 7 ? "es más grande de lo que se deja bajar" : codigo == 255 ? "DESCARGA.BIN se ha parado de golpe"
@@ -691,14 +691,14 @@ static void ha_acabado(trabajo *w, u32 codigo)
 	w->parando = 0;
 }
 
-void dm_atiende(void)
+void dsc_atiende(void)
 {
 	int k, activos = 0;
 	u32 ahora = tics(), h = hz();
-	for (k = 0; k < DM_MAX; k++) {
+	for (k = 0; k < DSC_MAX; k++) {
 		trabajo *w = &cola[k];
 		u32 r;
-		if (w->i.estado != DM_BAJANDO || !w->tarea) continue;
+		if (w->i.estado != DSC_BAJANDO || !w->tarea) continue;
 		r = sc4(L_ESPERAR, w->tarea, 1, 0);
 		if (r != SIGUE) { ha_acabado(w, r); continue; }
 		activos++;
@@ -712,37 +712,37 @@ void dm_atiende(void)
 			activos--;
 		}
 	}
-	for (k = 0; k < DM_MAX && activos < simultaneas; k++) {
+	for (k = 0; k < DSC_MAX && activos < simultaneas; k++) {
 		trabajo *w = &cola[k];
-		if (w->i.estado != DM_ESPERA) continue;
+		if (w->i.estado != DSC_ESPERA) continue;
 		if (w->desde && (int)(w->desde - ahora) > 0) continue;
 		w->desde = 0;
 		if (!lanza(w, 0)) activos++;
 	}
 }
 
-int dm_info_de(int n, dm_info *i)
+int dsc_info_de(int n, dsc_info *i)
 {
-	if (n < 0 || n >= DM_MAX || cola[n].i.estado == DM_LIBRE) return -1;
+	if (n < 0 || n >= DSC_MAX || cola[n].i.estado == DSC_LIBRE) return -1;
 	*i = cola[n].i;
 	return 0;
 }
-int dm_estado(int n) { return n < 0 || n >= DM_MAX ? DM_LIBRE : cola[n].i.estado; }
+int dsc_estado(int n) { return n < 0 || n >= DSC_MAX ? DSC_LIBRE : cola[n].i.estado; }
 
 static int pide_parar(int n, int como)
 {
 	trabajo *w;
-	char p[DM_RUTA];
-	if (n < 0 || n >= DM_MAX) return -1;
+	char p[DSC_RUTA];
+	if (n < 0 || n >= DSC_MAX) return -1;
 	w = &cola[n];
-	if (w->i.estado == DM_ESPERA || (w->i.estado == DM_PAUSADA && como == 1)) {
-		if (como == 1) { w->i.estado = DM_CANCELADA; borra_a_medias(w); cp(w->i.texto, "Cancelada", sizeof w->i.texto); }
-		else if (como == 2) { w->i.estado = DM_PAUSADA; cp(w->i.texto, "En pausa", sizeof w->i.texto); }
+	if (w->i.estado == DSC_ESPERA || (w->i.estado == DSC_PAUSADA && como == 1)) {
+		if (como == 1) { w->i.estado = DSC_CANCELADA; borra_a_medias(w); cp(w->i.texto, "Cancelada", sizeof w->i.texto); }
+		else if (como == 2) { w->i.estado = DSC_PAUSADA; cp(w->i.texto, "En pausa", sizeof w->i.texto); }
 		else return lanza(w, 1);
 		return 0;
 	}
-	if (w->i.estado == DM_PAUSADA && como == 3) return lanza(w, 1);
-	if (w->i.estado != DM_BAJANDO) return -1;
+	if (w->i.estado == DSC_PAUSADA && como == 3) return lanza(w, 1);
+	if (w->i.estado != DSC_BAJANDO) return -1;
 	al_lado(w, como == 1 ? ".CAN" : ".PAU", p, sizeof p);
 	escribe_todo(p, "1\r\n", 3);
 	w->parando = como;
@@ -750,40 +750,40 @@ static int pide_parar(int n, int como)
 	cp(w->i.texto, como == 1 ? "Cancelando" : "Parando", sizeof w->i.texto);
 	return 0;
 }
-int dm_cancela(int n) { return pide_parar(n, 1); }
+int dsc_cancela(int n) { return pide_parar(n, 1); }
 /* (ABRIR-URL) lo bajado a medias de un trabajo que ya no baja (fallido o en
  * pausa), fuera: quien no lo va a reanudar */
-void dm_borra_a_medias(int n)
+void dsc_borra_a_medias(int n)
 {
-	if (n < 0 || n >= DM_MAX || cola[n].i.estado == DM_LIBRE || cola[n].i.estado == DM_BAJANDO || cola[n].i.estado == DM_SUELTA) return;
+	if (n < 0 || n >= DSC_MAX || cola[n].i.estado == DSC_LIBRE || cola[n].i.estado == DSC_BAJANDO || cola[n].i.estado == DSC_SUELTA) return;
 	borra_a_medias(&cola[n]);
 }
-int dm_pausa(int n) { return pide_parar(n, 2); }
-int dm_suelta(int n) { return pide_parar(n, 3); }
-int dm_reanuda(int n)
+int dsc_pausa(int n) { return pide_parar(n, 2); }
+int dsc_suelta(int n) { return pide_parar(n, 3); }
+int dsc_reanuda(int n)
 {
-	if (n < 0 || n >= DM_MAX) return -1;
-	if (cola[n].i.estado != DM_PAUSADA && cola[n].i.estado != DM_FALLIDA) return -1;
-	cola[n].i.estado = DM_ESPERA;
+	if (n < 0 || n >= DSC_MAX) return -1;
+	if (cola[n].i.estado != DSC_PAUSADA && cola[n].i.estado != DSC_FALLIDA) return -1;
+	cola[n].i.estado = DSC_ESPERA;
 	cola[n].i.error[0] = 0;
 	cola[n].desde = 0;
 	cola[n].i.intentos = 0;
 	cp(cola[n].i.texto, "En espera", sizeof cola[n].i.texto);
 	return 0;
 }
-void dm_olvida(int n)
+void dsc_olvida(int n)
 {
 	trabajo *w;
-	char p[DM_RUTA];
-	if (n < 0 || n >= DM_MAX || cola[n].i.estado == DM_LIBRE) return;
+	char p[DSC_RUTA];
+	if (n < 0 || n >= DSC_MAX || cola[n].i.estado == DSC_LIBRE) return;
 	w = &cola[n];
-	if (w->i.estado == DM_BAJANDO) {
+	if (w->i.estado == DSC_BAJANDO) {
 		/* (aún baja: se le acaba, y lo bajado a medias, fuera) */
 		sc4(L_ESPERAR, w->tarea, 2, 0);
 		sc4(L_ESPERAR, w->tarea, 0, 0);
 		borra_a_medias(w);
 	}
-	if (w->i.estado != DM_SUELTA) {
+	if (w->i.estado != DSC_SUELTA) {
 		al_lado(w, ".AVA", p, sizeof p); borra(p);
 		al_lado(w, ".INF", p, sizeof p); borra(p);
 		al_lado(w, ".CAN", p, sizeof p); borra(p);

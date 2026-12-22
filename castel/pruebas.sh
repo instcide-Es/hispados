@@ -6802,7 +6802,7 @@ Q=$P/navz
 rm -rf $Q; mkdir -p $Q $G
 # el motor de las descargas en el anfitrión (con ASan y UBSan): los nombres
 # saneados, los programas, la cola y los .TRA (descargas/prueba_motor.c)
-if gcc -g -fsanitize=address,undefined -DDM_ANFITRION $AQUI/nucleo32/descargas/motor.c $AQUI/nucleo32/descargas/prueba_motor.c -o $Q/pm > $Q/pm_gcc.txt 2>&1; then
+if gcc -g -fsanitize=address,undefined -DDSC_ANFITRION $AQUI/nucleo32/descargas/motor.c $AQUI/nucleo32/descargas/prueba_motor.c -o $Q/pm > $Q/pm_gcc.txt 2>&1; then
   $Q/pm $Q/pmd > $Q/pm.txt 2>&1
   n_bien=$(grep -c "^BIEN " $Q/pm.txt); n_mal=$(grep -c "^MAL " $Q/pm.txt)
   if [ "$n_mal" = 0 ] && [ "$n_bien" -gt 20 ] && grep -q "^prueba_motor: todo bien" $Q/pm.txt; then ok "(MOTOR) descargas/motor.c en el anfitrión, con ASan y UBSan: $n_bien comprobaciones bien (nombres saneados, programas, la cola y los trabajos)"

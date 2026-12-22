@@ -852,10 +852,10 @@ static void abrir_otra(void)
 	if (au_es_url(r)) {
 		char u8[1200], b8[600];
 
-		dm_437_a_utf8(r, u8, sizeof u8);
+		dsc_437_a_utf8(r, u8, sizeof u8);
 		if (!au_baja(u8, b8, sizeof b8, 0))
 			return;
-		dm_utf8_a_437(b8, r, sizeof r);
+		dsc_utf8_a_437(b8, r, sizeof r);
 	}
 	abre(r);
 	mira_carpeta();

@@ -1147,7 +1147,7 @@ static int cuadro(const char *t8, const char *titulo8, int con_cancelar)
  *  (un clic entra) y, en gris, sus archivos (un clic toma el nombre); abajo,
  *  el nombre y Guardar / Cancelar. Empieza en la carpeta de las descargas
  *  (la del usuario). Los permisos los pone el núcleo: si no se puede escribir
- *  ahí, se dice al guardar. El nombre se sanea siempre (dm_nombre_seguro).
+ *  ahí, se dice al guardar. El nombre se sanea siempre (dsc_nombre_seguro).
  *  Lo mismo que el cuadro de Abrir de la oficina (archivo_hoy.c), hecho aquí
  *  porque el Navegador no lleva la biblioteca de la oficina.
  * ============================================================================= */
@@ -1211,7 +1211,7 @@ int frontal_guardar_como(const char *titulo8, const char *nombre8, char *ruta, i
   if (!gc_dir[0]) snprintf(gc_dir, sizeof gc_dir, "%s", frontal_descargas);
   CreateDirectoryA(gc_dir, NULL);
   if (GetFileAttributesA(gc_dir) == 0xFFFFFFFFu) snprintf(gc_dir, sizeof gc_dir, "%s", frontal_descargas);
-  dm_nombre_seguro(nombre8 && nombre8[0] ? nombre8 : "descarga", san8, sizeof san8);
+  dsc_nombre_seguro(nombre8 && nombre8[0] ? nombre8 : "descarga", san8, sizeof san8);
   nn = (int)frontal_utf8_a_437(san8, strlen(san8), nom, sizeof nom);
   nom[nn] = 0;
   gc_lee();
@@ -1275,12 +1275,12 @@ int frontal_guardar_como(const char *titulo8, const char *nombre8, char *ruta, i
       /* el nombre, saneado; si ya hay uno, se pregunta */
       char ruta8[700];
       frontal_437_a_utf8(nom, strlen(nom), n8, sizeof n8);
-      dm_nombre_seguro(n8, san8, sizeof san8);
+      dsc_nombre_seguro(n8, san8, sizeof san8);
       frontal_437_a_utf8(gc_dir, strlen(gc_dir), ruta8, sizeof ruta8);
       if (strlen(ruta8) + strlen(san8) + 2 >= sizeof ruta8) { r = -1; continue; }
       strcat(ruta8, ruta8[strlen(ruta8) - 1] == '\\' ? "" : "\\");
       strcat(ruta8, san8);
-      if (dm_utf8_a_437(ruta8, ruta, cabe) < 0) { r = -1; continue; }
+      if (dsc_utf8_a_437(ruta8, ruta, cabe) < 0) { r = -1; continue; }
       if (GetFileAttributesA(ruta) != 0xFFFFFFFFu) {
         char q[800];
         if (GetFileAttributesA(ruta) & 0x10) { snprintf(q, sizeof q, "\xc2\xab%s\xc2\xbb es una carpeta: elija otro nombre.", san8); cuadro(q, "Guardar como", 0); r = -1; continue; }
@@ -1807,9 +1807,9 @@ static struct hlcache_handle *imagen_del_menu(void)
 static void nombre_de_imagen(struct hlcache_handle *o, char *d, int cabe)
 {
   lwc_string *m = content_get_mime_type(o);
-  const char *ext = m ? dm_ext_de_tipo(lwc_string_data(m)) : NULL, *p;
+  const char *ext = m ? dsc_ext_de_tipo(lwc_string_data(m)) : NULL, *p;
   if (!strncmp(menu_imagen, "data:", 5)) snprintf(d, cabe, "imagen");
-  else dm_nombre_de_url(menu_imagen, d, cabe);
+  else dsc_nombre_de_url(menu_imagen, d, cabe);
   if (m) lwc_string_unref(m);
   p = strrchr(d, '.');
   if (ext && (!p || strcasecmp(p + 1, ext)) && !(p && !strcasecmp(ext, "jpg") && !strcasecmp(p + 1, "jpeg")))
@@ -1868,7 +1868,7 @@ static void copia_imagen(void)
 static void guarda_enlace(const char *u8)
 {
   nsurl *u;
-  if (!dm_es_url(u8)) { frontal_aviso_estado("Solo se pueden guardar los enlaces http:// y https://."); return; }
+  if (!dsc_es_url(u8)) { frontal_aviso_estado("Solo se pueden guardar los enlaces http:// y https://."); return; }
   if (nsurl_create(u8, &u) != NSERROR_OK) return;
   frontal_pregunta = 1;
   frontal_pregunta_t = pent_tics();
@@ -2344,7 +2344,7 @@ int navega_principal(void)
    * documentos\\Descargas) o, sin usuarios, X:\\DESCARGA; NAVEGA.INI manda */
   {
     char c8[300];
-    if (dm_carpeta_descargas(c8, sizeof c8) != 0 || dm_utf8_a_437(c8, frontal_descargas, sizeof frontal_descargas) < 0)
+    if (dsc_carpeta_descargas(c8, sizeof c8) != 0 || dsc_utf8_a_437(c8, frontal_descargas, sizeof frontal_descargas) < 0)
       snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
   }
   lee_ini();

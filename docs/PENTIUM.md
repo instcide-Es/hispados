@@ -17745,7 +17745,7 @@ archivos (un clic toma el nombre; los ocultos y del sistema no salen); abajo,
 el nombre y Guardar / Cancelar (Intro y Esc). Empieza en **la carpeta de las
 descargas del usuario** (`Mis documentos\Descargas`, el `DOCUMENT\Descargas` de
 su carpeta; sin usuarios, `C:\DESCARGA`; NAVEGA.INI `Descargas=` manda). El
-nombre se sanea siempre (`dm_nombre_seguro`); si ya hay uno, pregunta si se
+nombre se sanea siempre (`dsc_nombre_seguro`); si ya hay uno, pregunta si se
 sustituye; si es una carpeta, no. **Los permisos los pone el núcleo**: si no se
 puede escribir ahí, se dice al guardar. Es como el cuadro de la oficina
 (`archivo_hoy.c`), hecho aquí porque el Navegador no lleva la biblioteca de la
@@ -17827,20 +17827,20 @@ nombre al acabar; **nada de lo bajado se ejecuta nunca**.
 abre desde una dirección web), `...\TEMP\WEB.TMP` (sin usuarios, `X:\WEB.TMP`):
 si no se puede hacer, **no se baja** (nunca a una carpeta de todos).
 
-**La interfaz de `motor.h`** (todo en UTF-8):
+**La interfaz de `motor.h`** (todo en UTF-8; el prefijo es `dsc_` porque `dm_` ya es de Datos, el motor de base de datos de la oficina 2, que se enlaza con él):
 
 | función | qué |
 |---|---|
-| `dm_carpeta`, `dm_carpeta_descargas`, `dm_carpeta_paso` | las tres carpetas del usuario (0 bien) |
-| `dm_nueva(url, destino, max, galleta, banderas)` | un trabajo a la cola (`DM_ESCUDO`: a Escudo al acabar); su número o -1 (`dm_ultimo_error`) |
-| `dm_atiende()` | sin esperar: arranca lo que toque y mira lo que va (llamarlo a menudo) |
-| `dm_info_de(n, &info)`, `dm_estado(n)` | cómo va (`DM_ESPERA`, `DM_BAJANDO`, `DM_PAUSADA`, `DM_HECHA`, `DM_FALLIDA`, `DM_CANCELADA`, `DM_SUELTA`; hecho, total, código, http, intentos, tipo, nombre, texto, error) |
-| `dm_cancela`, `dm_pausa`, `dm_reanuda` | parar (y borrar lo bajado), pausar (queda el `.PAR`), seguir |
-| `dm_suelta(n)` | que siga sola aunque se cierre el programa (DESCARGA suelta, con el mismo trabajo: el gestor la verá en la carpeta del motor) |
-| `dm_olvida(n)`, `dm_borra_a_medias(n)` | soltar el hueco (y su `.TRA`, `.AVA`, `.INF`); borrar lo de a medias |
-| `dm_pon_simultaneas(1..4)`, `dm_pon_reintentos(n)` | cuántas a la vez y cuántas veces más |
-| `dm_escudo(ruta)` | Escudo esperando: 1 si encuentra algo, 0 si no, -1 si no está |
-| `dm_nombre_seguro`, `dm_nombre_de_url`, `dm_ext_de_tipo`, `dm_es_programa`, `dm_unico`, `dm_es_url`, `dm_utf8_a_437`, `dm_437_a_utf8` | los nombres: saneados, de una dirección, la extensión de un Content-Type, ¿es un programa?, «foto (2).jpg», ¿es una dirección web?, y la página 437 |
+| `dsc_carpeta`, `dsc_carpeta_descargas`, `dsc_carpeta_paso` | las tres carpetas del usuario (0 bien) |
+| `dsc_nueva(url, destino, max, galleta, banderas)` | un trabajo a la cola (`DSC_ESCUDO`: a Escudo al acabar); su número o -1 (`dsc_ultimo_error`) |
+| `dsc_atiende()` | sin esperar: arranca lo que toque y mira lo que va (llamarlo a menudo) |
+| `dsc_info_de(n, &info)`, `dsc_estado(n)` | cómo va (`DSC_ESPERA`, `DSC_BAJANDO`, `DSC_PAUSADA`, `DSC_HECHA`, `DSC_FALLIDA`, `DSC_CANCELADA`, `DSC_SUELTA`; hecho, total, código, http, intentos, tipo, nombre, texto, error) |
+| `dsc_cancela`, `dsc_pausa`, `dsc_reanuda` | parar (y borrar lo bajado), pausar (queda el `.PAR`), seguir |
+| `dsc_suelta(n)` | que siga sola aunque se cierre el programa (DESCARGA suelta, con el mismo trabajo: el gestor la verá en la carpeta del motor) |
+| `dsc_olvida(n)`, `dsc_borra_a_medias(n)` | soltar el hueco (y su `.TRA`, `.AVA`, `.INF`); borrar lo de a medias |
+| `dsc_pon_simultaneas(1..4)`, `dsc_pon_reintentos(n)` | cuántas a la vez y cuántas veces más |
+| `dsc_escudo(ruta)` | Escudo esperando: 1 si encuentra algo, 0 si no, -1 si no está |
+| `dsc_nombre_seguro`, `dsc_nombre_de_url`, `dsc_ext_de_tipo`, `dsc_es_programa`, `dsc_unico`, `dsc_es_url`, `dsc_utf8_a_437`, `dsc_437_a_utf8` | los nombres: saneados, de una dirección, la extensión de un Content-Type, ¿es un programa?, «foto (2).jpg», ¿es una dirección web?, y la página 437 |
 
 **El Navegador y el motor**: una descarga de más de **16 MB** (NAVEGA.INI
 `MotorDesde=` en MB; 0, nunca) se deja al motor con su galleta (las de la

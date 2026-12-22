@@ -6,7 +6,7 @@
  *
  *  Lo que hace, por orden:
  *    1. la dirección: solo http:// y https:// (el motor no acepta otra);
- *    2. un trabajo del motor (dm_nueva) a TEMP\WEB.TMP del usuario (si no se
+ *    2. un trabajo del motor (dsc_nueva) a TEMP\WEB.TMP del usuario (si no se
  *       puede hacer esa carpeta, no se baja: nunca a una carpeta de todos),
  *       con el límite de tamaño; la ventana dice lo que lleva, y Cancelar (o
  *       Esc, o cerrarla) lo para y borra lo bajado;
@@ -78,7 +78,7 @@ static void dice(const char *a, const char *b, const char *c)
 	if (b) cat(l, b, sizeof l);
 	if (c) cat(l, c, sizeof l);
 	cat(l, "\n", sizeof l);
-	dm_utf8_a_437(l, t, sizeof t);
+	dsc_utf8_a_437(l, t, sizeof t);
 	sc(61, (up)t, (up)largo(t), 0);
 }
 
@@ -146,7 +146,7 @@ static void pon_linea(int k, const char *t8)
 {
 	char b[400];
 	int n;
-	dm_utf8_a_437(t8, b, sizeof b);
+	dsc_utf8_a_437(t8, b, sizeof b);
 	n = largo(b);
 	if (n > (AN - 40) / 8) { b[(AN - 40) / 8 - 3] = 0; cat(b, "...", sizeof b); }
 	cp(linea[k], b, sizeof linea[k]);
@@ -159,7 +159,7 @@ static int pon_parrafo(int k, const char *t8, int negrita)
 	char b[400];
 	const int cabe = (AN - 40) / 8;
 	int i = 0, n;
-	dm_utf8_a_437(t8, b, sizeof b);
+	dsc_utf8_a_437(t8, b, sizeof b);
 	n = largo(b);
 	while (k < 4 && i < n) {
 		int m = n - i, j;
@@ -254,21 +254,21 @@ static int pregunta(const char *l1, const char *l2, const char *si, const char *
 }
 
 /* ---- los archivos ---- */
-static void borra8(const char *r8) { char r[DM_RUTA + 8]; dm_utf8_a_437(r8, r, sizeof r); sc(S_BORRAR, (up)r, 0, 0); }
+static void borra8(const char *r8) { char r[DSC_RUTA + 8]; dsc_utf8_a_437(r8, r, sizeof r); sc(S_BORRAR, (up)r, 0, 0); }
 static int renombra8(const char *de8, const char *a8)
 {
-	char a[DM_RUTA + 8], b[DM_RUTA + 8];
-	dm_utf8_a_437(de8, a, sizeof a);
-	dm_utf8_a_437(a8, b, sizeof b);
+	char a[DSC_RUTA + 8], b[DSC_RUTA + 8];
+	dsc_utf8_a_437(de8, a, sizeof a);
+	dsc_utf8_a_437(a8, b, sizeof b);
 	return ES_ERROR(sc(S_RENOMBRAR, (up)a, (up)b, 0)) ? -1 : 0;
 }
 /* ¿lo de dentro es un programa? (MZ de DOS y Windows, HPU3 de Hispa, #! de un guion, ELF) */
 static int dentro_programa(const char *r8)
 {
-	char r[DM_RUTA + 8];
+	char r[DSC_RUTA + 8];
 	unsigned char c[4] = { 0, 0, 0, 0 };
 	u32 m;
-	dm_utf8_a_437(r8, r, sizeof r);
+	dsc_utf8_a_437(r8, r, sizeof r);
 	m = sc(S_ABRIR, (up)r, 0, 0);
 	if (ES_ERROR(m)) return 0;
 	sc(S_LEER, m, (up)c, 4);
@@ -280,8 +280,8 @@ static const char *nombre_de(const char *r8) { const char *b = r8, *p; for (p = 
 
 int au_baja(const char *url, char *ruta, int cabe, unsigned max)
 {
-	char paso[DM_RUTA], dest[DM_RUTA], nom[220], t[400], u[DM_URL];
-	dm_info i;
+	char paso[DSC_RUTA], dest[DSC_RUTA], nom[220], t[400], u[DSC_URL];
+	dsc_info i;
 	int n, r, fin = 0, estado;
 	u32 ult = 0;
 	if (cabe > 0) ruta[0] = 0;
@@ -290,15 +290,15 @@ int au_baja(const char *url, char *ruta, int cabe, unsigned max)
 	for (n = largo(u); n > 0 && (u[n - 1] == ' ' || u[n - 1] == '\r' || u[n - 1] == '\n'); n--) u[n - 1] = 0;
 	if (!abre_ventana()) return 0;
 	if (!au_es_url(u)) { aviso("No es una direcci\xc3\xb3n web.", "Solo se abren las que empiezan por http:// o https://.", 0); goto acaba; }
-	if (dm_carpeta_paso(paso, sizeof paso) != 0) {
+	if (dsc_carpeta_paso(paso, sizeof paso) != 0) {
 		aviso("No se puede preparar la carpeta de paso de su usuario (TEMP\\WEB.TMP).", "No se baja nada a una carpeta de todos.", 0);
 		goto acaba;
 	}
-	dm_nombre_de_url(u, nom, sizeof nom);
+	dsc_nombre_de_url(u, nom, sizeof nom);
 	cp(dest, paso, sizeof dest); cat(dest, "\\", sizeof dest); cat(dest, nom, sizeof dest);
-	if (dm_unico(dest, sizeof dest) != 0) { aviso("Hay demasiados archivos con ese nombre en la carpeta de paso.", nom, 0); goto acaba; }
-	n = dm_nueva(u, dest, max ? max : AU_MAX_DEFECTO, 0, 0);
-	if (n < 0) { aviso("No se puede bajar esa direcci\xc3\xb3n:", dm_ultimo_error(), 0); goto acaba; }
+	if (dsc_unico(dest, sizeof dest) != 0) { aviso("Hay demasiados archivos con ese nombre en la carpeta de paso.", nom, 0); goto acaba; }
+	n = dsc_nueva(u, dest, max ? max : AU_MAX_DEFECTO, 0, 0);
+	if (n < 0) { aviso("No se puede bajar esa direcci\xc3\xb3n:", dsc_ultimo_error(), 0); goto acaba; }
 	cp(t, "Bajando \xc2\xab", sizeof t); cat(t, nom, sizeof t); cat(t, "\xc2\xbb", sizeof t);
 	pon_linea(0, t); pon_linea(1, u); linea[2][0] = linea[3][0] = 0;
 	v_hecho = v_total = 0; cp(v_texto, "Conectando", sizeof v_texto);
@@ -307,50 +307,50 @@ int au_baja(const char *url, char *ruta, int cabe, unsigned max)
 	dice("bajando ", u, 0);
 	/* el bucle: el motor, los sucesos y la ventana (cada 1/4 s, o si cambia) */
 	for (;;) {
-		dm_atiende();
-		estado = dm_estado(n);
-		if (estado == DM_HECHA || estado == DM_FALLIDA || estado == DM_CANCELADA) break;
+		dsc_atiende();
+		estado = dsc_estado(n);
+		if (estado == DSC_HECHA || estado == DSC_FALLIDA || estado == DSC_CANCELADA) break;
 		if (sucesos(0) == 2 && !fin) {
 			fin = 1;
-			dm_cancela(n);
+			dsc_cancela(n);
 			cp(v_texto, "Cancelando...", sizeof v_texto);
 			pinta();
 		}
-		if (dm_info_de(n, &i) == 0 && (i.hecho != v_hecho || i.total != v_total || ult++ % 25 == 0)) {
+		if (dsc_info_de(n, &i) == 0 && (i.hecho != v_hecho || i.total != v_total || ult++ % 25 == 0)) {
 			v_hecho = (unsigned)i.hecho; v_total = (unsigned)i.total;
-			dm_utf8_a_437(i.texto, v_texto, sizeof v_texto);
+			dsc_utf8_a_437(i.texto, v_texto, sizeof v_texto);
 			pinta();
 		}
 		sc(S_DORMIR, 1, 0, 0);
 	}
-	dm_info_de(n, &i);
-	if (estado == DM_FALLIDA) dm_borra_a_medias(n);	/* (aquí no se reanuda: fuera lo de a medias) */
-	dm_olvida(n);
-	if (estado == DM_CANCELADA) { dice("cancelado", 0, 0); goto acaba; }
-	if (estado == DM_FALLIDA) {
+	dsc_info_de(n, &i);
+	if (estado == DSC_FALLIDA) dsc_borra_a_medias(n);	/* (aquí no se reanuda: fuera lo de a medias) */
+	dsc_olvida(n);
+	if (estado == DSC_CANCELADA) { dice("cancelado", 0, 0); goto acaba; }
+	if (estado == DSC_FALLIDA) {
 		dice("no se ha podido: ", i.error, 0);
 		aviso("No se ha podido abrir la direcci\xc3\xb3n:", i.error[0] ? i.error : "no se sabe por qu\xc3\xa9", u);
 		goto acaba;
 	}
 	/* 3. el nombre bueno (el del servidor, y la extensión de su tipo) */
 	{
-		char bueno[220], otro[DM_RUTA];
+		char bueno[220], otro[DSC_RUTA];
 		const char *ext, *p, *punto = 0;
 		cp(bueno, i.nombre[0] ? i.nombre : nom, sizeof bueno);
 		for (p = bueno; *p; p++) if (*p == '.') punto = p;
-		if (!punto && (ext = dm_ext_de_tipo(i.tipo))) { cat(bueno, ".", sizeof bueno); cat(bueno, ext, sizeof bueno); }
+		if (!punto && (ext = dsc_ext_de_tipo(i.tipo))) { cat(bueno, ".", sizeof bueno); cat(bueno, ext, sizeof bueno); }
 		if (!(largo(bueno) == largo(nombre_de(dest)) && empieza(nombre_de(dest), bueno))) {
 			cp(otro, paso, sizeof otro); cat(otro, "\\", sizeof otro); cat(otro, bueno, sizeof otro);
-			if (dm_unico(otro, sizeof otro) == 0 && renombra8(dest, otro) == 0) cp(dest, otro, sizeof dest);
+			if (dsc_unico(otro, sizeof otro) == 0 && renombra8(dest, otro) == 0) cp(dest, otro, sizeof dest);
 		}
 	}
 	/* 4. un programa no se abre nunca: a Descargas, y se dice */
-	if (dm_es_programa(nombre_de(dest)) || dentro_programa(dest)) {
-		char des[DM_RUTA];
+	if (dsc_es_programa(nombre_de(dest)) || dentro_programa(dest)) {
+		char des[DSC_RUTA];
 		dice("es un programa: no se abre: ", dest, 0);
-		if (dm_carpeta_descargas(des, sizeof des) == 0) {
+		if (dsc_carpeta_descargas(des, sizeof des) == 0) {
 			cat(des, "\\", sizeof des); cat(des, nombre_de(dest), sizeof des);
-			if (dm_unico(des, sizeof des) == 0 && renombra8(dest, des) == 0) {
+			if (dsc_unico(des, sizeof des) == 0 && renombra8(dest, des) == 0) {
 				aviso("Es un programa: no se abre desde aqu\xc3\xad (nunca se ejecuta nada bajado).", "Se ha guardado en:", des);
 				goto acaba;
 			}
@@ -363,7 +363,7 @@ int au_baja(const char *url, char *ruta, int cabe, unsigned max)
 	pon_linea(0, "Escudo est\xc3\xa1 revisando lo bajado..."); linea[1][0] = 0;
 	cp(v_texto, "", sizeof v_texto);
 	pinta();
-	r = dm_escudo(dest);
+	r = dsc_escudo(dest);
 	if (r == 1) {
 		borra8(dest);
 		dice("Escudo ha encontrado algo: borrado ", dest, 0);

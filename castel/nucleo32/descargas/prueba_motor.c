@@ -29,7 +29,7 @@ static void ruta(const char *r, char *d)
 	for (k = (int)strlen(raiz); d[k]; k++) if (d[k] == '\\') d[k] = '/';
 }
 static int fds[64];
-unsigned dm_sc_prueba(unsigned n, unsigned long a, unsigned long b, unsigned long c)
+unsigned dsc_sc_prueba(unsigned n, unsigned long a, unsigned long b, unsigned long c)
 {
 	char r[2048];
 	int k;
@@ -55,14 +55,14 @@ unsigned dm_sc_prueba(unsigned n, unsigned long a, unsigned long b, unsigned lon
 static void nombre(const char *e, const char *esperado)
 {
 	char d[300], q[400];
-	dm_nombre_seguro(e, d, sizeof d);
+	dsc_nombre_seguro(e, d, sizeof d);
 	snprintf(q, sizeof q, "nombre seguro de «%s» es «%s»", e, esperado);
 	mira(!strcmp(d, esperado), q, d);
 }
 static void de_url(const char *u, const char *esperado)
 {
 	char d[300], q[2600];
-	dm_nombre_de_url(u, d, sizeof d);
+	dsc_nombre_de_url(u, d, sizeof d);
 	snprintf(q, sizeof q, "el nombre de %s es «%s»", u, esperado);
 	mira(!strcmp(d, esperado), q, d);
 }
@@ -95,7 +95,7 @@ int main(int argc, char **argv)
 	{
 		char largo[400];
 		memset(largo, 'a', 300); strcpy(largo + 300, ".jpg");
-		dm_nombre_seguro(largo, d, sizeof d);
+		dsc_nombre_seguro(largo, d, sizeof d);
 		mira(strlen(d) <= 125, "un nombre de 304 letras se queda en 120 como mucho", d);
 	}
 	de_url("https://www.ejemplo.es/fotos/Pe%C3%B1a%20y%20Mar%C3%ADa.jpg?ancho=300#arriba", "Peña y María.jpg");
@@ -104,28 +104,28 @@ int main(int argc, char **argv)
 	de_url("https://ejemplo.es/a/%2e%2e%2f%2e%2e%2fNUCLEO.BIN", "NUCLEO.BIN");
 	de_url("https://ejemplo.es/a/..%5C..%5Ccon", "_con");
 	de_url("https://ejemplo.es/a/b%", "b%");
-	mira(dm_es_programa("virus.exe"), "virus.exe es un programa", "");
-	mira(dm_es_programa("FOTO.JPG.BAT"), "FOTO.JPG.BAT es un programa", "");
-	mira(dm_es_programa("NUCLEO.BIN"), "NUCLEO.BIN es un programa", "");
-	mira(dm_es_programa("malo.exe. . "), "«malo.exe. . » es un programa (el disco quita puntos y espacios del final)", "");
-	mira(dm_es_programa("x.hpq"), "x.hpq (un paquete) es un programa", "");
-	mira(!dm_es_programa("foto.jpg"), "foto.jpg no es un programa", "");
-	mira(!dm_es_programa("binario"), "«binario» no es un programa", "");
-	mira(dm_ext_de_tipo("image/png") && !strcmp(dm_ext_de_tipo("image/png"), "png"), "image/png es .png", "");
-	mira(dm_ext_de_tipo("IMAGE/JPEG") && !strcmp(dm_ext_de_tipo("IMAGE/JPEG"), "jpg"), "IMAGE/JPEG es .jpg", "");
-	mira(!dm_ext_de_tipo("application/x-desconocido"), "lo desconocido, sin extensión", "");
-	mira(dm_es_url("https://a.es/x") && dm_es_url("  HTTP://a") && !dm_es_url("file:///C:/x") && !dm_es_url("C:\\x") && !dm_es_url("ftp://x"),
-	     "dm_es_url: solo http:// y https://", "");
+	mira(dsc_es_programa("virus.exe"), "virus.exe es un programa", "");
+	mira(dsc_es_programa("FOTO.JPG.BAT"), "FOTO.JPG.BAT es un programa", "");
+	mira(dsc_es_programa("NUCLEO.BIN"), "NUCLEO.BIN es un programa", "");
+	mira(dsc_es_programa("malo.exe. . "), "«malo.exe. . » es un programa (el disco quita puntos y espacios del final)", "");
+	mira(dsc_es_programa("x.hpq"), "x.hpq (un paquete) es un programa", "");
+	mira(!dsc_es_programa("foto.jpg"), "foto.jpg no es un programa", "");
+	mira(!dsc_es_programa("binario"), "«binario» no es un programa", "");
+	mira(dsc_ext_de_tipo("image/png") && !strcmp(dsc_ext_de_tipo("image/png"), "png"), "image/png es .png", "");
+	mira(dsc_ext_de_tipo("IMAGE/JPEG") && !strcmp(dsc_ext_de_tipo("IMAGE/JPEG"), "jpg"), "IMAGE/JPEG es .jpg", "");
+	mira(!dsc_ext_de_tipo("application/x-desconocido"), "lo desconocido, sin extensión", "");
+	mira(dsc_es_url("https://a.es/x") && dsc_es_url("  HTTP://a") && !dsc_es_url("file:///C:/x") && !dsc_es_url("C:\\x") && !dsc_es_url("ftp://x"),
+	     "dsc_es_url: solo http:// y https://", "");
 	/* foto (2).jpg */
 	snprintf(r, sizeof r, "%s/foto.jpg", raiz); f = fopen(r, "w"); fclose(f);
 	snprintf(r, sizeof r, "%s/foto (2).jpg", raiz); f = fopen(r, "w"); fclose(f);
 	strcpy(d, "C:\\foto.jpg");
-	mira(!dm_unico(d, sizeof d) && !strcmp(d, "C:\\foto (3).jpg"), "con foto.jpg y foto (2).jpg, el siguiente es foto (3).jpg", d);
+	mira(!dsc_unico(d, sizeof d) && !strcmp(d, "C:\\foto (3).jpg"), "con foto.jpg y foto (2).jpg, el siguiente es foto (3).jpg", d);
 	strcpy(d, "C:\\nueva.png");
-	mira(!dm_unico(d, sizeof d) && !strcmp(d, "C:\\nueva.png"), "si no está, el mismo nombre", d);
+	mira(!dsc_unico(d, sizeof d) && !strcmp(d, "C:\\nueva.png"), "si no está, el mismo nombre", d);
 	/* un trabajo: su .TRA */
-	n = dm_nueva("https://ejemplo.es/a b/ñ.png?x=1", "C:\\DESCARGA\\ñ.png", 1000, "sesion=abc\r\nX-Malo: 1", DM_ESCUDO);
-	mira(n >= 0, "dm_nueva da un trabajo", dm_ultimo_error());
+	n = dsc_nueva("https://ejemplo.es/a b/ñ.png?x=1", "C:\\DESCARGA\\ñ.png", 1000, "sesion=abc\r\nX-Malo: 1", DSC_ESCUDO);
+	mira(n >= 0, "dsc_nueva da un trabajo", dsc_ultimo_error());
 	{
 		char nombre_tra[600] = "";
 		FILE *l;
@@ -140,11 +140,11 @@ int main(int argc, char **argv)
 		mira(strstr(t, "url=https://ejemplo.es/a%20b/%C3%B1.png?x=1\r\n") != NULL, "el .TRA: la dirección, solo en ASCII (los espacios y la ñ, con %XX)", t);
 		mira(strstr(t, "destino=C:\\DESCARGA\\\xa4.png\r\n") != NULL, "el .TRA: el destino, en la 437 (ñ es A4h)", t);
 		mira(strstr(t, "max=1000\r\n") != NULL, "el .TRA: max=", t);
-		mira(strstr(t, "escudo=1\r\n") != NULL, "el .TRA: escudo=1 (DM_ESCUDO)", t);
+		mira(strstr(t, "escudo=1\r\n") != NULL, "el .TRA: escudo=1 (DSC_ESCUDO)", t);
 		mira(strstr(t, "galleta=sesion=abcX-Malo: 1\r\n") != NULL && !strstr(t, "\r\nX-Malo"), "el .TRA: la galleta, sin saltos de línea (no cuela otra cabecera)", t);
 	}
-	mira(dm_nueva("file:///C:/HISPA/NUCLEO.BIN", "C:\\x", 0, NULL, 0) < 0, "dm_nueva no acepta file://", "");
-	mira(dm_nueva("ftp://x/y", "C:\\x", 0, NULL, 0) < 0, "dm_nueva no acepta ftp://", "");
+	mira(dsc_nueva("file:///C:/HISPA/NUCLEO.BIN", "C:\\x", 0, NULL, 0) < 0, "dsc_nueva no acepta file://", "");
+	mira(dsc_nueva("ftp://x/y", "C:\\x", 0, NULL, 0) < 0, "dsc_nueva no acepta ftp://", "");
 	printf("%s\n", malos ? "prueba_motor: hay fallos" : "prueba_motor: todo bien");
 	return malos != 0;
 }
