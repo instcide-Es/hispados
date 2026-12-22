@@ -18415,6 +18415,67 @@ dirección web (se baja, sin Escudo pregunta, se inserta; un programa no; un
 404 lo dice; Esc cancela sin restos). La de siempre del Navegador
 (`SOLO=navegador`) espera ahora el nombre largo de la descarga.
 
+## 14 quinquequinquagies. La 0.8.31, la junta del 22/12/2026 (rama pentium-0831-junta, de pruebas y sin publicar)
+
+Sobre `wifi-firmware-descarga` (e01ea022: la `rel-0831` e3bd0e80 más
+`chromebook-candy` abdefb37, el botón del firmware Wi-Fi y F-2/F-2b) se
+juntaron, con `merge --no-ff` y en este orden: `pentium-pae` (28757493),
+`chromebook-accesos` (5c4fa34d), `admin-carpetas-sistema` (776dad1f),
+`chromebook-sonido` (b7cde29c) y `navegador-zoom-urls` (e7707f79).
+`gestor-descargas` no (se junta después).
+
+**Los choques y cómo se resolvieron** (sin perder nada de ninguna rama):
+
+- `semilla.cas` (PAE con el Candy): los `importar` de las dos (Elantp, Raton
+  y Rastro); lo demás, lo de PAE (`mb_en_uso()`, el renglón de PAE del
+  resumen del arranque, `texto_pae()`).
+- `usb.sh`: los comentarios de `PRUEBA_CHROMEBOOK`, `PRUEBA_PAE` y el
+  sonido, todos. El menú de la memoria del Chromebook gana las entradas
+  **9** (como la 1, **sin PAE**) y **10** (con PAE, **sin NX**); las del
+  sonido (6: sin el sonido) siguen.
+- `pruebas.sh`: la lista de partes, con todas. **Renumeradas las partes**: la
+  89 es `chromebook`, la 90 `wififw`, la 91 `admsis`; **`pae` pasa de 89 a
+  92** y **`accesos` de 90 a 93** (`navzoom` y `sonido` no llevan número).
+- `PENTIUM.md`: las dos secciones «14 terquinquagies» se quedan; la del
+  Navegador pasa a llamarse **14 quatuorquinquagies**.
+- `grubmods.py`: una sola (la de `pentium-pae`); todo GRUB EFI pasa por
+  `efi_mods` de `uefi.sh`.
+- Sin repetidos: los sellos (`SELLO_ORDENES` = 27), los `DATO_` 22 a 25, las
+  teclas 0x123 a 0x125, las llamadas 68,4, 157,4-5, 40,4-7 y 193 `G_SALIDA`.
+
+**Las versiones** (todo lo que cambia frente a lo publicado sube; comparado
+paquete a paquete con `/www/hispados/pentium`, hecho en el mismo equipo):
+red, tls y wifi 0.8.31; paquetes 1.9.11; pintura 2.0.7; navega 0.3.0 (pide
+red >= 0.8.31); pluma 2.0.9; cuentas 2.0.6; presenta, publica, facturas y
+datos 2.0.4; lector 2.0.3; mirador 1.0.6; termo 1.2.4; escudo 0.2.5; correo
+1.0.10. Base 0.8.31, equipo 0.9.20, sonido 1.5.2, win32 1.9.4 y consolas
+1.2.2 ya subían en `rel-0831`.
+
+**`usb.sh`, dos opciones nuevas**: `NAVEGADOR=1` (el Navegador sin instalar
+en la memoria, en `\NAVEGA`, como `disco.sh navegador`) y
+`PAQUETES_MAS=carpeta` (sus .HPQ a `X:\PAQUETES`, con el catálogo rehecho).
+
+**Lo de las auditorías de Claude 1 del 22/12, arreglado aquí**:
+
+| Nota | Qué | Dónde |
+|---|---|---|
+| N-1 | lo bajado con un espacio en la ruta no lo revisaba Escudo y se daba por limpio: la ruta entre comillas; Escudo no da 0 si no ha revisado (3, 4, 5); todo lo que no sea 0 o 1 es «no revisado» y se pregunta | `descargas/motor.c`, `abre_url.c`, `udescarg.cas`, `escudo/escudo.c`, `navega/descarga.c`, `correo/vista.c`; prueba 3b de `navzoom` |
+| N-2 a N-9 | el recorte de un nombre sin media letra; la dirección que no cabe falla; la petición con tope; `escritos >= máximo`; sin controles en el destino; el alias 8.3 de «x.exe_»; REGISTRO.TXT con tope (256 K); Escudo se busca igual en los dos sitios | `descargas/motor.c`, `udescarg.cas` |
+| P-1 | faltaban `.HVP` y `.MNU` en `dsc_es_programa` | `descargas/motor.c` |
+| P-2 | el portapapeles (texto e imagen) se vacía al salir el usuario; antes, ninguno | `usuario.cas`, `escritorio.cas`, `semilla.cas` |
+| AS-1, AS-2 | el permiso de la carpeta del sistema se quita al acabar la tarea, y Mi equipo lo suelta al acabar el trabajo aunque falle | `usuario.cas`, `uequipo.cas` |
+| SO-3, SO-4, SO-5 | `max_altavoz=` con tope en 0 dB salvo `max_altavoz_fuerte=1`; el jack, con dos cambios; si el códec no se puede apagar, se dice | `sonido/lpe.c`, `max98090.c`; `lpe_sim` candytope, candyfuerte, candyapaga |
+| SO-6 | sin cambio: `\LPE.TXT` ya tiene su regla (`permisos.cas`, como `\I2C.TXT`): con cuentas lo escriben ACPI.BIN, INSTALAR al copiarlo y el modo administrador | |
+| GU-2 | `efi_mods` sin `$W` usa una carpeta propia (`mktemp -d` bajo `$TMPDIR`) | `uefi.sh` |
+
+**La memoria de prueba del Chromebook («todo junto»)** se hace con
+`PRUEBA_CHROMEBOOK=1 NAVEGADOR=1 PAQUETES_MAS=... FIRMWARE_DIR=...` (el
+firmware SOF del sonido con su licencia; ningún firmware de Intel para el
+Wi-Fi: `sinfwintel.sh`). Arrancando de la memoria se prueban la memoria de
+4 GB (PAE), el sonido, el botón del firmware Wi-Fi y el Navegador; los 128
+accesos, el aviso de la carpeta del sistema y «Abrir» con una dirección web
+son del sistema instalado.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

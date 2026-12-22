@@ -86,7 +86,13 @@ Lo que sigue dice en cada caso si está probado solo en la mesa.
 - **El cuadro de Abrir** de Pluma, Cuentas, Pintura, Presentaciones,
   Publicaciones, Facturas, Datos, el Lector de PDF y el Mirador **acepta una
   dirección http:// o https://**: la baja (hasta 64 MB), la pasa por Escudo
-  y la abre. Un programa no se abre nunca así.
+  y la abre. Un programa no se abre nunca así. Si Escudo no ha podido
+  revisar lo bajado, se pregunta antes de abrirlo (**Escudo 0.2.5**: ya no
+  da por limpio lo que no ha mirado; antes, un archivo con un espacio en el
+  nombre se quedaba sin revisar. Lo mismo en los adjuntos de **Correo
+  1.0.10**).
+- Con cuentas de usuario, **al cerrar la sesión se vacía el portapapeles**
+  (el texto y la imagen): lo copiado no es para el que entra después.
 - Las descargas grandes del Navegador siguen aunque se cierre.
 
 **El arranque seguro**
@@ -146,7 +152,8 @@ descargas), **HTTPS (tls) 0.8.31**, **Wi-Fi 0.8.31** (el botón del firmware),
 **Programas y actualizaciones (paquetes) 1.9.11**, **Pintura 2.0.7**,
 **Navegador 0.3.0**, **Pluma 2.0.9**, **Cuentas 2.0.6**, **Presentaciones**,
 **Publicaciones**, **Facturas** y **Datos 2.0.4**, **Lector de PDF 2.0.3**,
-**Mirador 1.0.6** y **Termómetro 1.2.4**. Los demás, como en la 0.8.30.
+**Mirador 1.0.6**, **Termómetro 1.2.4**, **Escudo 0.2.5** y **Correo
+1.0.10**. Los demás, como en la 0.8.30.
 
 ## 0.8.30 (de pruebas y de seguridad)
 
