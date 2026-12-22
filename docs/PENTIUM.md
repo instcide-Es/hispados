@@ -17674,6 +17674,102 @@ informes y las órdenes del Elan; `sinfwintel.sh` con carpetas con y sin
 firmware de Intel, y `usb.sh`, que falla con él). En QEMU no hay ni Chrome EC
 ni Elan.
 
+## 14 terquinquagies. El sonido del Dell Chromebook 11: el códec MAX98090 y el firmware SOF por el SSP2 (rama chromebook-sonido, 22/12/2026, «(CHROMEBOOK-SONIDO)»)
+
+**Sin probar todavía en el equipo de verdad.** Está probado en la mesa (el
+simulador del LPE con un MAX98090 de mentira hecho según su hoja de datos, el
+firmware SOF de verdad en el QEMU del DSP y el sistema en QEMU); que suene en
+el Chromebook lo dirá la memoria de prueba «Sonido» y su `SONIDO.LOG`.
+
+**Qué hay en ese equipo.** El sonido no es HD Audio (el 8086:0F04 es solo el
+de HDMI y no se toca): es el LPE de Bay Trail (ACPI `80860F28`,
+`\_SB_.PCI0.LPEA`), el mismo del Acer One 10, con un códec **MAX98090** de
+Maxim (ACPI `193C9890`, `\_SB_.PCI0.I2C2.CODC`, en 10h de la I2C2). Hasta
+ahora SONIDO.BIN lo tomaba por un Realtek desconocido y lo dejaba.
+
+**De dónde sale cada cosa (sala limpia).**
+
+| Qué | De dónde |
+|---|---|
+| Los registros del MAX98090, su orden de arranque, sus volúmenes, su jack y su PLL | Solo de la hoja de datos pública del fabricante (Maxim / Analog Devices, «MAX98090 Ultra-Low Power Stereo Audio Codec»): las tablas se citan en `max98090.c`. No se ha mirado ni copiado código de Linux, coreboot, Chromium OS ni las topologías de SOF. |
+| Dónde está el códec (I2C2, 10h), el LPE y sus zonas, las dos patillas `GpioIo` del códec (la 14 y la 15 de `\_SB.GPSC`) | Las tablas ACPI del propio equipo (el informe de dispositivos del 21/12/2026). |
+| El puerto I2S: el **SSP2** | Del equipo: SONIDO.LOG del 21/12 dice que el SSP2 tiene sus cuatro patillas en su función y el SSP0 no. |
+| El reloj MCLK del códec: el **PLT_CLK0**, a 25 MHz | Del equipo: en ese mismo registro, de los seis relojes del PMC el firmware solo deja forzado el 0 (1h: forzado y a 25 MHz); los demás, en 3h (apagados). SONIDO.BIN usa «el que el firmware deja forzado» y no lo cambia. |
+| El formato del I2S (I2S, 48 kHz, estéreo, 24 bits en ranuras de 25, el SSP manda los relojes) | Lo que ya se le decía al firmware SOF para el Acer (`sof.c`); el códec, de esclavo y con palabras de 16 bits, toma los 16 primeros bits de cada canal (hoja de datos). |
+| Qué patilla es la del jack, y con qué nivel | **No se sabe.** No hay esquema público. Por eso el jack se mira por el propio códec y solo se le hace caso cuando se le ha visto cambiar; las dos patillas se apuntan en SONIDO.LOG para aprenderlo. |
+
+Con franqueza: quien lo ha escrito sabe de oídas (por Linux) que estos
+Chromebook dan el MCLK por el PLT_CLK0 y llevan el I2S por el SSP2, y que el
+jack va por dos patillas. Eso solo ha servido para saber dónde mirar: las dos
+primeras cosas las dice el equipo (arriba) y la tercera se ha dejado sin
+decidir. Que el reloj de dentro del SSP sea de 19,2 MHz viene del estudio del
+Acer y tampoco está confirmado en un equipo de verdad: si no lo fuera, el
+sonido saldría a otra velocidad (se oiría más agudo o más grave).
+
+**Cómo arranca** (`lpe.c`, y cada paso queda en `\SONIDO.LOG`):
+
+1. ACPI dice `193C9890` (o, diga lo que diga, contesta un códec de registros
+   de un octeto con 43h en el FFh): es el MAX98090. El PLT_CLK3 no se fuerza
+   (era para los Realtek); si se forzó antes de saberlo, vuelve a como estaba.
+2. El puerto: el SSP que tiene sus patillas en función (`lpe_ssp=0|2` lo
+   cambia).
+3. El MCLK: el PLT_CLK que el firmware deja forzado (si no hay ninguno, se
+   fuerza el 0). `max_reloj=N` y `max_mhz=19|25` lo cambian.
+4. El códec (`max98090.c`): reinicio, apagado, el divisor del reloj (PCLK entre
+   10 y 20 MHz), esclavo, I2S de 16 bits, los dos DAC, los mezcladores (el DAC
+   izquierdo al altavoz izquierdo, el derecho al derecho; los auriculares
+   directos del DAC), los volúmenes en silencio, encender, y se relee todo.
+5. El firmware SOF (`\HISPA\FIRMWARE\SOF-BYT.RI`, o `X:\FIRMWARE` en la
+   memoria de prueba): la tubería anfitrión, búfer, **SSP2**. Con el MAX98090
+   no hay camino «a mano»: sin el firmware se dice «falta el firmware SOF» y el
+   códec queda apagado.
+6. Con el flujo en marcha se le pregunta al códec si su PLL se ha enganchado a
+   la trama (el bit ULK del registro 01h): es la prueba de que le llegan el
+   MCLK y el I2S del SSP elegido. Si no, SONIDO.LOG lo dice y qué probar.
+7. Las salidas: mientras no se sepa del jack, suenan **altavoces y
+   auriculares a la vez**. Cuando el códec ve enchufar o quitar algo una vez
+   (queda en `\SONIDO.JCK`), desde entonces los altavoces callan con los
+   auriculares puestos.
+
+**Elegir la salida a mano.** Configuración > Sonido enseña la salida y un botón
+«Cambiar» (automática, altavoces, auriculares) cuando la tarjeta lo admite; la
+orden es `SONIDO /SALIDA [AUTO|ALTAVOCES|AURICULARES|DOS]`. Es la llamada 193
+con `G_SALIDA` (11); se guarda en SONIDO.INI (`salida=`).
+
+**El volumen.** Es el del escritorio, como en todas las tarjetas (la mezcla de
+SONIDO.BIN); las teclas de la fila de arriba del Chromebook (silencio, bajar,
+subir) ya daban las teclas de volumen desde la rama chromebook-candy. El
+volumen del códec es fijo: altavoces a 0 dB y auriculares a -3 dB.
+
+**Las claves de SONIDO.INI** (todas opcionales):
+
+| Clave | Qué hace |
+|---|---|
+| `salida=0..3` | automática, altavoces, auriculares, las dos |
+| `max_jack=0` | no mirar el jack (las dos salidas siempre) |
+| `max_jack=1` | fiarse del códec sin esperar a verlo cambiar |
+| `max_jack=2` / `3` | el jack es la primera patilla de ACPI: enchufado es 0 / es 1 |
+| `max_jack=4` / `5` | lo mismo con la segunda patilla |
+| `max_reloj=0..5`, `max_mhz=19|25` | qué PLT_CLK es el MCLK y a cuánto |
+| `max_altavoz=`, `max_auricular=` | el volumen del códec (el valor del registro: altavoces 18h a 3Fh, 2Ch es 0 dB; auriculares 00h a 1Fh, 1Ah es 0 dB) |
+| `lpe_ssp=0|2` | el puerto I2S |
+
+**ACPI.BIN** (`acpi/pentium/lpe.c`): además del códec, recoge sus patillas
+`GpioIo` y las pone en `\LPE.TXT` (`amcr=F 2 FED0C288 FED0C548 …` en el
+Candy); en el informe de dispositivos el `193C9890` ya sale «lo lleva
+SONIDO.BIN (max98090.c)».
+
+**Las pruebas** (`SOLO=sonidobt`): `build/lpe_sim` con los escenarios `candy`
+(todo el camino, el jack y la salida a mano), `candyhid` (ACPI dice otro
+códec), `candy19` (otro reloj y a 19,2 MHz), `candysinreloj`, `candyjck`,
+`candyssp0` (el PLL no se engancha: se dice), `candysin` (sin firmware) y
+`candymudo`; el MAX98090 de mentira, hecho según la hoja de datos, protesta si
+se le cambian con el códec encendido los registros que piden apagarlo (así se
+encontró un fallo al apagar). `tests/acpi/candy-sonido.asl` (escrita con lo que
+dice el informe del equipo) por `acpi_sim`. En QEMU, `lpesim=max`: el códec de
+mentira del núcleo es un MAX98090. Y `tests/sonido/sof_puente.c` con
+`SOF_PUENTE_SSP=2`: el firmware SOF de verdad monta la tubería por el SSP2.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

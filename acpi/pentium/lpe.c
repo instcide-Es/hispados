@@ -32,6 +32,7 @@ struct pe_lpe {
 };
 struct pe_codec {
 	u32 sta, uid, base, base1, khz, esclavo, hz, pad, pin, modo;
+	u32 io_pad[2], io_pin[2], io_n;		/* (CHROMEBOOK-SONIDO) sus patillas de entrada y salida (GpioIo): las del jack */
 	char hid[16], ruta[48], bus[48];
 };
 #define CODEC_MAX 4
@@ -111,6 +112,12 @@ static ACPI_STATUS de_codec(ACPI_RESOURCE *r, void *x)
 		c->pin = r->Data.Gpio.PinTable[0];
 		c->pad = gpio_registro(r->Data.Gpio.ResourceSource.StringPtr, c->pin);
 		c->modo = (r->Data.Gpio.Triggering == ACPI_EDGE_SENSITIVE ? 1 : 0) | (r->Data.Gpio.Polarity == ACPI_ACTIVE_LOW ? 0x100 : 0);
+	} else if (r->Type == ACPI_RESOURCE_TYPE_GPIO && r->Data.Gpio.ConnectionType == ACPI_RESOURCE_GPIO_TYPE_IO &&
+		   r->Data.Gpio.PinTableLength && c->io_n < 2) {
+		/* (CHROMEBOOK-SONIDO) el MAX98090 del Dell Chromebook 11: dos GpioIo de \_SB.GPSC (la 14 y la 15) */
+		c->io_pin[c->io_n] = r->Data.Gpio.PinTable[0];
+		c->io_pad[c->io_n] = gpio_registro(r->Data.Gpio.ResourceSource.StringPtr, c->io_pin[c->io_n]);
+		c->io_n++;
 	}
 	return AE_OK;
 }
@@ -207,6 +214,9 @@ static ACPI_STATUS uno(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
 		nco++;
 		reg("ACPI: LPE: códec %s (%s), _STA %Xh: en %s (la I2C%u, %08Xh), dirección %02Xh a %u Hz; su interrupción, la patilla %d (%08Xh)\n",
 		    ruta, hid, sta, c->bus, c->uid, c->base, c->esclavo, c->hz, (int)c->pin, c->pad);
+		if (c->io_n)
+			reg("ACPI: LPE: códec %s: %u patillas de entrada y salida (las del jack): la %u (%08Xh) y la %u (%08Xh)\n", ruta, c->io_n, c->io_pin[0], c->io_pad[0],
+			    c->io_n > 1 ? c->io_pin[1] : 0, c->io_n > 1 ? c->io_pad[1] : 0);
 	}
 	return AE_OK;
 }
@@ -233,7 +243,7 @@ int lpe_texto(char *t, int cabe)
 	AcpiOsReadPciConfiguration(&pci, 0x2C, &b, 32);
 	k = snprintf(t, cabe, "; Hispa-Pentium: el sonido LPE (Intel SST) y su códec por I2C, de ACPI (acpi/pentium/lpe.c)\r\n"
 		     "; lpe=_HID _STA ZONA0 ZONA1 ZONA2 N_IRQ IRQ0 RUTA; codec=_HID _STA I2C(UID) I2C_BASE I2C_BAR1 I2C_KHZ DIR HZ PAD_INT MODO RUTA;\r\n"
-		     "; amcr=_STA N PAD0 PAD1 PAD2 PAD3 (los PAD_VAL de sus patillas: los auriculares y el botón)\r\n"
+		     "; amcr=_STA N PAD0 PAD1 PAD2 PAD3 (los PAD_VAL de sus patillas: los auriculares y el botón; sin AMCR, las GpioIo del códec)\r\n"
 		     "equipo=%08X %08X\r\n", (u32)a, (u32)b);
 	if (hay_lpe)
 		k += snprintf(t + k, cabe - k, "lpe=%s %X %08X %08X %08X %u %u %s\r\n", lpe.hid, lpe.sta, lpe.base[0], lpe.base[1], lpe.base[2],
@@ -243,6 +253,9 @@ int lpe_texto(char *t, int cabe)
 			      co[i].base1, co[i].khz, co[i].esclavo, co[i].hz, co[i].pad, co[i].modo, co[i].ruta);
 	if (am_n && k < cabe - 80)
 		k += snprintf(t + k, cabe - k, "amcr=%X %u %08X %08X %08X %08X\r\n", am_sta, am_n, am_pad[0], am_pad[1], am_pad[2], am_pad[3]);
+	/* (CHROMEBOOK-SONIDO) sin AMCR (los Chromebook no lo llevan): las GpioIo del primer códec, en su sitio */
+	else if (!am_n && nco && co[0].io_n && k < cabe - 80)
+		k += snprintf(t + k, cabe - k, "amcr=F %u %08X %08X %08X %08X\r\n", co[0].io_n, co[0].io_pad[0], co[0].io_pad[1], 0u, 0u);
 	return k;
 }
 

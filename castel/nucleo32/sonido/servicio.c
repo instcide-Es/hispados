@@ -177,16 +177,18 @@ static void suena_sistema(u32 cual)
 
 /* ---- SONIDO.INI ---- */
 static char ruta_ini[64];
-static u32 guardado_vol = 0xFFFFFFFF, guardado_sil, guardado_sis;
+static u32 guardado_vol = 0xFFFFFFFF, guardado_sil, guardado_sis, guardado_sal;
 
+/* ((CHROMEBOOK-SONIDO) y «salida=», la elegida a mano) */
 static void guarda_ini(u32 vol, u32 sil, u32 sis)
 {
+	u32 sal = lpe_salida_pedida > 3 ? 0 : lpe_salida_pedida;
 	static char t[2200];
 	const char *p = ini_texto;
 	int k = 0;
 
 	/* lo que hubiera, menos lo nuestro, y lo nuestro al principio */
-	k = formatear(t, sizeof t, "volumen=%u\r\nsilencio=%u\r\nsonidos=%u\r\n", vol, sil, sis);
+	k = formatear(t, sizeof t, "volumen=%u\r\nsilencio=%u\r\nsonidos=%u\r\nsalida=%u\r\n", vol, sil, sis, sal);
 	while (*p) {
 		const char *q = p;
 		int n;
@@ -194,7 +196,7 @@ static void guarda_ini(u32 vol, u32 sil, u32 sis)
 		while (*q && *q != '\n')
 			q++;
 		n = q - p + (*q ? 1 : 0);
-		if (!h_empieza(p, "volumen") && !h_empieza(p, "silencio") && !h_empieza(p, "sonidos") && k + n < (int)sizeof t - 1) {
+		if (!h_empieza(p, "volumen") && !h_empieza(p, "silencio") && !h_empieza(p, "sonidos") && !h_empieza(p, "salida=") && k + n < (int)sizeof t - 1) {
 			memcpy(t + k, p, n);
 			k += n;
 		}
@@ -203,7 +205,7 @@ static void guarda_ini(u32 vol, u32 sil, u32 sis)
 	t[k] = 0;
 	if (h_escribe_archivo(ruta_ini, t, k) == 0) {
 		h_copia(ini_texto, t, sizeof ini_texto);
-		guardado_vol = vol, guardado_sil = sil, guardado_sis = sis;
+		guardado_vol = vol, guardado_sil = sil, guardado_sis = sis, guardado_sal = sal;
 	}
 }
 
@@ -297,7 +299,7 @@ static void orden(struct orden_sonido *o)
 		break;
 	case O_CALLAR:
 		/* (se va a apagar: lo cambiado, guardado ya) */
-		if (para.volumen != guardado_vol || para.silencio != guardado_sil || para.sistema != guardado_sis)
+		if (para.volumen != guardado_vol || para.silencio != guardado_sil || para.sistema != guardado_sis || para.salida != guardado_sal)
 			guarda_ini(para.volumen, para.silencio, para.sistema);
 		if (!callado && tarjeta.callar)
 			tarjeta.callar();
@@ -315,10 +317,18 @@ static struct {
 	u32 pendiente[MAX_CANALES], mezclado[MAX_CANALES];
 } informe;
 
+static int prueba_salida;
 static u32 prepara_informe(void)
 {
 	memcpy(&informe.e, &estado, sizeof estado);
 	informe.e.version = 2;
+	/* (CHROMEBOOK-SONIDO, las pruebas: «prueba_salida=1» en SONIDO.INI) como si
+	 * la tarjeta dejara elegir la salida, para ver en QEMU el botón «Cambiar» */
+	if (prueba_salida) {
+		informe.e.detecta |= 2;
+		if (lpe_salida_pedida == 1 || lpe_salida_pedida == 2)
+			informe.e.salida = lpe_salida_pedida == 2 ? SALIDA_AURICULARES : SALIDA_ALTAVOZ;
+	}
 	memset(informe.pendiente, 0, sizeof informe.pendiente);
 	memset(informe.mezclado, 0, sizeof informe.mezclado);
 	if (anillo && !callado && !en_reposo) {
@@ -379,6 +389,11 @@ static int servicio(int arranque)
 	guardado_vol = ini_num("volumen", 80);
 	guardado_sil = ini_num("silencio", 0) ? 1 : 0;
 	guardado_sis = ini_num("sonidos", 1) ? 1 : 0;
+	/* (CHROMEBOOK-SONIDO) la salida elegida a mano (0: automática) */
+	guardado_sal = ini_num("salida", 0) > 3 ? 0 : ini_num("salida", 0);
+	sc(SC_SONIDO, G_SALIDA, 0, guardado_sal);
+	lpe_salida_pedida = guardado_sal;
+	prueba_salida = ini_num("prueba_salida", 0) != 0;
 	estado.version = 1;
 	estado.pci = 0xFFFFFFFF;
 	estado.dma_isa = 0xFFFFFFFF;
@@ -449,6 +464,12 @@ static int servicio(int arranque)
 		mezcla_ms = divide64((u64)h_tics() * 1000, h_hz);	/* (MEZCLA-80, R-2; con cualquier h_hz) */
 		vol_general = para.volumen > 100 ? 100 : para.volumen;
 		en_silencio = para.silencio;
+		/* (CHROMEBOOK-SONIDO) la salida pedida a mano: al momento, sin esperar al medio segundo */
+		if (para.salida != lpe_salida_pedida && para.salida <= 3) {
+			lpe_salida_pedida = para.salida;
+			if (!callado)
+				tarjeta.vigilar();
+		}
 		mezcla_canales(&para);
 		for (i = 0; i < r && i < MAX_ORDENES; i++)
 			orden(&para.ordenes[i]);
@@ -479,13 +500,13 @@ static int servicio(int arranque)
 			estado_cambiado = 1;
 		}
 		/* lo cambiado, a SONIDO.INI a los dos segundos */
-		if (para.volumen != guardado_vol || para.silencio != guardado_sil || para.sistema != guardado_sis) {
+		if (para.volumen != guardado_vol || para.silencio != guardado_sil || para.sistema != guardado_sis || para.salida != guardado_sal) {
 			if (!cambio_ini)
 				cambio_ini = h_tics() | 1;
 			else if (h_tics() - cambio_ini > 2 * h_hz) {
 				cambio_ini = 0;
 				guarda_ini(para.volumen, para.silencio, para.sistema);
-				guardado_vol = para.volumen, guardado_sil = para.silencio, guardado_sis = para.sistema;
+				guardado_vol = para.volumen, guardado_sil = para.silencio, guardado_sis = para.sistema, guardado_sal = para.salida;
 			}
 		} else
 			cambio_ini = 0;
@@ -523,7 +544,7 @@ static void dice_estado(void)
 	h_escribef("Tarjeta:   %s (%s)\n", e.nombre, nombres_tarjeta[e.tarjeta < 6 ? e.tarjeta : 0]);
 	h_escribef("Códec:     %s\n", e.codec);
 	h_escribef("Salida:    %s%s; %u Hz, 16 bits, estéreo\n", e.salida == SALIDA_AURICULARES ? "auriculares" : e.salida == SALIDA_LINEA ? "línea" : "altavoces",
-		   e.detecta ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "", e.hz);
+		   (e.detecta & 1) ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "", e.hz);
 	if (e.detalle[0])
 		h_escribef("Detalle:   %s\n", e.detalle);
 	h_escribef("Volumen:   %u %%%s\n", e.volumen, e.silencio ? ", en silencio" : "");
@@ -659,6 +680,7 @@ static int cliente(const char *a)
 			  "SONIDO /TONO hz [ms] [I|D]  un tono (I: solo por la izquierda; D: por la derecha)\n"
 			  "SONIDO /VOLUMEN n           el volumen general (0 a 100)\n"
 			  "SONIDO /SILENCIO [SI|NO]    en silencio, o no (sin nada: lo cambia)\n"
+			  "SONIDO /SALIDA [AUTO|ALTAVOCES|AURICULARES|DOS]  por dónde suena (si la tarjeta deja elegir)\n"
 			  "SONIDO /SISTEMA SI|NO       los sonidos del sistema (inicio, apagar, avisos)\n"
 			  "SONIDO /PROBAR I|D          prueba el altavoz izquierdo o el derecho\n"
 			  "SONIDO /AVISO, /ERROR       el sonido del sistema\n"
@@ -702,6 +724,18 @@ static int cliente(const char *a)
 	if (h_es_ascii_igual(p, "/SILENCIO")) {
 		palabra(a, p, sizeof p);
 		h_escribef("Silencio: %s\n", sc(SC_SONIDO, G_SILENCIO, 0, !p[0] ? 2 : h_es_ascii_igual(p, "NO") ? 0 : 1) ? "sí" : "no");
+		return 0;
+	}
+	if (h_es_ascii_igual(p, "/SALIDA")) {
+		/* (CHROMEBOOK-SONIDO) la salida a mano: solo la atiende la tarjeta que sabe (el LPE con el MAX98090) */
+		static const char *const n[4] = { "automática (por el jack)", "altavoces", "auriculares", "altavoces y auriculares" };
+		struct estado_sonido e;
+		u32 v;
+
+		palabra(a, p, sizeof p);
+		v = !p[0] ? 0xFFFFFFFF : h_es_ascii_igual(p, "ALTAVOCES") ? 1 : h_es_ascii_igual(p, "AURICULARES") ? 2 : h_es_ascii_igual(p, "DOS") ? 3 : 0;
+		v = sc(SC_SONIDO, G_SALIDA, 0, v);
+		h_escribef("Salida: %s%s\n", n[v & 3], pide_estado(&e) && (e.detecta & 2) ? "" : " (la tarjeta de este equipo no deja elegirla)");
 		return 0;
 	}
 	if (h_es_ascii_igual(p, "/SISTEMA")) {

@@ -39,7 +39,7 @@ static void texto(int x, int y, const char *t, u32 c) { dib(5, x, y, 0, 0, c, 0,
 static void negrita(int x, int y, const char *t, u32 c) { dib(10, x, y, 0, 0, c, 0, t, strlen(t)); }
 
 /* ---- los controles: dónde está cada uno, para saber qué se ha pulsado ---- */
-enum { Z_NADA, Z_VOLUMEN, Z_SILENCIO, Z_IZQ, Z_DER, Z_SISTEMA, Z_CERRAR, Z_CONFIG, Z_CANAL };
+enum { Z_NADA, Z_VOLUMEN, Z_SILENCIO, Z_IZQ, Z_DER, Z_SISTEMA, Z_CERRAR, Z_CONFIG, Z_CANAL, Z_SALIDA };
 #define MAX_ZONAS 24
 static struct { int x, y, an, al, que, dato; } zonas[MAX_ZONAS];
 static int n_zonas;
@@ -170,8 +170,20 @@ static void pinta_ajustes(void)
 	texto(20, 94, "Códec:", SUAVE);
 	texto(110, 94, e.codec, TINTA);
 	texto(20, 114, "Salida:", SUAVE);
-	formatear(t, sizeof t, "%s%s", e.salida == SALIDA_AURICULARES ? "Auriculares" : e.salida == SALIDA_LINEA ? "Línea" : "Altavoces",
-		  e.detecta ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "");
+	if (e.detecta & 2) {
+		/* (CHROMEBOOK-SONIDO) la tarjeta deja elegir la salida a mano: «Cambiar»
+		 * pasa de automática (por el jack) a altavoces, a auriculares y vuelta */
+		u32 pedida = sc(SC_SONIDO, G_SALIDA, 0, 0xFFFFFFFF);
+
+		if (!pedida && !(e.detecta & 1))
+			formatear(t, sizeof t, "Altavoces y auriculares");	/* (aún no se sabe si el jack se ve) */
+		else
+			formatear(t, sizeof t, "%s%s", pedida == 3 ? "Las dos" : e.salida == SALIDA_AURICULARES ? "Auriculares" : "Altavoces",
+				  pedida ? " (a mano)" : " (automática)");
+		boton(AN - 104, 108, 90, 26, "Cambiar", Z_SALIDA);
+	} else
+		formatear(t, sizeof t, "%s%s", e.salida == SALIDA_AURICULARES ? "Auriculares" : e.salida == SALIDA_LINEA ? "Línea" : "Altavoces",
+			  (e.detecta & 1) ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "");
 	texto(110, 114, t, TINTA);
 	if (e.detalle[0])
 		texto(110, 132, e.detalle, SUAVE);
@@ -317,6 +329,11 @@ int ventana_ajustes(void)
 			break;
 		case Z_SISTEMA:
 			sc(SC_SONIDO, G_SONIDOS, 0, e.sistema ? 0 : 1);
+			break;
+		case Z_SALIDA:
+			/* (CHROMEBOOK-SONIDO) automática -> altavoces -> auriculares -> automática */
+			sc(SC_SONIDO, G_SALIDA, 0, (sc(SC_SONIDO, G_SALIDA, 0, 0xFFFFFFFF) + 1) % 3);
+			h_dormir(3);		/* (que el servicio lo atienda antes de pintar) */
 			break;
 		case Z_IZQ:
 			sc(SC_SONIDO, G_PROBAR, 0, 1);

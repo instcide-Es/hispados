@@ -104,7 +104,9 @@
 # (Bay Trail con coreboot/edk2, solo UEFI): sus entradas primero (el
 # escritorio con «diteclado»: «Teclado: español» a la vista; sin el touchpad
 # de Elan; sin el modo ACPI; como una tableta, como antes; el intérprete de
-# órdenes; la fila de arriba como F1 a F10) y RED.INI con el registro.
+# órdenes; la fila de arriba como F1 a F10; (CHROMEBOOK-SONIDO) sin el
+# sonido) y RED.INI con el registro. Para probar su sonido, además:
+# FIRMWARE_DIR con SOF-BYT.RI y su licencia (tools/firmware_sof.sh).
 # Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
 # Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
 # INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
@@ -393,6 +395,8 @@ G
       menu_efi "5. Chromebook: el interprete de ordenes (texto), para probar el teclado" SEMILLA.BIN "ordenes $N" "$M2" auto
       menu_efi "6. Chromebook: el escritorio con la fila de arriba como F1 a F10" ESCRIT8.BIN "escritorio $N diteclado filafunciones" "$M2" auto
       menu_efi "7. Chromebook: el Termometro (la temperatura del procesador, con carga): mirela un rato" ESCRIT8.BIN "escritorio $N diteclado termo" "$M2" auto
+      # (CHROMEBOOK-SONIDO) por si el sonido (el LPE con su firmware SOF y el MAX98090) dejara el equipo parado
+      menu_efi "8. Chromebook: como la 1, SIN el sonido (si con la 1 el equipo se queda parado al arrancar)" ESCRIT8.BIN "escritorio $N diteclado sinsonido" "$M2" auto
     fi
     # (NTFS-EXFAT) NTFS y exFAT, primero (los discos de dentro y la SD, de solo lectura)
     if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then

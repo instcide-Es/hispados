@@ -1455,6 +1455,16 @@ módulo Dispositivos
             sin_uso("DMA de los periféricos de Intel (LPSS): la I2C y la SD van sin él")
         sino si es_pnp("PNP0C0E") entonces
             sin_uso("para dormir o despertar el equipo: Hispa-Pentium no lo duerme")
+        sino si es_pnp("80860F28") o es_pnp("808622A8") entonces
+            ; (CHROMEBOOK-SONIDO) el sonido LPE: si \LPE.TXT lo dice, lo lleva SONIDO.BIN (sale arriba, con su estado)
+            si Lpe.hay_lpe entonces
+                lleva(EST_FUNCIONA, "SONIDO.BIN")
+                pon(uno.detalle, "el sonido LPE de Intel (sale también arriba, con su estado)", 80)
+            fin
+        sino si Lpe.hay_lpe y Lpe.f.hid_codec[0] <> 0 y iguales(uno.pnp, Lpe.f.hid_codec) entonces
+            ; (CHROMEBOOK-SONIDO) y su códec por I2C (el RT5640, el MAX98090...)
+            lleva(EST_FUNCIONA, "SONIDO.BIN")
+            pon(uno.detalle, "el códec de sonido por I2C (sale también arriba, con su estado)", 80)
         fin
     fin
 

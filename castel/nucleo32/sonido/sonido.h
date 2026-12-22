@@ -55,6 +55,7 @@ typedef int64_t i64;
 #define G_VOLUMEN_CANAL 7
 #define G_CANALES 8
 #define G_APUNTA 10			/* (CAPA-BSD) solo el servicio: un texto (ECX, EDX octetos, hasta 200) al registro del arranque (ARRANQUE.TXT) */
+#define G_SALIDA 11			/* (CHROMEBOOK-SONIDO) la salida a mano (EDX: 0 automática, 1 altavoces, 2 auriculares, 3 las dos; 0xFFFFFFFF: preguntar) */
 #define G_DRIVER 9			/* (CAPA-BSD) «sonido=» de la línea del cargador: 0 nada, 1 bsd, 2 solobsd, 3 nuestro, 4 bsdreloj */
 
 #define O_SISTEMA 1
@@ -84,11 +85,14 @@ struct orden_sonido {			/* 128 octetos */
 };
 struct para_servicio {
 	u32 volumen, silencio, sistema, cambios, n_ordenes;
-	u32 relleno[3];
+	u32 salida;			/* (CHROMEBOOK-SONIDO) la salida pedida a mano (G_SALIDA) */
+	u32 relleno[2];
 	struct info_canal canales[MAX_CANALES];
 	struct orden_sonido ordenes[MAX_ORDENES];
 };
 
+/* (CHROMEBOOK-SONIDO) estado_sonido.detecta: bit 0, se sabe si hay
+ * auriculares enchufados; bit 1, la salida se puede elegir a mano (G_SALIDA) */
 /* la salida (estado_sonido.salida) */
 #define SALIDA_ALTAVOZ 0
 #define SALIDA_AURICULARES 1

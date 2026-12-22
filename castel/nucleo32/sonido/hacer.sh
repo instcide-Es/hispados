@@ -41,7 +41,7 @@ objeto $HC/cripto.c $O/cripto.o
 OBJ=
 # (SONIDO-SOF) sof.c: el LPE con el firmware libre SOF; las estructuras de sus
 # mensajes, de las cabeceras del propio SOF (terceros/sof/v2.2, BSD-3-Clause)
-for f in servicio mezcla wav hda ac97 ali5451 sb16 lpe sof rt5640 ventana; do
+for f in servicio mezcla wav hda ac97 ali5451 sb16 lpe sof rt5640 max98090 ventana; do
   objeto $S/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done
