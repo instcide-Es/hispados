@@ -16,6 +16,7 @@
 #include <arpa/inet.h>
 #include "../smb2.h"
 #include "../nombres.h"
+#include "../perdidos.h"
 #include "../rpc.h"
 #include "comun.h"
 #include "secuencia.h"
@@ -167,6 +168,81 @@ int main(int argc, char **argv)
 	cierto("entra en el recurso", r == 0);
 	if (r)
 		return 1;
+	if (!strcmp(modo, "perdidos")) {
+		/* (SM-17) los nombres del servidor con letras sin sitio en la 437: lo
+		 * que hace SMB.BIN (perdidos.c, smb_abre_modo) con las rutas que le
+		 * dan los programas. El recurso lo prepara quien llama (pruebas_smb.sh):
+		 *   solo→.txt «uno»; doble_.txt «literal» y doble→.txt «flecha»;
+		 *   par→.txt y par中.txt; nueva→.txt «vieja»; car→peta/dentro.txt */
+		static const struct { const char *que, *ruta; u32 modo; int esp; const char *lee; } T[] = {
+			{ "leer «solo_.txt» (en el servidor, «solo→.txt»): se abre el de verdad", "solo_.txt", 0, 0, "uno" },
+			{ "leer «doble_.txt» habiendo «doble_.txt» y «doble→.txt»: el que se llama así de verdad", "doble_.txt", 0, 0, "literal" },
+			{ "mirar «par_.txt» habiendo «par→.txt» y «par中.txt»: se abre (leer no rompe nada)", "par_.txt", 0x15, 0, 0 },
+			{ "BORRAR «doble_.txt» (el de verdad y otro que se enseña igual): ambiguo, no se toca", "doble_.txt", 0x10, SMB_E_AMBIGUO, 0 },
+			{ "abrir «doble_.txt» PARA ESCRIBIR: ambiguo", "doble_.txt", 1, SMB_E_AMBIGUO, 0 },
+			{ "CAMBIAR DE NOMBRE «doble_.txt»: ambiguo", "doble_.txt", 0x12, SMB_E_AMBIGUO, 0 },
+			{ "los ATRIBUTOS de «doble_.txt»: ambiguo", "doble_.txt", 0x13, SMB_E_AMBIGUO, 0 },
+			{ "BORRAR «par_.txt» (dos que se enseñan igual, ninguno de verdad): ambiguo", "par_.txt", 0x10, SMB_E_AMBIGUO, 0 },
+			{ "borrar la carpeta «par_.txt»: ambiguo también (no se mira qué son)", "par_.txt", 0x11, SMB_E_AMBIGUO, 0 },
+			{ "abrir para escribir «no_esta.txt» (no hay nada que se enseñe así): no existe", "no_esta.txt", 1, SMB_E_ESTADO, 0 },
+			{ "leer «car_peta\\dentro.txt» (la carpeta es «car→peta»): se abre", "car_peta\\dentro.txt", 0, 0, "dentro" },
+			{ "abrir para escribir «solo_.txt»: es el único que se enseña así; se abre el de verdad", "solo_.txt", 1, 0, "uno" },
+		};
+		char t[64];
+		u8 dest[600];
+		u32 nd = 0;
+
+		for (i = 0; i < sizeof T / sizeof T[0]; i++) {
+			char h[512];
+			utf8_a_437((const u8 *)T[i].ruta, (int)strlen(T[i].ruta), h, sizeof h);
+			r = smb_abre_modo(&C, h, T[i].modo, &inf, fid);
+			memset(t, 0, sizeof t);
+			if (r == 0) {
+				if (T[i].lee)
+					smb_leer(&C, fid, 0, (u8 *)t, sizeof t - 1);
+				smb_cerrar(&C, fid, 0);
+			}
+			cierto(T[i].que, r == T[i].esp && (!T[i].lee || !strcmp(t, T[i].lee)) && (r != SMB_E_ESTADO || C.estado == ST_NO_HAY));
+		}
+		/* crear: nunca el comodín */
+		r = smb_abre_modo(&C, "nueva_.txt", 2, &inf, fid);
+		if (r == 0) {
+			smb_escribir(&C, fid, 0, (const u8 *)"nueva", 5);
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("GUARDAR «nueva_.txt» habiendo «nueva→.txt»: se crea «nueva_.txt» (lo que hay en el servidor lo mira pruebas_smb.sh)", r == 0);
+		r = smb_abre_modo(&C, "car_peta\\hecho_.txt", 4, &inf, fid);
+		if (r == 0)
+			smb_cerrar(&C, fid, 0);
+		cierto("crear «car_peta\\hecho_.txt»: dentro de «car→peta», con su nombre tal cual", r == 0);
+		r = smb_abre_modo(&C, "car_peta\\sub_", 0x14, &inf, fid);
+		if (r == 0)
+			smb_cerrar(&C, fid, 0);
+		cierto("crear la carpeta «car_peta\\sub_»", r == 0);
+		/* cambiar de nombre: el de verdad, al nombre nuevo tal cual, dentro de la carpeta de verdad */
+		r = smb_abre_modo(&C, "car_peta\\dentro.txt", 0x12, &inf, fid);
+		if (r == 0) {
+			memset(dest, 0, 20);
+			r = smb_destino_437(&C, "car_peta\\movido_.txt", dest + 20, sizeof dest - 20, &nd);
+			if (r == 0) {
+				dest[16] = (u8)nd, dest[17] = (u8)(nd >> 8);
+				r = smb_poner(&C, fid, 10, dest, 20 + nd);
+			}
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("cambiar de nombre «car_peta\\dentro.txt» a «car_peta\\movido_.txt»", r == 0);
+		/* borrar el único */
+		r = smb_abre_modo(&C, "solo_.txt", 0x10, &inf, fid);
+		if (r == 0) {
+			u8 uno = 1;
+			r = smb_poner(&C, fid, 13, &uno, 1);
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("BORRAR «solo_.txt»: el único que se enseña así; se borra «solo→.txt»", r == 0);
+		smb_sale(&C);
+		printf("== cliente: %d bien, %d mal ==\n", bien, mal);
+		return mal != 0;
+	}
 	if (!strcmp(modo, "corte")) {
 		/* el servidor corta: el pedido falla con «caída» y se vuelve a entrar */
 		int caidas = 0;

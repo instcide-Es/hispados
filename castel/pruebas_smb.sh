@@ -85,6 +85,22 @@ rz() { grep -m1 -o "reto del cliente [0-9a-f]*" $Y/$1/ctl/registro; }
 if [ -n "$(rz z1)" ] && [ -n "$(rz z3)" ] && [ "$(rz z1)" != "$(rz z2)" ] && [ "$(rz z3)" = "$(rz z4)" ] && [ "$(rz z1)" != "$(rz z3)" ] && grep -q "^entrar: 0 " $Y/z1.txt && grep -q "^entrar: 0 " $Y/z4.txt; then
   ok "Linux (SM-19): con el azar del núcleo MUERTO (siempre ceros), dos conexiones sacan retos de NTLM distintos, porque en el azar se remueve lo que manda cada servidor; sin removerlo salían iguales ($(rz z3 | cut -d' ' -f4))"
 else ko "Linux (SM-19): el azar con el núcleo muerto: $(rz z1) / $(rz z2) / sin remover: $(rz z3) / $(rz z4)"; fi
+# (SM-17) los nombres del servidor con letras que no están en la 437 (se ven
+# con «_»): leer, lo ambiguo (no se toca), crear (el nombre tal cual), borrar
+# y cambiar de nombre el único; y lo que queda en el servidor
+mkdir -p "$Y/per/rec/car→peta"
+printf uno > "$Y/per/rec/solo→.txt"; printf literal > $Y/per/rec/doble_.txt; printf flecha > "$Y/per/rec/doble→.txt"; printf a > "$Y/per/rec/par→.txt"; printf b > "$Y/per/rec/par中.txt"
+printf vieja > "$Y/per/rec/nueva→.txt"; printf dentro > "$Y/per/rec/car→peta/dentro.txt"
+srv per --dialecto 311 --exige-firma; cli $PU carlos 'Contraseña1' intercambio 311 perdidos > $Y/per.txt; para
+if grep -q "^== cliente: 18 bien, 0 mal ==" $Y/per.txt && ! grep -q "Sanitizer\|runtime error" $Y/per.txt; then
+  ok "Linux (SM-17): letras del servidor sin sitio en la 437: leer por el nombre que se ve; BORRAR, ESCRIBIR, CAMBIAR DE NOMBRE y ATRIBUTOS de un nombre ambiguo, negados; crear, tal cual; el único que se ve así, el de verdad (18 comprobaciones)"
+else ko "Linux (SM-17): $(grep -m 3 'FAIL\|mal ==\|Sanitizer' $Y/per.txt | tr '\n' ' ')"; fi
+if [ "$(cat $Y/per/rec/doble_.txt)" = literal ] && [ "$(cat "$Y/per/rec/doble→.txt")" = flecha ] && [ "$(cat "$Y/per/rec/par→.txt")$(cat "$Y/per/rec/par中.txt")" = ab ] \
+   && [ "$(cat "$Y/per/rec/nueva→.txt")" = vieja ] && [ "$(cat $Y/per/rec/nueva_.txt 2> /dev/null)" = nueva ] && [ ! -e "$Y/per/rec/solo→.txt" ] \
+   && [ -f "$Y/per/rec/car→peta/hecho_.txt" ] && [ -d "$Y/per/rec/car→peta/sub_" ] && [ "$(cat "$Y/per/rec/car→peta/movido_.txt" 2> /dev/null)" = dentro ] && [ ! -e "$Y/per/rec/car→peta/dentro.txt" ] \
+   && [ "$(ls $Y/per/rec | wc -l)" = 7 ]; then
+  ok "Linux (SM-17): en el servidor, después: los ambiguos, intactos (los cuatro); «nueva→.txt» sin pisar y «nueva_.txt» creada; «solo→.txt» borrado; lo creado y lo movido, dentro de «car→peta»; y nada más"
+else ko "Linux (SM-17): en el servidor: $(ls -R $Y/per/rec | tr '\n' ' ')"; fi
 # lo que tiene que fallar (o entrar de otra manera): «entrar: CÓDIGO»
 caso() {      # qué, lo esperado (expresión), opciones del servidor (con «|»), usuario, clave, recurso, dialecto
   local que=$1 esp=$2 o=$3
@@ -140,7 +156,7 @@ else ko "Linux: los recursos: $(head -n 3 $Y/rec.txt | tr '\n' ' ')"; fi
 # fuzzing, que no tiene la clave
 for d in 311 302 202; do
   srv gr$d --dialecto $d --invitado
-  mkdir -p $Y/gr$d/rec/a; head -c 3000 /dev/urandom > $Y/gr$d/rec/a/b.txt; echo hola > $Y/gr$d/rec/otro.txt
+  mkdir -p $Y/gr$d/rec/a; head -c 3000 /dev/urandom > $Y/gr$d/rec/a/b.txt; echo hola > $Y/gr$d/rec/otro.txt; echo flecha > "$Y/gr$d/rec/a/b→.txt"
   SMB_GRABA=$Y/conv_archivos_$d.bin cli $PU "" "" intercambio $d graba > $Y/graba$d.txt; para
   srv gi$d --dialecto $d --invitado; SMB_GRABA=$Y/conv_ipc_$d.bin cli $PU "" "" IPC\$ $d recursos > $Y/grabai$d.txt; para
 done
@@ -176,6 +192,16 @@ printf 'Tras el corte, sigue.\r\n' > $Y/q3/rec/leeme.txt
 mkdir -p $Y/q1/rec/trampa
 printf 'El archivo bueno de la trampa.\r\n' > $Y/q1/rec/trampa/bueno.txt
 printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa/trampa.txt
+# (SM-17) una carpeta con nombres que llevan letras sin sitio en la página 437
+# (una flecha): en Hispa se enseñan con «_»
+mkdir -p $Y/q1/rec/perdidos
+printf 'La nota de la flecha.\r\n' > "$Y/q1/rec/perdidos/nota→.txt"
+printf 'El doble de verdad.\r\n' > $Y/q1/rec/perdidos/doble_.txt
+printf 'El doble de la flecha.\r\n' > "$Y/q1/rec/perdidos/doble→.txt"
+printf 'La vieja.\r\n' > "$Y/q1/rec/perdidos/nueva→.txt"
+printf 'Texto nuevo.\r\n' > $Y/q1/rec/perdidos/texto.txt
+printf 'Para borrar.\r\n' > "$Y/q1/rec/perdidos/unico→.txt"
+printf 'Para cambiar de nombre.\r\n' > "$Y/q1/rec/perdidos/viejo→.txt"
 srv q1 --dialecto 311 --exige-firma --nombres-malos; local P1=$PU PG1=$PG
 srv q2 --dialecto 302 --cifra-recurso; local P2=$PU PG2=$PG
 srv q3 --dialecto 311 --corta 14; local P3=$PU PG3=$PG
@@ -200,6 +226,9 @@ ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic us
   "dir \"z:\\Carpeta año\"" ":pausa 3" "del z:\\leeme.txt" ":pausa 3" "dir z:\\" ":pausa 3" "z:" ":pausa 1" "cd documentos" ":pausa 2" "dir" ":pausa 3" "c:" ":pausa 1" \
   "echo ANTES-DE-LA-TRAMPA" "dir z:\\trampa" ":pausa 4" "echo DESPUES-DE-LA-TRAMPA" "md c:\\destino" ":pausa 1" "md c:\\destino\\dentro" ":pausa 1" \
   "copy z:\\trampa\\*.* c:\\destino\\dentro" ":pausa 8" "dir c:\\destino\\dentro" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
+  "echo ANTES-DE-PERDIDOS" "dir z:\\perdidos" ":pausa 4" "type z:\\perdidos\\nota_.txt" ":pausa 3" "del z:\\perdidos\\doble_.txt" ":pausa 4" \
+  "ren z:\\perdidos\\doble_.txt otro.txt" ":pausa 4" "copy z:\\perdidos\\texto.txt z:\\perdidos\\nueva_.txt" ":pausa 5" "del z:\\perdidos\\unico_.txt" ":pausa 4" \
+  "ren z:\\perdidos\\viejo_.txt cambiado.txt" ":pausa 4" "echo DESPUES-DE-PERDIDOS" \
   "sitio" ":pausa 30" "red lista" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
   "red usar y: $Q:$P1\\intercambio prueba" ":pausa 1" "Mala-1" ":pausa 8" \
   "red usar x: $Q:$P2\\fotos carlos" ":pausa 1" "Contraseña1" ":pausa 8" "type x:\\leeme.txt" ":pausa 3" "dir x:\\" ":pausa 3" \
@@ -278,6 +307,19 @@ if [ "$(grep -ci 'MALO' $Y/disco_nuevo.txt)" = 0 ] && grep -qi "^::/DESTINO/DENT
    && ! grep -q "nombre malo pedido" $Y/q1/ctl/registro && grep -q "El archivo bueno de la trampa\." $S; then
   ok "QEMU (SM-9): COPY de la carpeta trampa a C:\\DESTINO\\DENTRO copia los dos de verdad y nada más: ningún archivo nuevo fuera del destino (el disco, mirado desde fuera) y al servidor no se le pide ninguno de esos nombres"
 else ko "QEMU (SM-9): COPY de la trampa: lo nuevo en el disco: $(tr '\n' ' ' < $Y/disco_nuevo.txt | cut -c1-300); pedidos malos: $(grep -c 'nombre malo pedido' $Y/q1/ctl/registro)"; fi
+# (SM-17) las letras sin sitio en la 437
+sed -n '/^ANTES-DE-PERDIDOS/,/^DESPUES-DE-PERDIDOS/p' $S > $Y/perdidos.txt
+local PD=$Y/q1/rec/perdidos
+if grep -q "^La nota de la flecha\.$" $Y/perdidos.txt && [ ! -e "$PD/unico→.txt" ] && [ ! -e "$PD/viejo→.txt" ] && grep -q "^Para cambiar de nombre\." $PD/cambiado.txt 2> /dev/null; then
+  ok "QEMU (SM-17): un archivo del servidor con una letra que no está en la 437 («nota→.txt», que se ve «nota_.txt»): TYPE lo lee, y DEL y REN del ÚNICO que se ve así llegan al de verdad (borrado; con el nombre nuevo)"
+else ko "QEMU (SM-17): leer, borrar o cambiar de nombre el único que se ve así: $(ls $PD | tr '\n' ' ') / $(grep -v '^ *$' $Y/perdidos.txt | tail -n 12 | tr '\n' ' ' | cut -c1-400)"; fi
+if grep -q "^No puedo borrar .*doble_\.txt: nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre" $Y/perdidos.txt && grep -q "^No puedo llamar .*: nombre ambiguo: en la unidad de red" $Y/perdidos.txt \
+   && grep -q "^El doble de verdad\." $PD/doble_.txt && grep -q "^El doble de la flecha\." "$PD/doble→.txt" && [ ! -e $PD/otro.txt ] && grep -q "smb: .*doble_\.txt» es un nombre ambiguo" $S; then
+  ok "QEMU (SM-17): con «doble_.txt» y «doble→.txt» en la carpeta, DEL y REN de «doble_.txt» se NIEGAN con «nombre ambiguo» (y queda en RED REGISTRO): los dos siguen en el servidor, sin tocar"
+else ko "QEMU (SM-17): el nombre ambiguo: $(ls $PD | tr '\n' ' ') / $(grep -m 4 'No puedo\|ambiguo' $Y/perdidos.txt | tr '\n' ' ' | cut -c1-400)"; fi
+if grep -q "^La vieja\." "$PD/nueva→.txt" && grep -q "^Texto nuevo\." $PD/nueva_.txt 2> /dev/null; then
+  ok "QEMU (SM-17): COPY a «nueva_.txt» habiendo «nueva→.txt» en el servidor: se crea «nueva_.txt» y la otra NO se pisa (al crear, el nombre va tal cual)"
+else ko "QEMU (SM-17): crear con «_»: $(ls $PD | tr '\n' ' '); nueva→.txt: $(head -c 40 "$PD/nueva→.txt" 2>&1)"; fi
 # (SM-13) SITIO.BIN
 if grep -q "^sitio: 75 pedidos con 0, 1 y 2 octetos de sitio; 0 han escrito de más$" $S && ! grep -q "no está SMB.BIN" $S \
    && [ "$(sed -n '/^sitio: 75 pedidos/,$p' $S | grep -c 'El archivo bueno de la trampa\.')" = 1 ] && sed -n '/^sitio: 75 pedidos/,$p' $S | grep -q "^Z:  *.*intercambio  *prueba  *conectada, firmada"; then

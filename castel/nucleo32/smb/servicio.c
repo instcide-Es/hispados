@@ -37,6 +37,7 @@
 #include "../tls/tls.h"
 #include "smb2.h"
 #include "nombres.h"
+#include "perdidos.h"
 #include "descubre.h"
 #include "rpc.h"
 #include "inner.h"
@@ -542,28 +543,38 @@ static void info_a(struct abierto *a, const struct smb_info *i)
 	a->carpeta = (i->atributos & FA_CARPETA) != 0;
 }
 
+/* (SM-17) por qué se ha dicho DENEGADO en el último crea() (0: lo dijo el
+ * servidor): va al núcleo en cab[1] de la respuesta de K_ABRIR y K_CAMBIA,
+ * para que el programa pueda decirlo (la llamada 252, MOTIVO_RED_AMBIGUO) */
+#define MOTIVO_RED_AMBIGUO 12
+static u32 motivo_dicho;
+
+static int con_raya(const char *t)
+{
+	for (; *t; t++)
+		if (*t == '_')
+			return 1;
+	return 0;
+}
+
 /* abre (CREATE) según el modo de fat.cas */
 static int crea(struct smb_conex *c, const char *ruta, u32 modo, struct smb_info *inf, u8 fid[16])
 {
-	static u8 u[2 * MAX_RUTA + 4];
-	u32 acc = ACC_LEER, disp = DISP_ABRIR, opc = 0;
-	int n = a_ruta(ruta, u, sizeof u);
+	int r;
 
-	if (n < 0)
-		return SMB_E_PROTOCOLO;
-	switch (modo) {
-	case 1: acc = ACC_ESCRIBIR, disp = DISP_ABRIR, opc = OPC_NO_CARPETA; break;
-	case 2: acc = ACC_ESCRIBIR, disp = DISP_SOBRESCRIBIR_O_CREAR, opc = OPC_NO_CARPETA; break;
-	case 3: acc = ACC_ESCRIBIR, disp = DISP_ABRIR_O_CREAR, opc = OPC_NO_CARPETA; break;
-	case 4: acc = ACC_ESCRIBIR, disp = DISP_CREAR, opc = OPC_NO_CARPETA; break;
-	case 0x10: acc = ACC_BORRAR, disp = DISP_ABRIR, opc = OPC_NO_CARPETA; break;	/* (borrar un archivo) */
-	case 0x11: acc = ACC_BORRAR, disp = DISP_ABRIR, opc = OPC_CARPETA; break;	/* (borrar una carpeta) */
-	case 0x12: acc = 0x00110080u, disp = DISP_ABRIR, opc = 0; break;		/* (cambiar de nombre) */
-	case 0x13: acc = ACC_ATRIBUTOS, disp = DISP_ABRIR, opc = 0; break;		/* (los atributos) */
-	case 0x14: acc = ACC_LISTAR, disp = DISP_CREAR, opc = OPC_CARPETA; break;	/* (crear una carpeta) */
-	case 0x15: acc = 0x80u, disp = DISP_ABRIR, opc = 0; break;			/* (solo mirar) */
+	/* (los modos, y lo de las rutas con «_»: perdidos.c, que se prueba en Linux) */
+	motivo_dicho = 0;
+	r = smb_abre_modo(c, ruta, modo, inf, fid);
+	if (r == SMB_E_AMBIGUO || r == SMB_E_NO_MIRADA) {
+		if (r == SMB_E_AMBIGUO)
+			apunta("%s: «%s» es un nombre ambiguo: en su carpeta hay más de uno que se enseña así (llevan letras que no están en la página 437): no se toca", c->recurso, ruta);
+		else
+			apunta("%s: «%s»: no se ha podido mirar su carpeta para saber si el nombre es ambiguo: no se toca", c->recurso, ruta);
+		motivo_dicho = MOTIVO_RED_AMBIGUO;
+		c->estado = ST_DENEGADO;
+		return SMB_E_ESTADO;
 	}
-	return smb_crear(c, u, (u32)n, acc, disp, opc, inf, fid);
+	return r;
 }
 
 /* un nombre corto (con «~», de un programa de DOS) -> el largo, buscándolo
@@ -1008,6 +1019,26 @@ static u32 k_cambia(struct pedido *p, const u8 *d)
 			if (n < 0) {
 				smb_cerrar(m->c, fid, 0);
 				return E_NOMBRE_MALO;
+			}
+			if (con_raya(ruta2)) {
+				/* (SM-17) el nombre nuevo, tal cual; sus carpetas, por su nombre de verdad */
+				u32 nn = 0;
+				r = smb_destino_437(m->c, ruta2, b + 20, sizeof b - 20, &nn);
+				if (r == 0)
+					n = (int)nn;
+				else if (r == 1)
+					n = a_ruta(ruta2, b + 20, sizeof b - 20), r = 0;
+				else {
+					if (r == SMB_E_AMBIGUO) {
+						apunta("%s: «%s»: una carpeta de ese camino es un nombre ambiguo (hay más de una que se enseña así): no se toca", m->c->recurso, ruta2);
+						motivo_dicho = MOTIVO_RED_AMBIGUO;
+						m->c->estado = ST_DENEGADO;
+						r = SMB_E_ESTADO;
+					}
+					if (m->c->listo)
+						smb_cerrar(m->c, fid, 0);
+					break;
+				}
 			}
 			memset(b, 0, 20);			/* FileRenameInformation: sin reemplazar */
 			b[16] = (u8)n, b[17] = (u8)(n >> 8);
@@ -1884,6 +1915,8 @@ static void atiende(struct pedido *p, u8 *d)
 	switch (p->cab[0]) {
 	case K_ABRIR:
 		r = k_abrir(p, d, &c1, &c2, &c3, &c4, &c5);
+		if (r == E_DENEGADO && motivo_dicho)
+			c1 = motivo_dicho;		/* (SM-17: el porqué, para el núcleo) */
 		break;
 	case K_LEER:
 		r = k_leer(p, resp, &n);
@@ -1906,6 +1939,8 @@ static void atiende(struct pedido *p, u8 *d)
 		break;
 	case K_CAMBIA:
 		r = k_cambia(p, d);
+		if (r == E_DENEGADO && motivo_dicho)
+			c1 = motivo_dicho;		/* (SM-17) */
 		break;
 	case K_LIBRES:
 		r = k_libres(p, &c1, &c2);

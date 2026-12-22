@@ -28,6 +28,8 @@
 #define SMB_E_INVITADO (-115)		/* el servidor no deja entrar como invitado */
 #define SMB_E_VALIDAR (-116)		/* la comprobación del dialecto (VALIDATE_NEGOTIATE) no cuadra: alguien en medio */
 #define SMB_E_NO_USUARIO (-117)		/* se dio usuario y el servidor contesta con una sesión de invitado: no se entra */
+#define SMB_E_AMBIGUO (-118)		/* (SM-17) ese nombre (con «_») se enseña igual que otro de su carpeta: no se toca */
+#define SMB_E_NO_MIRADA (-119)		/* (SM-17) no se ha podido mirar la carpeta para saberlo: no se toca */
 
 /* ---- algunos NTSTATUS ([MS-ERREF] 2.3) ---- */
 #define ST_OK 0x00000000u

@@ -6,12 +6,14 @@
  * Pasa por todas las respuestas con datos: CREATE, READ, WRITE,
  * QUERY_DIRECTORY (con entradas y el final), QUERY_INFO, CLOSE (con y sin
  * la información) y un error.
- * En el recurso tiene que haber: a\b.txt (unos miles de octetos) y otro.txt.
+ * En el recurso tiene que haber: a\b.txt (unos miles de octetos), a\b→.txt
+ * (con esa flecha, que no está en la 437) y otro.txt.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifndef SMB_PRUEBAS_SECUENCIA_H
 #define SMB_PRUEBAS_SECUENCIA_H
 #include "../smb2.h"
 #include "../nombres.h"
+#include "../perdidos.h"
 
 static int secuencia_archivos(struct smb_conex *c)
 {
@@ -50,6 +52,15 @@ static int secuencia_archivos(struct smb_conex *c)
 		smb_escribir(c, fid, 0, d, 200);
 		smb_cerrar(c, fid, &inf);
 	}
+	/* (SM-17) por un nombre con «_»: se mira la carpeta (perdidos.c). En «a»
+	 * hay «b→.txt», que se ve «b_.txt»: para borrar (no se borra: solo se
+	 * abre), y para leer; y una carpeta del camino que no está */
+	if (!smb_abre_modo(c, "a\\b_.txt", 0x10, &inf, fid))
+		smb_cerrar(c, fid, 0);
+	if (!smb_abre_modo(c, "a\\b_.txt", 0, &inf, fid))
+		smb_cerrar(c, fid, 0);
+	if (!smb_abre_modo(c, "a_\\b.txt", 1, &inf, fid))
+		smb_cerrar(c, fid, 0);
 	/* y uno que no está */
 	k = ruta_utf16("no\\esta.txt", nom, sizeof nom);
 	smb_crear(c, nom, (u32)k, ACC_LEER, DISP_ABRIR, 0, 0, fid);

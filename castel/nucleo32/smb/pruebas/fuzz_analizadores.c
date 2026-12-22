@@ -93,7 +93,7 @@ static void f_cerrar(void *c, int h) { (void)c, (void)h; }
 static const struct smb_transporte FT = { 0, f_conectar, f_enviar, f_recibir, f_cerrar, azar, hora };
 static struct smb_conex C;
 
-static long nombres_dados, nombres_malos;
+static long nombres_dados, nombres_malos, listas_casadas, listas_malas;
 
 static void una_conversacion(const u8 *semilla, u32 n, int mutar, int ipc)
 {
@@ -468,6 +468,43 @@ int main(int argc, char **argv)
 				}
 				free(j);
 			}
+			{
+				/* (SM-17) casa_lista con listas de carpeta a medio hacer (en un
+				 * sitio justo): entradas con nombres de letras sin sitio en la
+				 * 437, el «siguiente» y el largo del nombre a veces rotos */
+				u32 ln = azar32() % 400, q = 0;
+				u8 *j = malloc(ln ? ln : 1);
+				struct casa k;
+				azar(j, ln);
+				while (q + 64 <= ln && azar32() % 6) {
+					u32 nn = 2 * (azar32() % 12), e = (64 + nn + 7) & ~7u, w;
+					if (q + 64 + nn > ln)
+						break;
+					memset(j + q, 0, 64);
+					for (w = 0; w < nn; w += 2) {
+						static const u16 L[] = { 'a', '_', 0x2192, 0x4E2D, '.', 'B', 0xF1, '\\', 0xD83D };
+						u16 l = L[azar32() % 9];
+						j[q + 64 + w] = (u8)l, j[q + 65 + w] = (u8)(l >> 8);
+					}
+					j[q + 60] = (u8)nn;
+					if (azar32() % 20 == 0)
+						j[q + 60 + azar32() % 4] = (u8)azar32();
+					if (q + e + 64 <= ln && azar32() % 5) {
+						j[q] = (u8)e;
+						if (azar32() % 20 == 0)
+							j[q + azar32() % 4] = (u8)azar32();
+						q += e;
+					} else
+						break;
+				}
+				memset(&k, 0, sizeof k);
+				if (casa_lista(j, ln, azar32() & 1 ? "a_.b" : "__", &k) == 0) {
+					listas_casadas++;
+					if (k.perdidos < 0 || k.n_real > sizeof k.real || (k.perdidos && (!nombre_vale(k.real, k.n_real) || !nombre_perdido(k.real, k.n_real))))
+						listas_malas++;
+				}
+				free(j);
+			}
 		} else if (sel == 2) {
 			n = (u32)strlen(SEM_WSD); memcpy(b, SEM_WSD, n); n = muta(b, n, sizeof b);
 			wsd_lee(&z, ip, b, (int)n);
@@ -566,6 +603,8 @@ int main(int argc, char **argv)
 		free(s);
 	}
 	printf("   (nombres al azar: %ld se dan por buenos)\n", nombres_dados);
+	printf("   (listas de carpeta al azar: %ld cuadran)\n", listas_casadas);
+	cierto("letras sin sitio en la 437 (SM-17): con listas de carpeta rotas, nada se sale; y el nombre de verdad que se guarda vale y lleva una letra de esas", listas_malas == 0 && (vueltas < 10000 || listas_casadas > 0));
 	cierto("nombres del servidor (SM-9): de los nombres al azar, ninguno de los que se dan lleva \\ / : * ? \" < > |, ni es «.» o «..», ni acaba en espacio o punto", nombres_malos == 0 && (vueltas < 10000 || nombres_dados > 0));
 	printf("== fuzzing: %ld vueltas (repartidas entre los analizadores; y VUELTAS/4 conversaciones mutadas por grabación); %d bien, %d mal ==\n", vueltas, bien, mal);
 	return mal != 0;

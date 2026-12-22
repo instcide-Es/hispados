@@ -17807,6 +17807,25 @@ futura).
   se salta y se apunta una vez por carpeta abierta. Un disco FAT no trae
   «..\X»; la red sí, y quien copia una carpeta pega el nombre detrás del
   destino. No se le cambian letras: un nombre cambiado no se podría abrir.
+- **Las letras que no están en la página 437** (SM-17): los programas ven
+  los nombres en la 437, y una letra del servidor que no está en ella se
+  enseña como «_» («nota→.txt» se ve «nota_.txt»). El archivo se sigue
+  enseñando (es un archivo legítimo del NAS). Al usar una ruta con «_»,
+  SMB.BIN mira la carpeta del servidor y pide el nombre de verdad (UTF-16)
+  de lo que se enseña así (perdidos.c; nombres.c, `casa_lista`): para
+  **leer**, el que se llama así de verdad y, si no lo hay, el que se
+  enseña así; para **borrar, cambiar de nombre, los atributos y abrir
+  para escribir**, solo si no hay duda: si en la carpeta hay más de uno
+  que se enseña con ese nombre (el de verdad y otro, o dos), **no se toca
+  ninguno**: «nombre ambiguo» (DENEGADO con el motivo 12 de la llamada
+  252, `MOTIVO_RED_AMBIGUO`; las órdenes lo dicen así, y queda en RED
+  REGISTRO); y si la carpeta no se puede mirar entera, tampoco. Al
+  **crear** (un archivo, una carpeta, el nombre nuevo de REN) nunca se
+  busca: el nombre va tal cual, y guardar «nota_.txt» no pisa
+  «nota→.txt» (quedan los dos, y a partir de ahí ese nombre es ambiguo
+  para borrar: se arregla desde otro equipo). No se guarda nada entre
+  pedidos: lo que piden los programas es un texto de la 437, y dos
+  entradas que dan el mismo texto no se distinguen por él.
 - **Con usuario, firma obligatoria** (SM-16): el nombre de un equipo lo
   contesta el primero de la red local que quiera (NetBIOS, mDNS), como en
   cualquier cliente SMB; por eso, con usuario y contraseña el cliente
@@ -17818,7 +17837,8 @@ futura).
   llamada 270 con 0, 1 o 2 octetos de sitio se contestan sin escribir de
   más (SITIO.BIN, smb/pruebas/usitio.cas). **El registro** (RED REGISTRO,
   SM-15) da a cada usuario sus líneas y las generales; todas, solo al
-  sistema (uid 0).
+  sistema (uid 0). Cada línea lleva el número ENTERO de su usuario (los 32
+  bits, SM-18; registro.h, probado en Linux con dos usuarios).
 - **No se mandan credenciales a quien no se ha pedido**: buscar en la red no
   conecta con nadie; «Ver lo que comparte» va sin usuario, salvo que se
   haya escrito uno (se ha pedido ir a ese equipo con él); nada se conecta
@@ -17843,9 +17863,18 @@ futura).
   quien tenga el disco puede sacarla». En U<usuario>.INI no entran «|» ni
   saltos de línea (se rechazan al conectar) y, si no cabe una más, se dice
   («demasiadas unidades recordadas»), no se corta (SM-11).
-- **El azar** (SM-12): las claves de sesión y los nonces salen de
-  servicio.c, azar(): SHA-256 de 32 octetos del pozo del núcleo (la
-  llamada 210, pozo.cas), el contador de ciclos, los tics y un contador.
+- **El azar** (SM-12, SM-19): las claves de sesión, la sal y los retos
+  salen de un pozo propio de SMB.BIN (cripto.c, `pozo_saca`): SHA-256 de
+  su estado, 32 octetos del pozo del núcleo (la llamada 210, pozo.cas), el
+  contador de ciclos, los tics y un contador que no vuelve atrás; y en el
+  estado se **remueve** el número de cada conexión y lo que manda cada
+  servidor antes de que el cliente saque nada suyo (su respuesta al
+  NEGOTIATE, con su GUID y su sal, y su reto de NTLM, con el momento en
+  que llegan). Aunque el azar del núcleo fuera flojo o se repitiera, dos
+  conexiones no sacan lo mismo. **El nonce del cifrado** (CCM y GCM) no
+  sale del azar: es un contador de 64 bits por conexión que solo sube
+  (el resto del campo a cero), que es lo que pide [MS-SMB2] 2.2.41 (que
+  no se repita en la sesión); las claves cambian con cada sesión.
   El pozo, en un Pentium sin RDRAND, junta el momento (TSC) de cada
   interrupción del reloj, el teclado, el ratón, la red y el disco, y la
   semilla guardada del arranque anterior (\HISPA\AZAR.SEM). Es flojo en
@@ -17887,21 +17916,27 @@ Mi equipo a 800 x 600: Herramientas > «Conectar a unidad de red...»,
 la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
 ningún Samba de verdad ni con cuentas reales.
 
-Resultado (22/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
-SM-16): la parte 95, **67 bien y 0 mal** (con su arranque, `SOLO=smb`: 125
-bien, 0 mal): 53 vectores (los oficiales, los topes de NTLM de SM-6 y los
-nombres de SM-9); los cinco dialectos firmando (17 comprobaciones cada
-uno), con el dialecto comprobado por debajo de 3.1.1; CCM y GCM; 19 casos
-de fallo (contraseña mala, firma mala, VALIDATE_NEGOTIATE en 2.0.2, 2.1 y
-3.0.2, un intermediario que rebaja el dialecto, solo SMB1, invitado
-ofrecido a quien dio usuario, invitado con firma exigida...); la firma
-exigida con usuario; el corte en 2.0.2 y 3.1.1 (19 cada uno); seis
-conversaciones grabadas (archivos e IPC$ en 3.1.1, 3.0.2 y 2.0.2) y
-400 000 entradas de fuzzing sin un fallo; y en QEMU la consola, la carpeta
-trampa de un servidor malo (DIR, COPY y Mi equipo), SITIO.BIN (75 pedidos
-con 0, 1 y 2 octetos de sitio), la red de mentira y Mi equipo. Y siguen en
-verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook` 99 y
-`usuarios` 209 (0 mal en todas).
+Resultado (23/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
+SM-19): la parte 95, **74 bien y 0 mal** (con su arranque, `SOLO=smb`: 132
+bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de SM-6, los
+nombres de SM-9, las letras sin sitio de SM-17, el registro con dos
+usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando (17
+comprobaciones cada uno), con el dialecto comprobado por debajo de 3.1.1;
+CCM y GCM, con el nonce de cada mensaje mirado por el servidor (un
+contador que solo sube); el azar con el núcleo «muerto»; las letras sin
+sitio en la 437 contra el servidor (18 comprobaciones y lo que queda en
+él); 19 casos de fallo (contraseña mala, firma mala, VALIDATE_NEGOTIATE
+en 2.0.2, 2.1 y 3.0.2, un intermediario que rebaja el dialecto, solo
+SMB1, invitado ofrecido a quien dio usuario, invitado con firma
+exigida...); la firma exigida con usuario; el corte en 2.0.2 y 3.1.1 (19
+cada uno); seis conversaciones grabadas (archivos e IPC$ en 3.1.1, 3.0.2
+y 2.0.2) y 400 000 entradas de fuzzing sin un fallo; y en QEMU la
+consola, la carpeta trampa de un servidor malo (DIR, COPY y Mi equipo),
+la carpeta de las letras sin sitio (TYPE, DEL, REN y COPY: lo ambiguo se
+niega con «nombre ambiguo» y lo creado no pisa nada), SITIO.BIN (75
+pedidos con 0, 1 y 2 octetos de sitio), la red de mentira y Mi equipo. Y
+siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook` 99
+y `usuarios` 209 (0 mal en todas).
 
 ### Lo que falta
 

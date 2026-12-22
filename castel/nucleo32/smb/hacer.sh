@@ -3,7 +3,7 @@
 # nucleo32/smb/hacer.sh SALIDA
 # Hace SMB.BIN, el servicio de las unidades de red de Hispa-Pentium
 # (docs/PENTIUM.md, «Las unidades de red (SMB) y el Entorno de red»):
-# servicio.c, smb2.c, ntlm.c, cripto.c, nombres.c, descubre.c y rpc.c de aquí,
+# servicio.c, smb2.c, ntlm.c, cripto.c, nombres.c, perdidos.c, descubre.c y rpc.c de aquí,
 # libc.c de TLS.BIN y lo de BearSSL 0.6 que hace falta (AES, GHASH, SHA-2 y
 # HMAC; terceros/bearssl, licencia MIT), enlazado para 0x40000000 como
 # programa del anillo 3 (como TLS.BIN, tls/hacer.sh). Los objetos, en
@@ -28,7 +28,7 @@ for n in aes_common aes_big_enc aes_big_ctr ghash_ctmul32 sha2small sha2big hmac
     gcc $BF -c $f -o $o
   fi
 done
-for n in servicio smb2 ntlm cripto nombres descubre rpc; do
+for n in servicio smb2 ntlm cripto nombres perdidos descubre rpc; do
   # (los textos, en la 437: los nombres de los archivos y los mensajes)
   # shellcheck disable=SC2086
   gcc $BF -fexec-charset=CP437 -Wall -Wno-unused -DHISPA_PENTIUM=1 -Icastel/nucleo32/smb -Icastel/nucleo32/tls -c castel/nucleo32/smb/$n.c -o $O/$n.o
@@ -37,5 +37,5 @@ done
 gcc $BF -Wall -Icastel/nucleo32/tls -c castel/nucleo32/tls/libc.c -o $O/libc.o
 nasm -f elf32 castel/nucleo32/smb/entrada.asm -o $O/entrada.o
 ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T castel/nucleo32/smb/pentium.ld -o $O/smb.elf \
-  $O/entrada.o $O/servicio.o $O/smb2.o $O/ntlm.o $O/cripto.o $O/nombres.o $O/descubre.o $O/rpc.o $O/libc.o $O/bearssl/*.o
+  $O/entrada.o $O/servicio.o $O/smb2.o $O/ntlm.o $O/cripto.o $O/nombres.o $O/perdidos.o $O/descubre.o $O/rpc.o $O/libc.o $O/bearssl/*.o
 objcopy -O binary $O/smb.elf "$SAL"

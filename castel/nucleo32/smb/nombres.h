@@ -26,6 +26,16 @@ int iguales_437(const char *a, const char *b);
  * (UTF-16LE, n octetos)? 0: lleva \ / : * ? " < > |, letras de control, es
  * «.» o «..», está vacío, es demasiado largo o acaba en espacio o punto */
 int nombre_vale(const u8 *u, u32 n);
+/* (SM-17) ¿lleva alguna letra sin sitio en la 437 (se enseña como «_» sin serlo)? */
+int nombre_perdido(const u8 *u, u32 n);
+/* (SM-17) lo que hay en una carpeta que se enseña como un nombre dado */
+struct casa {
+	int literal;		/* hay una entrada que se llama así de verdad */
+	int perdidos;		/* cuántas se enseñan así sin llamarse así */
+	u32 n_real;		/* el nombre de verdad (UTF-16LE) de la primera de esas */
+	u8 real[2 * 255];
+};
+int casa_lista(const u8 *b, u32 n, const char *comp, struct casa *k);
 /* mayúsculas de Unicode para lo de NTOWFv2 (el ASCII y el Latín-1) */
 u16 mayus_utf16(u16 c);
 #endif

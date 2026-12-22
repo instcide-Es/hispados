@@ -130,6 +130,63 @@ static int vale(const char *t, int n)
 	return nombre_vale(u, (u32)(2 * n));
 }
 
+/* (SM-17) una entrada de lista de carpeta (FILE_DIRECTORY_INFORMATION) con ese nombre (UTF-16, unidades) */
+static u32 pon_entrada(u8 *b, u32 p, const u16 *nom, u32 n, int ultima)
+{
+	u32 l = 64 + 2 * n, i;
+	l = (l + 7) & ~7u;
+	memset(b + p, 0, l);
+	if (!ultima)
+		b[p] = (u8)l, b[p + 1] = (u8)(l >> 8);
+	b[p + 60] = (u8)(2 * n), b[p + 61] = (u8)((2 * n) >> 8);
+	for (i = 0; i < n; i++)
+		b[p + 64 + 2 * i] = (u8)nom[i], b[p + 65 + 2 * i] = (u8)(nom[i] >> 8);
+	return p + l;
+}
+
+static void pruebas_perdidos(void)
+{
+	static const u16 flecha[] = { 'n', 'o', 't', 'a', 0x2192, '.', 't', 'x', 't' };	/* «nota→.txt»: se enseña «nota_.txt» */
+	static const u16 chino[] = { 'n', 'o', 't', 'a', 0x4E2D, '.', 't', 'x', 't' };		/* «nota中.txt»: también */
+	static const u16 raya[] = { 'N', 'O', 'T', 'A', '_', '.', 'T', 'X', 'T' };		/* «NOTA_.TXT»: se llama así de verdad */
+	static const u16 otro[] = { 'o', 't', 'r', 'o', '.', 't', 'x', 't' };
+	static const u16 malo[] = { '.', '.', '\\', 'n', 'o', 't', 'a', '_', '.', 't', 'x', 't' };
+	u8 *b = malloc(600), u[4];
+	struct casa k;
+	u32 n;
+
+	u[0] = 0x92, u[1] = 0x21, u[2] = 'a', u[3] = 0;
+	cierto("letras sin sitio (SM-17): «→a» lleva una; «ñ», «€» y «_» no; una pareja de fuera del plano básico, sí",
+	       nombre_perdido(u, 4) && !nombre_perdido((const u8 *)"\xF1\0\xAC\x20_\0", 6) && nombre_perdido((const u8 *)"\x3D\xD8\x00\xDE", 4));
+	/* solo el de la flecha: uno que se enseña así, y se sabe su nombre de verdad */
+	n = pon_entrada(b, 0, otro, 8, 0);
+	n = pon_entrada(b, n, flecha, 9, 1);
+	memset(&k, 0, sizeof k);
+	cierto("letras sin sitio: en la carpeta solo «nota→.txt»: «nota_.txt» es ese (uno, y su nombre de verdad en UTF-16)",
+	       casa_lista(b, n, "nota_.txt", &k) == 0 && !k.literal && k.perdidos == 1 && k.n_real == 18 && k.real[8] == 0x92 && k.real[9] == 0x21);
+	/* el de verdad y el de la flecha: dos (ambiguo) */
+	n = pon_entrada(b, 0, raya, 9, 0);
+	n = pon_entrada(b, n, flecha, 9, 1);
+	memset(&k, 0, sizeof k);
+	cierto("letras sin sitio: «NOTA_.TXT» de verdad y «nota→.txt»: uno literal y uno que se enseña igual (ambiguo para borrar)",
+	       casa_lista(b, n, "nota_.txt", &k) == 0 && k.literal == 1 && k.perdidos == 1);
+	/* dos que se enseñan igual, en dos listas seguidas (se suma) */
+	n = pon_entrada(b, 0, flecha, 9, 1);
+	memset(&k, 0, sizeof k);
+	casa_lista(b, n, "nota_.txt", &k);
+	n = pon_entrada(b, 0, chino, 9, 1);
+	cierto("letras sin sitio: «nota→.txt» y «nota中.txt» en dos listas: dos que se enseñan igual; se guarda el primero",
+	       casa_lista(b, n, "nota_.txt", &k) == 0 && !k.literal && k.perdidos == 2 && k.real[8] == 0x92);
+	/* el que no vale (SM-9) no cuenta; otro nombre, tampoco; una lista rota, -1 */
+	n = pon_entrada(b, 0, malo, 12, 0);
+	n = pon_entrada(b, n, otro, 8, 1);
+	memset(&k, 0, sizeof k);
+	b[n - 16 + 0] = 0;
+	cierto("letras sin sitio: un nombre que no vale (SM-9) no cuenta, ni otro nombre; y una lista que no cuadra se rechaza",
+	       casa_lista(b, n, "nota_.txt", &k) == 0 && !k.literal && !k.perdidos && (b[60] = 0xFF, b[61] = 0xFF, casa_lista(b, n, "nota_.txt", &k)) == -1);
+	free(b);
+}
+
 /* (SM-15, SM-18) el registro, con dos usuarios */
 static void pruebas_registro(void)
 {
@@ -437,6 +494,7 @@ int main(void)
 	pruebas_ntlm();
 	pruebas_av();
 	pruebas_nombres();
+	pruebas_perdidos();
 	pruebas_registro();
 	pruebas_pozo();
 	pruebas_smb311();

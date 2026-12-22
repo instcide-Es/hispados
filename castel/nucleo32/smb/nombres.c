@@ -4,6 +4,8 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "nombres.h"
 
+void *memcpy(void *, const void *, size_t);
+
 size_t strlen(const char *);
 
 static const u16 tabla437[128] = {
@@ -248,4 +250,56 @@ int nombre_vale(const u8 *u, u32 n)
 	if (c == ' ' || c == '.')	/* (también «.» y «..») */
 		return 0;
 	return 1;
+}
+
+/* (SM-17) ¿Lleva el nombre (UTF-16LE, n octetos) alguna letra sin sitio en la
+ * 437? Esa letra se enseña como «_» sin serlo: el nombre que ven los
+ * programas no es el del servidor. */
+int nombre_perdido(const u8 *u, u32 n)
+{
+	u32 i;
+
+	for (i = 0; i + 1 < n; i += 2) {
+		u16 c = (u16)(u[i] | u[i + 1] << 8);
+		if (c >= 0xD800 && c < 0xE000)
+			return 1;
+		if (c != '_' && a_437(c) == '_')
+			return 1;
+	}
+	return 0;
+}
+
+/* (SM-17) Una lista de carpeta (FILE_DIRECTORY_INFORMATION, [MS-FSCC] 2.4.10;
+ * n octetos de b, mirados) contra «comp», un nombre como lo ven los programas
+ * (437, sin distinguir mayúsculas): apunta en k si hay una entrada que se
+ * llama así de verdad (literal) y cuántas se ENSEÑAN así sin llamarse así
+ * (perdidos: llevan letras sin sitio en la 437); de la primera de esas guarda
+ * el nombre de verdad. Suma sobre lo que k ya lleve (una carpeta son varias
+ * listas). -1 si la lista no cuadra. */
+int casa_lista(const u8 *b, u32 n, const char *comp, struct casa *k)
+{
+	u32 p = 0;
+	char t[256];
+
+	while (p + 64 <= n) {
+		u32 sig = b[p] | b[p + 1] << 8 | b[p + 2] << 16 | (u32)b[p + 3] << 24;
+		u32 ln = b[p + 60] | b[p + 61] << 8 | b[p + 62] << 16 | (u32)b[p + 63] << 24;
+		if (ln > n - p - 64 || (sig && (sig < 64 + ln || sig > n - p || (sig & 7))))
+			return -1;
+		if (nombre_vale(b + p + 64, ln)) {	/* (255 letras como mucho: cabe en t) */
+			utf16_a_437(b + p + 64, (int)ln, t, sizeof t);
+			if (iguales_437(t, comp)) {
+				if (!nombre_perdido(b + p + 64, ln))
+					k->literal = 1;
+				else if (k->perdidos++ == 0) {
+					memcpy(k->real, b + p + 64, ln);
+					k->n_real = ln;
+				}
+			}
+		}
+		if (!sig)
+			break;
+		p += sig;
+	}
+	return 0;
 }

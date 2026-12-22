@@ -88,6 +88,7 @@ módulo Fat
     público constante MOTIVO_NTFS = 1           ; NTFS: no se puede cambiar (algo que no se entiende); 4 a 10: los de ntfs.cas
     público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS (NTFS): no se abre
     público constante MOTIVO_GRANDE = 3         ; de más de 4 GB (exFAT): no se abre para escribir
+    público constante MOTIVO_RED_AMBIGUO = 12   ; (SM-17, unired.cas) en la unidad de red hay varios que se enseñan con ese nombre
 
     constante NINGUNO = 0xFFFFFFFF
     constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)
@@ -3059,7 +3060,7 @@ módulo Fat
     fin
 
     ; apunta por qué no se ha podido (si hay un motivo): de esta tarea, con este error
-    función apunta_motivo(r: nat32, m: nat32)
+    público función apunta_motivo(r: nat32, m: nat32)
         si r < PRIMER_ERROR o m = 0 entonces devolver fin
         motivo := m
         motivo_error := r
