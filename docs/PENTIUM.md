@@ -8926,13 +8926,101 @@ ni una línea de su código).
   lo dice en `WIFI.LOG` con el nombre y de dónde bajarlo
   (<https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel/iwlwifi>).
   `tools/firmware_intel.sh CARPETA` lo baja con su licencia
-  (`LICENCE.iwlwifi_firmware`) a `CARPETA/FIRMWARE/`. **El plan para el
-  paquete**: un paquete aparte, «fw-intel», del tipo de los opcionales, que
-  no se hace en el repositorio sino al publicar (con ese guion, desde
-  linux-firmware, con la licencia dentro) y se ofrece en «Programas y
-  actualizaciones» con su licencia a la vista; el sistema no lo instala solo.
+  (`LICENCE.iwlwifi_firmware`) a `CARPETA/FIRMWARE/` (para quien prepara una
+  memoria en Linux, a mano). **La regla (22/12/2026): nada lo descarga sin
+  que el usuario lo pida y acepte la licencia.** No hay paquete «fw-intel» ni
+  nada que lo instale solo (el plan de ese paquete queda descartado): no va
+  en el repositorio, ni en las imágenes, ni en los paquetes, ni en el FTP o
+  Samba, ni en actualiza.hispados.es (`nucleo32/sinfwintel.sh` hace fallar a
+  quien lo intente). Lo baja el propio equipo, de kernel.org, cuando el
+  usuario pulsa «Descargar el firmware de la Wi-Fi» y acepta la licencia de
+  Intel (abajo, «Descargar el firmware de la Wi-Fi»); o lo copia él.
 - **Memoria**: el firmware (1 MB) se lee al montón de 2 MB de `WIFI.BIN`; las
   colas, unos 420 K más.
+
+#### «Descargar el firmware de la Wi-Fi» (FWINTEL.BIN; marcado «(FW-DESCARGA)», 22/12/2026)
+
+**Cuándo sale.** Solo si `WIFI.BIN` ha encontrado una Intel de las que lleva
+y le falta su `.ucode` (y ese `.ucode` está en su lista): el botón
+«Descargar el firmware de la Wi-Fi» en la ventana del Wi-Fi (`REDWIFI`, junto
+a «Buscar», con el aviso «Falta el firmware de la Wi-Fi de Intel (…): pulse
+«Descargar el firmware».») y en el Panel de control > Red y Wi-Fi (junto a
+«Tailscale...»). En cuanto el firmware está, desaparece. `REDWIFI /ESTADO` lo
+dice en una línea; `FWINTEL /ESTADO` da el archivo, la dirección y la huella.
+
+**La ventana** (`nucleo32/ufwintel.cas`, `FWINTEL.BIN`, en el paquete «wifi»):
+1. explica en llano qué es: un programa de Intel que corre dentro de la
+   tarjeta; no es de Hispa-DOS ni va con él;
+2. con red (la que haya: el cable, el móvil por USB —RNDIS/NCM—, un adaptador
+   USB-Ethernet), baja la licencia de Intel (`LICENCE.iwlwifi-firmware` de
+   linux-firmware, hasta 64.000 octetos), la comprueba con su tamaño y su
+   huella SHA-256 y **solo entonces** la enseña (lo que se enseña es
+   exactamente lo comprobado; si no cuadra, no se enseña ni se pregunta);
+3. «Aceptar y descargar» / «Cancelar», con **«Cancelar» por omisión** (es
+   el principal y el que tiene el teclado: Intro, Esc o cerrar la ventana
+   cancelan). No se recuerda el «Aceptar»: se pregunta cada vez;
+4. aceptado, baja el `.ucode` y se lo pasa a `WIFI.BIN` a trozos de 8 K
+   (`WO_FW_EMPIEZA/TROZO/ACABA` de la llamada 100), que es quien lo guarda
+   (tiene el sello del Wi-Fi para escribir en `\HISPA\FIRMWARE`; un usuario
+   normal no puede): en un temporal (`FWINTEL.TMP`), con su huella calculada
+   al llegar, y **solo si el tamaño y la huella son los de su lista** le pone
+   su nombre; si no, lo borra y la ventana lo dice («La huella SHA-256 no es
+   la que tiene que ser (ha dado …): lo llegado se ha borrado.»). Luego, la
+   licencia al lado (`LICENCE.iwlwifi_firmware`, comprobada otra vez); y
+   `WIFI.BIN` pone la tarjeta en marcha **sin reiniciar** (también si el
+   archivo aparece copiado a mano: lo mira cada 5 s mientras falta);
+5. sin red: cómo hacerlo desde otro equipo: el nombre exacto de los dos
+   archivos, la carpeta `FIRMWARE` de una memoria USB y las dos direcciones
+   de kernel.org, en texto y en **códigos QR** (`biblioteca32/qr.cas`, hecho
+   desde la norma ISO/IEC 18004: modo octetos, versiones 1 a 10, niveles M y
+   L, Reed-Solomon y las 8 máscaras con su puntuación); con «Copiar desde una
+   memoria USB» (busca `X:\FIRMWARE\` y la raíz de las otras unidades; la
+   licencia, con `_` o con `-`; lo comprueba igual y lo guarda `WIFI.BIN`) y
+   «Reintentar».
+Sin escritorio, lo mismo en texto: `FWINTEL` (escriba `SI` para aceptar;
+Intro solo es «no»), `FWINTEL /COPIAR` y `FWINTEL /ESTADO`.
+
+**De dónde** (`nucleo32/wifi/firmware.c`): **solo de kernel.org**, de
+linux-firmware en un **commit fijo**
+(`69bc1ab24120d05e10f9a223f7ef49a517d0cbf1`, la punta de `main` el
+22/12/2026), archivo a archivo
+(`https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/NOMBRE?id=COMMIT`
+y `…/plain/LICENSES/LICENCE.iwlwifi-firmware?id=COMMIT`); ni GitHub, ni
+terceros, ni el tarball. Comprobado con curl: dan el archivo
+(`application/octet-stream`, empieza por `00000000 IWL\n`; la licencia,
+`text/plain`), no una página. Las huellas van **dentro de `WIFI.BIN`**, solo
+de los modelos que lleva:
+
+| Archivo | Tarjetas | Octetos | SHA-256 |
+|---|---|---|---|
+| `iwlwifi-7260-17.ucode` | Wireless-N/AC 7260 | 1049340 | `5d81a6003df0228a497ad27f916ba2c979614b4c439b0f45a5f2873dc0607fe8` |
+| `iwlwifi-3160-17.ucode` | Wireless-AC 3160 | 918268 | `0e893c1ed74c3186047508e93442b2d71a07dd5fac00d9dbdb68f34407d7be14` |
+| `iwlwifi-7265-17.ucode` | Wireless-AC 7265 (sin «D») | 1180412 | `91f699308f102a9ed90217d813bfdb355464ece958a4f8ac96bba5e9d77fe870` |
+| `iwlwifi-7265D-29.ucode` | Wireless-AC 7265D, 3165 | 1036312 | `c52bcaa0595f64d5fb32b7db3dd4b832ea7bf78f1037bcafc19d9c0f5c5c617e` |
+| `iwlwifi-3168-29.ucode` | Wireless-AC 3168 | 1036288 | `3afae7bf4bb5fbb83a895ec7ad097b9fd20b7d8794f405c2823cbea5284e65c3` |
+| `LICENCE.iwlwifi_firmware` | (la licencia) | 2046 | `16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5` |
+
+Al cambiar de commit hay que volver a calcularlas (bajando los archivos a un
+temporal y borrándolos enseguida: nunca se guardan en el repositorio ni en
+ningún servidor nuestro).
+
+**Seguridad.** HTTPS con el certificado y el nombre comprobados (TLS.BIN);
+sin redirecciones ni galletas; el agente, genérico (`Hispa/0.8.31`): ni
+número de serie, ni MAC, ni nada del equipo, y no se cuentan las descargas.
+Topes **antes de guardar nada**: 2 MB el `.ucode` (y su tamaño tiene que ser
+el de la lista: con `Content-Length` se mira antes de empezar, y en trozos se
+corta en cuanto pasa) y 64.000 octetos la licencia. Una página web en vez
+del archivo (por el `Content-Type`, por empezar por `<` o por no traer la
+cabecera de iwlwifi) se rechaza. Si en un minuto no llega nada, `WIFI.BIN`
+borra el temporal.
+
+**Pruebas** (`castel/pruebas_wififw.sh`, parte 90, `SOLO=wififw`): contra un
+kernel.org de mentira (`nucleo32/wifi/servidor_fw.py`, HTTPS con una raíz de
+prueba en `\RAICES`) y una Intel 7260 de mentira (`WIFI.BIN` «fwprueba»:
+`nucleo32/wifi/hacer.sh SALIDA fwprueba`, que lee la base de las direcciones
+y las huellas de `\FWPRUEBA.TXT`), con un `.ucode` **de mentira** (la
+cabecera TLV de iwlwifi y octetos al azar) cuya huella solo está en la
+prueba: nunca el firmware de verdad.
 
 **Probarlo sin la tarjeta** (`castel/pruebas.sh`, parte 54, `SOLO=intel`):
 `build/iwl_analiza` prueba el lector con firmwares hechos a mano (cortados,
@@ -9034,7 +9122,8 @@ mirado en Linux 6.6 y en los propios `.ucode`:
   falso se vería en `WIFI.LOG` como `la tarjeta no acaba de cargar el trozo`.
 - **A la vista**: si falta el firmware (o la tarjeta es de las que aún no se
   llevan, o no arranca), la ventana del Wi-Fi lo dice («Falta el firmware de
-  la Wi-Fi de Intel: iwlwifi-7260-17.ucode en \FIRMWARE (mire WIFI.LOG).»),
+  la Wi-Fi de Intel: iwlwifi-7260-17.ucode en \FIRMWARE (mire WIFI.LOG).»;
+  desde el 22/12, con el botón «Descargar el firmware de la Wi-Fi»: arriba),
   y la tarjeta sale con su modelo («Intel Wireless-AC 7260»).
 - **El modelo** es ahora de la tarjeta que diga el firmware: con un 17, una
   7260 (o una 3160, o una 7265 sin «D») que comprueba todo lo de arriba (sin

@@ -36,6 +36,14 @@ Las tarjetas que lleva:
     en esas carpetas; si falta, WIFI.LOG dice dónde ha mirado). Las Intel
     más nuevas (9560, AX201, AX211) se reconocen y lo dice WIFI.LOG, pero
     todavía no se llevan.
+    Si falta, la ventana del Wi-Fi (y el Panel de control) enseña el botón
+    «Descargar el firmware de la Wi-Fi» (FWINTEL.BIN): explica qué es, enseña
+    la licencia de Intel y, SOLO si usted la acepta (se pregunta cada vez;
+    «Cancelar» es lo de por omisión), lo baja de kernel.org y lo comprueba
+    con su huella SHA-256 antes de guardarlo; nada lo descarga sin que usted
+    lo pida y acepte la licencia. Sin red, dice el nombre exacto, la carpeta
+    FIRMWARE de una memoria USB y la dirección (también en código QR), y lo
+    copia de la memoria. En la Consola: FWINTEL, FWINTEL /COPIAR, FWINTEL /ESTADO.
   - (EN PRUEBAS) Realtek RTL8723BS por SDIO (la de las tabletas Bay Trail:
     el Acer One 10, el Medion S2217): el controlador «rtl8723bs» de Linux
     (lo mínimo). Solo se ha probado contra un modelo: si no va, mande

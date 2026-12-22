@@ -11,7 +11,11 @@
 # El firmware de Intel NO es software libre: Intel deja repartirlo en binario,
 # sin cambiarlo y con su licencia (LICENCE.iwlwifi_firmware), pero no va en el
 # repositorio de Hispa-DOS ni en sus imágenes: se baja aparte, con esto (o lo
-# baja quien lo use). docs/PENTIUM.md, «El Wi-Fi de Intel».
+# baja quien lo use). docs/PENTIUM.md, «El Wi-Fi de Intel». Esto es para quien
+# prepara a mano una memoria en Linux; en el equipo, «Descargar el firmware de
+# la Wi-Fi» (FWINTEL.BIN) lo baja de kernel.org, con el commit fijo y las
+# huellas de castel/nucleo32/wifi/firmware.c, si el usuario acepta la licencia.
+# La regla: nada lo descarga sin que el usuario lo pida y acepte la licencia.
 #
 # Sin nombres, los de las tarjetas que se llevan (la familia 7000: 7265D y
 # 3165 con el 7265D-29; la 7265 sin «D» con el 7265-17; la 3168 con el
