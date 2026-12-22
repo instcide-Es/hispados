@@ -106,24 +106,46 @@ static u8 resp[MAX_DATOS];
 /* ------------------------------------------------------------------ */
 /*  El registro (sin contraseñas: nunca se le pasa una)                */
 /* ------------------------------------------------------------------ */
+/* (SM-15) Cada línea lleva delante dos letras con su dueño: el usuario del
+ * pedido que se atendía al apuntarla (su número, 0 a 255, en hexadecimal), o
+ * «--» si no se atendía ninguno (buscar en la red, el arranque). RED REGISTRO da a cada
+ * usuario sus líneas y las de todos; al sistema (uid 0), todas: las rutas,
+ * los equipos y las letras de un usuario no los ve otro.
+ * Cuentas: una línea ocupa 2 + n + 2 con n <= sizeof l - 1 = 399 (vformatear,
+ * tls/libc.c, da lo ESCRITO, nunca más de cabe - 1: no es vsnprintf); antes
+ * de escribirla se hace sitio (se tira la mitad vieja, hasta un fin de
+ * línea), así que registro_largo + 403 <= CABE_REG siempre. */
 #define CABE_REG 6000
-static char registro[CABE_REG];
+#define DE_TODOS 0xFFFFFFFFu
+static u8 registro[CABE_REG];
 static u32 registro_largo;
+static u32 uid_atendido = DE_TODOS;		/* (el usuario del pedido que se atiende; DE_TODOS: ninguno) */
 
 static void apunta(const char *f, ...)
 {
 	char l[400], s[410];	/* (vformatear da lo escrito, nunca más de sizeof l - 1) */
 	__builtin_va_list va;
 	int vformatear(char *, int, const char *, __builtin_va_list);
-	u32 n;
+	u32 n, i;
 
 	__builtin_va_start(va, f);
 	n = (u32)vformatear(l, sizeof l, f, va);
 	__builtin_va_end(va);
-	if (registro_largo + n + 2 > CABE_REG) {
-		memmove(registro, registro + CABE_REG / 2, registro_largo - CABE_REG / 2);
-		registro_largo -= CABE_REG / 2;
+	if (n > sizeof l - 1)		/* (no pasa: por si vformatear cambiara) */
+		n = sizeof l - 1;
+	l[n] = 0;
+	for (i = 0; i < n; i++)		/* (una línea es una línea: nada de saltos ni de control dentro) */
+		if ((u8)l[i] < 0x20)
+			l[i] = '?';
+	if (registro_largo + n + 4 > CABE_REG) {
+		u32 q = CABE_REG / 2;
+		while (q < registro_largo && registro[q - 1] != '\n')
+			q++;
+		memmove(registro, registro + q, registro_largo - q);
+		registro_largo -= q;
 	}
+	registro[registro_largo++] = uid_atendido == DE_TODOS ? '-' : (u8)"0123456789ABCDEF"[(uid_atendido >> 4) & 15];
+	registro[registro_largo++] = uid_atendido == DE_TODOS ? '-' : (u8)"0123456789ABCDEF"[uid_atendido & 15];
 	memcpy(registro + registro_largo, l, n);
 	registro_largo += n;
 	registro[registro_largo++] = '\r';
@@ -1194,7 +1216,9 @@ static int lee_recordadas(u32 uid)
 	return k;
 }
 
-/* quita la línea de esa letra (y, con «linea», pone esa) */
+/* quita la línea de esa letra (y, con «linea», pone esa). -2: no cabe (el
+ * fichero es de 4.095 octetos como mucho: unas diez unidades de las más
+ * largas, más de cuarenta de las corrientes); no se toca lo guardado */
 static int cambia_recordada(u32 uid, char letra, const char *linea)
 {
 	static char nuevo[CABE_REC];
@@ -1208,14 +1232,17 @@ static int cambia_recordada(u32 uid, char letra, const char *linea)
 			j++;
 		if (!(rec[i] == letra && rec[i + 1] == '|') && j > i) {
 			if (k + (j - i) + 2 >= CABE_REC)
-				break;
+				return -2;
 			memcpy(nuevo + k, rec + i, j - i);
 			k += j - i;
 			nuevo[k++] = '\n';
 		}
 		i = rec[j] ? j + 1 : j;
 	}
-	if (linea && k + strlen(linea) + 2 < CABE_REC) {
+	if (linea) {
+		/* (SM-11) si no cabe, no se guarda a medias ni se corta: se dice */
+		if (k + strlen(linea) + 2 >= CABE_REC)
+			return -2;
 		memcpy(nuevo + k, linea, strlen(linea));
 		k += (u32)strlen(linea);
 		nuevo[k++] = '\n';
@@ -1408,6 +1435,21 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 		*n_d = texto(resp, p->cabe, "no caben más unidades de red");
 		return E_LLENO;
 	}
+	/* (SM-11) en U<usuario>.INI los campos van separados por «|», uno por
+	 * línea: ni «|» ni letras de control en la ruta, el usuario o el dominio */
+	{
+		const char *cs[3] = { ruta, usuario, dominio ? dominio : "" };
+		int j;		/* (no «i»: es el sitio del montaje, y de su conexión, más abajo) */
+		for (j = 0; j < 3; j++) {
+			const u8 *q = (const u8 *)cs[j];
+			for (; *q; q++)
+				if (*q == '|' || *q < 0x20) {
+					borra(hash, 16);
+					*n_d = texto(resp, p->cabe, "la carpeta, el usuario o el dominio llevan signos que no valen (| o saltos de línea)");
+					return NO_VALE;
+				}
+		}
+	}
 	/* (la ruta se guarda entera en el montaje y en lo recordado: no se recorta) */
 	if (strlen(ruta) >= sizeof m->ruta) {
 		borra(hash, 16);
@@ -1415,7 +1457,7 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 		return NO_VALE;
 	}
 	memset(m, 0, sizeof *m);
-	m->c = conex_libre(i);
+	m->c = conex_libre((int)(m - montajes));	/* (la conexión de ESE sitio: nunca la de otra unidad) */
 	if (!m->c) {
 		borra(hash, 16);
 		*n_d = texto(resp, p->cabe, "no queda memoria");
@@ -1451,15 +1493,18 @@ static u32 p_usar(struct pedido *p, u8 *d, u32 *n_d, u32 *c1)
 	apunta("%c: es %s (SMB %s%s%s%s)", m->letra, m->ruta, dialecto_texto(m->c->dialecto),
 	       m->c->firmar ? ", firmado" : "", m->c->cifrar ? ", cifrado" : "", m->c->invitado ? ", como invitado" : "");
 	if (p->cab[2] & 1) {
-		m->recordar = 1;
-		if (recuerda(m))
-			apunta("%c: no se ha podido recordar", m->letra);
+		r = recuerda(m);
+		m->recordar = r == 0;
+		if (r)
+			apunta("%c: no se ha podido recordar%s", m->letra, r == -2 ? ": demasiadas unidades recordadas" : "");
 	}
 	*c1 = letra;
 	{
-		char t[260];
-		formatear(t, sizeof t, "%c: es %s (SMB %s%s%s%s)", m->letra, m->ruta, dialecto_texto(m->c->dialecto),
-			  m->c->firmar ? ", firmado" : "", m->c->cifrar ? ", cifrado" : "", m->c->invitado ? ", como invitado" : "");
+		char t[330];
+		formatear(t, sizeof t, "%c: es %s (SMB %s%s%s%s)%s", m->letra, m->ruta, dialecto_texto(m->c->dialecto),
+			  m->c->firmar ? ", firmado" : "", m->c->cifrar ? ", cifrado" : "", m->c->invitado ? ", como invitado" : "",
+			  !(p->cab[2] & 1) || r == 0 ? "" : r == -2 ? ". No se ha recordado: demasiadas unidades recordadas (RED OLVIDAR quita una)"
+								   : ". No se ha podido recordar");
 		*n_d = texto(resp, p->cabe, t);
 	}
 	return 0;
@@ -1832,6 +1877,8 @@ static void atiende(struct pedido *p, u8 *d)
 	u32 r = NO_VALE, c1 = 0, c2 = 0, c3 = 0, c4 = 0, c5 = 0, n = 0, uid = p->relleno[0];
 	int del_nucleo = p->relleno[1] == 1, i;
 
+	uid_atendido = uid;		/* (SM-15: de quién es lo que se apunte mientras) */
+
 	if (p->largo > MAX_DATOS)
 		p->largo = MAX_DATOS;
 	if (p->cabe > MAX_DATOS)
@@ -1841,10 +1888,12 @@ static void atiende(struct pedido *p, u8 *d)
 		for (i = 0; i < MAX_ABIERTOS; i++)
 			if (abiertos[i].usado && abiertos[i].tarea == p->tarea)
 				cierra(&abiertos[i]);
+		uid_atendido = DE_TODOS;
 		return;
 	}
 	if (p->cab[0] >= 0x100 && !del_nucleo) {
 		/* las órdenes de los archivos, solo del núcleo */
+		uid_atendido = DE_TODOS;
 		contesta(p->hueco, p->serie, NO_VALE, 0, 0, 0, 0, 0, 0, 0);
 		return;
 	}
@@ -1912,11 +1961,34 @@ static void atiende(struct pedido *p, u8 *d)
 		r = p_recursos(p, d, &n);
 		memset(d, 0, p->largo);
 		break;
-	case P_REGISTRO:
-		n = registro_largo < p->cabe ? registro_largo : p->cabe;
-		memcpy(resp, registro + registro_largo - n, n);
+	case P_REGISTRO: {
+		/* (SM-15) las líneas de quien pide y las de todos (al sistema,
+		 * todas), sin las dos letras del dueño; si no caben, las últimas:
+		 * primero se cuenta, luego se copia desde donde quepan */
+		u32 q, total = 0, salta;
+		int pasada;
+		for (pasada = 0; pasada < 2; pasada++) {
+			salta = total > p->cabe ? total - p->cabe : 0;
+			total = 0;
+			for (q = 0; q + 2 <= registro_largo;) {
+				u32 e = q + 2, mio = uid == 0 || registro[q] == '-' ||
+					(registro[q] == (u8)"0123456789ABCDEF"[(uid >> 4) & 15] && registro[q + 1] == (u8)"0123456789ABCDEF"[uid & 15]);
+				while (e < registro_largo && registro[e] != '\n')
+					e++;
+				if (e < registro_largo)
+					e++;		/* (con su fin de línea) */
+				if (mio) {
+					u32 k;
+					for (k = q + 2; k < e; k++, total++)
+						if (pasada && total >= salta && n < p->cabe)
+							resp[n++] = registro[k];
+				}
+				q = e;
+			}
+		}
 		r = n;
 		break;
+	}
 	case P_RECONECTAR:
 		r = (u32)reconecta(uid);
 		break;
@@ -1951,6 +2023,7 @@ static void atiende(struct pedido *p, u8 *d)
 		break;
 	}
 	}
+	uid_atendido = DE_TODOS;
 	contesta(p->hueco, p->serie, r, c1, c2, c3, c4, c5, resp, n);
 }
 

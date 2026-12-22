@@ -1,0 +1,87 @@
+; =============================================================================
+;  usitio.cas - (SMB, pruebas; SM-13) SITIO.BIN: un programa cualquiera que le
+;  pide a SMB.BIN (la llamada 270) todas sus órdenes dejando 0, 1 y 2 octetos
+;  de sitio para la respuesta (y las que no existen, y las de los archivos,
+;  que son solo del núcleo). SMB.BIN no puede caerse (se irían las unidades
+;  de red de todos) ni escribir más de lo que se le deja: detrás del sitio
+;  hay una marca, y se mira.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Usitio
+
+    modelo usuario
+
+    importar Llamadas, Redes, Textos32, Formato, Mem32
+
+    constante CABE = 600
+    constante MARCA = 0xA5
+    variable datos: arreglo [CABE] de byte
+    variable pedidos, pisados: nat32
+
+    ; pone t en datos desde k, con su 0; da el k de después
+    función pon(k: nat32, t: puntero a byte): nat32
+        variable n: nat32
+        n := longitud(t)
+        copiar_memoria(dirección(datos[k]), t, n + 1)
+        devolver k + n + 1
+    fin
+
+    ; un pedido con «largo» octetos de datos (ya puestos) y «sitio» para la
+    ; respuesta: detrás de lo mandado, la marca; al volver, de «sitio» (o de
+    ; lo mandado, si es más) en adelante tiene que seguir
+    función pide(orden: nat32, a: nat32, b: nat32, largo: nat32, sitio: nat32)
+        variable i, ini, r: nat32
+        ini := largo
+        si sitio > ini entonces ini := sitio fin
+        para i desde ini hasta CABE - 1 hacer datos[i] := MARCA fin
+        r := pide_smb(orden, a, b, dirección(datos[0]), largo, sitio)
+        pedidos := pedidos + 1
+        para i desde ini hasta CABE - 1 hacer
+            si datos[i] <> MARCA entonces
+                pisados := pisados + 1
+                imprimir2("sitio: la orden %u con sitio %u ha escrito de más\n", orden, sitio)
+                romper
+            fin
+        fin
+        si r = 0xFFFFFFDF entonces imprimir2("sitio: la orden %u con sitio %u: no está SMB.BIN\n", orden, sitio) fin
+    fin
+
+    función principal(): byte
+        variable sitio, k, orden: nat32
+        pedidos := 0
+        pisados := 0
+        para sitio desde 0 hasta 2 hacer
+            ; conectar: el pedido vacío («el pedido no vale»), uno sin ruta
+            ; que valga, y uno a un equipo que no contesta
+            pide(SMB_USAR, 0, 0, 0, sitio)
+            llenar(dirección(datos[0]), CABE, 0)
+            k := pon(0, "esto no es una ruta")
+            pide(SMB_USAR, 0, 0, k + 3, sitio)
+            llenar(dirección(datos[0]), CABE, 0)
+            k := pon(0, "\\\\10.0.2.2:9\\nada")
+            k := pon(k, "alguien")
+            k := pon(k, "")
+            k := pon(k, "una-clave")
+            pide(SMB_USAR, 0, 1, k, sitio)
+            pide(SMB_QUITAR, 'Q', 0, 0, sitio)
+            pide(SMB_LISTA, 0, 0, 0, sitio)
+            pide(SMB_BUSCAR, 0, 50, 0, sitio)
+            llenar(dirección(datos[0]), CABE, 0)
+            k := pon(0, "\\\\10.0.2.2:9")
+            pide(SMB_RECURSOS, 0, 0, k + 3, sitio)
+            pide(SMB_RECURSOS, 0, 0, 0, sitio)
+            pide(SMB_REGISTRO, 0, 0, 0, sitio)
+            pide(SMB_RECONECTAR, 0, 0, 0, sitio)
+            pide(SMB_OLVIDAR, 'Q', 0, 0, sitio)
+            pide(SMB_RECORDADAS, 0, 0, 0, sitio)
+            ; las que no existen y las de los archivos (solo del núcleo)
+            pide(0, 0, 0, 0, sitio)
+            pide(10, 0, 0, 0, sitio)
+            pide(99, 1, 2, 5, sitio)
+            para orden desde 0x100 hasta 0x109 hacer pide(orden, 1, 0, 0, sitio) fin
+        fin
+        imprimir2("sitio: %u pedidos con 0, 1 y 2 octetos de sitio; %u han escrito de más\n", pedidos, pisados)
+        devolver 0
+    fin
+
+fin Usitio.
