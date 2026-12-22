@@ -18035,12 +18035,13 @@ Content-Disposition, un programa y EICAR):
 0. la lista en el anfitrión con ASan y UBSan (`gestdesc/prueba_cola.c`: SHA-256
    con los vectores de FIPS, las líneas con huella, nombres sin pisar,
    paquetes, subir y bajar, guardar y cargar, la `.ENT`);
-1. a **1366 x 768**, con Escudo: Ejecutar «gestdesc»; «Añadir enlaces» con
+1. a **1366 x 768** (1360 en QEMU: su VBE no da 1366), con Escudo: Ejecutar «gestdesc»; «Añadir enlaces» con
    siete direcciones en el paquete «Prueba uno» (huella buena y mala, 404,
    redirección con el nombre del servidor, un programa, el corte que sigue con
    Range y EICAR, que Escudo aparta); lo grande, **Espacio** lo pausa y lo
    sigue (con Range); el límite de 128 KB/s (1,5 MB tardan más de 8 s);
-   Cancelar, Reintentar y **Supr**; Tab; los archivos iguales que los del
+   Cancelar, Reintentar y **Supr**; Tab; Escudo con un nombre con espacios
+   (con comillas) y su aviso de EICAR; los archivos iguales que los del
    servidor, el disco sano y `GESTOR.LST`;
 2. la orden `DESCARGA` en la consola sin escritorio (la `.ENT`, la carpeta que
    no existe, el uso);
