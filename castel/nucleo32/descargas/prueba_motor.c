@@ -129,7 +129,7 @@ int main(int argc, char **argv)
 	{
 		char nombre_tra[600] = "";
 		FILE *l;
-		snprintf(r, sizeof r, "ls %s/HISPA/DESCARGAS/*.TRA 2>/dev/null", raiz);
+		snprintf(r, sizeof r, "ls %s/DESCARGA/TRABAJOS/*.TRA 2>/dev/null", raiz);
 		l = popen(r, "r");
 		if (l && fgets(nombre_tra, sizeof nombre_tra, l)) nombre_tra[strcspn(nombre_tra, "\n")] = 0;
 		if (l) pclose(l);

@@ -68,7 +68,7 @@ Lo que sirve:
   /informe2      un CSV con Content-Disposition: attachment y filename*=
                  UTF-8 (Cuentas año.csv)
   /grande.bin    2 MB (para el motor de las descargas, con MotorDesde=1)
-  /lento.bin     256 KB, a trozos de 8 KB cada 1/10 s (para Cancelar)
+  /lento.bin     1 MB, a trozos de 4 KB cada 1/10 s (unos 25 s: para Cancelar)
   /prog.bin      un «programa» (empieza por MZ): nunca se abre
   /redir1        302 a «sub/redir2» (relativa) -> 302 a «//10.0.2.2:PUERTO/fin»
                  (sin esquema) -> /fin, con Content-Disposition «Final 1.txt»
@@ -419,11 +419,11 @@ class Pedidos(http.server.BaseHTTPRequestHandler):
         elif camino == '/lento.bin':
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
-            self.send_header('Content-Length', str(256 * 1024))
+            self.send_header('Content-Length', str(1024 * 1024))
             self.end_headers()
             try:
-                for _ in range(32):
-                    self.wfile.write(b'L' * 8192)
+                for _ in range(256):
+                    self.wfile.write(b'L' * 4096)
                     self.wfile.flush()
                     time.sleep(0.1)
             except OSError:

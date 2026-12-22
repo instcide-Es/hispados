@@ -133,7 +133,11 @@ static struct gui_download_window *d_crea(struct download_context *ctx, struct g
   d->t_ult = pent_tics();
   snprintf(t, sizeof t, "Descargando %s\xe2\x80\xa6", d->nombre);
   frontal_aviso_estado(t);
-  pent_serie("navega: descarga: %s -> %s", n ? n : "", d->ruta);
+  {
+    char n4[256];                     /* (pent_serie escribe en la 437: el nombre de NetSurf es UTF-8) */
+    dm_utf8_a_437(n ? n : "", n4, sizeof n4);
+    pent_serie("navega: descarga: %s -> %s", n4, d->ruta);
+  }
   return d;
 }
 static nserror d_datos(struct gui_download_window *d, const char *datos, unsigned int n)

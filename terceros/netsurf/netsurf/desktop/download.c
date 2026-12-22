@@ -24,6 +24,8 @@
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <strings.h>
 
 #include "content/llcache.h"
 #include "utils/corestrings.h"
@@ -64,6 +66,42 @@ static char *download_parse_filename(const char *filename)
 		slash = filename;
 
 	return strdup(slash);
+}
+
+/**
+ * [HISPA] (MENÚ-IMAGEN) a filename*= value (RFC 5987): «charset'lang'%XX...»;
+ * only UTF-8 (and US-ASCII). NULL if it is not valid (filename= is used then)
+ */
+static char *download_parse_filename_ext(const char *v)
+{
+	const char *p = strchr(v, '\''), *q;
+	char *d, *r;
+	if (p == NULL || !((p - v == 5 && strncasecmp(v, "UTF-8", 5) == 0) ||
+			(p - v == 8 && strncasecmp(v, "US-ASCII", 8) == 0)))
+		return NULL;
+	q = strchr(p + 1, '\'');
+	if (q == NULL)
+		return NULL;
+	d = malloc(strlen(q + 1) + 1);
+	if (d == NULL)
+		return NULL;
+	for (p = q + 1, r = d; *p != '\0'; p++) {
+		if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+			char h[3] = { p[1], p[2], 0 };
+			*r++ = (char)strtol(h, NULL, 16);
+			p += 2;
+		} else
+			*r++ = *p;
+	}
+	*r = '\0';
+	/* (a NUL in the middle, or nothing: not valid) */
+	if (r == d || strlen(d) != (size_t)(r - d)) {
+		free(d);
+		return NULL;
+	}
+	r = download_parse_filename(d);
+	free(d);
+	return r;
 }
 
 /**
@@ -128,7 +166,22 @@ static nserror download_context_process_headers(download_context *ctx)
 			return error;
 		}
 
-		error = http_parameter_list_find_item(disposition->parameters, 
+		/* [HISPA] (MENÚ-IMAGEN, 22/12/2026) filename*= (RFC 6266 y
+		 * 5987: «UTF-8''Cuentas%20a%C3%B1o.csv») manda sobre filename= */
+		{
+			lwc_string *clave, *v;
+			if (lwc_intern_string("filename*", 9, &clave) == lwc_error_ok) {
+				if (http_parameter_list_find_item(disposition->parameters,
+						clave, &v) == NSERROR_OK) {
+					ctx->filename = download_parse_filename_ext(
+							lwc_string_data(v));
+					lwc_string_unref(v);
+				}
+				lwc_string_unref(clave);
+			}
+		}
+		error = ctx->filename != NULL ? NSERROR_NOT_FOUND :
+			http_parameter_list_find_item(disposition->parameters, 
 				corestring_lwc_filename, &filename_value);
 		if (error == NSERROR_OK) {
 			ctx->filename = download_parse_filename(

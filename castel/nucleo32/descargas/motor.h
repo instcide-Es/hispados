@@ -15,7 +15,7 @@
  *
  *  Cada trabajo es un archivo NOMBRE.TRA en la carpeta del motor del usuario
  *  (dm_carpeta: X:\USUARIOS\<suya>\AJUSTES\DESCARGAS; sin usuarios,
- *  X:\HISPA\DESCARGAS) con «url=», «destino=», «max=» y, si hace falta,
+ *  X:\DESCARGA\TRABAJOS) con «url=», «destino=», «max=» y, si hace falta,
  *  «galleta=»; a su lado DESCARGA deja NOMBRE.AVA (el avance: «hecho total
  *  texto»), NOMBRE.INF (cómo ha acabado) y REGISTRO.TXT (una línea por
  *  descarga); y mira NOMBRE.CAN (cancelar) y NOMBRE.PAU (pausar). Así otro

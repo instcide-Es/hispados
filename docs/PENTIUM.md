@@ -535,7 +535,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 37 | **los terminales** (sección 10): EBX = 0, hacer uno; 1, leer lo que han escrito los de dentro (a ECX, hasta EDX octetos); 2, una tecla para ellos (ECX); 3, Ctrl+C | `hacer_terminal`, `leer_terminal`, `teclear`, `cortar_terminal` | |
 | 38 | **poner en marcha el escritorio** | `escritorio` | 1 o 0 |
 | 39 | **un menú emergente** para la ventana EBX, como dice lo de ECX (dónde, las opciones separadas por «\|», las que salen en gris y una etiqueta): lo elegido llega luego como el suceso «menú» | `menú` | 0 |
-| 40 | **el portapapeles**: EBX = 0, guardar los EDX octetos de ECX; 1, copiar lo que hay a ECX (hasta EDX); 2, cuánto hay; 3 (0.8.28), el sello del programa que lo ha puesto (Mi equipo: 15) | `al_portapapeles`, `del_portapapeles`, `en_portapapeles` | los octetos |
+| 40 | **el portapapeles**: EBX = 0, guardar los EDX octetos de ECX; 1, copiar lo que hay a ECX (hasta EDX); 2, cuánto hay; 3 (0.8.28), el sello del programa que lo ha puesto (Mi equipo: 15); (MENÚ-IMAGEN) 4, guardar una imagen (su archivo, hasta 6 MB); 5, copiarla; 6, cuánto tiene; 7, 1 si lo último copiado es la imagen | `al_portapapeles`, `del_portapapeles`, `en_portapapeles` | los octetos |
 | 41 | **lanzar un programa y soltarlo** (EBX: el nombre; ECX: sus argumentos): no hay que esperarlo | `lanzar_suelto` | su tarea |
 | 42 | **la unidad de trabajo**: cambiarla (EBX: su letra; 0: solo preguntar) | `unidad` | la letra de la que queda |
 | 43 | lo que se sabe de **la unidad** número EBX (o del disco sin unidad), a ECX | `info_unidad` | 1, o 0 si no hay tantas |
@@ -17673,6 +17673,229 @@ corre32: Chromebook o tableta con tablas SMBIOS de ejemplo y rotas; los
 informes y las órdenes del Elan; `sinfwintel.sh` con carpetas con y sin
 firmware de Intel, y `usb.sh`, que falla con él). En QEMU no hay ni Chrome EC
 ni Elan.
+
+## 14 trequinquagies. El zoom del Navegador, sus menús de imagen y de enlace, el motor de las descargas y Abrir con una dirección web (rama navegador-zoom-urls, 22/12/2026, «(NAVEGADOR-ZOOM)», «(MENÚ-IMAGEN)», «(MOTOR)», «(ABRIR-URL)»)
+
+*22/12/2026.* Tres cosas que Carlos echaba de menos en el Chromebook (1366 x
+768): **el Navegador no tenía zoom**, **no había manera de bajar una imagen**
+y **el cuadro de Abrir no aceptaba una dirección web**. Y, por encima, un
+**motor de las descargas común** (cola, avance, cancelar, pausar y seguir con
+`Range`, reintentos, nombres saneados, límite de tamaño, redirecciones
+acotadas y un registro) para que el gestor de descargas «parecido a
+JDownloader» que vendrá después (otra rama, sobre esta) no lo tenga que
+rehacer. NetSurf (GPL-2.0) ya estaba dentro: el zoom es el suyo
+(`browser_window_set_scale`), usado según su licencia; lo demás es nuestro,
+de sala limpia.
+
+### El zoom del Navegador (navega 0.3.0)
+
+- **Ctrl +**, **Ctrl −** y **Ctrl 0** (el + y el − de la fila de las letras
+  del teclado español y del inglés —también el «=»—, y los del teclado
+  numérico), **Ctrl y la rueda** (o los dos dedos del touchpad: un paso cada
+  1/6 s, que el touchpad manda muchos sucesos), el **botón del porcentaje** de
+  la barra (junto al ≡: «125 %», en negrita y con fondo si no es el 100 %; su
+  menú, con Acercar, Alejar, Tamaño normal y los pasos) y **Acercar / Alejar /
+  Tamaño normal** en el menú ≡.
+- Los pasos: **25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 y
+  300 %**.
+- **Vuelve a maquetar** la página (no agranda los puntos): NetSurf la maqueta
+  con la ventana medida en puntos de la página (con 200 %, la mitad de ancha),
+  y las letras, las imágenes y los anchos de CSS se pintan a escala. Los `vw`
+  y `vh` (cssvar.c) y lo que ve el JavaScript (`scrollX`, `scrollTo`...) van
+  en puntos de la página; el ratón, los menús y la rueda ya lo tenían en
+  cuenta en NetSurf. Lo que se veía sigue a la misma altura.
+- **Se recuerda por sitio** (el servidor; lo del disco, «-»), en `NAVEGA2.INI`
+  como «Movil=»: `Zoom=clicgest.es 125`. Las demás pestañas del mismo sitio
+  cambian a la vez, y cada página que se abre toma el de su sitio. El 100 % no
+  se apunta. Hasta 64 sitios (se olvida el más viejo).
+- **El núcleo**: Ctrl con una tecla que no es letra no daba nada; ahora
+  (`consola.cas`, `zoom_de`) Ctrl con +, = , − o 0 (y el + y el − del
+  teclado numérico, y su 0 con Bloq Num) dan **TECLA_CTRL_MÁS (0x123)**,
+  **TECLA_CTRL_MENOS (0x124)** y **TECLA_CTRL_CERO (0x125)**, sin Alt ni
+  AltGr. No son del escritorio: van a la ventana activa (cualquier programa
+  puede usarlas; están en `llamadas.cas`).
+- ClicGest no se toca: es el zoom del Navegador, en el modo de siempre.
+
+### El botón derecho sobre una imagen y sobre un enlace
+
+El botón derecho (o una pulsación larga, o dos dedos en el touchpad, que llegan
+como botón derecho) sobre:
+
+- **un enlace**: «Abrir el enlace en otra pestaña», **«Guardar enlace
+  como...»** y «Copiar la dirección del enlace» (lo del enlace, primero, como
+  antes);
+- **una imagen**: «Abrir imagen en otra pestaña», **«Guardar imagen como...»**,
+  **«Copiar imagen»** y «Copiar la dirección de la imagen» (un enlace con una
+  imagen dentro tiene las dos tandas).
+
+**Guardar imagen como...** guarda los octetos de la imagen que ya tiene el
+Navegador (`content_get_source_data` de NetSurf: no se vuelve a bajar), con el
+nombre de su dirección (y la extensión de su tipo si no la trae: `foto.php` ->
+`foto.php.jpg`); lo guardado va a Escudo. **Guardar enlace como...** lo baja
+como una descarga y, cuando llegan las cabeceras, pregunta dónde **con el
+nombre del servidor** (Content-Disposition; `filename*=` en UTF-8 manda sobre
+`filename=`: NetSurf 3.11 solo leía `filename=`, y se le ha añadido en
+`desktop/download.c`, marcado `[HISPA]`, con su licencia GPL-2.0) o el de la
+dirección; mientras se elige, la red espera; Cancelar la para.
+
+**El cuadro «Guardar como» del Navegador** (`frontal_guardar_como`, en
+`frontal.c`): otra ventana, como los cuadros de alert. Arriba, la carpeta, con
+**Subir** y **Descargas**; en medio, sus carpetas (un clic entra) y en gris sus
+archivos (un clic toma el nombre; los ocultos y del sistema no salen); abajo,
+el nombre y Guardar / Cancelar (Intro y Esc). Empieza en **la carpeta de las
+descargas del usuario** (`Mis documentos\Descargas`, el `DOCUMENT\Descargas` de
+su carpeta; sin usuarios, `C:\DESCARGA`; NAVEGA.INI `Descargas=` manda). El
+nombre se sanea siempre (`dm_nombre_seguro`); si ya hay uno, pregunta si se
+sustituye; si es una carpeta, no. **Los permisos los pone el núcleo**: si no se
+puede escribir ahí, se dice al guardar. Es como el cuadro de la oficina
+(`archivo_hoy.c`), hecho aquí porque el Navegador no lleva la biblioteca de la
+oficina.
+
+**Copiar imagen**: el portapapeles del sistema **lleva imágenes** (llamada 40,
+`usuario.cas`): con EBX = **4**, guarda la imagen (los octetos de su archivo:
+PNG, JPEG, GIF, BMP...; hasta 6 MB); **5**, la copia (hasta EDX) y dice
+cuántos; **6**, cuántos octetos tiene; **7**, 1 si lo último que se ha copiado
+es la imagen (0 si es el texto). La de texto sigue igual (0 a 3) y la visita
+de la consola remota sigue sin poder tocar ninguno. En la oficina:
+`so_imagen_al_portapapeles`, `so_imagen_del_portapapeles` y
+`so_portapapeles_es_imagen` (`so.h`; en el anfitrión y en Hispa-64, aún no).
+**Pintura** copia y corta también al del sistema (en PNG) y **pega del
+sistema** con Ctrl+V si lo último copiado es una imagen (de otra Pintura o del
+Navegador); si no, lo suyo, como antes.
+
+**Las descargas, con nombre largo**: lo que se descarga (un `attachment`, un
+.ZIP...) va a la carpeta de las descargas con su nombre largo saneado
+(«Informe anual 2026.zip»; si ya hay uno, «Informe anual 2026 (2).zip»); antes
+era 8+3 (el disco no hacía nombres largos hasta la 0.8.18). Un programa se
+guarda y la línea de estado avisa de que no se abre solo.
+
+### El motor de las descargas (`DESCARGA.BIN /TRABAJO=` y `descargas/motor.c`)
+
+Dos piezas:
+
+1. **DESCARGA.BIN** (`udescarg.cas`), la de siempre (HTTP y HTTPS con TLS.BIN,
+   seguir con `Range`/`If-Range` y su `.PAR`/`.PAI`, reintentos si se corta la
+   red, `/AVANCE=`, `/CANCELA=`), con **`/TRABAJO=RUTA`**: lo lee todo de un
+   archivo de trabajo (las direcciones largas y las galletas no van en los
+   argumentos, que verían todos).
+2. **`castel/nucleo32/descargas/motor.c`** (con `motor.h`): una biblioteca de C
+   sin biblioteca de C (int 0x80, como `hispac`), para cualquier programa: la
+   **cola** (16 trabajos, 2 a la vez de serie, de 1 a 4), lanza DESCARGA con su
+   trabajo, mira el avance, **cancela**, **pausa** y **reanuda** (con `Range`
+   si el servidor lo deja), **reintenta** lo que falla por la red (2 veces más
+   de serie, esperando 2, 4... segundos), y **suelta** un trabajo para que
+   siga aunque se cierre el programa. La usan el Navegador (lo grande), el
+   Abrir con dirección web y, después, el gestor de descargas.
+
+**El archivo de trabajo** (`.TRA`, texto, líneas `clave=valor`; el motor los
+hace en su carpeta con el nombre `D` + 7 cifras hexadecimales + `.TRA`):
+
+| clave | qué |
+|---|---|
+| `url=` | la dirección: solo `http://` y `https://` (ASCII; lo demás, con `%XX`) |
+| `destino=` | el archivo (ruta entera, en la 437) |
+| `max=` | lo más que se deja bajar, en octetos (0 o sin él: sin límite en DESCARGA; el motor pone 256 MB de serie) |
+| `galleta=` | la cabecera Cookie (sin letras de control); **solo** va al servidor de la dirección del principio, y nunca de https a http |
+| `escudo=1` | al acabar bien, lo bajado a Escudo (`ESCUDO /DESCARGA`, el del sistema) |
+
+**Lo que deja al lado** (con el mismo nombre): `.AVA` (el avance: «hecho total
+texto nombre»), `.CAN` (si existe, se cancela), `.PAU` (si existe, se pausa:
+queda el `.PAR` para seguir), `.INF` (al acabar: `codigo=`, `http=`, `tipo=`
+—Content-Type—, `nombre=` —el de Content-Disposition, saneado—, `total=`,
+`hecho=`, `error=` —por qué, en español—) y **`REGISTRO.TXT`** en la carpeta del
+trabajo (una línea por descarga: `AAAA-MM-DD HH:MM código octetos url ->
+archivo`).
+
+**Los códigos de salida**: 0 bien; 1 no se ha podido (`error=` dice por qué);
+3 cancelada; 4 el servidor dice 404; 5 el archivo está en uso; **6 en pausa**;
+**7 más grande que `max=`** (se para en cuanto se sabe: por Content-Length o al
+pasarse; no queda nada a medias).
+
+**Lo que se cuida** (es código que baja cosas de Internet): solo `http://` y
+`https://`; el servidor de una dirección no puede llevar espacios, letras de
+control, `@` ni `\`; **5 redirecciones** como mucho; de https a http **no** se
+sigue; una redirección relativa («sub/x», «/x», «//servidor/x») se resuelve
+como en un navegador y cualquier otro esquema (`file:`, `ftp:`...) se rechaza;
+la galleta, solo a su servidor; el nombre del servidor se sanea (sin carpetas,
+sin letras de control ni las que no valen, sin los nombres del DOS, hasta 120
+letras; `filename*=` con `%XX`); lo bajado se escribe en `.PAR` y solo con su
+nombre al acabar; **nada de lo bajado se ejecuta nunca**.
+
+**Las carpetas**: la del motor (los trabajos y su registro), `X:\USUARIOS\<usuario>\AJUSTES\DESCARGAS`
+(sin usuarios, `X:\DESCARGA\TRABAJOS`: `\HISPA` es del sistema y un programa no escribe ahí); la de las descargas,
+`...\DOCUMENT\Descargas` (sin usuarios, `X:\DESCARGA`); la de paso (lo que se
+abre desde una dirección web), `...\TEMP\WEB.TMP` (sin usuarios, `X:\WEB.TMP`):
+si no se puede hacer, **no se baja** (nunca a una carpeta de todos).
+
+**La interfaz de `motor.h`** (todo en UTF-8):
+
+| función | qué |
+|---|---|
+| `dm_carpeta`, `dm_carpeta_descargas`, `dm_carpeta_paso` | las tres carpetas del usuario (0 bien) |
+| `dm_nueva(url, destino, max, galleta, banderas)` | un trabajo a la cola (`DM_ESCUDO`: a Escudo al acabar); su número o -1 (`dm_ultimo_error`) |
+| `dm_atiende()` | sin esperar: arranca lo que toque y mira lo que va (llamarlo a menudo) |
+| `dm_info_de(n, &info)`, `dm_estado(n)` | cómo va (`DM_ESPERA`, `DM_BAJANDO`, `DM_PAUSADA`, `DM_HECHA`, `DM_FALLIDA`, `DM_CANCELADA`, `DM_SUELTA`; hecho, total, código, http, intentos, tipo, nombre, texto, error) |
+| `dm_cancela`, `dm_pausa`, `dm_reanuda` | parar (y borrar lo bajado), pausar (queda el `.PAR`), seguir |
+| `dm_suelta(n)` | que siga sola aunque se cierre el programa (DESCARGA suelta, con el mismo trabajo: el gestor la verá en la carpeta del motor) |
+| `dm_olvida(n)`, `dm_borra_a_medias(n)` | soltar el hueco (y su `.TRA`, `.AVA`, `.INF`); borrar lo de a medias |
+| `dm_pon_simultaneas(1..4)`, `dm_pon_reintentos(n)` | cuántas a la vez y cuántas veces más |
+| `dm_escudo(ruta)` | Escudo esperando: 1 si encuentra algo, 0 si no, -1 si no está |
+| `dm_nombre_seguro`, `dm_nombre_de_url`, `dm_ext_de_tipo`, `dm_es_programa`, `dm_unico`, `dm_es_url`, `dm_utf8_a_437`, `dm_437_a_utf8` | los nombres: saneados, de una dirección, la extensión de un Content-Type, ¿es un programa?, «foto (2).jpg», ¿es una dirección web?, y la página 437 |
+
+**El Navegador y el motor**: una descarga de más de **16 MB** (NAVEGA.INI
+`MotorDesde=` en MB; 0, nunca) se deja al motor con su galleta (las de la
+página, `http_galleta_de_url` de `w32/navega/http.c`) y con Escudo al acabar,
+**suelta**: sigue aunque se cierre el Navegador, se reintenta y se puede
+pausar. NetSurf deja de bajarla.
+
+### Abrir con una dirección web (`descargas/abre_url.c`)
+
+El cuadro de Abrir de **Pluma** (abrir, insertar e insertar imagen), **Cuentas**
+(abrir), **Pintura** (abrir y pegar desde un archivo), la **oficina 2**
+(Presentaciones, Publicaciones, Facturas, Datos: `archivo_hoy.c`, que también
+usa el **Lector de PDF**) y el **Mirador** («Abrir...») aceptan en el nombre
+una dirección `http://` o `https://`:
+
+1. se baja con el motor a la **carpeta de paso del usuario** (`TEMP\WEB.TMP`),
+   con **una ventana de avance propia** («Abrir desde Internet»: el nombre, la
+   dirección, la barra, cuánto lleva y Cancelar; Esc o cerrarla también
+   cancelan y borran lo bajado). La dibuja el núcleo (sus rectángulos y su
+   letra de 8 x 16), así que vale igual en la oficina, en el Mirador y en lo
+   que venga, sin depender de la biblioteca de cada uno;
+2. hasta **64 MB** (`AU_MAX_DEFECTO`; más, «es más grande de lo que se deja
+   bajar»);
+3. con **el nombre bueno**: el de Content-Disposition o el de la dirección, y
+   la extensión de su tipo si no la trae (los programas eligen cómo leer por la
+   extensión);
+4. **un programa no se abre nunca** (por el nombre —.BIN, .EXE, .COM, .BAT,
+   .CMD, .PIF, .SCR, .MSI, .JS, .VBS, .HTA, .JAR, .PS1, .REG, .DLL, .LNK,
+   .HPQ...— o por lo de dentro —MZ, HPU3, `#!`, ELF—): se pasa a Descargas y
+   se dice;
+5. **Escudo**, esperando: si encuentra algo, se borra y no se abre; si no hay
+   Escudo, se pregunta si se abre igual;
+6. y se da al programa **como un archivo del disco**. Si algo falla, lo dice en
+   español en la misma ventana y vuelve el cuadro de Abrir.
+
+Solo en Hispa-Pentium (`OFI_PENTIUM`): en el anfitrión y en Hispa-64 el nombre
+sigue siendo un nombre. Las direcciones, hasta 259 letras (lo que cabe en el
+campo del cuadro).
+
+### Las pruebas
+
+`SOLO=navzoom ./pruebas.sh` (parte nueva): el motor en el anfitrión con ASan y
+UBSan (`descargas/prueba_motor.c`: nombres saneados, programas, la cola, los
+`.TRA`); en QEMU, el zoom (Ctrl con el + y el − del numérico y del teclado
+español, Ctrl 0, el botón y su menú, 150 % y 200 % maquetados de nuevo, por
+sitio, `NAVEGA2.INI`), el menú de una imagen (Guardar imagen como..., igual
+que la del servidor; Copiar imagen, y Pintura la pega con Ctrl+V), Guardar
+enlace como... (con `filename*=` en UTF-8: «Cuentas año.csv»), lo grande al
+motor (2 MB con `MotorDesde=1`, bajado por DESCARGA suelta e igual, en el
+registro); DESCARGA `/TRABAJO=` desde la consola (dos redirecciones, relativa
+y sin esquema, con el nombre de Content-Disposition; `max=`; https -> http;
+404; la galleta; `file://`; el registro); y en Pluma, Insertar imagen con una
+dirección web (se baja, sin Escudo pregunta, se inserta; un programa no; un
+404 lo dice; Esc cancela sin restos). La de siempre del Navegador
+(`SOLO=navegador`) espera ahora el nombre largo de la descarga.
 
 ## 15. Las pruebas
 

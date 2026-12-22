@@ -265,10 +265,11 @@ int dm_carpeta(char *d, int cabe)
 	int c = casa(d, cabe);
 	if (c < 0) return -1;
 	if (c == 0) {
+		/* (sin usuarios: \HISPA es del sistema y un programa no escribe ahí) */
 		d[0] = letra_sistema(); d[1] = 0;
-		cat(d, ":\\HISPA", cabe);
+		cat(d, ":\\DESCARGA", cabe);
 		haz_carpeta(d);
-		cat(d, "\\DESCARGAS", cabe);
+		cat(d, "\\TRABAJOS", cabe);
 		return haz_carpeta(d) ? 0 : -1;
 	}
 	cat(d, "\\AJUSTES", cabe);

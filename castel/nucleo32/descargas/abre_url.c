@@ -95,6 +95,7 @@ enum { V_AVANCE, V_AVISO, V_PREGUNTA };
 static u32 vent;
 static int modo, sobre = -1;
 static char linea[4][72];		/* en la 437 */
+static int fuerte[4];			/* (las del primer párrafo, en negrita) */
 static unsigned v_hecho, v_total;
 static char v_texto[80];
 typedef struct { int x, y, w, h; } caja;
@@ -114,7 +115,7 @@ static void pinta(void)
 	int k, nb = modo == V_PREGUNTA ? 2 : 1;
 	if (!vent) return;
 	ord(OP_RECT, 0, 0, AN, AL, 0xFFFFFF, 0, 0, 0);
-	for (k = 0; k < 4; k++) if (linea[k][0]) txt(20, 16 + k * 20, linea[k], k == 0 ? 0x14294A : 0x4A5568, k == 0);
+	for (k = 0; k < 4; k++) if (linea[k][0]) txt(20, 16 + k * 20, linea[k], fuerte[k] ? 0x14294A : 0x4A5568, fuerte[k]);
 	if (modo == V_AVANCE) {
 		int w = AN - 40, hecho = 0;
 		char t[120];
@@ -149,6 +150,42 @@ static void pon_linea(int k, const char *t8)
 	n = largo(b);
 	if (n > (AN - 40) / 8) { b[(AN - 40) / 8 - 3] = 0; cat(b, "...", sizeof b); }
 	cp(linea[k], b, sizeof linea[k]);
+	fuerte[k] = k == 0;
+}
+/* un párrafo (UTF-8) desde la línea k, partido por las palabras (lo que no
+ * quepa en las 4 líneas, cortado con «...»); da la línea siguiente */
+static int pon_parrafo(int k, const char *t8, int negrita)
+{
+	char b[400];
+	const int cabe = (AN - 40) / 8;
+	int i = 0, n;
+	dm_utf8_a_437(t8, b, sizeof b);
+	n = largo(b);
+	while (k < 4 && i < n) {
+		int m = n - i, j;
+		if (m > cabe) {
+			if (k == 3) m = cabe;		/* (la última: «...») */
+			else {
+				for (j = cabe; j > cabe / 2 && b[i + j] != ' '; j--) ;
+				m = b[i + j] == ' ' ? j : cabe;
+			}
+		}
+		if (k == 3 && n - i > cabe) { cp(linea[k], b + i, cabe - 2); cat(linea[k], "...", sizeof linea[k]); }
+		else { cp(linea[k], b + i, m + 1 < (int)sizeof linea[k] ? m + 1 : (int)sizeof linea[k]); }
+		fuerte[k] = negrita;
+		i += m;
+		while (i < n && b[i] == ' ') i++;
+		k++;
+	}
+	return k;
+}
+static void pon_texto(const char *l1, const char *l2, const char *l3)
+{
+	int k;
+	for (k = 0; k < 4; k++) { linea[k][0] = 0; fuerte[k] = 0; }
+	k = pon_parrafo(0, l1, 1);
+	if (l2 && l2[0]) k = pon_parrafo(k, l2, 0);
+	if (l3 && l3[0]) pon_parrafo(k, l3, 0);
 }
 static void botones(int m, const char *a, const char *b)
 {
@@ -199,7 +236,9 @@ static int sucesos(int espera)
 /* un aviso (dos líneas, UTF-8) con Aceptar, hasta que se acepte */
 static void aviso(const char *l1, const char *l2, const char *l3)
 {
-	pon_linea(0, l1); pon_linea(1, l2 ? l2 : ""); pon_linea(2, l3 ? l3 : ""); linea[3][0] = 0;
+	pon_texto(l1, l2, l3);
+	dice("aviso: ", l1, l2 && l2[0] ? " " : "");
+	if (l2 && l2[0]) dice("aviso: ... ", l2, l3 && l3[0] ? " " : "");
 	botones(V_AVISO, "Aceptar", 0);
 	pinta();
 	while (vent && !sucesos(1)) ;
@@ -207,7 +246,7 @@ static void aviso(const char *l1, const char *l2, const char *l3)
 static int pregunta(const char *l1, const char *l2, const char *si, const char *no)
 {
 	int r;
-	pon_linea(0, l1); pon_linea(1, l2 ? l2 : ""); linea[2][0] = linea[3][0] = 0;
+	pon_texto(l1, l2, 0);
 	botones(V_PREGUNTA, si, no);
 	pinta();
 	while (vent && !(r = sucesos(1))) ;
