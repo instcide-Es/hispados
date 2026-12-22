@@ -505,7 +505,9 @@ código de otros sistemas.
   acepta direcciones con la parte alta ≥ `0x800` ni más allá de lo que
   alcanza el procesador (2^`bits_dirección`), y `marco_de` no da asa de una
   entrada así (0). `física_64` lee la dirección entera, sin pasar por el
-  asa.
+  asa. `caras.cas` (las letras a la vista del programa) traduce la página y,
+  si le diera un asa (memoria superior: no debe pasar, son del montón),
+  falla (P-3).
 - **Pendiente.** Las zonas PCI de 64 bits por encima de los 4 GB (el xHCI
   que OVMF pone ahí) se podrían poner a la vista con `mapear_64`; los
   programas siguen teniendo 2 GB cada uno (la memoria de encima de los 4 GB
