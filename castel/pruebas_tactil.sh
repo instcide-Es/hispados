@@ -262,6 +262,19 @@ else
   # (si como portátil no se llega a aprender aquí, no hay cartel que mirar: basta con que no salga)
   if ! grep -q "en la pantalla$" $S; then ok "como un portátil con ACPI en marcha: no sale ningún cartel de apagar"; else ko "como portátil sale el cartel: $(grep 'en la pantalla$' $S | head -1)"; fi
 fi
+# (J-1 de Claude 1) un portátil con las I2C en modo ACPI («tabletasim equipo=portatil») donde NO se puede escribir en la
+# unidad del sistema (sin «escritura») y no hay \I2C.TXT: el touchpad no irá, y se dice A LA VISTA (antes, solo en la serie)
+cp $X/d.img $X/q.img
+mdel -i $X/q.img ::I2C.TXT ::EQUIPO 2> /dev/null
+CAPTURAS=$G SOLO_LECTURA=1 DISCO=$X/q.img MODULOS= ARRANQUE="escritorio registro tabletasim equipo=portatil" QEMU_MAS="-acpitable file=$A" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":hasta 60 1 escritorio: aviso: No se ha podido guardar" ":pausa 2" ":captura ta3" > $X/q.sal 2>&1
+tr -d '\r' < $X/q.sal > $X/q.txt
+S=$X/q.txt
+mira "(J-1) un portátil sin poder guardar lo aprendido: además de la serie, un aviso a la vista en el escritorio («No se ha podido guardar lo aprendido de este equipo: el touchpad no irá»)" \
+  "^i2c: sin .I2C\.TXT de este equipo (¿no se puede escribir en la unidad del sistema?): sin el touchpad de la I2C$" \
+  "^arranque: aviso para el escritorio: «No se ha podido guardar lo aprendido de este equipo: el touchpad no irá»$" \
+  "^escritorio: aviso: No se ha podido guardar lo aprendido de este equipo: el touchpad no irá$"
+miracap "(J-1) el aviso, en la pantalla, con su texto" ta3 texto 100 200 700 400 "No se ha podido guardar lo aprendido"
 # \I2C.TXT con la batería (en QEMU la I2C1 no contesta: la línea, la del acpi_sim)
 if [ -f $X/sim.txt ] && ! grep -q "^bateria=" $X/i2c2.txt; then
   sed -n 's/^\(bateria=.*\)$/\1\r/p' $X/sim.txt >> $X/i2c.txt

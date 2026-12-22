@@ -890,6 +890,10 @@ módulo Usuario
     ; (TÁCTIL 2) el aviso en grande de un servicio (la llamada 161): se pinta
     ; ya y, cada dos segundos, otra vez (el escritorio puede pintar encima)
     variable aviso_texto: arreglo [200] de byte
+    ; (J-1 de Claude 1) algo del arranque que el usuario tiene que saber y que
+    ; hasta ahora solo quedaba en la serie: lo deja el arranque (semilla.cas) y
+    ; lo enseña el escritorio en un aviso, una vez (página 437; «» si no hay)
+    público variable recado_del_arranque: arreglo [120] de byte
     variable aviso_puesto: bool
     función repinta_aviso(nada: nat32)
         mientras cierto hacer

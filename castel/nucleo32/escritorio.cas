@@ -5298,6 +5298,12 @@ módulo Escritorio
                     imprimir1("escritorio: a la vista: «%s»\n", nat32(dirección(texto_teclado)))
                     soltar_consola()
                 fin
+                ; (J-1 de Claude 1) lo que el arranque tiene que decir a la vista
+                ; (Usuario.recado_del_arranque), una vez
+                si arranque_hecho y Usuario.recado_del_arranque[0] <> 0 y (no hay_cuentas o sesión <> 0) entonces
+                    aviso(Usuario.recado_del_arranque)
+                    Usuario.recado_del_arranque[0] := 0
+                fin
                 vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
                 ; (TABLETA-2) ARRANQUE.TXT, al disco cada 30 s si ha crecido (que no se quede corto)
                 si arranque_hecho y registro_largo <> registro_guardado y tics - registro_tic > 30 * HZ entonces

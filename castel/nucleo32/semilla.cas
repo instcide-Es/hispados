@@ -2142,6 +2142,12 @@ módulo Semilla
         fin
         si no I2cacpi.recuerda_portátil() entonces
             apunta0("i2c: sin \\I2C.TXT de este equipo (¿no se puede escribir en la unidad del sistema?): sin el touchpad de la I2C\n")
+            ; (J-1 de Claude 1) y a la vista, no solo en la serie (salvo que se
+            ; haya pedido no usarlo: «sini2c», «i2c=»)
+            si palabra_del_cargador("sini2c") = nulo y palabra_del_cargador("i2c=") = nulo entonces
+                Textos32.copiar(Usuario.recado_del_arranque, "No se ha podido guardar lo aprendido de este equipo: el touchpad no ir\xA0")
+                apunta0("arranque: aviso para el escritorio: «No se ha podido guardar lo aprendido de este equipo: el touchpad no irá»\n")
+            fin
         fin
         ; (CHROMEBOOK-SONIDO) el sonido LPE y su códec por I2C (el MAX98090 del
         ; Chromebook): \LPE.TXT, que ACPI.BIN acaba de escribir («lpeaprende»)
