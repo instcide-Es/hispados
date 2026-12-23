@@ -341,7 +341,12 @@ módulo Discos64
         si dk_clase[p] <> D_PARTE entonces devolver 0 fin
         d := dk_padre[p]
         si dk_tabla[d] <> 2 o dk_sector[d] <> 512 entonces devolver dk_sectores[p] fin
-        t := pide_seguidos(9, 1)
+        ; (16 páginas seguidas: la cabecera, t; las entradas, t + 4096 (4
+        ; páginas); la cabecera de la copia, t + 32768; y, alineada a 4 KB
+        ; [C-7], t + 40960: la cabecera y las entradas de delante seguidas (33
+        ; sectores en 5 páginas), para escribirlas de una vez: nvme_es pide la
+        ; dirección alineada a 4 KB, y los demás también la llevan así)
+        t := pide_seguidos(16, 1)
         si t = 0 entonces devolver dk_sectores[p] fin
         bien := es_abajo(d, 1, 1, t, falso)
         si bien entonces bien := l32(virt(t)) = 0x20494645 y l32(virt(t) + 4) = 0x54524150 fin
@@ -415,11 +420,13 @@ módulo Discos64
                 bien := es_abajo(d, dk_sectores[d] - 1, 1, otro, cierto)
             fin
             si bien entonces corte(2) fin
-            ; y la de delante, la última: la cabecera (en el sector de antes de
-            ; las entradas, t + 3584) y las entradas, de una vez
+            ; y la de delante, la última: la cabecera y las entradas, de una
+            ; vez, desde la zona alineada (t + 40960: la cabecera en el 0 y las
+            ; entradas en el 512)
             si bien entonces
-                copia_oct(virt(t) + 3584, virt(t), 512)
-                bien := es_abajo(d, 1, 33, t + 3584, cierto)
+                copia_oct(virt(t) + 40960, virt(t), 512)
+                copia_oct(virt(t) + 40960 + 512, virt(t) + 4096, 128 * 128)
+                bien := es_abajo(d, 1, 33, t + 40960, cierto)
             fin
             si bien entonces corte(3) fin
             si bien entonces
@@ -427,7 +434,7 @@ módulo Discos64
                 cb_olvida(d)
             fin
         fin
-        suelta_seguidos(t, 9)
+        suelta_seguidos(t, 16)
         devolver dk_sectores[p]
     fin
 
