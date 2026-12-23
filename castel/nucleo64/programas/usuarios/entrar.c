@@ -208,7 +208,12 @@ static int primera_cuenta(void)
 		return 1;
 	}
 	if (cu_nucleo(2, nom)) {
-		printf("No se puede crear la cuenta (%s).\n", strerror(errno));
+		/* [vps] (la otra sesión, la consola o SSH, ya la ha creado: el núcleo
+		 * las pasa de una en una, Casa64.casa_migra) */
+		if (errno == EEXIST)
+			printf("La primera cuenta ya se ha creado (en otra sesión): entre con ella.\n");
+		else
+			printf("No se puede crear la cuenta (%s).\n", strerror(errno));
 		return 1;
 	}
 	n = cu_lee(U, CU_MAX);
@@ -225,6 +230,12 @@ static int primera_cuenta(void)
 		return 1;
 	}
 	printf("ENTRAR: la primera cuenta, «%s» (administrador), creada; la casa de antes es ahora /casa/%s\n", U[0].nombre, U[0].nombre);
+	/* [vps] la llave de antes de las cuentas (la que se dejó desde el sistema
+	 * de rescate en /casa/.ssh/authorized_keys) ha pasado con la casa a
+	 * /casa/CUENTA/.ssh; si se ha quedado (no se pudo mover), se aparta: con
+	 * cuentas, SSHD no la mira, y así nadie la toma por una llave viva */
+	if (rename("/casa/.ssh/authorized_keys", "/casa/.ssh/authorized_keys.usada") == 0)
+		printf("ENTRAR: /casa/.ssh/authorized_keys (la llave de antes de las cuentas), apartada: authorized_keys.usada\n");
 	/* [fase 3] y sigue la primera entrada guiada */
 	if (toca_primera())
 		primera_entrada(U[0].nombre);

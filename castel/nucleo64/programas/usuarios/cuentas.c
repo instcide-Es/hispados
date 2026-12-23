@@ -70,6 +70,14 @@ int cu_lee(cu_usuario *u, int max)
 		snprintf(u[n].clave, sizeof u[n].clave, "%s", cl);
 		n++;
 	}
+	/* [vps, S-1] que no se pueda leer (una carpeta en su sitio, un fallo del
+	 * disco) no es «sin cuentas»: -1 con su errno (nunca ENOENT) */
+	if (ferror(f)) {
+		int e = errno ? errno : EIO;
+		fclose(f);
+		errno = e == ENOENT ? EIO : e;
+		return -1;
+	}
 	fclose(f);
 	return n;
 }

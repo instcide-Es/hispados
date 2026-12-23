@@ -988,6 +988,12 @@ static int programa(const char *p, char *r, int cabe)
  * primera cuenta y sigue con la primera entrada guiada. Las órdenes sueltas
  * («exec») y sftp, no: lanza() da -2. (Lo mismo que mira ENTRAR, toca_primera;
  * sin /sistema, la casa de un solo usuario de siempre: uid 0 con la llave) */
+static int instalado_servidor(void)
+{
+	struct stat s;
+	return servidor() && !llaves_arg[0] && stat("/sistema", &s) == 0;
+}
+
 static int sin_cuentas_servidor(void)
 {
 	struct stat s;
@@ -1589,9 +1595,23 @@ static int conexion(u32 s, const dirip *ip)
 	int par[2];
 	pid_t red;
 	dir_a_texto(ip, ip_otro, sizeof ip_otro);
+	errno = 0;
 	n_usuarios = cu_lee(U, CU_MAX);
-	if (n_usuarios < 0)
+	if (n_usuarios < 0) {
+		int e = errno;
 		n_usuarios = -1;
+		/* [vps] en lo instalado de la edición servidor, «no hay cuentas» solo
+		 * es no haber archivo de cuentas, y entonces solo se entra a ENTRAR
+		 * (la primera cuenta, con la guía por hacer). Si el archivo no se
+		 * puede leer, o no hay cuentas con la guía ya hecha, nadie entra: ni
+		 * la llave de /casa/.ssh ni un intérprete de uid 0 (se cierra, no se
+		 * abre) */
+		if (instalado_servidor() && (e != ENOENT || !sin_cuentas_servidor())) {
+			h_apunta("%s: %s: no entra nadie", ip_otro, e != ENOENT ? "el archivo de cuentas no se puede leer" : "sin cuentas y con la primera entrada ya hecha");
+			h_cerrar_red(s);
+			return 1;
+		}
+	}
 	if (geteuid() != 0 || getenv("HISPA_SSHD_SIN_SEPARAR")) {
 		/* sin separar (sin ser uid 0: las pruebas en el anfitrión) */
 		ssh_prepara(&S, 1, s);
