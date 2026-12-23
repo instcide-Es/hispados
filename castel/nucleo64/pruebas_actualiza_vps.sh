@@ -214,11 +214,14 @@ except SystemExit as x:
   # todo en un tar (SSHD deja 10 conexiones por minuto desde una IP: pocas y
   # con un minuto entre tandas): cada caso en su carpeta, con su catálogo (o
   # sin él, o sin .FIR) y una copia del .H64 ya subido
-  rm -rf "$K/tar"; mkdir -p "$K/tar/k-sin" "$K/tar/k-sinfir"
+  rm -rf "$K/tar"; mkdir -p "$K/tar/k-sin" "$K/tar/k-sinfir" "$K/tar/k-cambia"
   cp "$K/bueno/CATALOGO.TXT" "$K/tar/k-sinfir/"
+  # [L-1] k-cambia: el catálogo bueno; entre la comprobación y el «¿Se escribe?»
+  # la cuenta pone en su sitio otro sistema (roto.H64: el núcleo que no arranca, 9.9.9)
+  cp "$K/bueno/CATALOGO.TXT" "$K/bueno/CATALOGO.FIR" "$K/tar/k-cambia/"; cp "$T/ROTO.H64" "$K/tar/roto.H64"
   for x in otra menor caducado bueno; do mkdir -p "$K/tar/k-$x"; cp "$K/$x/CATALOGO.TXT" "$K/$x/CATALOGO.FIR" "$K/tar/k-$x/"; done
-  printf 'cd /casa/anamaria || exit 1\nfor d in k-sin k-sinfir k-otra k-menor k-caducado k-bueno; do cp SISTEMA-NUEVO.H64 $d/ || exit 1; done\necho prep-bien\n' > "$K/tar/prep.sh"
-  (cd "$K/tar" && tar -cf "$K/casos.tar" k-sin k-sinfir k-otra k-menor k-caducado k-bueno prep.sh)
+  printf 'cd /casa/anamaria || exit 1\nfor d in k-sin k-sinfir k-otra k-menor k-caducado k-cambia k-bueno; do cp SISTEMA-NUEVO.H64 $d/ || exit 1; done\necho prep-bien\n' > "$K/tar/prep.sh"
+  (cd "$K/tar" && tar -cf "$K/casos.tar" k-sin k-sinfir k-otra k-menor k-caducado k-cambia k-bueno roto.H64 prep.sh)
   sleep 61
   timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/casos.tar bs=65536" < "$K/casos.tar" > /dev/null 2>&1
   shq "BUSYBOX tar -x -f /casa/anamaria/casos.tar -C /casa/anamaria" > /dev/null
@@ -232,8 +235,15 @@ except SystemExit as x:
   o3=$(caso k-otra)
   o4=$(caso k-menor)
   o5=$(caso k-caducado)
+  sleep 61
+  # [L-1] sin --si: comprueba, pregunta; la cuenta cambia el archivo (otra sesión, sin
+  # ADMIN) y se contesta «1» (escribirlo): lo escrito tiene que ser lo comprobado
+  o7=$(ADMIN_ELIGE=1 ADMIN_ANTES="timeout 120 ssh ${SO[*]} anamaria@127.0.0.1 'BUSYBOX cp /casa/anamaria/roto.H64 /casa/anamaria/k-cambia/SISTEMA-NUEVO.H64' < /dev/null" \
+       ADM ACTUALIZAR local /casa/anamaria/k-cambia/SISTEMA-NUEVO.H64)
+  v7=$(ADM BUSYBOX cat /sistema/boot/A/VERSION | grep -E '^[0-9]+\.[0-9.]+$' | head -n 1)
   o6=$(caso k-bueno)
-  printf '%s\n== sin ==\n%s\n== sinfir ==\n%s\n== otra ==\n%s\n== menor ==\n%s\n== caducado ==\n%s\n== bueno ==\n%s\n' "$o1" "$o0" "$o2" "$o3" "$o4" "$o5" "$o6" > "$K/casos.txt"
+  d6=$(ADM BUSYBOX ls /sistema/descargas)
+  printf '%s\n== sin ==\n%s\n== sinfir ==\n%s\n== otra ==\n%s\n== menor ==\n%s\n== caducado ==\n%s\n== cambia ==\n%s\n(VERSION de A: %s)\n== bueno ==\n%s\n== descargas ==\n%s\n' "$o1" "$o0" "$o2" "$o3" "$o4" "$o5" "$o7" "$v7" "$o6" "$d6" > "$K/casos.txt"
   f6=""
   grep -q "con su catálogo firmado al lado: CATALOGO.TXT y CATALOGO.FIR" <<< "$o1" && ! grep -q "ENSAYO" <<< "$o1" || f6="$f6; el «Uso:» de producción"
   grep -q "MAL: local sin catálogo" <<< "$o0" && ! grep -q "Listo" <<< "$o0" || f6="$f6; sin catálogo"
@@ -241,9 +251,11 @@ except SystemExit as x:
   grep -q "MAL: local: el catálogo de .* no vale" <<< "$o3" && ! grep -q "Listo" <<< "$o3" || f6="$f6; firma de otra clave"
   grep -q "MAL: local: la versión baja (0.1.0 < $VK)" <<< "$o4" && ! grep -q "Listo" <<< "$o4" || f6="$f6; versión menor"
   grep -q "MAL: local: el catálogo de .* no vale" <<< "$o5" && grep -qiE "caduc" <<< "$o5" && ! grep -q "Listo" <<< "$o5" || f6="$f6; caducado"
-  grep -q "local: /casa/anamaria/k-bueno/SISTEMA-NUEVO.H64 (.* octetos, SHA-256 del catálogo firmado), Hispa-64 $VK, a la copia A" <<< "$o6" && grep -q "Listo: Hispa-64 $VK está en la copia A" <<< "$o6" || f6="$f6; el bueno"
+  grep -q "admin_ssh: antes de elegir, .*código 0" <<< "$o7" && grep -q "Listo: Hispa-64 $VK está en la copia A" <<< "$o7" && [ "$v7" = "$VK" ] || f6="$f6; [L-1] el archivo cambiado tras la comprobación (VERSION de A: «$v7»)"
+  ! grep -q "local-" <<< "$d6" || f6="$f6; la copia de /sistema/descargas se queda"
+  grep -q "local: /casa/anamaria/k-bueno/SISTEMA-NUEVO.H64 (.* octetos, SHA-256 del catálogo firmado, comprobada en la copia de /sistema/descargas), Hispa-64 $VK, a la copia A" <<< "$o6" && grep -q "Listo: Hispa-64 $VK está en la copia A" <<< "$o6" || f6="$f6; el bueno"
   if [ -z "$f6" ]; then
-    ok "[local con clave] su «Uso:» pide el catálogo firmado (sin ENSAYO); rechaza: sin catálogo, sin CATALOGO.FIR, con la firma de otra clave, con la versión menor (0.1.0 < $VK) y caducado; con el bueno (la misma versión, SHA-256 del catálogo firmado), «Listo» en la copia A"
+    ok "[local con clave] su «Uso:» pide el catálogo firmado (sin ENSAYO); rechaza: sin catálogo, sin CATALOGO.FIR, con la firma de otra clave, con la versión menor (0.1.0 < $VK) y caducado; [L-1] cambiado por la cuenta tras la comprobación (roto.H64 en su sitio antes del «¿Se escribe?»): en la copia A, lo comprobado ($v7), no 9.9.9; con el bueno (la misma versión, SHA-256 comprobada en la copia de /sistema/descargas, que luego se borra), «Listo» en la copia A"
   else ko "[local con clave] ${f6#; } (en $K/casos.txt) | $(grep -E 'MAL|Listo|caduc|Uso' "$K/casos.txt" | cut -c1-120 | paste -sd '|' | cut -c1-700)"; fi
 fi
 para

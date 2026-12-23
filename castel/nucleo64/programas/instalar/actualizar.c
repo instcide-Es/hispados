@@ -608,15 +608,121 @@ static uint8_t *lee_de_disco(const char *dir, const char *nombre, size_t *n)
 {
 	char r[600];
 	struct stat st;
+	uint8_t *b;
+	size_t k = 0;
+	int fd;
 
+	/* [L-1, Claude 1] abierto UNA vez (sin seguir un enlace en su sitio) y
+	 * leído de ese descriptor: lo que se comprueba (las firmas) es lo leído,
+	 * y no se vuelve a abrir por la ruta */
 	snprintf(r, sizeof r, "%s/%s", dir, nombre);
-	if (lstat(r, &st) || !S_ISREG(st.st_mode))
+	fd = open(r, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
 		return NULL;
-	if ((uint64_t)st.st_size > MAX_MEM) {
-		ui_aviso("%s es demasiado grande (más de %u MB): no se usa.", r, MAX_MEM >> 20);
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+		close(fd);
 		return NULL;
 	}
-	return lee_todo(r, n);
+	if ((uint64_t)st.st_size > MAX_MEM) {
+		ui_aviso("%s es demasiado grande (más de %u MB): no se usa.", r, MAX_MEM >> 20);
+		close(fd);
+		return NULL;
+	}
+	b = malloc(MAX_MEM + 1);
+	if (!b) {
+		close(fd);
+		return NULL;
+	}
+	for (;;) {
+		ssize_t x = read(fd, b + k, MAX_MEM + 1 - k);
+
+		if (x < 0 && errno == EINTR)
+			continue;
+		if (x < 0) {
+			free(b);
+			close(fd);
+			return NULL;
+		}
+		if (x == 0)
+			break;
+		k += (size_t)x;
+		if (k > MAX_MEM) {
+			ui_aviso("%s es demasiado grande (más de %u MB): no se usa.", r, MAX_MEM >> 20);
+			free(b);
+			close(fd);
+			return NULL;
+		}
+	}
+	close(fd);
+	b[k] = 0;
+	*n = k;
+	return b;
+}
+
+/* [L-1, Claude 1] el .H64 de «local», COPIADO a /sistema/descargas (solo
+ * uid 0 escribe allí) antes de comprobar nada: el origen está en la casa de
+ * una cuenta, y otro proceso de esa cuenta (sin la contraseña de ADMIN)
+ * podría cambiarlo entre la comprobación y el uso. Se abre UNA vez, sin
+ * seguir un enlace en su sitio (O_NOFOLLOW) y solo si es un archivo de
+ * verdad; el tamaño, la SHA-256 y el tar salen luego de la copia. En «copia»
+ * su ruta; 0 si bien */
+static int copia_local(const char *ruta, const char *nom, char *copia, size_t cabe, uint64_t *tam)
+{
+	static uint8_t b[1 << 20];
+	struct stat st;
+	int fd, fo;
+	uint64_t k = 0;
+
+	*tam = 0;
+	fd = open(ruta, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+		if (fd >= 0)
+			close(fd);
+		ui_aviso("%s no es un archivo de verdad (o es un enlace): no se usa.", ruta);
+		return -1;
+	}
+	haz_carpetas(SIS "/descargas");
+	snprintf(copia, cabe, SIS "/descargas/local-%s", nom);
+	unlink(copia);
+	fo = open(copia, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fo < 0) {
+		ui_aviso("No se puede escribir %s: %s.", copia, strerror(errno));
+		close(fd);
+		return -1;
+	}
+	for (;;) {
+		ssize_t x = read(fd, b, sizeof b), e = 0;
+
+		if (x < 0 && errno == EINTR)
+			continue;
+		if (x <= 0) {
+			if (x < 0)
+				k = (uint64_t)-1;
+			break;
+		}
+		while (e < x) {
+			ssize_t w = write(fo, b + e, (size_t)(x - e));
+
+			if (w < 0 && errno == EINTR)
+				continue;
+			if (w <= 0) {
+				k = (uint64_t)-1;
+				break;
+			}
+			e += w;
+		}
+		if (k == (uint64_t)-1)
+			break;
+		k += (uint64_t)x;
+	}
+	close(fd);
+	if (k == (uint64_t)-1 || fsync(fo) || close(fo)) {
+		ui_aviso("No se ha podido copiar %s a %s (¿sin sitio en /sistema?).", ruta, copia);
+		unlink(copia);
+		return -1;
+	}
+	*tam = k;
+	return 0;
 }
 
 /* ---- sacar un tar (en un archivo) a una carpeta, con sus sumas ---- */
@@ -1245,7 +1351,8 @@ int ofi_principal(const char *args)
 		 * (las dos firmas, «caduca=», la serie que no baja), que hable de
 		 * ESTE archivo (nombre, tamaño, SHA-256) y una versión no menor que
 		 * la de ahora. Sin firma, solo en una imagen de ensayo */
-		char ruta[400] = "", dir[400], ahora[32] = "?", h[65];
+		char ruta[400] = "", dir[400], ahora[32] = "?", h[65], copia[600] = "";
+		uint64_t tam_copia = 0;
 		const char *p = strstr(args, "local");
 		const char *nom;
 		struct stat st;
@@ -1278,9 +1385,16 @@ int ofi_principal(const char *args)
 				free(v);
 			}
 		}
+		/* [L-1] desde aquí, la copia de /sistema/descargas: lo que se
+		 * comprueba es lo que se escribe */
+		if (copia_local(ruta, nom, copia, sizeof copia, &tam_copia)) {
+			ui_dice("MAL: local: no se ha podido copiar %s a /sistema/descargas", nom);
+			r = 1;
+			goto fin_local;
+		}
 		if (sin_firma) {
 			ui_aviso("Se escribe en la copia %s el sistema de %s, SIN catálogo firmado (imagen de ENSAYO, sin la clave de la familia): úselo solo con un archivo que sepa de dónde viene. La copia %s (la de ahora) no se toca; si la nueva no arranca bien, el equipo vuelve solo a ella.", otra, ruta, ranura);
-			ui_dice("local: %s (%lld octetos), sin catálogo (ensayo), a la copia %s", ruta, (long long)st.st_size, otra);
+			ui_dice("local: %s (%llu octetos), sin catálogo (ensayo), a la copia %s", ruta, (unsigned long long)tam_copia, otra);
 		} else {
 			size_t n, nf;
 			uint8_t *cat = lee_de_disco(dir, "CATALOGO.TXT", &n), *fir;
@@ -1310,7 +1424,7 @@ int ofi_principal(const char *args)
 				r = 1;
 				goto fin_local;
 			}
-			if ((uint64_t)st.st_size != sis_tam || sha256_archivo(ruta, h) || strcmp(h, sis_sha)) {
+			if (tam_copia != sis_tam || tam_de(copia) != sis_tam || sha256_archivo(copia, h) || strcmp(h, sis_sha)) {
 				ui_aviso("%s no es el del catálogo firmado (su tamaño o su SHA-256): no se usa.", ruta);
 				ui_dice("MAL: local: %s no es el del catálogo (tamaño o SHA-256)", nom);
 				r = 1;
@@ -1323,20 +1437,23 @@ int ofi_principal(const char *args)
 				goto fin_local;
 			}
 			ui_texto("El sistema de %s: Hispa-64 %s (ahora, %s), del catálogo firmado de esa carpeta. Se escribe en la copia %s; la %s (la de ahora) no se toca.", ruta, sis_ver, ahora, otra, ranura);
-			ui_dice("local: %s (%lld octetos, SHA-256 del catálogo firmado), Hispa-64 %s, a la copia %s", ruta, (long long)st.st_size, sis_ver, otra);
+			ui_dice("local: %s (%llu octetos, SHA-256 del catálogo firmado, comprobada en la copia de /sistema/descargas), Hispa-64 %s, a la copia %s", ruta, (unsigned long long)tam_copia, sis_ver, otra);
 		}
 		if (!con_si) {
 			const char *op[] = { "Escribirlo en la otra copia", "Ahora no" };
 
 			if (ui_elige("¿Se escribe?", op, 2) != 0) {
+				unlink(copia);
 				ui_fin();
 				return 0;
 			}
 		}
-		r = escribe_copia(ruta, sin_firma ? NULL : sis_ver) == 1 ? 0 : 1;
+		r = escribe_copia(copia, sin_firma ? NULL : sis_ver) == 1 ? 0 : 1;
 		if (!r)
 			ui_texto("Reinicie para estrenarla: «ADMIN SERVICIO reiniciar-equipo».");
 fin_local:
+		if (copia[0])
+			unlink(copia);
 		if (!con_si)
 			ui_espera("Pulse Intro para salir.");
 		ui_fin();

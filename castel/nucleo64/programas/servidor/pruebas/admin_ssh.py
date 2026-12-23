@@ -10,12 +10,18 @@
 # salida; acaba cuando se cierra la sesión (o a los ADMIN_PLAZO segundos,
 # 600 si no se dice). Código: 0 si se ha contestado la contraseña y la
 # sesión ha acabado; 1 si no.
-import os, pty, select, sys, time
+# [L-1] Con ADMIN_ELIGE=N, a la primera pregunta de elegir («Escriba el
+# número») contesta N; y antes, si se da ADMIN_ANTES, corre esa orden aquí
+# (sh -c; p. ej. cambiar el archivo entre la comprobación y el uso). Luego,
+# a «Pulse Intro», Intro.
+import os, pty, select, subprocess, sys, time
 
 PUERTO, LLAVE, CONOCIDOS, DESTINO = sys.argv[1:5]
 ORDEN = ' '.join(['ADMIN'] + sys.argv[5:])
 CLAVE = os.environ.get('HISPA_CLAVE', '')
 PLAZO = float(os.environ.get('ADMIN_PLAZO', '600'))
+ELIGE = os.environ.get('ADMIN_ELIGE', '')
+ANTES = os.environ.get('ADMIN_ANTES', '')
 if not CLAVE:
     sys.exit('admin_ssh: falta HISPA_CLAVE (la contraseña de la cuenta)')
 
@@ -26,6 +32,8 @@ if pid == 0:
                       '-o', 'PasswordAuthentication=no', DESTINO, ORDEN])
 todo = b''
 dicha = False
+elegido = False
+visto = 0
 fin = time.time() + PLAZO
 while time.time() < fin:
     r, _, _ = select.select([fd], [], [], 1.0)
@@ -44,6 +52,19 @@ while time.time() < fin:
         time.sleep(0.4)
         os.write(fd, CLAVE.encode() + b'\r')
         dicha = True
+    if dicha and ELIGE and not elegido and b'Escriba el n\xc3\xbamero' in todo:
+        elegido = True
+        if ANTES:
+            a = subprocess.run(['sh', '-c', ANTES], capture_output=True, text=True)
+            print('\nadmin_ssh: antes de elegir, «%s»: código %d' % (ANTES[:120], a.returncode), flush=True)
+        time.sleep(0.3)
+        os.write(fd, ELIGE.encode() + b'\r')
+        visto = len(todo)
+    # (sin --si, al acabar espera un Intro)
+    if elegido and b'Pulse Intro' in todo[visto:]:
+        time.sleep(0.3)
+        os.write(fd, b'\r')
+        visto = len(todo)
 try:
     os.kill(pid, 9)
 except OSError:
