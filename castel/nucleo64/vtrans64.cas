@@ -605,4 +605,22 @@ módulo Vtrans64
         q.usado := (q.usado + 1) yb 0xFFFF
     fin
 
+    ; [V-6, Claude 1] (para cuando una petición no tiene respuesta) lo que se
+    ; sabe de la cola q y del aparato, en la misma línea: el idx de lo
+    ; disponible (lo dado) y el de lo usado (lo que dice el aparato) y el
+    ; último visto; el estado del aparato y su ISR (leerlo lo borra: solo
+    ; para cuando ya va mal), si la cola está habilitada y dónde se le avisa
+    público función vt_dice_cola(v: puntero a Vt, q: puntero a Vq)
+        variable en, off: nat32
+        escribir("cola ", q.q, ": disponibles idx ", m16(vq_disp_base(q) + 2), " (dados ", q.disp, "), usados idx ", vq_idx_usado(q), " (vistos ", q.usado, ")")
+        si v.moderno <> 0 entonces
+            pon_m16(v.común + C_QSEL, q.q)
+            en := m16(v.común + C_QENABLE)
+            off := m16(v.común + C_QNOFF)
+            escribir("; el aparato: estado ", m8(v.común + C_STATUS), " (15 = ACK, DRIVER, FEATURES_OK y DRIVER_OK; 64 = NEEDS_RESET), ISR ", m8(v.isr), ", la cola habilitada: ", en, ", se avisa en +", nat64(off) * nat64(v.mult), " (notify_off ", off, " por ", v.mult, ")")
+        sino
+            escribir("; el aparato (la forma de siempre): estado ", entra8(v.io + A_STATUS), ", ISR ", entra8(v.io + A_ISR))
+        fin
+    fin
+
 fin Vtrans64.

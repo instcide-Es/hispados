@@ -107,6 +107,12 @@ módulo Vdisco64
     variable d_modelo: arreglo [MAX_VD] de arreglo [48] de byte
 
     público variable vd_interrupciones, vd_sin_aviso, vd_peticiones, vd_fallos, vd_repetidas: nat64
+    ; [V-6] las peticiones a las que hizo falta un segundo aviso (sin respuesta
+    ; en 1 s), y las que con él contestaron (el primer aviso se había perdido)
+    público variable vd_reavisos, vd_salvadas: nat64
+    ; [V-6] (las pruebas: «prueba=sinaviso») la primera petición, sin su
+    ; primer aviso: el segundo tiene que salvarla, y decirlo
+    público variable vd_prueba_sin_aviso: bool
     público variable vd_sectores_leídos, vd_sectores_escritos: nat64
     público variable vd_motivo: puntero a byte
 
@@ -170,9 +176,15 @@ módulo Vdisco64
     función ejecuta(x: puntero a Vc, ref largo: nat32): bool
         variable t0, fin_: nat64
         variable vueltas, nuevos, cabeza: nat32
+        variable reavisado: bool
         rearma(dirección(x.suceso))
         vq_da(x.q, 0)
-        vt_avisa(x.t, x.q)
+        si vd_prueba_sin_aviso entonces
+            vd_prueba_sin_aviso := falso            ; (prueba=sinaviso: este aviso, «perdido»)
+        sino
+            vt_avisa(x.t, x.q)
+        fin
+        reavisado := falso
         vd_peticiones := vd_peticiones + 1
         t0 := ahora_ns()
         ; (el plazo: 30 s; o lo que quede del de la petición entera, si es menos)
@@ -191,10 +203,36 @@ módulo Vdisco64
                     averiado(x, "la cola devuelve una petición que no es la dada")
                     devolver falso
                 fin
+                si reavisado entonces
+                    vd_salvadas := vd_salvadas + 1
+                    escribir("virtio (disco): ")
+                    escribe_bdf(x.t.pci)
+                    escribir(": con el segundo aviso, contesta (el primero se había perdido; ", vd_salvadas, " de ", vd_reavisos, " desde el arranque)\n")
+                fin
                 devolver cierto
             fin
             vueltas := vueltas + 1
+            ; [V-6, Claude 1] 1 s sin respuesta: el aviso otra vez (inocuo: el
+            ; aparato mira lo disponible y no hay nada nuevo que hacer dos
+            ; veces), y se dice con el estado; así se distingue «se perdió el
+            ; aviso» (contesta) de «el aparato no contesta» (sigue sin nada)
+            si no reavisado y ahora_ns() - t0 > 1000000000 entonces
+                reavisado := cierto
+                vd_reavisos := vd_reavisos + 1
+                escribir("virtio (disco): ")
+                escribe_bdf(x.t.pci)
+                escribir(": una petición sin respuesta en 1 s: se le avisa otra vez (", vd_reavisos, ".ª vez desde el arranque); ")
+                vt_dice_cola(x.t, x.q)
+                escribir("\n")
+                vt_avisa(x.t, x.q)
+            fin
             si ahora_ns() > fin_ entonces
+                ; [V-6] antes de darlo por averiado, lo que se sabe
+                escribir("virtio (disco): ")
+                escribe_bdf(x.t.pci)
+                escribir(": sin respuesta en 30 s (también al segundo aviso); ")
+                vt_dice_cola(x.t, x.q)
+                escribir("\n")
                 averiado(x, "una petición sin respuesta en 30 s")
                 devolver falso
             fin

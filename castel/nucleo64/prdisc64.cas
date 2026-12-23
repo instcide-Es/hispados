@@ -263,7 +263,7 @@ módulo PrDisc64
         fin
         ; [etapa 11] cómo han llegado las respuestas (con la INTx, también)
         escribir("Interrupciones de los discos: NVMe ", nv_interrupciones, " (", nv_sin_aviso, " esperas sin aviso), AHCI ", sa_interrupciones, " (", sa_sin_aviso, " sin aviso)")
-        si vd_n_ctl > 0 entonces escribir(", virtio ", vd_interrupciones, " (", vd_sin_aviso, " sin aviso; ", vd_peticiones, " peticiones, ", vd_repetidas, " repetidas, ", vd_fallos, " fallos)") fin
+        si vd_n_ctl > 0 entonces escribir(", virtio ", vd_interrupciones, " (", vd_sin_aviso, " sin aviso; ", vd_peticiones, " peticiones, ", vd_repetidas, " repetidas, ", vd_fallos, " fallos, ", vd_reavisos, " segundos avisos, ", vd_salvadas, " salvadas por él)") fin
         escribir("; GSI tapadas por no apagarse: ", intx_tapadas, "\n")
         si abiertos = 0 y n_nodos = nodos_antes y en_uso = montón_antes entonces
             escribir("Después de los archivos: 0 abiertos, ", n_nodos, " nodos (los de antes: las raíces), el montón como antes\n")

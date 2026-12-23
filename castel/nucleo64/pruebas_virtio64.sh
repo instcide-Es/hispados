@@ -139,6 +139,25 @@ for k in scsi blk; do
     ok "virtio-$k con sectores de 4096: los 3 discos de 4096 octetos por sector; el crudo, a pelo (los mismos octetos que con 512) y a la vez"
   else ko "virtio-$k con sectores de 4096 (código $c): $(dice "$S")"; fi
 done
+# 4 b. [V-6] «prueba=sinaviso»: la primera petición, sin su primer aviso (como
+# si se perdiera): al segundo sin respuesta se avisa otra vez, con el estado de
+# la cola y del aparato en la consola; contesta, se dice y se cuenta, y el
+# disco sigue en uso (antes: 30 s y «averiado» para siempre)
+hayE() { serie "$1" | grep -qE -- "$2"; }
+for k in scsi blk; do
+  copia
+  if [ $k = scsi ]; then A=$(scsi3 ",disable-legacy=on"); else A=$(blk3 ",disable-legacy=on" ""); fi
+  S=$T/sa-$k.txt; t1=$(date +%s)
+  # shellcheck disable=SC2086
+  arranca "apagar escribir sinmusl prueba=sinaviso" "$S" 512 -machine q35 -smp 2 $A; c=$?
+  if [ $c = 85 ] && [ "$(serie "$S" | grep -cE '^virtio \(disco\): .*: una petición sin respuesta en 1 s: se le avisa otra vez \(1\.ª vez desde el arranque\); cola [0-9]+: disponibles idx [0-9]+ .*usados idx [0-9]+ .*estado [0-9]+.*ISR [0-9]+, la cola habilitada: 1, se avisa en \+[0-9]+')" = 1 ] \
+     && hayE "$S" "^virtio \(disco\): .*: con el segundo aviso, contesta \(el primero se había perdido; 1 de 1 desde el arranque\)$" \
+     && [ "$(serie "$S" | grep -cE '^  virtio[0-9]+: «')" = 3 ] && ! hayE "$S" "MAL:|fuera de uso|sin respuesta en 30 s" \
+     && hayE "$S" "^ARCHIVOS: 7 discos de prueba \(7 escritos\); todo bien" && hay "$S" "1 segundos avisos, 1 salvadas por él" \
+     && hay "$S" "^Hispa-64 etapa 11: todo en orden.$"; then
+    ok "[V-6] virtio-$k sin el primer aviso (prueba=sinaviso): al segundo, el aviso otra vez con el estado ($(serie "$S" | grep -m1 -oE 'cola [0-9]+: disponibles.*' | cut -c1-150)…); contesta, «con el segundo aviso, contesta», contado (1 de 1), y los 3 discos siguen en uso ($(( $(date +%s) - t1 )) s)"
+  else ko "[V-6] virtio-$k sin el primer aviso (código $c): $(serie "$S" | grep -aE '^virtio \(disco\)|MAL|segundos avisos' | head -4 | paste -sd '|' | cut -c1-500) | $(dice "$S")"; fi
+done
 # 5. la red: virtio-net de transición y por la forma de siempre (sin «apagar»:
 # se espera a que el DHCP acabe y se para QEMU)
 for f in "" ",disable-modern=on"; do

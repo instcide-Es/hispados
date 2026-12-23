@@ -840,6 +840,8 @@ módulo Hispa64
         escribir("Discos:\n")
         prepara_nvme(tiene("sinmsix"))
         prepara_ahci(tiene("sinmsi"))
+        ; [V-6] «prueba=sinaviso»: la primera petición, sin su primer aviso (el segundo la salva)
+        Vdisco64.vd_prueba_sin_aviso := tiene("prueba=sinaviso")
         prepara_vdisco(tiene("sinmsix"))           ; los de virtio (blk y scsi): los VPS de KVM
         si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi"), tiene("sinbt")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)

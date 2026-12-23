@@ -197,6 +197,12 @@ módulo Virtio64
         vq_pon(qt(), k, tx_buf[k], l + hdr, 0, 0)
         vq_da(qt(), k)
         q_sig_tx := (k + 1) mod n_tx
+        ; [V-6, Claude 1] (el segundo aviso de los discos, aquí no hace falta:
+        ; nadie espera a esta trama. Si este aviso se perdiera, la trama
+        ; saldría con el aviso del siguiente envío, que hace mirar toda la
+        ; cola; y los de recibir (vi_recoge) avisan cada vez que devuelven un
+        ; búfer. Lo que sí sería grave, que la tarjeta dejara de contestar del
+        ; todo, ya lo vigila el DHCP y la red de arriba)
         vt_avisa(vt(), qt())
         devolver cierto
     fin
