@@ -255,6 +255,26 @@ def main():
             p, final, r1['seg'] if r1 else '-', r2['seg'] if r2 else '-', plazo,
             ('%d/%d' % (r1['bien'], r1['mal'])) if r1 else '-', ' (pesada)' if pesada else ''))
     o.append('')
+    # dónde se va el tiempo dentro de las más lentas (por sus apartados «== … ==»)
+    lentas = sorted([f for f in filas if f[3]], key=lambda f: -f[3]['seg'])[:10]
+    if any(os.path.exists(os.path.join(res, '%s.1.tlog' % f[0])) for f in lentas):
+        o.append('== Dónde se va el tiempo en las 10 más lentas (sus apartados «== … ==» más largos, en segundos)')
+        for f in lentas:
+            tl = os.path.join(res, '%s.1.tlog' % f[0])
+            if not os.path.exists(tl):
+                continue
+            marcas, ultimo = [(0, '(antes del primer apartado: preparar, compilar, la parte de los errores)')], 0
+            for l in open(tl, encoding='utf-8', errors='replace'):
+                seg, _, txt = l.rstrip('\n').partition(' ')
+                if not seg.isdigit():
+                    continue
+                ultimo = int(seg)
+                if txt.startswith('== ') and not RESUMEN.match(txt):
+                    marcas.append((int(seg), txt.strip('= ').strip()))
+            tramos = [(marcas[i + 1][0] if i + 1 < len(marcas) else ultimo) - m[0] for i, m in enumerate(marcas)]
+            mejores = sorted(zip(tramos, [m[1] for m in marcas]), reverse=True)[:4]
+            o.append('  %s (%d s): %s' % (f[0], f[3]['seg'], '; '.join('%d s %s' % (t, n[:70]) for t, n in mejores)))
+        o.append('')
     traza = os.path.join(res, 'nasm.traza')
     if os.path.exists(traza):
         c = {}

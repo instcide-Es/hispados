@@ -129,9 +129,13 @@ parte() {
   cp -a $R/base $d && mkdir -p $d/tmp || { echo "1 0 0 0 copia" > $R/res/$P.$I.rc; return; }
   if [ "$PES" = 1 ]; then exec 8> $R/pesada.lock; flock 8; fi    # las pesadas, de una en una
   ini=$(date +%s)
+  # lo que escribe, tal cual (.log) y con el segundo en que lo escribe (.tlog:
+  # para ver dónde se va el tiempo dentro de cada parte)
   ( cd $d/castel && exec sudo -n -E env $MEMORIA_NASM TMPDIR=$d/tmp TZ=UTC PATH=$R/bin:$PATH:/usr/sbin:/sbin \
-      SOLO=$P timeout -k 30 $PLAZO ./pruebas.sh ) > $R/res/$P.$I.log 2>&1 < /dev/null
-  rc=$?
+      SOLO=$P timeout -k 30 $PLAZO ./pruebas.sh ) 2>&1 < /dev/null | {
+    SECONDS=0
+    while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> $R/res/$P.$I.log > $R/res/$P.$I.tlog; }
+  rc=${PIPESTATUS[0]}
   fin=$(date +%s)
   [ "$PES" = 1 ] && exec 8>&-
   echo "$rc $((fin - ini)) $ini $fin" > $R/res/$P.$I.rc
