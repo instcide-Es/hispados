@@ -216,7 +216,16 @@ rm -f "$T/scp.vuelta"; timeout 120 scp -q $SC -P $P22 -i "$T/k" anamaria@127.0.0
 if [ $rs = 0 ] && cmp -s "$T/scp.bin" "$T/scp.vuelta"; then
   ok "[BIOS, virtio-scsi] scp (SFTP) a la casa de «anamaria» y de vuelta: 300.000 octetos, iguales"
 else ko "[BIOS, virtio-scsi] scp: código $rs; $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
-rm -f "$T/scp.bin" "$T/scp.vuelta"
+# [H-4] con la ruta entera, la de verdad (la que ve la cuenta en ORDENES): /casa/anamaria/… vale, también en una carpeta
+printf 'pwd\nmkdir /casa/anamaria/Documentos-h4\nput %s /casa/anamaria/Documentos-h4/p.bin\nget /casa/anamaria/Documentos-h4/p.bin %s\n-get /casa/../sistema/boot/grubenv %s\n' "$T/scp.bin" "$T/scp.abs" "$T/scp.robado" > "$T/sftp-h4.txt"
+rm -f "$T/scp.abs" "$T/scp.robado"
+timeout 120 scp -q $SC -P $P22 -i "$T/k" "$T/scp.bin" anamaria@127.0.0.1:/casa/anamaria/scp-entera.bin 2>> "$T/ssh-err.txt" < /dev/null; ra=$?
+timeout 120 sftp $SC -P $P22 -i "$T/k" -b "$T/sftp-h4.txt" anamaria@127.0.0.1 > "$T/sftp-h4.out" 2>&1 < /dev/null
+k4=$(shq anamaria@127.0.0.1 "dir /casa/anamaria/scp-entera.bin" | tr -d '\r')
+if [ $ra = 0 ] && grep -q "scp-entera" <<< "$k4" && grep -q "Remote working directory: /casa/anamaria$" "$T/sftp-h4.out" && cmp -s "$T/scp.bin" "$T/scp.abs" && [ ! -e "$T/scp.robado" ]; then
+  ok "[H-4] SFTP con la ruta entera de verdad: scp a /casa/anamaria/scp-entera.bin (ORDENES lo ve ahí); sftp: «pwd» /casa/anamaria, mkdir y put/get en /casa/anamaria/Documentos-h4, iguales; /casa/../sistema, no"
+else ko "[H-4] scp/sftp con ruta entera: scp $ra; «$(paste -sd '|' <<< "$k4" | cut -c1-120)»; $(grep -vE '^sftp>' "$T/sftp-h4.out" | head -4 | paste -sd '|' | cut -c1-300)"; fi
+rm -f "$T/scp.bin" "$T/scp.vuelta" "$T/scp.abs" "$T/scp.robado"
 # [S-2] la llave de antes de las cuentas ya no está en /casa/.ssh (ha pasado a la casa de
 # la cuenta); y una cuenta (uid 1000, sin ADMIN) no puede crear /casa/.ssh ni ponerla
 k0=$(shq anamaria@127.0.0.1 "mostrar /casa/.ssh/authorized_keys" | tr -d '\r')

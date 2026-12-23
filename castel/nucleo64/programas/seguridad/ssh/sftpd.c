@@ -7,8 +7,12 @@
  *   SFTPD            por su entrada y su salida (lo arranca SSHD, ya como el
  *                    usuario que ha entrado, en su casa)
  *
- * El usuario, solo dentro de lo suyo: «/» es su casa ($HOME); las rutas se
- * normalizan a mano (un «..» no pasa de «/»), sin enlaces (O_NOFOLLOW,
+ * El usuario, solo dentro de lo suyo: su casa ($HOME). [H-4] Las rutas
+ * enteras son las de verdad, las que ve la cuenta en ORDENES
+ * («/casa/CUENTA/Documentos/x»), y REALPATH dice la de verdad (la de «.»
+ * es «/casa/CUENTA»); una entera que no empiece por la casa se toma, como
+ * antes, desde la casa («/x» es «/casa/CUENTA/x»): nunca se sale de ella.
+ * Las rutas se normalizan a mano (un «..» no pasa de la casa), sin enlaces (O_NOFOLLOW,
  * lstat, sin SYMLINK ni READLINK), y lo demás lo pone el núcleo (los permisos
  * del usuario: SFTPD corre como él, así que una carrera con un enlace no le da
  * nada que no pudiera ya). Solo se abren archivos de verdad (O_NONBLOCK y
@@ -22,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -262,6 +267,18 @@ static int ruta(const char *c, char *v, size_t cv, char *d, size_t cd)
 		i = j;
 	}
 	t[k] = 0;
+	/* [H-4] la ruta de verdad de la casa delante («/casa/CUENTA/...», la de
+	 * ORDENES y la que da REALPATH): se quita (sin mirar mayúsculas, como el
+	 * FAT). Ya normalizada: un «..» no la deja fuera (lo que no empieza por
+	 * la casa se toma desde la casa) */
+	{
+		size_t lr = strlen(raiz);
+
+		if (lr && k >= lr && !strncasecmp(t, raiz, lr) && (t[lr] == 0 || t[lr] == '/')) {
+			memmove(t, t + lr, k - lr + 1);
+			k -= lr;
+		}
+	}
 	if (snprintf(v, cv, "%s", k ? t : "/") >= (int)cv)
 		return -1;
 	if (snprintf(d, cd, "%s%s", raiz, t) >= (int)cd)
@@ -403,10 +420,11 @@ static int atiende(const uint8_t *p, uint32_t n)
 	case FXP_REALPATH:
 		if (rtexto(&r, c, sizeof c) < 0 || ruta(c, v, sizeof v, d, sizeof d) < 0)
 			return estado(id, FX_BAD_MESSAGE, "ruta mala");
+		/* [H-4] la de verdad (la casa delante): la misma que en ORDENES */
 		empieza(FXP_NAME, id);
 		w32(1);
-		wtexto(v);
-		wtexto(v);
+		wtexto(d[0] ? d : "/");
+		wtexto(d[0] ? d : "/");
 		w32(0);
 		return manda();
 	case FXP_STAT:

@@ -2171,15 +2171,21 @@ rename dentro/hola.txt dentro/nueva/hola2.txt
 ls dentro/nueva
 -get ../../sistema/HISPA64.BIN $Q/robado1.bin
 -get /../usuarios $Q/robado2.txt
+-get /casa/../sistema/HISPA64.BIN $Q/robado3.bin
+put $Q/grande.bin /casa/dentro/entera.bin
+get /casa/dentro/entera.bin $Q/vuelto2.bin
+get /dentro/entera.bin $Q/vuelto3.bin
 cd ..
 pwd
 rm dentro/grande.bin
+rm /casa/dentro/entera.bin
 E
   # shellcheck disable=SC2086
   timeout 120 sftp $SO -i "$Q/k" -b "$Q/b.txt" root@127.0.0.1 > "$Q/sftp.txt" 2>&1; c=$?
   if [ $c = 0 ] && cmp -s "$Q/grande.bin" "$Q/vuelto.bin" && grep -q "hola (ñ)" "$Q/hola.txt" && grep -q "dentro/nueva/hola2.txt" "$Q/sftp.txt" \
-     && ! ls "$Q"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /$' "$Q/sftp.txt")" = 2 ] && hay "\[sshd\] sshd: 10\.0\.2\.2: sftp"; then
-    ok "[panel-sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) con SSHD de Hispa-64 (el subsistema sftp: SFTPD): bajar, subir y bajar 300 KB iguales, mkdir, rename, rm; «/» es la casa; con «..» no se sale"
+     && ! ls "$Q"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /casa$' "$Q/sftp.txt")" = 2 ] && hay "\[sshd\] sshd: 10\.0\.2\.2: sftp" \
+     && cmp -s "$Q/grande.bin" "$Q/vuelto2.bin" && cmp -s "$Q/grande.bin" "$Q/vuelto3.bin"; then
+    ok "[panel-sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) con SSHD de Hispa-64 (el subsistema sftp: SFTPD): bajar, subir y bajar 300 KB iguales, mkdir, rename, rm; [H-4] las rutas enteras, las de verdad («pwd»: /casa; /casa/dentro/x vale) y las de antes («/dentro/x», desde la casa); con «..» no se sale"
   else ko "[panel-sftp] sftp: $c | $(grep -vE '^sftp>' "$Q/sftp.txt" | head -5 | paste -sd '|' | cut -c1-400) | $(serie "$Q/serie.txt" | grep -a sshd | tail -3 | paste -sd '|' | cut -c1-300)"; fi
   # la copia programada, mandada por SFTP al otro servidor
   timeout 120 ssh ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 "PANEL --copia web-fuera" > "$Q/copia.txt" 2>&1; c=$?
