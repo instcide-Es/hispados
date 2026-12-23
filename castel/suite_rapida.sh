@@ -166,15 +166,25 @@ corre() {
   # compilar una vez: el núcleo (6,5 MB de ensamblador; NASM tarda minutos)
   # se ensambla aquí mientras las partes arrancan; las que lo piden antes de
   # que acabe esperan a este (flock) y luego lo cogen hecho
+  local pre=
   if [ "$I" = 1 ] && [ -n "$MEMORIA_NASM" ]; then
-    ( cd $R/base/castel && mkdir -p $R/pre && t0=$(date +%s) && \
-      python3 -I ccastel.py nucleo32/semilla.cas -o $R/pre/semilla.asm > /dev/null && \
-      env $MEMORIA_NASM PATH=$R/bin:$PATH nasm -f bin $R/pre/semilla.asm -o $R/pre/SEMILLA.BIN && \
-      echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)" ) &
+    # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo y nada más)
+    R=$R setsid bash -c 'cd $R/base/castel && mkdir -p $R/pre && t0=$(date +%s) &&
+      python3 -I ccastel.py nucleo32/semilla.cas -o $R/pre/semilla.asm > /dev/null &&
+      env $MEMORIA_NASM PATH=$R/bin:$PATH nasm -f bin $R/pre/semilla.asm -o $R/pre/SEMILLA.BIN &&
+      echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)"' &
+    pre=$!
   fi
   xargs -a $R/plan.$I -P $N -L 1 bash $R/corredor.sh parte $R $I
-  wait $(jobs -p | grep -v "^$vigia\$") 2> /dev/null
-  kill $vigia 2> /dev/null
+  # si ninguna parte lo necesitaba, el núcleo de antes aún puede estar ensamblándose: su grupo, fuera
+  # (solo si es de verdad un grupo propio: ni el de este proceso ni el 1)
+  if [ -n "$pre" ] && kill -0 $pre 2> /dev/null; then
+    local g; g=$(ps -o pgid= -p $pre | tr -d ' ')
+    [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && kill -- -$g 2> /dev/null
+  fi
+  local hs; hs=$(pgrep -P $vigia)    # (y su «sleep», que si no tiene la conexión abierta hasta un minuto)
+  kill $vigia $hs 2> /dev/null
+  wait 2> /dev/null
   trap - PIPE HUP INT TERM
   echo "  (fin de la tanda $I)"
 }

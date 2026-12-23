@@ -1,2 +1,7 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# suite_rapida_tiempos.txt - lo que tardó cada parte (lo pone al día castel/suite_rapida.sh).
+# suite_rapida_tiempos.txt - lo que tardó cada parte de castel/pruebas.sh en la última
+# suite rápida (castel/suite_rapida.sh la pone al día sola): «parte segundos».
+# Sirve para ordenar (las largas primero) y para el plazo de cada parte (el triple).
+# Última: commit 4128375f, 2 carriles.
+intel 596
+errores 15
