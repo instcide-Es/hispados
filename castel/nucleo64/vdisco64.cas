@@ -212,6 +212,9 @@ módulo Vdisco64
                 devolver cierto
             fin
             vueltas := vueltas + 1
+            ; (Claude 1) vt_dice_cola lee el ISR, y leerlo lo borra: no se
+            ; pierde nada, porque este bucle no depende de la interrupción
+            ; (mira la cola usada en cada vuelta y, como mucho, cada 20 ms)
             ; [V-6, Claude 1] 1 s sin respuesta: el aviso otra vez (inocuo: el
             ; aparato mira lo disponible y no hay nada nuevo que hacer dos
             ; veces), y se dice con el estado; así se distingue «se perdió el
