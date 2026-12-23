@@ -299,11 +299,13 @@ mira "la pantalla de mentira del Acer: su descriptor HID en 0000h (el del _DSM),
 if ! grep -q "registro 0001h\|registro 0020h" $S; then ok "(no hace falta probar 0001h ni 0020h)"; else ko "prueba otros registros: $(grep -m1 'registro 00[02]' $S)"; fi
 mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 90 (600 x 800: lo mismo que el acelerómetro)" \
   "^i2c: (.I2C\.TXT) ._SB_\.I2C3\.SPBF (SMO8500): en la I2C3, 0Fh (_STA Fh): un acelerómetro$" \
-  "^acelerómetro: Acelerómetro Kionix (SMO8500, chip 0Ah) en 0Fh" "^acelerómetro: X 0, Y -64, Z 8 (1 g = 64): la pantalla, derecha (0 grados) (estable 1 s)$" \
+  "^acelerómetro: Acelerómetro Kionix (SMO8500, chip 0Ah) en 0Fh" "^\(> \)\?acelerómetro: X 0, Y -64, Z 8 (1 g = 64): la pantalla, derecha (0 grados) (estable 1 s)$" \
   "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados (estable 1 s)$" "^escritorio: la pantalla, girada 90 grados (600 x 800)$"
+# (JUNTA-0831) la primera postura puede salir detrás del «> » de las órdenes por la serie (sin salto de línea):
+# se admite ese «> » delante (fallaba a ratos: «1 posturas y 1 giros»)
 # (TABLETA-3) de 4 a 12 s, el acelerómetro salta como en la Acer (casi plana: Y -30, -34, -20): ni un giro de más
-if [ "$(grep -c '^acelerómetro: X .*: la pantalla, ' $S)" = 2 ] && [ "$(grep -c '^escritorio: la pantalla, girada' $S)" = 1 ]; then ok "(TABLETA-3) el acelerómetro nervioso (casi plana, saltando): ni un cambio de más; solo el de verdad, 1 s estable"
-else ko "(TABLETA-3) el acelerómetro: $(grep -c '^acelerómetro: X .*: la pantalla, ' $S) posturas y $(grep -c '^escritorio: la pantalla, girada' $S) giros"; fi
+if [ "$(grep -c '^\(> \)\?acelerómetro: X .*: la pantalla, ' $S)" = 2 ] && [ "$(grep -c '^escritorio: la pantalla, girada' $S)" = 1 ]; then ok "(TABLETA-3) el acelerómetro nervioso (casi plana, saltando): ni un cambio de más; solo el de verdad, 1 s estable"
+else ko "(TABLETA-3) el acelerómetro: $(grep -c '^\(> \)\?acelerómetro: X .*: la pantalla, ' $S) posturas y $(grep -c '^escritorio: la pantalla, girada' $S) giros"; fi
 mira "con la pantalla girada, un toque en (23, 54) de la táctil es el botón Inicio de la girada (40, 785)" \
   "^i2c-hid: pantalla táctil: un toque: clic en (40, 785)"
 mira "la batería sin ACPI: el medidor en 55h de la I2C1 (\\I2C.TXT, «bateria=»): 65 %, se gasta" \
