@@ -980,6 +980,23 @@ static int programa(const char *p, char *r, int cabe)
 	return stat(r, &s) == 0 && S_ISREG(s.st_mode);
 }
 
+/* [vps] lo instalado de la edición servidor (con /sistema y PANEL), sin
+ * ninguna cuenta y con la primera entrada guiada por hacer (la imagen ya
+ * instalada de un VPS, con la llave que se dejó en /casa/.ssh/authorized_keys
+ * desde el sistema de rescate; docs/64/SERVIDOR.md, apartado 20): no hay
+ * intérprete de uid 0, como en la consola; la sesión es ENTRAR, que crea la
+ * primera cuenta y sigue con la primera entrada guiada. Las órdenes sueltas
+ * («exec») y sftp, no: lanza() da -2. (Lo mismo que mira ENTRAR, toca_primera;
+ * sin /sistema, la casa de un solo usuario de siempre: uid 0 con la llave) */
+static int sin_cuentas_servidor(void)
+{
+	struct stat s;
+	return servidor() && n_usuarios < 0 && !llaves_arg[0] && !getenv("HISPA_SSHD_SHELL") && stat("/sistema", &s) == 0 &&
+	       stat("/PANEL", &s) == 0 && stat("/casa/.hispa/primera-entrada.txt", &s) != 0;
+}
+
+static const char aun_sin_cuenta[] = "SSHD: aún no hay ninguna cuenta. Entre sin orden (ssh -t) para crear la del administrador.\r\n";
+
 static int lanza(int es_exec)
 {
 	int ent[2] = { -1, -1 }, sal[2] = { -1, -1 }, err[2] = { -1, -1 }, maestra = -1;
@@ -987,6 +1004,10 @@ static int lanza(int es_exec)
 	int directo = 0;
 
 	casa_de(casa, sizeof casa);
+	if (sin_cuentas_servidor() && es_exec) {
+		h_apunta("%s: sin cuentas: solo la primera (ENTRAR), sin órdenes sueltas ni sftp", ip_otro);
+		return -2;
+	}
 	con_pty = 0;
 	if (quiere_pty && !getenv("HISPA_SSHD_SIN_PTY")) {
 		maestra = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
@@ -1069,7 +1090,7 @@ static int lanza(int es_exec)
 			fprintf(stderr, "%s: no se puede ejecutar (%s)\n", args[0], strerror(errno));
 			_exit(126);
 		}
-		argv_sh[0] = (char *)shell_de();
+		argv_sh[0] = (char *)(sin_cuentas_servidor() ? "/ENTRAR" : shell_de());
 		argv_sh[1] = 0;
 		if (es_exec && getenv("HISPA_SSHD_SHELL")) {
 			argv_sh[1] = "-c";
@@ -1140,7 +1161,7 @@ static int sesion(void)
 		struct pollfd p[3];
 		const u8 *pl;
 		u32 n;
-		int r, np = 1;
+		int r, np = 1, lz;
 
 		for (;;) {
 			struct slee l;
@@ -1217,9 +1238,12 @@ static int sesion(void)
 					if (quiere && envia_canal(SSH_CHANNEL_SUCCESS) < 0)
 						return -1;
 					quiere = 0;
-					if (lanza(es_exec) < 0) {
+					if ((lz = lanza(es_exec)) < 0) {
 						static const char t[] = "SSHD: no se ha podido arrancar\r\n";
-						envia_datos(1, (const u8 *)t, sizeof t - 1);
+						if (lz == -2)
+							envia_datos(1, (const u8 *)aun_sin_cuenta, sizeof aun_sin_cuenta - 1);
+						else
+							envia_datos(1, (const u8 *)t, sizeof t - 1);
 						codigo_hijo = 127 << 8;
 						return termina();
 					}
@@ -1237,7 +1261,9 @@ static int sesion(void)
 						return -1;
 					quiere = 0;
 					h_apunta("%s: sftp", ip_otro);
-					if (lanza(1) < 0) {
+					if ((lz = lanza(1)) < 0) {
+						if (lz == -2)
+							envia_datos(1, (const u8 *)aun_sin_cuenta, sizeof aun_sin_cuenta - 1);
 						codigo_hijo = 127 << 8;
 						return termina();
 					}

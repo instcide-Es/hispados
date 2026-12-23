@@ -1387,6 +1387,7 @@ Hispa-64 0.5.0. Los módulos nuevos y lo que cambia:
 | `msi64.cas` | MSI-X (la tabla de su BAR) y MSI (la capacidad de PCI), hacia el procesador que arranca; los vectores de los aparatos, desde 0x50 |
 | `nvme64.cas` | NVMe: reiniciar, la cola de administración, Identify (la controladora y los espacios de nombres), una cola de E/S por procesador, Read/Write con PRP y lista de PRP, Flush; la interrupción (MSI-X) o mirar la cola |
 | `ahci64.cas` | SATA por AHCI: el traspaso de la BIOS, cada puerto como dice la norma (con el COMRESET), IDENTIFY, READ/WRITE DMA EXT, FLUSH CACHE EXT; MSI o mirar el puerto; la memoria de paso sin S64A |
+| `vtrans64.cas`, `vdisco64.cas` | *(23/12/2026, sección 76)* el transporte de virtio por PCI (la forma de hoy, virtio 1.x, y la de siempre) y los discos virtio-blk y virtio-scsi |
 | `discos64.cas` | los discos y las particiones (GPT con su CRC32 y la copia del final; MBR con las lógicas de la extendida; un volumen sin tabla), la caché de bloques con escritura diferida y el hilo vaciador |
 | `nodos64.cas` | lo común: los nodos, los montajes, los errores de Linux, los nombres (UTF-8/UTF-16, sin mirar mayúsculas), la hora del DOS, el mutex del VFS |
 | `fat64.cas` | FAT32: montar, buscar, listar, leer, escribir, acortar, crear, borrar, renombrar y mover, carpetas; vaciar (FSInfo) |
@@ -2526,6 +2527,8 @@ para 40 s, saca los registros por el monitor (los procesadores, todos en
     lleva con este driver, y así se prueban sus anillos.
   - **virtio-net** (`virtio64.cas`), por la forma de siempre (la de
     transición, 1AF4:1000): la «paravirtualizada» de QEMU y de VirtualBox.
+    *(23/12/2026: también por la forma de hoy, virtio 1.x, la única de los
+    VPS como Hetzner Cloud: sección 76.)*
 - Al hacerla salió **un fallo de la etapa 7**: el bloque de los registros de
   la FPU de un hilo nuevo no se ponía a cero, y `xsave` no escribe los
   octetos 528 a 575 de su cabecera (reservados, que `xrstor` quiere a 0): con
@@ -13191,4 +13194,81 @@ Una vuelta anterior (sobre b727c895, parada a medias para probar la fusión)
 dio un mal en la prueba de 128 MB: MLIBS, sqlite en /tmp (`cerrado y abierto
 otra vez: -1`); seis arranques sueltos de 128 MB (con el núcleo nuevo y el de
 antes) y esta vuelta, bien. Con 128 MB quedan 58,6 MB libres: va justo.
+
+## 76. virtio: los discos y la red de las máquinas virtuales y los VPS (23/12/2026, rama `h64srv-virtio`)
+
+Para que Hispa-Servidor se instale y arranque en un VPS normal de KVM (el
+candidato: Hetzner Cloud cx23; docs/64/SERVIDOR.md, apartado 20). En esas
+máquinas **todo es virtio y solo por la forma de hoy** (virtio 1.x, PCI
+revisión 1, sin puertos de E/S), cada aparato detrás de su puerto raíz de
+PCIe (1b36:000c), y el disco es **virtio-scsi**. Antes, Hispa-64 solo sabía
+virtio-net por la forma de siempre y ningún disco virtio: en esa máquina
+decía «virtio-net: no se pone en marcha: sin la forma de siempre (legacy: sin
+puertos en una BAR)», «Red: 0 tarjetas» y ningún disco (solo el DVD del
+AHCI). Hecho en sala limpia: de la norma de OASIS (virtio 1.x: el transporte
+PCI, las colas partidas, virtio-net, virtio-blk y virtio-scsi) y de SCSI
+(SPC/SBC); sin mirar el código de Linux, Haiku ni ReactOS.
+
+### Lo nuevo
+
+| Archivo | Qué |
+|---|---|
+| `vtrans64.cas` (Vtrans64) | **el transporte**: busca las capacidades de virtio en el espacio de configuración de PCI (común, avisos, ISR y la del aparato; cada trozo dentro de su BAR, mirado: el aparato puede mentir), y si no las hay, la forma de siempre (la BAR de puertos). Reiniciar (esperando el 0), ACK, DRIVER, las características (de 64 bits; en la de hoy, **VERSION_1 obligatoria**, ACCESS_PLATFORM y ORDER_PLATFORM aceptadas, FEATURES_OK comprobado), las colas partidas (en la de hoy, del tamaño que se quiera, potencia de 2; en la de siempre, la del aparato hasta 1024, seguidas como dice la norma), el aviso de cada cola (offset × multiplicador, dentro de su trozo), los vectores de MSI-X (leídos otra vez: si no los toma, se sabe), la configuración del aparato con `config_generation` (lo de 64 bits, sin leerlo a medias) |
+| `virtio64.cas` (Virtio64) | **virtio-net**, rehecho sobre Vtrans64: por las dos formas (la cabecera de 12 octetos en la de hoy, de 10 en la de siempre), solo MAC y STATUS de lo que ofrece (en Hetzner ofrece mucho más: lo demás, no); colas de hasta 256; lo que devuelve el aparato, mirado (más usados de los puestos, un índice fuera de la cola, largos imposibles: se tira y se cuenta, `vi_descartados`) |
+| `vdisco64.cas` (Vdisco64) | **virtio-blk y virtio-scsi**: un disco más de Discos64 (la clase nueva `D_VIRTIO = 7`, «virtio0», «virtio1»...), como NVMe y AHCI: leer, escribir, FLUSH (blk, si lo ofrece; scsi, SYNCHRONIZE CACHE), el tamaño, sectores de 512 a 4096. virtio-blk: SIZE_MAX, SEG_MAX, BLK_SIZE, RO, FLUSH y el número de serie (GET_ID). virtio-scsi: los destinos 0-15 y las LUN 0-7 con INQUIRY (solo los discos, el tipo 0), TEST UNIT READY, READ CAPACITY (10) y (16), READ/WRITE (10) o (16) según quepa; el «sense» (fijo y de descriptores): UNIT ATTENTION y NOT READY se repiten, ILLEGAL REQUEST no; BUSY, RESET y ABORTED se repiten (hasta 20 veces); el residuo, mirado. MSI-X en la forma de hoy; si no (o con `sinmsix`), la INTx del `_PRT` y el ISR; si no, mirar la cola. Ante un aparato que miente (una respuesta que no es la puesta, más de una, tiempo agotado: 30 s), el aparato se reinicia y se da por roto (sin tocar memoria que no es suya) |
+| `discos64.cas` | la clase `D_VIRTIO`; `gpt_creció` (abajo) |
+| `ip64.cas` | la **opción 121** de DHCP (rutas sin clase, RFC 3442: si viene, la ruta por omisión es la suya y no la opción 3, como dice la norma) y **`ip6=`** (abajo) |
+| `casa64.cas` | la casa crece también en un disco que ha crecido (abajo) |
+| `prdisc64.cas`, `informe64.cas`, `instala64.cas`, `partes64.cas`, `registro64.cas`, `hispa64.cas` | la clase nueva donde van NVMe y AHCI (las pruebas del disco crudo, con sectores de 4096 también; la línea de las interrupciones; suspender: «los discos de virtio, otra vez») |
+| programas | DISCOS, INSTALAR y EQUIPO dicen «Disco virtual (virtio)»; INSTALAR deja la casa de un disco virtio lista para crecer (abajo); SSHD sin cuentas en la edición servidor (SERVIDOR.md, apartado 20) |
+
+La enumeración de PCI ya pasaba los puentes (los puertos raíz) y las BAR de
+64 bits: no ha hecho falta tocarla.
+
+### La casa crece en un disco que ha crecido
+
+La imagen de un VPS se vuelca (dd) en un disco más grande que ella (4 GB en
+uno de 38 GB), y un disco virtual se agranda. `Discos64.gpt_creció(d)`: la GPT
+del disco dice que su copia está antes del último sector (el disco es mayor
+que cuando se hizo la tabla). Con eso, `Casa64.crece` hace lo que ya hacía
+con las memorias USB (la GPT al final, la casa hasta el final y su FAT32 hasta
+llenarla, lo que quepa en sus FAT). Para que quepa mucho, **INSTALAR, en un
+disco virtio** (y de 512), deja la casa con cúmulos de hasta 16 KB y las FAT
+del tamaño de 256 GB (16 M de cúmulos como mucho, 2 × 64 MB): en un disco de
+4 GB, la casa (2,8 GB) crece hasta 256 GB. Si el usuario «arregla» la GPT
+antes de arrancar (`sgdisk -e`), no crece: se dice en el procedimiento.
+
+### `ip6=`: IPv6 fija
+
+`ip6=2a01:4f8:c17:1234::1/64` (y, si no es fe80::1, `,PUERTA`): la primera
+tarjeta con esa IPv6 y su /64, y la puerta. Es lo de Hetzner Cloud (un /64 por
+servidor, la puerta fe80::1, sin SLAAC). No caduca (los anuncios de router no
+la cambian). Solo /64, como SLAAC; si no vale, se dice y no se pone. En lo
+instalado va en `/boot/grub/local.cfg` (`set local_args="ip6=..."`).
+
+### Las pruebas: `nucleo64/pruebas_virtio64.sh T`
+
+Por multiboot en QEMU, con el disco crudo de las pruebas (escribir y leer a
+pelo, entero y con hilos a la vez) y los discos de la etapa 5 (hazdiscos.sh:
+GPT y MBR con FAT32, FAT16, FAT12 y exFAT) con ARCHIVOS, y fsck.fat desde el
+anfitrión; la red con DHCP; y la red de Hetzner (`red_hetzner.py`: /32 y la
+puerta fuera de la subred, con y sin la 121, y la IPv6 fija). Las máquinas:
+la de Hetzner imitada (q35, puertos raíz, solo virtio 1.x, con virtio-vga,
+xHCI, virtio-serial, el globo y virtio-rng; 1 procesador y 1 GB, y 2 y 4 GB);
+virtio-scsi de transición, de siempre y sin MSI-X; virtio-blk de hoy (detrás
+de puertos raíz), de transición y de siempre; sectores de 4096 en los dos;
+virtio-net de transición y de siempre. Los resultados, en SERVIDOR.md,
+apartado 20.
+
+### Lo que no hace (aún)
+
+- virtio-blk y virtio-scsi con **una cola** (la petición espera su respuesta:
+  una a la vez por disco); varias colas (una por procesador) y varias
+  peticiones en vuelo serían más rápido. Lo medido en QEMU (KVM, en el PC): de 209 a 292 MB/s
+  leyendo el disco entero.
+- virtio-net sin MSI-X (la INTx) ni descargas (suma, TSO).
+- virtio-rng, virtio-console, el globo: no hacen falta (el azar ya sale de
+  RDRAND/RDSEED y del TSC).
+- Quitar y poner discos en caliente (virtio-scsi lo avisa por su cola de
+  sucesos: no se mira).
 

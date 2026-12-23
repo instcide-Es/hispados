@@ -75,6 +75,21 @@
 #define MAX_ARCH 512
 #define MB (1024ull * 1024)
 
+/* [vps] la casa en un disco virtual, lista para crecer (Casa64.crece) hasta
+ * 256 GB: los cúmulos de la FAT para eso (16 M como mucho: FAT de 64 MB) */
+static uint64_t hasta_casa(int spc)
+{
+	uint64_t h = 262144ull * MB / ((uint64_t)spc * 512);
+	return h > 16777216 ? 16777216 : h;
+}
+
+/* los cúmulos que quedan en n sectores con cúmulos de spc y las FAT de crecer */
+static uint64_t cum_casa(uint64_t n, int spc)
+{
+	uint64_t fsz = (hasta_casa(spc) + 2 + 127) / 128;
+	return n > 32832 + 2 * fsz ? (n - 32832 - 2 * fsz) / spc : 0;
+}
+
 static h_disco discos[MAX_DISCOS];
 static int n_discos;
 static h_tabla tabla;
@@ -109,6 +124,7 @@ static const char *que_disco(const h_disco *d)
 	case 1: return "NVMe";
 	case 2: return "SATA";
 	case 4: return "memoria USB";
+	case 7: return "disco virtual (virtio)";
 	}
 	return "disco";
 }
@@ -521,10 +537,22 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	if (formatea_fat32(ps->ini, ps->n, 8, 32, 0, "HISPA64", serie_s, 0))
 		return mal("no se puede formatear la partición del sistema (%s)", strerror(errno));
 	{
-		uint64_t oct = pc->n * sec;
+		uint64_t oct = pc->n * sec, hasta = 0;
 		int spc = oct <= 32768 * MB ? 8 : oct <= 65536 * MB ? 16 : oct <= 131072 * MB ? 32 : 64;
 
-		if (formatea_fat32(pc->ini, pc->n, spc, 32832, 0, "CASA", serie_c, 1))
+		/* [vps] en un disco virtual (virtio), la casa lista para crecer
+		 * (Casa64.crece) hasta 256 GB: la imagen de un VPS se vuelca en un
+		 * disco mayor, y un disco virtual se agranda. Las FAT, para eso
+		 * (cúmulos de 16 KB: dos FAT de 64 MB) */
+		if (dk->clase == 7 && sec == 512) {
+			/* (cúmulos más grandes, hasta 16 KB, si siguen quedando más
+			 * de 66.000 con las FAT de crecer; las FAT, de 64 MB como
+			 * mucho: 16 M de cúmulos. Si no caben, como siempre) */
+			while (spc < 32 && cum_casa(pc->n, spc * 2) >= 66000)
+				spc *= 2;
+			hasta = cum_casa(pc->n, spc) >= 66000 ? hasta_casa(spc) : 0;
+		}
+		if (formatea_fat32(pc->ini, pc->n, spc, 32832, hasta, "CASA", serie_c, 1))
 			return mal("no se puede formatear la casa (%s)", strerror(errno));
 	}
 	ui_progreso(10, "las particiones nuevas, montadas");

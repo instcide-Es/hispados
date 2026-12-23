@@ -1767,3 +1767,176 @@ más largo): nginx-panel no arrancaba nunca («unexpected end of file»). En el
 anfitrión no se veía porque allí NGINX es de mentira. Arreglado en `jb_fmt`
 (sin tope; vale para todo el Panel) y la prueba del anfitrión mira ya que la
 configuración esté entera (acaba en «}», llaves que cuadran, el 8089).
+
+## 20. Hispa-Servidor en un VPS (Hetzner Cloud cx23), 23/12/2026
+
+*(Rama `h64srv-virtio`, sobre `hispa64-servidor`.)* Que Hispa-Servidor se
+instale y arranque en un VPS normal de KVM. El candidato, un **Hetzner Cloud
+cx23**, cuyo hardware se miró desde su sistema de rescate:
+
+- QEMU **q35** (8086:29c0), **SeaBIOS** (arranca por la BIOS), 2 vCPU AMD
+  EPYC-Rome, 4 GB, x2APIC, ACPI de BOCHS, HPET y MCFG;
+- **todo virtio, solo por la forma de hoy** (virtio 1.x, revisión 1, sin
+  puertos), cada aparato detrás de su **puerto raíz de PCIe** (1b36:000c,
+  00:02.0 a 00:03.0, uno por bus), con BAR de 64 bits y MSI-X;
+- el disco, **virtio-scsi** (1AF4:1048, bus 06) con un «QEMU HARDDISK» de
+  38,1 GB, sectores de 512; GPT con BIOS-boot (1 MB) y una EFI de 256 MB;
+- la red, **virtio-net** (1AF4:1041, bus 01): por DHCP, la IP en **/32**
+  (máscara 255.255.255.255) y la puerta **172.31.1.1, fuera de la subred**
+  (quizá con la opción 121); IPv6, un **/64 fijo** con la puerta **fe80::1**;
+- además: AHCI (solo el DVD), xHCI, virtio-vga (la consola web del
+  proveedor), virtio-rng, virtio-console y el globo.
+
+**Antes** (el núcleo de `hispa64-servidor` en una máquina igual en QEMU):
+«virtio-net: no se pone en marcha: sin la forma de siempre (legacy: sin
+puertos en una BAR)», «Red: 0 tarjetas» y ningún disco (solo el DVD). Ni red
+ni disco: no se podía ni instalar.
+
+### 20.1 Lo que se ha hecho
+
+En el núcleo (HISPA-64.md, sección 76; sala limpia, de la norma de OASIS
+virtio 1.x y de SCSI):
+
+- **el transporte de virtio por la forma de hoy** (`vtrans64.cas`), con la
+  de siempre detrás;
+- **virtio-net** por las dos formas (`virtio64.cas`, rehecho), pidiendo solo
+  lo que usa (MAC y STATUS);
+- **virtio-scsi y virtio-blk** (`vdisco64.cas`): discos «virtio0»... de
+  Discos64, como NVMe y AHCI: INSTALAR, el arranque de lo instalado,
+  ACTUALIZAR y los sistemas de archivos van igual;
+- **DHCP**: la /32 con la puerta fuera de la subred ya iba (la ruta por
+  omisión no mira la subred y la puerta se pregunta por ARP en el enlace); se
+  añade la **opción 121** (rutas sin clase: si viene, manda sobre la 3);
+- **`ip6=DIR/64[,PUERTA]`**: IPv6 fija (la puerta, fe80::1 por omisión);
+- **la casa crece** sola en un disco mayor que su GPT (la imagen volcada en
+  el disco de 38 GB), e INSTALAR deja la casa de un disco virtio lista para
+  crecer hasta 256 GB.
+
+En los programas:
+
+- **SSHD sin cuentas, en la edición servidor**: con una llave de
+  `/casa/.ssh/authorized_keys` (la que se deja desde el rescate), la sesión
+  **no es un intérprete de uid 0** sino **ENTRAR**: crea la primera cuenta y
+  sigue con la primera entrada guiada, igual que en la consola. Las órdenes
+  sueltas («exec») y sftp, no: «SSHD: aún no hay ninguna cuenta. Entre sin
+  orden (ssh -t) para crear la del administrador.» Al crear la cuenta, la
+  casa de antes (con su `.ssh`) pasa a ser suya: la guía dice «ya tiene 1
+  llave».
+- **`imagen_vps.sh ISO SALIDA [TAMAÑO]`**: la imagen de disco ya instalada.
+  Arranca la ISO de la edición servidor en QEMU como un cx23 (q35, SeaBIOS,
+  virtio-scsi solo de hoy detrás de un puerto raíz) y hace la instalación de
+  verdad (INSTALAR desde el menú del CD, el disco entero). Deja
+  `hispa-servidor-vps.img` (4 GB, disperso: unos 275 MB ocupados),
+  `hispa-servidor-vps.img.xz` (unos 27 MB) y `SHA256SUMS`. La imagen: GPT
+  con 1 BIOS-boot (EF02, el core.img de GRUB), 2 EFI (EF00), 3 HISPA64 (el
+  sistema, ranuras A y B, con los paquetes del CD) y 4 CASA (FAT32). Arranca
+  por la BIOS (el boot.img en la MBR protectora y el core.img con biosdisk:
+  **solo usa el int 13h del firmware**, no sabe de NVMe, AHCI ni virtio) y por
+  UEFI. Sin cuentas: la primera entrada guiada, en el VPS.
+
+### 20.2 El procedimiento: volcar la imagen desde el sistema de rescate
+
+Para cuando se ensaye en el cx23 (no se ha tocado: lo hará Carlos o quien él
+diga). Lo que se necesita: `hispa-servidor-vps.img.xz` y `SHA256SUMS` (de
+`imagen_vps.sh`), una llave **ed25519** (SSHD solo sabe esas).
+
+1. **En la consola de Hetzner Cloud**: el servidor, «Rescue» → «Enable rescue
+   & power cycle», con el sistema `linux64` y **la llave ed25519** elegida
+   (así se entra al rescate, y la misma llave sirve luego para Hispa). Apuntar
+   la IPv4 y el /64 de IPv6 que da (pestaña «Networking»).
+2. **Entrar en el rescate**: `ssh root@IPV4`.
+3. **Comprobar el disco** (que es el que se cree, y su tamaño):
+
+        lsblk -o NAME,SIZE,MODEL /dev/sda      # sda, 38,1 GB, QEMU HARDDISK
+
+4. **Traer la imagen** (desde donde esté publicada; o con `scp` desde otro
+   equipo a `/root`, que en el rescate es memoria: 27 MB caben) y comprobarla:
+
+        cd /root
+        # curl -fLO https://.../hispa-servidor-vps.img.xz
+        # curl -fLO https://.../SHA256SUMS
+        sha256sum -c --ignore-missing SHA256SUMS   # «hispa-servidor-vps.img.xz: OK»
+
+5. **Volcarla en el disco entero** (borra lo que haya):
+
+        xz -dc hispa-servidor-vps.img.xz | dd of=/dev/sda bs=4M conv=fsync status=progress
+        sync
+        partprobe /dev/sda; lsblk /dev/sda      # sda1 1M, sda2 100M, sda3 1G (sistema), sda4 2,9G (casa)
+
+   **No arreglar la GPT** aunque `sgdisk`/`fdisk` digan que la copia de la
+   tabla no está al final del disco: así sabe Hispa que el disco ha crecido
+   y, al arrancar, lleva la tabla al final y **la casa hasta el final del
+   disco** (si se arregla con `sgdisk -e`, la casa se queda en ~2,8 GB).
+6. **(Para entrar por SSH) la llave, en la casa** (la misma del rescate):
+
+        mount /dev/sda4 /mnt
+        mkdir -p /mnt/.ssh
+        grep '^ssh-ed25519 ' /root/.ssh/authorized_keys > /mnt/.ssh/authorized_keys
+        umount /mnt
+
+   Sin este paso, la primera entrada se hace por la consola web de Hetzner.
+7. **(IPv6, si se quiere ya) la dirección fija**, en el sistema:
+
+        mount /dev/sda3 /mnt
+        echo 'set local_args="ip6=2a01:4f8:XXXX:XXXX::1/64"' > /mnt/boot/grub/local.cfg
+        umount /mnt
+
+   (el /64 de la pestaña «Networking», con `::1` detrás; la puerta, fe80::1,
+   no hace falta decirla). Sin esto, solo IPv4.
+8. **Reiniciar**: `reboot` (Hetzner quita el rescate tras un arranque). Arranca
+   por la BIOS desde el disco virtio-scsi; la IPv4 por DHCP.
+9. **La primera entrada guiada**:
+   - **por SSH** (con el paso 6): `ssh -t admin@IPV4` (el nombre da igual: aún
+     no hay cuentas). Sale «Bienvenido a Hispa-Servidor» y los 7 pasos: la
+     cuenta del administrador, el 2FA, la llave («ya tiene 1 llave»: Intro),
+     solo con llave, el nombre y el dominio, los paquetes, desde dónde el
+     Panel, el resumen. Al acabar se reinicia; luego, `ssh CUENTA@IPV4`.
+   - **o por la consola web** de Hetzner (el mismo recorrido, pegando la llave
+     en el paso 3).
+   - **El Panel, en un VPS: la opción 1 (solo por Tailscale)**. La 2 («la red
+     de casa») NO: en un VPS, sus vecinos de red contarían como de casa (la
+     guía lo dice).
+10. **Si algo va mal**: otra vez el rescate y, con la casa montada
+    (`mount /dev/sda4 /mnt`), lo que dijo el sistema está en
+    `/mnt/.hispa/registro/`; la imagen se puede volcar otra vez (paso 5).
+
+### 20.3 Las pruebas
+
+**`nucleo64/pruebas_virtio64.sh T`** (multiboot; el núcleo de la rama; en el
+PC, 23/12/2026): **18 bien, 0 mal**. Lo que mira, en HISPA-64.md, sección 76;
+las cifras:
+
+| Máquina | Lo que sale |
+|---|---|
+| Hetzner imitada, 1 CPU, 1 GB | virtio-scsi 06:00.0 1AF4:1048 (virtio 1.x), una cola de 128, MSI-X; 3 discos (112 MB, 184 MB, 16 MB); a pelo y entero (236 MB/s) y a la vez; ARCHIVOS en los 7 volúmenes de prueba; fsck.fat, bien. virtio-net 01:00.0 1AF4:1041, DHCP |
+| Hetzner imitada, 2 CPU, 4 GB | lo mismo (288 MB/s) |
+| virtio-scsi de transición (q35) | 1AF4:1004 (virtio 1.x), MSI-X (292 MB/s) |
+| virtio-scsi de siempre (`disable-modern=on`, pc) | 1AF4:1004 (la forma de siempre), cola de 256, mirando la cola |
+| virtio-scsi sin MSI-X (`sinmsix`) | la INTx de la GSI 22 del `_PRT` (243 MB/s) |
+| virtio-blk solo de hoy, detrás de puertos raíz | 3 aparatos 1AF4:1042 (virtio 1.x), el primero en 01:00.0, MSI-X (242 MB/s) |
+| virtio-blk de transición (pc, 1 CPU) | 1AF4:1001 (virtio 1.x), MSI-X (209 MB/s) |
+| virtio-blk de siempre (q35) | 1AF4:1001 (la forma de siempre), INTx de la GSI 22 (225 MB/s) |
+| sectores de 4096 (scsi y blk) | los 3 discos de 4096; el crudo, los mismos octetos que con 512 |
+| virtio-net de transición y de siempre | DHCP |
+| la red de Hetzner (`red_hetzner.py`) | IP 178.105.79.33/32, puerta 172.31.1.1: 3 ecos a 1.1.1.1 por la MAC de la puerta, 1 ARP; pide la 121 |
+| la misma, con la 121 y una opción 3 falsa (10.9.9.9) | la ruta, la de la 121 (la 3, no) |
+| la misma, con `ip6=2a01:4f8:1c1e:8f2a::1/64` | además, 3 ecos de IPv6 a 2a00:1450:4001::1 por la MAC de fe80::1 (preguntada por ND) |
+
+**`nucleo64/pruebas_vps64.sh T ISO`** (la ISO de la edición servidor; en el
+PC): RESULTADO_VPS
+
+### 20.4 Lo que no se ha podido probar, y lo que queda
+
+- **La máquina de verdad**: todo es en QEMU imitando el cx23 (la misma
+  versión de virtio y la misma disposición de PCI que dio el rescate; QEMU
+  10.2 en el PC, 8.2 en el VPS). El volcado en el cx23 (20.2) está por
+  ensayar.
+- La consola web de Hetzner es virtio-vga: Hispa usa el modo que deja la BIOS
+  (VGA/VBE), como en QEMU con `-device virtio-vga`; el teclado de esa consola
+  (PS/2 o USB por el xHCI) no se ha visto de verdad.
+- El servicio de metadatos de Hetzner (169.254.169.254: la llave SSH, el
+  nombre, IPv6) no se lee: la llave se pone a mano (20.2, paso 6) y la IPv6
+  con `ip6=` (paso 7). Leerlo (como cloud-init) sería lo siguiente.
+- virtio-blk y virtio-scsi con una sola cola y una petición a la vez.
+- virtio-rng no se usa (el azar ya tiene RDRAND/RDSEED).
+
