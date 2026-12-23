@@ -1398,15 +1398,17 @@ módulo Ip64
         copia_k(q + 2, nat64(nombre_equipo()), nat64(largo_equipo()))
         q := q + 2 + nat64(largo_equipo())
         ; lo que se pide: máscara, puerta, DNS, nombre de dominio, concesión, servidor
+        ; (y las rutas sin clase, la 121: RFC 3442)
         pon_m8(q, 55)
-        pon_m8(q + 1, 6)
+        pon_m8(q + 1, 7)
         pon_m8(q + 2, 1)
         pon_m8(q + 3, 3)
         pon_m8(q + 4, 6)
         pon_m8(q + 5, 15)
         pon_m8(q + 6, 51)
         pon_m8(q + 7, 54)
-        q := q + 8
+        pon_m8(q + 8, 121)
+        q := q + 9
         pon_m8(q, 255)
         q := q + 1
         n := nat32(q - u)
@@ -1444,8 +1446,10 @@ módulo Ip64
         variable x: puntero a Ifz
         variable q, fin_: nat64
         variable op, l, clase_, máscara, puerta, dns, dns2, servidor, ofrecida: nat32
+        variable puerta121, w, sig: nat32
+        variable p, fin121: nat64
         variable concesión: nat64
-        variable cambia: bool
+        variable cambia, con121: bool
         x := ifz(i)
         si n < 240 o m8(d) <> 2 o be32(d + 4) <> x.dhcp_xid o be32(d + 236) <> 0x63825363 entonces devolver fin
         si no misma_mac(d + 28, nat64(dirección(x.mac[0]))) entonces devolver fin
@@ -1457,6 +1461,8 @@ módulo Ip64
         dns2 := 0
         servidor := 0
         concesión := 86400
+        con121 := falso
+        puerta121 := 0
         q := d + 240
         fin_ := d + n
         mientras q < fin_ hacer
@@ -1484,8 +1490,32 @@ módulo Ip64
                     caso 54: servidor := be32(q + 2)
                 fin
             fin
+            ; las rutas sin clase (121, RFC 3442): ancho, lo que cuenta del
+            ; destino y la puerta; de ellas solo la de omisión (0.0.0.0/0).
+            ; Si vienen, la 3 no se mira (lo dice la RFC). Una mal hecha (un
+            ; ancho de más de 32 o que no cabe), y no se usa ninguna
+            si op = 121 y l >= 5 entonces
+                p := q + 2
+                fin121 := q + 2 + l
+                con121 := cierto
+                mientras p < fin121 hacer
+                    w := m8(p)
+                    si w > 32 entonces
+                        con121 := falso
+                        romper
+                    fin
+                    sig := (w + 7) div 8
+                    si p + 1 + sig + 4 > fin121 entonces
+                        con121 := falso
+                        romper
+                    fin
+                    si w = 0 entonces puerta121 := be32(p + 1) fin
+                    p := p + 1 + sig + 4
+                fin
+            fin
             q := q + 2 + l
         fin
+        si con121 entonces puerta := puerta121 fin
         si clase_ = 2 y x.dhcp_estado = D_DESCUBRE entonces
             ; OFFER: se pide
             x.dhcp_servidor := servidor
@@ -1871,6 +1901,79 @@ módulo Ip64
         si bits >= 32 entonces x.máscara := 0xFFFFFFFF fin
         x.puerta := puerta
         x.dns := dns
+    fin
+
+    ; [vps] «ip6=2a01:4f8:c17:1234::1/64» (o «...::1/64,fe80::1»): IPv6 fija en
+    ; la primera tarjeta, con su /64 y la puerta (fe80::1 si no se dice). Es
+    ; la de Hetzner Cloud: un /64 por servidor y la puerta fe80::1, sin
+    ; SLAAC. Lo fijo no caduca (los anuncios de router no lo cambian); sin el
+    ; /64 (solo los /64, como SLAAC), no se pone y se dice
+    público función ip6_fija(t: puntero a byte)
+        variable b: arreglo [48] de byte
+        variable d, p: arreglo [16] de byte
+        variable i, j, v6, bits: nat32
+        variable f, g: nat32
+        variable x: puntero a Ifz
+        si n_ifz < 2 o t[0] = 0 entonces devolver fin
+        ; la dirección
+        i := 0
+        j := 0
+        mientras t[i] <> 0 y t[i] <> '/' y t[i] <> ',' y j < 47 hacer
+            b[j] := t[i]
+            i := i + 1
+            j := j + 1
+        fin
+        b[j] := 0
+        bits := 64
+        si t[i] = '/' entonces
+            i := i + 1
+            bits := 0
+            mientras t[i] >= '0' y t[i] <= '9' y bits < 1000 hacer
+                bits := bits * 10 + nat32(t[i] - '0')
+                i := i + 1
+            fin
+        fin
+        si no ip_de_texto(dirección(b[0]), dirección(d[0]), v6) o v6 = 0 o bits <> 64 o de_enlace(nat64(dirección(d[0]))) o multidifusión(nat64(dirección(d[0]))) entonces
+            escribir("Red: ip6=", t, ": no vale (una IPv6 global con /64; por ejemplo, ip6=2001:db8:1:2::1/64)\n")
+            devolver
+        fin
+        ; la puerta
+        ceros_k(nat64(dirección(p[0])), 16)
+        p[0] := 0xFE
+        p[1] := 0x80
+        p[15] := 1
+        si t[i] = ',' entonces
+            i := i + 1
+            j := 0
+            mientras t[i] <> 0 y t[i] <> ',' y j < 47 hacer
+                b[j] := t[i]
+                i := i + 1
+                j := j + 1
+            fin
+            b[j] := 0
+            si no ip_de_texto(dirección(b[0]), dirección(p[0]), v6) o v6 = 0 o multidifusión(nat64(dirección(p[0]))) entonces
+                escribir("Red: ip6=", t, ": la puerta no vale\n")
+                devolver
+            fin
+        fin
+        f := ficha_de(nat64(dirección(d[0])))
+        g := ficha_de(nat64(dirección(p[0])))
+        si f = 0 o g = 0 entonces devolver fin
+        x := ifz(1)
+        fija_ficha(f)
+        fija_ficha(g)
+        x.ip6_gl := f
+        ceros_k(nat64(dirección(x.pref6[0])), 16)
+        copia_k(nat64(dirección(x.pref6[0])), nat64(dirección(d[0])), 8)
+        x.pref6_n := 64
+        x.pref6_hasta := nob nat64(0)
+        x.puerta6 := g
+        x.puerta6_hasta := nob nat64(0)
+        escribir("Red: ", dirección(x.nombre[0]), ": IPv6 ")
+        escribe_ip6(nat64(dirección(d[0])))
+        escribir("/64 (fija, ip6=); puerta ")
+        escribe_ip6(nat64(dirección(p[0])))
+        escribir("\n")
     fin
 
     ; las tarjetas, «lo» y el hilo (con «ip=...» de la línea, o vacío)

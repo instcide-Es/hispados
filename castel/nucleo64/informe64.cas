@@ -729,7 +729,7 @@ módulo Informe64
         bien := 0
         d := 0
         mientras d < n_dk hacer
-            si clase_dk(d) = D_NVME o clase_dk(d) = D_SATA o clase_dk(d) = D_USB entonces
+            si clase_dk(d) = D_NVME o clase_dk(d) = D_SATA o clase_dk(d) = D_USB o clase_dk(d) = D_VIRTIO entonces
                 n := n + 1
                 escribir("  ", nombre_dk(d), ": ")
                 si octetos_dk(d) >= 4096 y cb_lee(d, 0, nat64(b), 4096) entonces

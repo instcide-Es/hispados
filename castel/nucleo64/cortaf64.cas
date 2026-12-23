@@ -445,6 +445,13 @@ módulo Cortaf64
         devolver 99
     fin
 
+    ; [vps] lo mismo, para Ip64 (ip6=): t, una IP entera (acabada en 0)
+    público función ip_de_texto(t: puntero a byte, ip16: puntero a byte, ref v6: nat32): bool
+        variable i: nat32
+        i := 0
+        devolver lee_ip(t, i, ip16, v6)
+    fin
+
     ; una IP desde t[i] (IPv4 «1.2.3.4» o IPv6 «2001:db8::1»), hasta «:» seguido
     ; de una cifra tras la IPv4, o el final; en ip16 (y v6). Falso si no vale.
     función lee_ip(t: puntero a byte, ref i: nat32, ip16: puntero a byte, ref v6: nat32): bool

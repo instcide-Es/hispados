@@ -14,7 +14,7 @@ typedef struct {
 	char nombre[16];	/* «sata0», «sata0p2», «usb0» */
 	char modelo[48];	/* del disco: el modelo; de la partición: lo que dice su tabla */
 	uint64_t sectores, base;	/* base: el primero, en el disco de abajo */
-	uint32_t sector, clase;	/* clase: 1 NVMe, 2 SATA, 3 partición, 4 USB */
+	uint32_t sector, clase;	/* clase: 1 NVMe, 2 SATA, 3 partición, 4 USB, 7 virtio */
 	uint32_t padre, num;	/* padre: su disco (el número de ficha); num: en la tabla */
 	uint32_t tabla, marcas;	/* (del disco) 0 nada, 1 MBR, 2 GPT, 3 un volumen sin tabla; DM_* */
 	uint64_t escribible;
@@ -30,6 +30,7 @@ typedef struct {
 #define DK_CLASE_SATA 2
 #define DK_CLASE_PARTE 3
 #define DK_CLASE_USB 4
+#define DK_CLASE_VIRTIO 7	/* virtio-blk o virtio-scsi (las máquinas virtuales y los VPS) */
 
 /* los discos y sus particiones (cada disco, seguido de las suyas); cuántas o -1 */
 int dk_info(dk_ficha *f, int cabe);

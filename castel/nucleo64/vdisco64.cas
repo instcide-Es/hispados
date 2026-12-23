@@ -1,0 +1,835 @@
+; =============================================================================
+;  vdisco64.cas - Hispa-64: los discos de virtio, los de las máquinas
+;  virtuales de KVM y de los VPS (Hetzner Cloud: virtio-scsi 1AF4:1048, un
+;  «QEMU HARDDISK»), escrito desde la norma (OASIS «Virtual I/O Device
+;  (VIRTIO) Version 1.2»: 5.2 «Block Device» y 5.6 «SCSI Host Device») y las
+;  de SCSI de T10 (SPC-4 y SBC-3: INQUIRY, TEST UNIT READY, READ CAPACITY,
+;  READ y WRITE de 10 y 16, SYNCHRONIZE CACHE, el «sense» fijo y el de
+;  descriptores). El transporte (virtio 1.x o la forma de siempre), Vtrans64.
+;
+;  - virtio-blk (1AF4:1001 de transición, 1AF4:1042): un disco por aparato,
+;    una cola (la 0). Cada petición: la cabecera (tipo, el sector de 512
+;    siempre, aunque el disco diga bloques de 4096), los datos y el estado.
+;    Lo que se pide: SIZE_MAX, SEG_MAX, RO, BLK_SIZE y FLUSH (y VERSION_1);
+;    el modelo, con GET_ID (el número de serie), si lo da.
+;  - virtio-scsi (1AF4:1004, 1AF4:1048): la cola 2 (la primera de órdenes;
+;    las de control y sucesos no hacen falta para leer y escribir). Se
+;    buscan los discos (INQUIRY: tipo 0, «direct access») en los destinos 0
+;    a 15 y sus LUN 0 a 7 (hasta lo que diga max_target y max_lun); cada uno
+;    con TEST UNIT READY (UNIT ATTENTION y NOT READY, otra vez) y READ
+;    CAPACITY (de 10; si no cabe, de 16). Sectores de 512 a 4096.
+;
+;  Una petición en marcha por aparato (su mutex), como una cola de NVMe; los
+;  datos van por DMA a la memoria física seguida que da Discos64, partida en
+;  los trozos que deje el aparato (SIZE_MAX y SEG_MAX), hasta 128 KB por
+;  petición. La interrupción, por MSI-X (la entrada 0 para la cola, por la
+;  forma de hoy) o por la INTx del _PRT (se borra leyendo el ISR); si no, se
+;  mira la cola. Al esperar: primero se mira un momento, luego se duerme en
+;  el suceso del aparato (con plazo), y a los 30 s sin respuesta el aparato
+;  se reinicia (así deja de escribir en la memoria) y se da por averiado:
+;  todo lo que se le pida después falla.
+;
+;  El aparato no se cree sin mirar: la cola que devuelve más peticiones de
+;  las dadas o otra cabeza, un largo del «sense» de más, lo que sobra
+;  (residual) de más, un tamaño de bloque raro, una capacidad que no cabe o
+;  unos tamaños de cdb y «sense» que no caben en su página, se rechazan.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Vdisco64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Apic64, Hilos64, Sinc64, Pci64, Msi64, Prt64, Vtrans64
+
+    público constante MAX_VC = 8               ; aparatos
+    público constante MAX_VD = 16              ; discos, de todos
+    constante C_BLK = 1
+    constante C_SCSI = 2
+    constante POR_ORDEN = 131072               ; octetos por petición, como mucho (128 KB)
+    constante SEGS = 32                         ; trozos de datos por petición, como mucho
+    constante MÁX_COLA = 128
+    constante PLAZO = 30000000000               ; 30 s
+    ; virtio-blk (5.2.3)
+    constante B_SIZE_MAX = 1
+    constante B_SEG_MAX = 2
+    constante B_RO = 5
+    constante B_BLK_SIZE = 6
+    constante B_FLUSH = 9
+    constante B_IN = 0
+    constante B_OUT = 1
+    constante B_FLUSH_T = 4
+    constante B_GET_ID = 8
+    ; virtio-scsi (5.6.4), la zona del aparato
+    constante S_NUMQ = 0
+    constante S_SEG_MAX = 4
+    constante S_MAX_SECTORS = 8
+    constante S_SENSE = 20
+    constante S_CDB = 24
+    constante S_MAX_TARGET = 30
+    constante S_MAX_LUN = 32
+    constante CDB = 32                          ; lo que se le pide (lo de por omisión)
+    constante SENSE = 96
+    ; lo que sale de una orden de SCSI
+    constante OK = 0
+    constante MAL = 1
+    constante NO_HAY = 2                        ; ese destino no existe (VIRTIO_SCSI_S_BAD_TARGET)
+    constante OTRA = 3                          ; otra vez (UNIT ATTENTION, NOT READY, BUSY, RESET...)
+    constante ILEGAL = 4                        ; ILLEGAL REQUEST (no sabe esa orden)
+    ; la página de cada aparato: la cabecera, la respuesta y unos datos pequeños
+    constante P_RESP = 512
+    constante P_DATOS = 2048
+
+    tipo Vc = estructura
+        t: puntero a Vt
+        q: puntero a Vq
+        clase: nat32                ; C_BLK o C_SCSI
+        cola: nat32                 ; el número de la cola de órdenes
+        modo: nat32                 ; NINGUNA, CON_MSIX, CON_INTX
+        gsi, vacías: nat32
+        roto: nat32                 ; 1: averiado (no contestó a tiempo, o devolvió lo que no era)
+        seg_largo: nat32            ; octetos por trozo, como mucho
+        seg_máx: nat32              ; trozos por petición
+        por_vez: nat32              ; octetos por petición
+        flush, ro: nat32            ; (blk) tiene FLUSH; es de solo leer
+        cdb, sense: nat32           ; (scsi) sus tamaños
+        pág: nat64                  ; física
+        id: nat64                   ; (scsi) el número de la siguiente orden
+        mutex: Mutex
+        suceso: Suceso
+    fin
+
+    variable ctls: arreglo [MAX_VC] de nat64
+    público variable vd_n_ctl: nat32
+    variable vector: nat32
+
+    público variable vd_n_discos: nat32
+    variable d_ctl, d_obj, d_lun, d_sector: arreglo [MAX_VD] de nat32
+    variable d_sectores: arreglo [MAX_VD] de nat64
+    variable d_modelo: arreglo [MAX_VD] de arreglo [48] de byte
+
+    público variable vd_interrupciones, vd_sin_aviso, vd_peticiones, vd_fallos, vd_repetidas: nat64
+    público variable vd_sectores_leídos, vd_sectores_escritos: nat64
+    público variable vd_motivo: puntero a byte
+
+    función ctl(c: nat32): puntero a Vc
+        devolver puntero(ctls[c])
+    fin
+
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    ; ---- la interrupción ----
+    interrupción función int_vdisco()
+        variable c: nat32
+        variable x: puntero a Vc
+        variable hay: bool
+        vd_interrupciones := vd_interrupciones + 1
+        c := 0
+        mientras c < vd_n_ctl hacer
+            x := ctl(c)
+            hay := falso
+            si x.modo = CON_INTX entonces
+                si vt_isr(x.t) <> 0 entonces hay := cierto fin       ; (leerlo la baja)
+            fin
+            si x.roto = 0 y vq_nuevos(x.q) <> 0 entonces
+                señala(dirección(x.suceso))
+                hay := cierto
+            fin
+            si x.modo = CON_INTX entonces
+                si hay entonces
+                    x.vacías := 0
+                sino si intx_vacía(x.gsi, x.vacías) entonces
+                    x.modo := NINGUNA
+                fin
+            fin
+            c := c + 1
+        fin
+        eoi()
+    fin
+
+    ; ---- una petición: darla y esperar ----
+    ; el aparato no contesta o devuelve lo que no es: se reinicia (deja de
+    ; tocar la memoria) y queda averiado
+    función averiado(x: puntero a Vc, por: puntero a byte)
+        x.roto := 1
+        vd_motivo := por
+        vd_fallos := vd_fallos + 1
+        vt_reinicia(x.t)
+        escribir("virtio (disco): ")
+        escribe_bdf(x.t.pci)
+        escribir(": ", por, "; reiniciado, y fuera de uso\n")
+    fin
+
+    ; la cadena que empieza en el descriptor 0, al aparato; cierto si vuelve
+    ; (y, en «largo», lo que dice que ha escrito)
+    función ejecuta(x: puntero a Vc, ref largo: nat32): bool
+        variable t0: nat64
+        variable vueltas, nuevos, cabeza: nat32
+        rearma(dirección(x.suceso))
+        vq_da(x.q, 0)
+        vt_avisa(x.t, x.q)
+        vd_peticiones := vd_peticiones + 1
+        t0 := ahora_ns()
+        vueltas := 0
+        mientras cierto hacer
+            nuevos := vq_nuevos(x.q)
+            si nuevos <> 0 entonces
+                si nuevos <> 1 entonces
+                    averiado(x, "la cola devuelve más peticiones de las dadas")
+                    devolver falso
+                fin
+                vq_toma(x.q, cabeza, largo)
+                si cabeza <> 0 entonces
+                    averiado(x, "la cola devuelve una petición que no es la dada")
+                    devolver falso
+                fin
+                devolver cierto
+            fin
+            vueltas := vueltas + 1
+            si ahora_ns() - t0 > PLAZO entonces
+                averiado(x, "una petición sin respuesta en 30 s")
+                devolver falso
+            fin
+            si vueltas < 400 o no va entonces
+                pausa()
+            sino si x.modo <> NINGUNA y tic_va entonces
+                si no espera_plazo(dirección(x.suceso), 20000000) entonces vd_sin_aviso := vd_sin_aviso + 1 fin
+                rearma(dirección(x.suceso))
+            sino
+                cede()
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; los datos (fís, «bytes») en los descriptores desde k, en trozos de
+    ; seg_largo; el siguiente libre
+    función pon_datos(x: puntero a Vc, k: nat32, fís: nat64, bytes: nat32, marcas: nat32): nat32
+        variable off, trozo: nat32
+        off := 0
+        mientras off < bytes hacer
+            trozo := bytes - off
+            si trozo > x.seg_largo entonces trozo := x.seg_largo fin
+            vq_pon(x.q, k, fís + off, trozo, marcas ob D_SIGUE, k + 1)
+            k := k + 1
+            off := off + trozo
+        fin
+        devolver k
+    fin
+
+    ; ---- virtio-blk ----
+    ; una petición «tipo» desde el sector (de 512) s; «bytes» de datos en fís
+    ; (al disco si «escribe»); cierto si el estado es VIRTIO_BLK_S_OK
+    función blk_pide(x: puntero a Vc, tipo_: nat32, s: nat64, fís: nat64, bytes: nat32, escribe: bool): bool
+        variable h: nat64
+        variable k, l, m: nat32
+        si x.roto <> 0 entonces devolver falso fin
+        h := virt(x.pág)
+        pon_m32(h, tipo_)
+        pon_m32(h + 4, 0)
+        pon_m64(h + 8, s)
+        pon_m8(h + 16, 0xFF)
+        vq_pon(x.q, 0, x.pág, 16, D_SIGUE, 1)
+        m := D_ESCRIBE
+        si escribe entonces m := 0 fin
+        k := pon_datos(x, 1, fís, bytes, m)
+        vq_pon(x.q, k, x.pág + 16, 1, D_ESCRIBE, 0)
+        si no ejecuta(x, l) entonces devolver falso fin
+        devolver m8(h + 16) = 0
+    fin
+
+    ; ---- virtio-scsi ----
+    ; la orden cdb (n octetos) al destino obj, LUN lun; los datos, «bytes» en
+    ; fís (al disco si «escribe»); «entero»: que no sobre nada (residual 0)
+    función scsi_una(x: puntero a Vc, obj: nat32, lun: nat32, cdb: puntero a byte, n: nat32, fís: nat64, bytes: nat32, escribe: bool, entero: bool): nat32
+        variable h, r, s: nat64
+        variable k, l, i, resp, est, sobra, sl, clave: nat32
+        si x.roto <> 0 entonces devolver MAL fin
+        h := virt(x.pág)
+        r := h + P_RESP
+        ceros(h, nat64(19 + x.cdb))
+        ; el LUN de un solo nivel (5.6.6.1): 1, el destino, 0x40 | LUN alto, LUN bajo
+        pon_m8(h, 1)
+        pon_m8(h + 1, obj)
+        pon_m8(h + 2, 0x40 ob ((lun >> 8) yb 0x3F))
+        pon_m8(h + 3, lun yb 0xFF)
+        x.id := x.id + 1
+        pon_m64(h + 8, x.id)
+        i := 0
+        mientras i < n y i < x.cdb hacer
+            pon_m8(h + 19 + i, cdb[i])
+            i := i + 1
+        fin
+        ceros(r, nat64(12 + x.sense))
+        pon_m8(r + 11, 0xFF)
+        ; lo que lee el aparato (la orden y lo que va al disco) y lo que escribe
+        vq_pon(x.q, 0, x.pág, 19 + x.cdb, D_SIGUE, 1)
+        k := 1
+        si escribe y bytes > 0 entonces k := pon_datos(x, k, fís, bytes, 0) fin
+        si no escribe y bytes > 0 entonces
+            vq_pon(x.q, k, x.pág + P_RESP, 12 + x.sense, D_ESCRIBE ob D_SIGUE, k + 1)
+            k := pon_datos(x, k + 1, fís, bytes, D_ESCRIBE)
+            ; (el último trozo, sin «sigue»)
+            vq_pon_fin(x.q, k - 1)
+        sino
+            vq_pon(x.q, k, x.pág + P_RESP, 12 + x.sense, D_ESCRIBE, 0)
+        fin
+        si no ejecuta(x, l) entonces devolver MAL fin
+        resp := m8(r + 11)
+        est := m8(r + 10)
+        sobra := m32(r + 4)
+        si resp = 3 entonces devolver NO_HAY fin
+        si resp = 2 o resp = 4 o resp = 5 entonces devolver OTRA fin
+        si resp <> 0 entonces devolver MAL fin
+        si est = 0 entonces
+            si sobra > bytes entonces devolver MAL fin
+            si entero y sobra <> 0 entonces devolver MAL fin
+            devolver OK
+        fin
+        si est = 8 o est = 0x28 entonces devolver OTRA fin
+        si est <> 2 entonces devolver MAL fin
+        ; CHECK CONDITION: el «sense» (su largo, hasta el que cabe)
+        sl := m32(r)
+        si sl > x.sense entonces sl := x.sense fin
+        s := r + 12
+        clave := 0xFF
+        si sl >= 3 y (m8(s) yb 0x7E) = 0x70 entonces clave := m8(s + 2) yb 0x0F fin
+        si sl >= 2 y (m8(s) yb 0x7E) = 0x72 entonces clave := m8(s + 1) yb 0x0F fin
+        si clave = 6 o clave = 2 entonces devolver OTRA fin
+        si clave = 5 entonces devolver ILEGAL fin
+        devolver MAL
+    fin
+
+    ; lo mismo, otra vez si hace falta (hasta 20; esperando un poco a partir de la segunda)
+    función scsi(x: puntero a Vc, obj: nat32, lun: nat32, cdb: puntero a byte, n: nat32, fís: nat64, bytes: nat32, escribe: bool, entero: bool): nat32
+        variable k, e: nat32
+        k := 0
+        mientras k < 20 hacer
+            e := scsi_una(x, obj, lun, cdb, n, fís, bytes, escribe, entero)
+            si e <> OTRA entonces devolver e fin
+            vd_repetidas := vd_repetidas + 1
+            si k > 0 y va entonces duerme_ms(50) fin
+            k := k + 1
+        fin
+        devolver MAL
+    fin
+
+    función be32_(d: nat64): nat32
+        devolver (m8(d) << 24) ob (m8(d + 1) << 16) ob (m8(d + 2) << 8) ob m8(d + 3)
+    fin
+
+    ; READ o WRITE (de 10 si cabe; si no, de 16) de n sectores desde lba
+    función scsi_es(x: puntero a Vc, d: nat32, lba: nat64, n: nat32, fís: nat64, escribe: bool): bool
+        variable c: arreglo [16] de byte
+        variable i: nat32
+        i := 0
+        mientras i < 16 hacer
+            c[i] := 0
+            i := i + 1
+        fin
+        si lba + n <= 0xFFFFFFFF y n <= 0xFFFF entonces
+            c[0] := 0x28
+            si escribe entonces c[0] := 0x2A fin
+            c[2] := byte(lba >> 24)
+            c[3] := byte(lba >> 16)
+            c[4] := byte(lba >> 8)
+            c[5] := byte(lba)
+            c[7] := byte(n >> 8)
+            c[8] := byte(n)
+            devolver scsi(x, d_obj[d], d_lun[d], dirección(c[0]), 10, fís, n * d_sector[d], escribe, cierto) = OK
+        fin
+        c[0] := 0x88
+        si escribe entonces c[0] := 0x8A fin
+        i := 0
+        mientras i < 8 hacer
+            c[2 + i] := byte(lba >> (56 - i * 8))
+            i := i + 1
+        fin
+        c[10] := byte(n >> 24)
+        c[11] := byte(n >> 16)
+        c[12] := byte(n >> 8)
+        c[13] := byte(n)
+        devolver scsi(x, d_obj[d], d_lun[d], dirección(c[0]), 16, fís, n * d_sector[d], escribe, cierto) = OK
+    fin
+
+    ; el texto de INQUIRY (con espacios a la derecha), limpio, detrás de lo que haya
+    función junta_texto(dd: nat32, de: nat64, n: nat32)
+        variable i, k: nat32
+        variable c: nat32
+        k := 0
+        mientras d_modelo[dd][k] <> 0 hacer k := k + 1 fin
+        si k > 0 y k < 46 entonces
+            d_modelo[dd][k] := ' '
+            k := k + 1
+        fin
+        i := 0
+        mientras i < n y k < 46 hacer
+            c := m8(de + i)
+            si c < 32 o c > 126 entonces c := ' ' fin
+            d_modelo[dd][k] := byte(c)
+            k := k + 1
+            i := i + 1
+        fin
+        mientras k > 0 y d_modelo[dd][k - 1] = ' ' hacer k := k - 1 fin
+        d_modelo[dd][k] := 0
+    fin
+
+    ; un disco de SCSI en obj:lun (con INQUIRY ya dicho que es de bloques): su
+    ; tamaño; cierto si queda apuntado
+    función scsi_disco(x: puntero a Vc, c_: nat32, obj: nat32, lun: nat32): bool
+        variable c: arreglo [16] de byte
+        variable i, e, tam, k: nat32
+        variable datos, último: nat64
+        datos := virt(x.pág) + P_DATOS
+        i := 0
+        mientras i < 16 hacer
+            c[i] := 0
+            i := i + 1
+        fin
+        ; TEST UNIT READY (tras el arranque, UNIT ATTENTION: otra vez)
+        e := scsi(x, obj, lun, dirección(c[0]), 6, 0, 0, falso, falso)
+        si e <> OK entonces
+            vd_motivo := "no está listo (TEST UNIT READY)"
+            devolver falso
+        fin
+        ; READ CAPACITY (10)
+        c[0] := 0x25
+        ceros(datos, 32)
+        e := scsi(x, obj, lun, dirección(c[0]), 10, x.pág + P_DATOS, 8, falso, cierto)
+        si e <> OK entonces
+            vd_motivo := "no dice su tamaño (READ CAPACITY)"
+            devolver falso
+        fin
+        último := nat64(be32_(datos))
+        tam := be32_(datos + 4)
+        si último = 0xFFFFFFFF entonces
+            ; READ CAPACITY (16): SERVICE ACTION IN, 10h
+            i := 0
+            mientras i < 16 hacer
+                c[i] := 0
+                i := i + 1
+            fin
+            c[0] := 0x9E
+            c[1] := 0x10
+            c[13] := 32
+            ceros(datos, 32)
+            e := scsi(x, obj, lun, dirección(c[0]), 16, x.pág + P_DATOS, 32, falso, falso)
+            si e <> OK entonces
+                vd_motivo := "no dice su tamaño (READ CAPACITY 16)"
+                devolver falso
+            fin
+            último := (nat64(be32_(datos)) << 32) ob nat64(be32_(datos + 4))
+            tam := be32_(datos + 8)
+        fin
+        si tam <> 512 y tam <> 1024 y tam <> 2048 y tam <> 4096 entonces
+            vd_motivo := "un tamaño de sector raro"
+            devolver falso
+        fin
+        si último >= (nat64(1) << 48) entonces
+            vd_motivo := "un tamaño que no cabe"
+            devolver falso
+        fin
+        k := vd_n_discos
+        d_ctl[k] := c_
+        d_obj[k] := obj
+        d_lun[k] := lun
+        d_sector[k] := tam
+        d_sectores[k] := último + 1
+        vd_n_discos := vd_n_discos + 1
+        devolver cierto
+    fin
+
+    ; los discos de un aparato de virtio-scsi: INQUIRY en cada destino y LUN
+    función scsi_busca(x: puntero a Vc, c_: nat32)
+        variable c: arreglo [16] de byte
+        variable obj, lun, máx_obj, máx_lun, e, i, k: nat32
+        variable datos: nat64
+        datos := virt(x.pág) + P_DATOS
+        máx_obj := vt_conf16(x.t, S_MAX_TARGET)
+        máx_lun := vt_conf32(x.t, S_MAX_LUN)
+        si máx_obj > 15 entonces máx_obj := 15 fin
+        si máx_lun > 7 entonces máx_lun := 7 fin
+        obj := 0
+        mientras obj <= máx_obj y vd_n_discos < MAX_VD y x.roto = 0 hacer
+            lun := 0
+            mientras lun <= máx_lun y vd_n_discos < MAX_VD y x.roto = 0 hacer
+                i := 0
+                mientras i < 16 hacer
+                    c[i] := 0
+                    i := i + 1
+                fin
+                c[0] := 0x12
+                c[4] := 96
+                ceros(datos, 96)
+                e := scsi(x, obj, lun, dirección(c[0]), 6, x.pág + P_DATOS, 96, falso, falso)
+                si e = NO_HAY entonces romper fin
+                ; (calificador 0 y tipo 0: un disco de bloques que está)
+                si e = OK y m8(datos) = 0 entonces
+                    k := vd_n_discos
+                    d_modelo[k][0] := 0
+                    junta_texto(k, datos + 8, 8)
+                    junta_texto(k, datos + 16, 16)
+                    si scsi_disco(x, c_, obj, lun) entonces
+                        escribir("  virtio-scsi ", obj, ":", lun, ": «", dirección(d_modelo[k][0]), "», ")
+                        tamaño_legible(d_sectores[k] * d_sector[k])
+                        escribir(" (", d_sectores[k], " sectores de ", d_sector[k], ")\n")
+                    sino
+                        escribir("  virtio-scsi ", obj, ":", lun, ": «", dirección(d_modelo[k][0]), "»: no se usa: ", vd_motivo, "\n")
+                    fin
+                fin
+                lun := lun + 1
+            fin
+            obj := obj + 1
+        fin
+    fin
+
+    ; ---- poner en marcha un aparato ----
+    función pon_ctl(i: nat32, clase: nat32, sin_msix: bool): bool
+        variable x: puntero a Vc
+        variable t: puntero a Vt
+        variable bajos, cdb, sense, sm, sx: nat32
+        variable con_msix: bool
+        x := puntero(nat64(reserva(tamaño(Vc))))
+        si x = nulo entonces
+            vd_motivo := "no queda memoria"
+            devolver falso
+        fin
+        ceros(nat64(x), tamaño(Vc))
+        x.t := puntero(nat64(reserva(tamaño(Vt))))
+        x.q := puntero(nat64(reserva(tamaño(Vq))))
+        x.pág := pide()
+        si x.t = nulo o x.q = nulo o x.pág = 0 entonces
+            vd_motivo := "no queda memoria"
+            devolver falso
+        fin
+        ceros(virt(x.pág), 4096)
+        x.clase := clase
+        t := x.t
+        si no vt_abre(t, i) entonces
+            vd_motivo := vt_motivo
+            devolver falso
+        fin
+        si clase = C_BLK entonces
+            bajos := (1 << B_SIZE_MAX) ob (1 << B_SEG_MAX) ob (1 << B_RO) ob (1 << B_BLK_SIZE) ob (1 << B_FLUSH)
+            x.cola := 0
+        sino
+            bajos := 0
+            x.cola := 2
+        fin
+        si no vt_empieza(t, bajos, 0) entonces
+            vd_motivo := vt_motivo
+            devolver falso
+        fin
+        ; la cola de órdenes
+        si no vt_cola(t, x.q, x.cola, MÁX_COLA) entonces
+            vd_motivo := vt_motivo
+            vt_pon_estado(t, ST_FAILED)
+            devolver falso
+        fin
+        si x.q.n < 4 entonces
+            vd_motivo := "la cola es demasiado pequeña"
+            vt_pon_estado(t, ST_FAILED)
+            devolver falso
+        fin
+        ; los trozos: lo que deja el aparato, en sectores de 512 enteros
+        x.seg_largo := POR_ORDEN
+        x.seg_máx := SEGS
+        si clase = C_BLK entonces
+            x.flush := 0
+            si vt_tiene(t, B_FLUSH) entonces x.flush := 1 fin
+            x.ro := 0
+            si vt_tiene(t, B_RO) entonces x.ro := 1 fin
+            si vt_tiene(t, B_SIZE_MAX) entonces
+                sm := vt_conf32(t, 8)
+                si sm >= 512 y sm < x.seg_largo entonces x.seg_largo := sm yb 0xFFFFFE00 fin
+            fin
+            si vt_tiene(t, B_SEG_MAX) entonces
+                sx := vt_conf32(t, 12)
+                si sx >= 1 y sx < x.seg_máx entonces x.seg_máx := sx fin
+            fin
+        sino
+            ; el cdb y el «sense», de lo de por omisión; que quepan en la página
+            vt_pon_conf32(t, S_CDB, CDB)
+            vt_pon_conf32(t, S_SENSE, SENSE)
+            cdb := vt_conf32(t, S_CDB)
+            sense := vt_conf32(t, S_SENSE)
+            si cdb < 16 o cdb > 256 o sense > 1024 entonces
+                vd_motivo := "unos tamaños de cdb y «sense» que no caben"
+                vt_pon_estado(t, ST_FAILED)
+                devolver falso
+            fin
+            x.cdb := cdb
+            x.sense := sense
+            si vt_conf32(t, S_NUMQ) = 0 entonces
+                vd_motivo := "sin colas de órdenes (num_queues 0)"
+                vt_pon_estado(t, ST_FAILED)
+                devolver falso
+            fin
+            sx := vt_conf32(t, S_SEG_MAX)
+            si sx >= 1 y sx < x.seg_máx entonces x.seg_máx := sx fin
+            sm := vt_conf32(t, S_MAX_SECTORS)
+            si sm >= 8 y sm < POR_ORDEN div 512 entonces x.seg_largo := sm * 512 fin
+        fin
+        ; (la orden, el estado o la respuesta, y los trozos, en la cola)
+        si x.seg_máx > x.q.n - 3 entonces x.seg_máx := x.q.n - 3 fin
+        x.por_vez := POR_ORDEN
+        si x.seg_máx * x.seg_largo < x.por_vez entonces x.por_vez := x.seg_máx * x.seg_largo fin
+        x.por_vez := x.por_vez yb 0xFFFFF000          ; (de 4 KB enteros: vale para sectores de 512 a 4096)
+        si x.por_vez < 4096 entonces
+            vd_motivo := "deja trozos demasiado pequeños"
+            vt_pon_estado(t, ST_FAILED)
+            devolver falso
+        fin
+        ; las interrupciones: MSI-X (la forma de hoy), o la INTx del _PRT, o mirar
+        ; (con MSI-X puesto la patilla no se usa: si el aparato no toma el
+        ; vector de la cola, se mira la cola)
+        x.modo := NINGUNA
+        con_msix := falso
+        si t.moderno <> 0 y no sin_msix y vector <> 0 entonces
+            si pon_msix(i, vector) entonces
+                con_msix := cierto
+                vt_vector_conf(t, SIN_VECTOR)
+                si vt_vector_cola(t, x.cola, 0) entonces x.modo := CON_MSIX fin
+            fin
+        fin
+        si no con_msix y intx_prt(i, vector, x.gsi) entonces x.modo := CON_INTX fin
+        si x.modo = NINGUNA y no con_msix entonces habilita(i, cierto) fin
+        vt_habilita_cola(t, x.cola)
+        vt_listo(t)
+        ctls[vd_n_ctl] := nat64(x)
+        vd_n_ctl := vd_n_ctl + 1
+        devolver cierto
+    fin
+
+    ; los discos del aparato c (ya en marcha)
+    función busca_discos(c_: nat32)
+        variable x: puntero a Vc
+        variable t: puntero a Vt
+        variable bs, k: nat32
+        variable cap: nat64
+        x := ctl(c_)
+        t := x.t
+        si x.clase = C_BLK entonces
+            cap := vt_conf64(t, 0)
+            bs := 512
+            si vt_tiene(t, B_BLK_SIZE) entonces
+                k := vt_conf32(t, 20)
+                si k = 1024 o k = 2048 o k = 4096 entonces bs := k fin
+            fin
+            si cap = 0 entonces
+                escribir("  virtio-blk: sin disco (tamaño 0)\n")
+            sino si cap >= (nat64(1) << 48) entonces
+                escribir("  virtio-blk: un tamaño que no cabe\n")
+            sino si vd_n_discos < MAX_VD entonces
+                k := vd_n_discos
+                d_ctl[k] := c_
+                d_sector[k] := bs
+                d_sectores[k] := cap div (bs div 512)
+                copia_t(dirección(d_modelo[k][0]), "virtio-blk")
+                ; (el número de serie, si lo da: GET_ID, 20 octetos)
+                ceros(virt(x.pág) + P_DATOS, 32)
+                si blk_pide(x, B_GET_ID, 0, x.pág + P_DATOS, 20, falso) y m8(virt(x.pág) + P_DATOS) <> 0 entonces
+                    junta_texto(k, virt(x.pág) + P_DATOS, 20)
+                fin
+                vd_n_discos := vd_n_discos + 1
+                escribir("  virtio-blk: «", dirección(d_modelo[k][0]), "», ")
+                tamaño_legible(d_sectores[k] * d_sector[k])
+                escribir(" (", d_sectores[k], " sectores de ", d_sector[k], ")\n")
+            fin
+        sino
+            scsi_busca(x, c_)
+        fin
+    fin
+
+    función copia_t(d: puntero a byte, s: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 y i < 46 hacer
+            d[i] := s[i]
+            i := i + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; ¿qué es el aparato i? C_BLK, C_SCSI o 0
+    función clase_virtio(i: nat32): nat32
+        si fab_de(i) <> 0x1AF4 entonces devolver 0 fin
+        si apa_de(i) = 0x1001 o apa_de(i) = 0x1042 entonces devolver C_BLK fin
+        si apa_de(i) = 0x1004 o apa_de(i) = 0x1048 entonces devolver C_SCSI fin
+        devolver 0
+    fin
+
+    ; todos los discos de virtio de PCI
+    público función prepara_vdisco(sin_msix: bool)
+        variable i, c, n0: nat32
+        variable x: puntero a Vc
+        vector := pide_vector()
+        si vector <> 0 entonces pon_vector(vector, nat64(dirección(int_vdisco))) fin
+        i := 0
+        mientras i < pci_n y vd_n_ctl < MAX_VC hacer
+            c := clase_virtio(i)
+            si c <> 0 entonces
+                escribir("virtio: ")
+                escribe_bdf(i)
+                escribir(" 1AF4:")
+                hex4(apa_de(i))
+                si c = C_BLK entonces escribir(" virtio-blk") sino escribir(" virtio-scsi") fin
+                n0 := vd_n_discos
+                si pon_ctl(i, c, sin_msix) entonces
+                    x := ctl(vd_n_ctl - 1)
+                    si x.t.moderno <> 0 entonces escribir(" (virtio 1.x)") sino escribir(" (la forma de siempre)") fin
+                    escribir(", una cola de ", x.q.n, "; ")
+                    si x.modo = CON_INTX entonces escribe_intx(4, x.gsi) sino escribe_modo(x.modo) fin
+                    escribir("; hasta ", x.por_vez div 1024, " KB por petición (", x.seg_máx, " trozos de ", x.seg_largo div 1024, " KB)")
+                    si c = C_BLK y x.flush <> 0 entonces escribir("; con caché de escritura (FLUSH)") fin
+                    si c = C_BLK y x.ro <> 0 entonces escribir("; de solo leer") fin
+                    escribir("\n")
+                    busca_discos(vd_n_ctl - 1)
+                    si vd_n_discos = n0 entonces escribir("  (ningún disco)\n") fin
+                sino
+                    escribir(": no se pone en marcha: ", vd_motivo, "\n")
+                fin
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; ---- lo que piden los discos (Discos64) ----
+    público función vd_sector(d: nat32): nat32
+        devolver d_sector[d]
+    fin
+
+    público función vd_sectores(d: nat32): nat64
+        devolver d_sectores[d]
+    fin
+
+    público función vd_modelo(d: nat32): puntero a byte
+        devolver dirección(d_modelo[d][0])
+    fin
+
+    ; lee o escribe n sectores desde lba, de o a la memoria física seguida
+    ; «fís»; cierto si sale bien
+    público función vd_es(d: nat32, lba: nat64, n: nat64, fís: nat64, escribe: bool): bool
+        variable x: puntero a Vc
+        variable trozo, por_vez: nat32
+        variable bytes, pb: nat64
+        variable bien: bool
+        si d >= vd_n_discos entonces devolver falso fin
+        si lba + n > d_sectores[d] o lba + n < lba entonces
+            vd_motivo := "más allá del final del disco"
+            devolver falso
+        fin
+        x := ctl(d_ctl[d])
+        si x.roto <> 0 entonces devolver falso fin
+        si escribe y x.ro <> 0 entonces
+            vd_motivo := "el disco es de solo leer"
+            devolver falso
+        fin
+        por_vez := x.por_vez div d_sector[d]
+        pb := nat64(d_sector[d] div 512)
+        bien := cierto
+        cierra_mutex(dirección(x.mutex))
+        mientras n > 0 y bien hacer
+            trozo := por_vez
+            si n < nat64(trozo) entonces trozo := nat32(n) fin
+            bytes := nat64(trozo) * d_sector[d]
+            si x.clase = C_BLK entonces
+                si escribe entonces
+                    bien := blk_pide(x, B_OUT, lba * pb, fís, nat32(bytes), cierto)
+                sino
+                    bien := blk_pide(x, B_IN, lba * pb, fís, nat32(bytes), falso)
+                fin
+            sino
+                bien := scsi_es(x, d, lba, trozo, fís, escribe)
+            fin
+            si no bien entonces vd_fallos := vd_fallos + 1 fin
+            si escribe entonces vd_sectores_escritos := vd_sectores_escritos + trozo sino vd_sectores_leídos := vd_sectores_leídos + trozo fin
+            lba := lba + trozo
+            fís := fís + bytes
+            n := n - trozo
+        fin
+        abre_mutex(dirección(x.mutex))
+        devolver bien
+    fin
+
+    ; que lo escrito quede en el disco: FLUSH (blk, si lo tiene) o
+    ; SYNCHRONIZE CACHE (scsi; si no la sabe, no tiene caché que vaciar)
+    público función vd_vacía(d: nat32): bool
+        variable x: puntero a Vc
+        variable c: arreglo [10] de byte
+        variable i, e: nat32
+        variable bien: bool
+        si d >= vd_n_discos entonces devolver falso fin
+        x := ctl(d_ctl[d])
+        si x.roto <> 0 entonces devolver falso fin
+        si x.clase = C_BLK y x.flush = 0 entonces devolver cierto fin
+        cierra_mutex(dirección(x.mutex))
+        si x.clase = C_BLK entonces
+            bien := blk_pide(x, B_FLUSH_T, 0, 0, 0, falso)
+        sino
+            i := 0
+            mientras i < 10 hacer
+                c[i] := 0
+                i := i + 1
+            fin
+            c[0] := 0x35
+            e := scsi(x, d_obj[d], d_lun[d], dirección(c[0]), 10, 0, 0, falso, falso)
+            bien := e = OK o e = ILEGAL
+        fin
+        abre_mutex(dirección(x.mutex))
+        devolver bien
+    fin
+
+    ; [etapa 11 a] de vuelta de S3 (la configuración de PCI, con su MSI-X, ya
+    ; está otra vez; nada en marcha: el VFS está tomado): cada aparato
+    ; reiniciado, lo pedido, su cola otra vez (a cero) y en marcha; cuántos vuelven
+    público función vd_reanuda(): nat32
+        variable c, n: nat32
+        variable x: puntero a Vc
+        variable bajos: nat32
+        n := 0
+        c := 0
+        mientras c < vd_n_ctl hacer
+            x := ctl(c)
+            si x.roto = 0 entonces
+                habilita(x.t.pci, x.modo = CON_MSIX)
+                si x.t.moderno = 0 entonces pon_conf(x.t.pci, 4, conf(x.t.pci, 4) ob 1) fin
+                bajos := 0
+                si x.clase = C_BLK entonces bajos := (1 << B_SIZE_MAX) ob (1 << B_SEG_MAX) ob (1 << B_RO) ob (1 << B_BLK_SIZE) ob (1 << B_FLUSH) fin
+                si vt_empieza(x.t, bajos, 0) y vt_cola_otra_vez(x.t, x.q) entonces
+                    si x.clase = C_SCSI entonces
+                        vt_pon_conf32(x.t, S_CDB, x.cdb)
+                        vt_pon_conf32(x.t, S_SENSE, x.sense)
+                    fin
+                    si x.modo = CON_MSIX entonces
+                        vt_vector_conf(x.t, SIN_VECTOR)
+                        si no vt_vector_cola(x.t, x.cola, 0) entonces x.modo := NINGUNA fin
+                    fin
+                    vt_habilita_cola(x.t, x.cola)
+                    vt_listo(x.t)
+                    n := n + 1
+                sino
+                    x.roto := 1
+                fin
+            fin
+            c := c + 1
+        fin
+        devolver n
+    fin
+
+    ; [etapa 10 f] ¿nadie tiene sus mutex? (ARRANQUE.TXT al pararse)
+    público función vd_libre(): bool
+        variable c: nat32
+        c := 0
+        mientras c < vd_n_ctl hacer
+            si no mutex_libre(dirección(ctl(c).mutex)) entonces devolver falso fin
+            c := c + 1
+        fin
+        devolver cierto
+    fin
+
+fin Vdisco64.

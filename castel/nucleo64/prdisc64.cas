@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo PrDisc64
 
-    importar Cifras64, Es64, Fisica64, Monton64, PorCpu64, Reloj64, Hilos64, Sinc64, Nvme64, Ahci64, Prt64, Discos64, Nodos64, Vfs64, Unidad64, Procesos
+    importar Cifras64, Es64, Fisica64, Monton64, PorCpu64, Reloj64, Hilos64, Sinc64, Nvme64, Ahci64, Vdisco64, Prt64, Discos64, Nodos64, Vfs64, Unidad64, Procesos
 
     constante TROZO = 64                        ; páginas de la memoria de prueba (256 KB)
 
@@ -54,6 +54,15 @@ módulo PrDisc64
         devolver cierto
     fin
 
+    ; n sectores de 512 en sectores del disco crudo (los de 4096: la octava
+    ; parte; así las pruebas mueven los mismos octetos con los dos tamaños)
+    función por(n: nat64): nat64
+        variable k: nat64
+        k := n * 512 div sector_dk(crudo)
+        si k = 0 entonces k := 1 fin
+        devolver k
+    fin
+
     ; escribe n sectores en lba con un patrón, los lee y los compara
     función ida_y_vuelta(lba: nat64, n: nat64, semilla: nat64): bool
         variable oct: nat64
@@ -77,7 +86,7 @@ módulo PrDisc64
         fin
         k := 0
         mientras k < 32 hacer
-            si no es_directo(crudo, arg * 2048 + (k yb 7) * 256, 256, f, falso) entonces bien := falso fin
+            si no es_directo(crudo, por(arg * 2048 + (k yb 7) * 256), por(256), f, falso) entonces bien := falso fin
             k := k + 1
         fin
         suelta_seguidos(f, 32)
@@ -103,12 +112,13 @@ módulo PrDisc64
             mal("sin memoria para la prueba del disco crudo")
             devolver
         fin
-        bien := ida_y_vuelta(1, 1, 1) y ida_y_vuelta(8, 8, 2) y ida_y_vuelta(100, 256, 3) y ida_y_vuelta(2000, 500, 4)
+        bien := ida_y_vuelta(1, 1, 1) y ida_y_vuelta(por(8), por(8), 2) y ida_y_vuelta(por(100), por(256), 3) y ida_y_vuelta(por(2000), por(500), 4)
         n := sectores_dk(crudo)
-        bien := bien y ida_y_vuelta(n - 300, 300, 5)
+        bien := bien y ida_y_vuelta(n - por(300), por(300), 5)
         ; más allá del final: no
         si es_directo(crudo, n - 1, 2, mem, falso) entonces bien := falso fin
         si bien entonces
+            si sector_dk(crudo) <> 512 entonces escribir("  (sectores de ", sector_dk(crudo), ": lo mismo en octetos)\n") fin
             escribir("  escribir y leer a pelo: 1 sector, 8, 256 (128 KB), 500 (varias órdenes) y los 300 del final: iguales; más allá del final, no\n")
         sino
             mal("lo leído a pelo no es lo escrito")
@@ -117,10 +127,10 @@ módulo PrDisc64
         t0 := ahora_ns()
         oct := 0
         lba := 0
-        mientras lba + 256 <= n hacer
-            si no es_directo(crudo, lba, 256, mem, falso) entonces romper fin
-            lba := lba + 256
-            oct := oct + 256 * nat64(sector_dk(crudo))
+        mientras lba + por(256) <= n hacer
+            si no es_directo(crudo, lba, por(256), mem, falso) entonces romper fin
+            lba := lba + por(256)
+            oct := oct + por(256) * nat64(sector_dk(crudo))
         fin
         t := (ahora_ns() - t0) div 1000
         si t = 0 entonces t := 1 fin
@@ -252,7 +262,9 @@ módulo PrDisc64
             si línea_dir[0] <> 0 entonces corre(línea_dir, 0) fin
         fin
         ; [etapa 11] cómo han llegado las respuestas (con la INTx, también)
-        escribir("Interrupciones de los discos: NVMe ", nv_interrupciones, " (", nv_sin_aviso, " esperas sin aviso), AHCI ", sa_interrupciones, " (", sa_sin_aviso, " sin aviso); GSI tapadas por no apagarse: ", intx_tapadas, "\n")
+        escribir("Interrupciones de los discos: NVMe ", nv_interrupciones, " (", nv_sin_aviso, " esperas sin aviso), AHCI ", sa_interrupciones, " (", sa_sin_aviso, " sin aviso)")
+        si vd_n_ctl > 0 entonces escribir(", virtio ", vd_interrupciones, " (", vd_sin_aviso, " sin aviso; ", vd_peticiones, " peticiones, ", vd_repetidas, " repetidas, ", vd_fallos, " fallos)") fin
+        escribir("; GSI tapadas por no apagarse: ", intx_tapadas, "\n")
         si abiertos = 0 y n_nodos = nodos_antes y en_uso = montón_antes entonces
             escribir("Después de los archivos: 0 abiertos, ", n_nodos, " nodos (los de antes: las raíces), el montón como antes\n")
         sino

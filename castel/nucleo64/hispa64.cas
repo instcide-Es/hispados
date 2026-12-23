@@ -68,7 +68,7 @@ módulo Hispa64
     importar Cifras64, Cpu64, Pant64, Excep64, Gdt64, Fisica64, Pagina64, Monton64, Nombre64, PrMem64
     importar Es64, Acpi64, Reloj64, Apic64, Pci64, PorCpu64, Cerrojo, Hilos64, Smp64, PrSmp64
     importar Entradas, Espacios, Unidad64, Procesos, Sistema, PrProc64
-    importar Msi64, Nvme64, Ahci64, Discos64, Nodos64, Fat64, Exfat64, Vfs64, PrDisc64
+    importar Msi64, Nvme64, Ahci64, Vtrans64, Vdisco64, Discos64, Nodos64, Fat64, Exfat64, Vfs64, PrDisc64
     importar Raton64, Usbvigia, Usbhid64, Xhci64, Usbbt64
     importar Tty64, Teclas64
     importar I2chid64
@@ -840,6 +840,7 @@ módulo Hispa64
         escribir("Discos:\n")
         prepara_nvme(tiene("sinmsix"))
         prepara_ahci(tiene("sinmsi"))
+        prepara_vdisco(tiene("sinmsix"))           ; los de virtio (blk y scsi): los VPS de KVM
         si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi"), tiene("sinbt")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)
         si no prepara_bloques(tiene("escribir"), no tiene("sintmp")) entonces escribir("  sin memoria para la caché de bloques\n") fin
@@ -1121,6 +1122,7 @@ módulo Hispa64
         si reanuda_pantalla() entonces escribir("Suspender: la pantalla (la de Bochs), otra vez en su modo (", dispi_visto[0], " x ", dispi_visto[1], ", ", dispi_visto[2], " bits; ", dispi_visto[3], ")\n") fin
         repinta_fb()
         si nv_n_ctl + sa_n_ctl > 0 entonces escribir("Suspender: los discos, otra vez: ", nvme_reanuda(), " de ", nv_n_ctl, " NVMe y ", ahci_reanuda(), " de ", sa_n_discos, " SATA\n") fin
+        si vd_n_ctl > 0 entonces escribir("Suspender: los discos de virtio, otra vez: ", vd_reanuda(), " de ", vd_n_ctl, "\n") fin
         si xh_n > 0 entonces escribir("Suspender: el USB, otra vez: ", usb_reanuda(), " de ", xh_n, " controladoras (lo enchufado, otra vez enumerado)\n") fin
         si in_n > 0 entonces escribir("Suspender: la red, otra vez: ", in_reanuda(), " de ", in_n, " tarjetas Intel\n") fin
         ; ([estable] y las Realtek y virtio-net: antes, sin red tras volver)
@@ -1273,6 +1275,7 @@ módulo Hispa64
     función etapa9()
         variable v: arreglo [210] de byte
         variable h: arreglo [210] de byte
+        variable v6: arreglo [210] de byte
         valor_de("trazaprog=", dirección(v[0]))                ; [etapa 10 h] cada llamada de un programa
         copia_texto(dirección(Sistema.traza_prog[0]), dirección(v[0]), 32)
         Procesos.dice_al_matar := tiene("trazamata")      ; [etapa 10 h] con SIGKILL, dónde estaba cada hilo
@@ -1300,6 +1303,8 @@ módulo Hispa64
         escribe_prt(tiene("prueba=prt"))        ; [etapa 10] las rutas de las INTx (_PRT), antes de las tarjetas
         si tiene("red=anillo64") entonces Intel64.in_n_rx := 64 fin     ; [servidor] (la prueba: el anillo de recibir de antes, que se desborda)
         prepara_red(dirección(v[0]), tiene("sindhcp"), tiene("realtek=ensayo"), falso)
+        valor_de("ip6=", dirección(v6[0]))       ; [vps] IPv6 fija (Hetzner Cloud: el /64 y la puerta fe80::1)
+        ip6_fija(dirección(v6[0]))
         prepara_sockets(dirección(h[0]))
         Tcp64.traza := tiene("red=traza")
         si tiene("red=pierde") entonces Tcp64.pierde_cada := 23 fin

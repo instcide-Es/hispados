@@ -27,7 +27,7 @@ typedef struct {
 	char nombre[16];
 	char modelo[48];
 	uint64_t sectores;
-	uint32_t sector, clase;	/* clase: 1 NVMe, 2 SATA, 4 USB */
+	uint32_t sector, clase;	/* clase: 1 NVMe, 2 SATA, 4 USB, 7 virtio */
 	uint32_t tabla, marcas;	/* tabla: 0 ninguna, 1 MBR, 2 GPT, 3 un volumen */
 	uint64_t n_partes;
 	uint64_t nada[4];

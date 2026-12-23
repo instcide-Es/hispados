@@ -66,6 +66,8 @@ static void carga(void)
 				D[nd].clase = DK_CLASE_USB;
 			else if (!strcmp(k, "nvme"))
 				D[nd].clase = DK_CLASE_NVME;
+			else if (!strcmp(k, "virtio"))
+				D[nd].clase = DK_CLASE_VIRTIO;
 			else if (!strcmp(k, "sistema"))
 				D[nd].sistema = 1;
 			else if (!strcmp(k, "abierto"))

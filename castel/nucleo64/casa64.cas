@@ -145,13 +145,16 @@ módulo Casa64
         variable bien: bool
         casa_crecida := 0
         si sector_dk(d) <> 512 entonces devolver fin
-        si clase_dk(padre_dk(d)) = D_USB entonces
+        ; (la memoria USB; y [vps] el disco que ha crecido: la imagen de un VPS
+        ; volcada en un disco mayor, o un disco virtual agrandado)
+        si clase_dk(padre_dk(d)) = D_USB o gpt_creció(d) entonces
             ant := sectores_dk(d)
             ; (como poco 64 MB más)
             si sectores_dk(padre_dk(d)) > base_dk(d) + ant + 34 + 131072 entonces
                 part := gpt_agranda(d)
                 si part > ant entonces
-                    escribir("Casa: la partición ", nombre_dk(d), " crece hasta el final de la memoria USB: de ")
+                    escribir("Casa: la partición ", nombre_dk(d), " crece hasta el final ")
+                    si clase_dk(padre_dk(d)) = D_USB entonces escribir("de la memoria USB: de ") sino escribir("del disco (más grande que su tabla): de ") fin
                     tamaño_legible(ant * 512)
                     escribir(" a ")
                     tamaño_legible(part * 512)

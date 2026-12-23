@@ -1346,6 +1346,8 @@ static void nombre_vol(volumen *v)
 			snprintf(v->nombre, sizeof v->nombre, "Disco NVMe");
 		else if (!strncmp(d, "sata", 4))
 			snprintf(v->nombre, sizeof v->nombre, "Disco local");
+		else if (!strncmp(d, "virtio", 6))
+			snprintf(v->nombre, sizeof v->nombre, "Disco virtual");
 		else
 			snprintf(v->nombre, sizeof v->nombre, "Disco");
 	}

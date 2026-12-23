@@ -33,7 +33,7 @@
 ; =============================================================================
 módulo Registro64
 
-    importar Es64, Cerrojo, Monton64, Pant64, Nodos64, Discos64, Vfs64, Cifras64, Fisica64, Hilos64, Apic64, Excep64, Ahci64, Nvme64, Xhci64, Usb64, Usbalm64
+    importar Es64, Cerrojo, Monton64, Pant64, Nodos64, Discos64, Vfs64, Cifras64, Fisica64, Hilos64, Apic64, Excep64, Ahci64, Nvme64, Vdisco64, Xhci64, Usb64, Usbalm64
 
     ; hasta que esté el montón, en «temprano» (32 KB); después, en 1 MB del
     ; montón (un arranque entero con todas las pruebas: unos 120 KB)
@@ -250,7 +250,7 @@ módulo Registro64
             escribir("(El registro no se guarda: el montón del núcleo está estropeado y lo que se escribiera podría estarlo también.)\n")
             devolver
         fin
-        si no montón_libre() o no marcos_libres_ya() o no vfs_libre() o no discos_libres() o no ahci_libre() o no nvme_libre() o no xhci_libre() o no usb_libre() o no alm_libre() entonces
+        si no montón_libre() o no marcos_libres_ya() o no vfs_libre() o no discos_libres() o no ahci_libre() o no nvme_libre() o no vd_libre() o no xhci_libre() o no usb_libre() o no alm_libre() entonces
             escribir("(El registro no se guarda: algo de lo que hace falta para escribir estaba tomado al pararse.)\n")
             devolver
         fin

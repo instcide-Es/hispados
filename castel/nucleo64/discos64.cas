@@ -2,8 +2,8 @@
 ;  discos64.cas - Hispa-64, etapa 5: los discos, sus particiones y la caché de
 ;  bloques (docs/64/HISPA-64.md, sección 11).
 ;
-;  Los discos: los de NVMe (Nvme64) y los de SATA (Ahci64), con su nombre
-;  («nvme0», «sata0»...), y sus particiones («nvme0p1»...), que son discos
+;  Los discos: los de NVMe (Nvme64), los de SATA (Ahci64) y los de virtio
+;  (Vdisco64), con su nombre («nvme0», «sata0», «virtio0»...), y sus particiones («nvme0p1»...), que son discos
 ;  también: un trozo del de debajo. Las particiones se leen de la tabla GPT
 ;  (la cabecera y las entradas con su CRC32; si la de delante está mal, la
 ;  copia del final) o de la MBR (las cuatro primarias y las lógicas de una
@@ -30,7 +30,7 @@
 ; =============================================================================
 módulo Discos64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Sinc64, Nvme64, Ahci64, Usbalm64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Sinc64, Nvme64, Ahci64, Vdisco64, Usbalm64
 
     público constante MAX_DISCOS = 48
     público constante D_NVME = 1
@@ -38,6 +38,7 @@ módulo Discos64
     público constante D_PARTE = 3
     público constante D_USB = 4                ; [etapa 6] las memorias USB (Usbalm64)
     público constante D_MEM = 5                ; [etapa 10 d] el disco en memoria de /tmp
+    público constante D_VIRTIO = 7             ; los de virtio (blk y scsi: Vdisco64), «virtio0»...
     público constante D_MUERTA = 6             ; [etapa 12] una partición que ya no está (la tabla se ha vuelto a leer: Instala64)
     constante MEM_SECTORES = 65536             ; 32 MB (sus páginas, solo las que se escriben)
     público constante BLOQUE = 4096
@@ -252,6 +253,7 @@ módulo Discos64
         si dk_clase[d] = D_NVME entonces devolver nvme_modelo(dk_índice[d]) fin
         si dk_clase[d] = D_SATA entonces devolver sata_modelo(dk_índice[d]) fin
         si dk_clase[d] = D_USB entonces devolver usb_modelo(dk_índice[d]) fin
+        si dk_clase[d] = D_VIRTIO entonces devolver vd_modelo(dk_índice[d]) fin
         si dk_clase[d] = D_MEM entonces devolver "en memoria, para /tmp" fin
         devolver ""
     fin
@@ -389,6 +391,24 @@ módulo Discos64
         devolver dk_sectores[p]
     fin
 
+    ; ¿el disco de abajo d es más grande que cuando se hizo su GPT? (la copia
+    ; de la cabecera, la que dice la de delante, no está en el último sector:
+    ; una imagen copiada en un disco mayor, como la de un VPS volcada desde
+    ; su sistema de rescate, o un disco virtual agrandado)
+    público función gpt_creció(d: nat32): bool
+        variable t, otra: nat64
+        variable bien: bool
+        d := dk_padre[d]
+        si dk_tabla[d] <> 2 o dk_sector[d] <> 512 entonces devolver falso fin
+        t := pide()
+        si t = 0 entonces devolver falso fin
+        bien := es_abajo(d, 1, 1, t, falso)
+        si bien entonces bien := l32(virt(t)) = 0x20494645 y l32(virt(t) + 4) = 0x54524150 fin
+        otra := l64(virt(t) + 32)
+        devuelve(t)
+        devolver bien y otra < dk_sectores[d] - 1
+    fin
+
     ; lee o escribe sectores del disco de abajo d, de o a la física fís (seguida)
     función es_abajo(d: nat32, lba: nat64, n: nat64, fís: nat64, escribe: bool): bool
         variable bien: bool
@@ -396,6 +416,7 @@ módulo Discos64
         si dk_clase[d] = D_NVME entonces bien := nvme_es(dk_índice[d], lba, n, fís, escribe)
         sino si dk_clase[d] = D_SATA entonces bien := sata_es(dk_índice[d], lba, n, fís, escribe)
         sino si dk_clase[d] = D_USB entonces bien := usb_es(dk_índice[d], lba, n, fís, escribe)
+        sino si dk_clase[d] = D_VIRTIO entonces bien := vd_es(dk_índice[d], lba, n, fís, escribe)
         sino si dk_clase[d] = D_MEM entonces bien := mem_es(lba, n, virt(fís), escribe) fin
         si no bien entonces dk_errores := dk_errores + 1 fin
         devolver bien
@@ -531,6 +552,7 @@ módulo Discos64
         si dk_clase[d] = D_NVME entonces devolver nvme_vacía(dk_índice[d]) fin
         si dk_clase[d] = D_SATA entonces devolver sata_vacía(dk_índice[d]) fin
         si dk_clase[d] = D_USB entonces devolver usb_vacía(dk_índice[d]) fin
+        si dk_clase[d] = D_VIRTIO entonces devolver vd_vacía(dk_índice[d]) fin
         devolver cierto
     fin
 
@@ -1540,6 +1562,16 @@ módulo Discos64
             d := nuevo_disco(D_SATA, i, sata_sector(i), sata_sectores(i))
             si d <> NADA entonces
                 pon_nombre(d, "sata", 0, 0)
+                añade_número(d, i)
+            fin
+            i := i + 1
+        fin
+        ; los de virtio (blk y scsi)
+        i := 0
+        mientras i < vd_n_discos hacer
+            d := nuevo_disco(D_VIRTIO, i, vd_sector(i), vd_sectores(i))
+            si d <> NADA entonces
+                pon_nombre(d, "virtio", 0, 0)
                 añade_número(d, i)
             fin
             i := i + 1

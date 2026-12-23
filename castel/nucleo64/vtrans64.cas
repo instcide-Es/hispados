@@ -1,0 +1,587 @@
+; =============================================================================
+;  vtrans64.cas - Hispa-64: el transporte de virtio por PCI, común a los
+;  aparatos virtio (la red, Virtio64; los discos, Vdisco64), escrito desde la
+;  norma (OASIS «Virtual I/O Device (VIRTIO) Version 1.2», 4.1 «Virtio Over
+;  PCI Bus» y 2.7 «Split Virtqueues»).
+;
+;  Dos formas:
+;   - la de hoy (virtio 1.x, «moderna»): el aparato dice en su configuración
+;     de PCI, con capacidades del fabricante (la 09h), dónde están sus cuatro
+;     zonas: la común (rasgos, estado, colas), la de avisar (un registro por
+;     cola: notify_off_multiplier), el ISR y la del propio aparato; todas en
+;     memoria (una BAR, casi siempre la 4, de 64 bits). Los rasgos son de 64
+;     bits y hay que aceptar VIRTIO_F_VERSION_1 (el 32) y confirmarlos
+;     (FEATURES_OK). Las de los VPS (Hetzner: 1AF4:1041, 1AF4:1048) solo
+;     traen esta;
+;   - la de siempre («legacy», la de las de transición: 1AF4:1000-103F con
+;     puertos en la BAR 0): los registros por puertos de E/S, rasgos de 32
+;     bits, la cola en un sitio fijo (la dirección de su página).
+;  Se usa la de hoy si el aparato la tiene; si no, la de siempre.
+;
+;  Las colas son las «partidas» (split): los descriptores (16 octetos cada
+;  uno), lo disponible (lo que da el controlador) y lo usado (lo que devuelve
+;  el aparato), en memoria física seguida, como las pide la forma de siempre
+;  (lo usado en la página siguiente): así vale igual para las dos. Con la de
+;  hoy, el tamaño de la cola lo elige el controlador (hasta lo que diga el
+;  aparato).
+;
+;  El aparato no se cree sin mirar: las capacidades fuera de su BAR, una cola
+;  de tamaño 0 o de más de lo que se puede, el registro de avisar fuera de su
+;  zona o lo leído de la zona del aparato más allá de su largo, se rechazan.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Vtrans64
+
+    importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Pci64
+
+    ; el estado del aparato (2.1)
+    público constante ST_ACK = 1
+    público constante ST_DRIVER = 2
+    público constante ST_DRIVER_OK = 4
+    público constante ST_FEATURES_OK = 8
+    público constante ST_NEEDS_RESET = 0x40
+    público constante ST_FAILED = 0x80
+    ; los descriptores (2.7.5)
+    público constante D_SIGUE = 1               ; VIRTQ_DESC_F_NEXT
+    público constante D_ESCRIBE = 2             ; VIRTQ_DESC_F_WRITE (el aparato escribe ahí)
+    ; los rasgos de todos (6): de la parte alta (bit - 32)
+    público constante R_VERSION_1 = 0           ; 32
+    público constante R_ACCESS_PLATFORM = 1     ; 33
+    público constante R_ORDER_PLATFORM = 4      ; 36
+    público constante SIN_VECTOR = 0xFFFF       ; VIRTIO_MSI_NO_VECTOR
+    constante MÁX_ANTIGUA = 1024                ; (la de siempre: el tamaño lo pone el aparato)
+    constante MÁX_BAR = 0x1000000               ; (16 MB: lo más que se pone de una BAR entera)
+
+    ; la forma de siempre: los registros (4.1.4.8)
+    constante A_FEAT = 0x00
+    constante A_GFEAT = 0x04
+    constante A_QADDR = 0x08
+    constante A_QSIZE = 0x0C
+    constante A_QSEL = 0x0E
+    constante A_QNOTIFY = 0x10
+    constante A_STATUS = 0x12
+    constante A_ISR = 0x13
+    constante A_CONF = 0x14                     ; (sin MSI-X, que aquí no se pone en la forma de siempre)
+    ; la de hoy: la zona común (4.1.4.3)
+    constante C_DFSEL = 0x00
+    constante C_DF = 0x04
+    constante C_GFSEL = 0x08
+    constante C_GF = 0x0C
+    constante C_MSIX = 0x10
+    constante C_NUMQ = 0x12
+    constante C_STATUS = 0x14
+    constante C_GEN = 0x15
+    constante C_QSEL = 0x16
+    constante C_QSIZE = 0x18
+    constante C_QMSIX = 0x1A
+    constante C_QENABLE = 0x1C
+    constante C_QNOFF = 0x1E
+    constante C_QDESC = 0x20
+    constante C_QDRIVER = 0x28
+    constante C_QDEVICE = 0x30
+    constante C_LARGO = 0x38
+
+    ; un aparato
+    público tipo Vt = estructura
+        pci: nat32                  ; su número en Pci64
+        moderno: nat32              ; 1: virtio 1.x; 0: la forma de siempre
+        io: nat32                   ; (la de siempre) los puertos
+        mult: nat32                 ; (la de hoy) notify_off_multiplier
+        conf_largo: nat32           ; lo que mide la zona del aparato
+        numq: nat32                 ; (la de hoy) cuántas colas dice
+        común: nat64                ; (la de hoy) dónde se ve cada zona (virtual)
+        notif: nat64
+        notif_largo: nat64
+        isr: nat64
+        conf: nat64
+        ofrecido: nat64             ; los rasgos que ofrece
+        pedido: nat64               ; y los aceptados
+    fin
+
+    ; una cola
+    público tipo Vq = estructura
+        mem: nat64                  ; física: descriptores, disponible y, en la página siguiente, usado
+        octetos: nat64
+        timbre: nat64               ; (la de hoy) dónde se avisa (virtual)
+        n: nat32                    ; su tamaño
+        q: nat32                    ; su número
+        usado: nat32                ; el último idx de lo usado ya visto
+        disp: nat32                 ; el idx de lo disponible que se dará
+    fin
+
+    público variable vt_motivo: puntero a byte  ; por qué no ha salido lo último
+
+    ; (las BAR ya puestas en la zona de los dispositivos, una vez cada una)
+    constante MAX_PUESTAS = 32
+    variable puesta_pci, puesta_bar: arreglo [MAX_PUESTAS] de nat32
+    variable puesta_v: arreglo [MAX_PUESTAS] de nat64
+    variable n_puestas: nat32
+
+    público función vt_barrera()
+        ensamblador
+            db 0x0F, 0xAE, 0xF0         ; mfence
+        fin
+    fin
+
+    ; dónde se ve (virtual) el trozo [off, off + largo) de la BAR b del aparato
+    ; i, o 0 si no cabe en ella o no es de memoria
+    función pon_trozo(i: nat32, b: nat32, off: nat64, largo: nat64): nat64
+        variable base, tam, v: nat64
+        variable k: nat32
+        si b >= 6 entonces devolver 0 fin
+        base := bar_mem(i, b)
+        tam := bar_largo(i, b)
+        si base = 0 o tam = 0 entonces devolver 0 fin
+        si largo = 0 o off >= tam o largo > tam - off entonces devolver 0 fin
+        ; (la BAR entera, una vez, si no es muy grande)
+        si tam <= MÁX_BAR entonces
+            k := 0
+            mientras k < n_puestas hacer
+                si puesta_pci[k] = i y puesta_bar[k] = b entonces devolver puesta_v[k] + off fin
+                k := k + 1
+            fin
+            v := mapea_disp(base, tam, sin_caché())
+            si n_puestas < MAX_PUESTAS entonces
+                puesta_pci[n_puestas] := i
+                puesta_bar[n_puestas] := b
+                puesta_v[n_puestas] := v
+                n_puestas := n_puestas + 1
+            fin
+            devolver v + off
+        fin
+        devolver mapea_disp(base + off, largo, sin_caché())
+    fin
+
+    ; ---- abrir un aparato ----
+    ; las capacidades de virtio 1.x del aparato i (4.1.4): cierto si tiene las
+    ; tres que hacen falta (común, avisar e ISR) bien puestas; la del aparato,
+    ; si la tiene
+    función busca_moderno(v: puntero a Vt, i: nat32): bool
+        variable p, c, n, tipo_, b, largo_cap: nat32
+        variable off, largo, m: nat64
+        variable hay_c, hay_n, hay_i, hay_d: bool
+        hay_c := falso
+        hay_n := falso
+        hay_i := falso
+        hay_d := falso
+        si (conf(i, 4) >> 16) yb 0x10 = 0 entonces devolver falso fin
+        p := conf(i, 0x34) yb 0xFC
+        n := 0
+        mientras p >= 0x40 y p <= 0xF0 y n < 48 hacer
+            c := conf(i, p)
+            largo_cap := (c >> 16) yb 0xFF
+            si c yb 0xFF = 0x09 y largo_cap >= 16 entonces
+                tipo_ := (c >> 24) yb 0xFF
+                b := conf(i, p + 4) yb 0xFF
+                off := nat64(conf(i, p + 8))
+                largo := nat64(conf(i, p + 12))
+                ; (de cada clase, la primera que se pueda usar: 4.1.4.1)
+                si tipo_ = 1 y no hay_c y largo >= C_LARGO entonces
+                    m := pon_trozo(i, b, off, C_LARGO)
+                    si m <> 0 entonces
+                        v.común := m
+                        hay_c := cierto
+                    fin
+                sino si tipo_ = 2 y no hay_n y largo >= 2 y largo_cap >= 20 entonces
+                    m := pon_trozo(i, b, off, largo)
+                    si m <> 0 entonces
+                        v.notif := m
+                        v.notif_largo := largo
+                        v.mult := conf(i, p + 16)
+                        hay_n := cierto
+                    fin
+                sino si tipo_ = 3 y no hay_i y largo >= 1 entonces
+                    m := pon_trozo(i, b, off, 1)
+                    si m <> 0 entonces
+                        v.isr := m
+                        hay_i := cierto
+                    fin
+                sino si tipo_ = 4 y no hay_d y largo >= 1 entonces
+                    si largo > 4096 entonces largo := 4096 fin
+                    m := pon_trozo(i, b, off, largo)
+                    si m <> 0 entonces
+                        v.conf := m
+                        v.conf_largo := nat32(largo)
+                        hay_d := cierto
+                    fin
+                fin
+            fin
+            p := (c >> 8) yb 0xFC
+            n := n + 1
+        fin
+        devolver hay_c y hay_n y hay_i
+    fin
+
+    ; el aparato i de Pci64: la forma de hoy si la tiene; si no, la de siempre
+    ; (si la tiene); falso si ninguna (vt_motivo). Con la memoria y el DMA ya
+    ; habilitados; sin tocar su estado
+    público función vt_abre(v: puntero a Vt, i: nat32): bool
+        variable k, b: nat32
+        ceros_m(nat64(v), tamaño(Vt))
+        v.pci := i
+        habilita(i, falso)
+        si busca_moderno(v, i) entonces
+            v.moderno := 1
+            v.numq := m16(v.común + C_NUMQ)
+            devolver cierto
+        fin
+        si apa_de(i) >= 0x1040 entonces
+            vt_motivo := "sin las capacidades de virtio 1.x bien puestas (y no es de transición)"
+            devolver falso
+        fin
+        k := 0
+        mientras k < 6 y v.io = 0 hacer
+            b := conf(i, 0x10 + k * 4)
+            si b yb 1 <> 0 y b yb 0xFFFC <> 0 entonces v.io := b yb 0xFFFC fin
+            k := k + 1
+        fin
+        si v.io = 0 entonces
+            vt_motivo := "ni las capacidades de virtio 1.x ni la forma de siempre (puertos en una BAR)"
+            devolver falso
+        fin
+        pon_conf(i, 4, conf(i, 4) ob 1)             ; (los puertos)
+        v.conf_largo := 256 - A_CONF
+        devolver cierto
+    fin
+
+    función ceros_m(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    ; ---- el estado ----
+    público función vt_estado(v: puntero a Vt): nat32
+        si v.moderno <> 0 entonces devolver m8(v.común + C_STATUS) fin
+        devolver entra8(v.io + A_STATUS)
+    fin
+
+    público función vt_pon_estado(v: puntero a Vt, s: nat32)
+        si v.moderno <> 0 entonces pon_m8(v.común + C_STATUS, s) sino sale8(v.io + A_STATUS, s) fin
+    fin
+
+    ; reiniciado (2.4: escribir 0 y, en la de hoy, esperar a leer 0); falso si
+    ; no vuelve en 1 s
+    público función vt_reinicia(v: puntero a Vt): bool
+        variable t0: nat64
+        vt_pon_estado(v, 0)
+        si v.moderno = 0 entonces devolver cierto fin
+        t0 := ahora_ns()
+        mientras vt_estado(v) <> 0 hacer
+            si ahora_ns() - t0 > 1000000000 entonces
+                vt_motivo := "no se reinicia (el estado no vuelve a 0)"
+                devolver falso
+            fin
+            si va entonces cede() sino pausa() fin
+        fin
+        devolver cierto
+    fin
+
+    ; lo de 3.1.1 hasta los rasgos: reiniciado, ACKNOWLEDGE, DRIVER, los rasgos
+    ; (los que ofrece y quiere el controlador, los de la parte baja; los de la
+    ; alta, de la de hoy: VERSION_1, a la fuerza) y, en la de hoy,
+    ; FEATURES_OK leído otra vez. Falso (y FAILED) si el aparato no los acepta
+    público función vt_empieza(v: puntero a Vt, bajos: nat32, altos: nat32): bool
+        variable lo, hi, a_lo, a_hi: nat32
+        si no vt_reinicia(v) entonces devolver falso fin
+        vt_pon_estado(v, ST_ACK)
+        vt_pon_estado(v, ST_ACK ob ST_DRIVER)
+        si v.moderno = 0 entonces
+            lo := entra32(v.io + A_FEAT)
+            a_lo := lo yb bajos
+            v.ofrecido := nat64(lo)
+            v.pedido := nat64(a_lo)
+            sale32(v.io + A_GFEAT, a_lo)
+            devolver cierto
+        fin
+        pon_m32(v.común + C_DFSEL, 0)
+        lo := m32(v.común + C_DF)
+        pon_m32(v.común + C_DFSEL, 1)
+        hi := m32(v.común + C_DF)
+        v.ofrecido := nat64(lo) ob (nat64(hi) << 32)
+        si hi yb (1 << R_VERSION_1) = 0 entonces
+            vt_motivo := "por la forma de hoy, sin VIRTIO_F_VERSION_1"
+            vt_pon_estado(v, ST_FAILED)
+            devolver falso
+        fin
+        a_lo := lo yb bajos
+        ; (ACCESS_PLATFORM: sin IOMMU, lo físico es lo que ve el aparato;
+        ; ORDER_PLATFORM: las barreras ya son las del procesador, mfence)
+        a_hi := hi yb (altos ob (1 << R_VERSION_1) ob (1 << R_ACCESS_PLATFORM) ob (1 << R_ORDER_PLATFORM))
+        v.pedido := nat64(a_lo) ob (nat64(a_hi) << 32)
+        pon_m32(v.común + C_GFSEL, 0)
+        pon_m32(v.común + C_GF, a_lo)
+        pon_m32(v.común + C_GFSEL, 1)
+        pon_m32(v.común + C_GF, a_hi)
+        vt_pon_estado(v, ST_ACK ob ST_DRIVER ob ST_FEATURES_OK)
+        si vt_estado(v) yb ST_FEATURES_OK = 0 entonces
+            vt_motivo := "no acepta los rasgos pedidos (FEATURES_OK)"
+            vt_pon_estado(v, ST_FAILED)
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; ¿se ha aceptado el rasgo b (0-63)?
+    público función vt_tiene(v: puntero a Vt, b: nat32): bool
+        devolver (v.pedido >> b) yb 1 <> 0
+    fin
+
+    ; DRIVER_OK: ya puede trabajar
+    público función vt_listo(v: puntero a Vt)
+        si v.moderno <> 0 entonces
+            vt_pon_estado(v, ST_ACK ob ST_DRIVER ob ST_FEATURES_OK ob ST_DRIVER_OK)
+        sino
+            vt_pon_estado(v, ST_ACK ob ST_DRIVER ob ST_DRIVER_OK)
+        fin
+    fin
+
+    ; el ISR (leerlo lo borra; con la INTx, la baja)
+    público función vt_isr(v: puntero a Vt): nat32
+        si v.moderno <> 0 entonces devolver m8(v.isr) fin
+        devolver entra8(v.io + A_ISR)
+    fin
+
+    ; ---- la zona del propio aparato (lo que lleva cada clase) ----
+    ; (fuera de su largo: 0, y no se lee)
+    público función vt_conf8(v: puntero a Vt, off: nat32): nat32
+        si off >= v.conf_largo entonces devolver 0 fin
+        si v.moderno <> 0 entonces devolver m8(v.conf + off) fin
+        devolver entra8(v.io + A_CONF + off)
+    fin
+
+    público función vt_conf16(v: puntero a Vt, off: nat32): nat32
+        si off + 2 > v.conf_largo entonces devolver 0 fin
+        si v.moderno <> 0 entonces devolver m16(v.conf + off) fin
+        devolver entra16(v.io + A_CONF + off)
+    fin
+
+    público función vt_conf32(v: puntero a Vt, off: nat32): nat32
+        si off + 4 > v.conf_largo entonces devolver 0 fin
+        si v.moderno <> 0 entonces devolver m32(v.conf + off) fin
+        devolver entra32(v.io + A_CONF + off)
+    fin
+
+    público función vt_pon_conf32(v: puntero a Vt, off: nat32, x: nat32)
+        si off + 4 > v.conf_largo entonces devolver fin
+        si v.moderno <> 0 entonces pon_m32(v.conf + off, x) sino sale32(v.io + A_CONF + off, x) fin
+    fin
+
+    ; uno de 64 bits, entero (con la de hoy, mirando config_generation: 4.1.4.3.1)
+    público función vt_conf64(v: puntero a Vt, off: nat32): nat64
+        variable g, k: nat32
+        variable x: nat64
+        si v.moderno = 0 entonces devolver nat64(vt_conf32(v, off)) ob (nat64(vt_conf32(v, off + 4)) << 32) fin
+        k := 0
+        mientras k < 100 hacer
+            g := m8(v.común + C_GEN)
+            x := nat64(vt_conf32(v, off)) ob (nat64(vt_conf32(v, off + 4)) << 32)
+            si m8(v.común + C_GEN) = g entonces devolver x fin
+            k := k + 1
+        fin
+        devolver x
+    fin
+
+    ; ---- las colas ----
+    función octetos_cola(n: nat32): nat64
+        variable t: nat64
+        t := nat64(n) * 16 + 6 + nat64(n) * 2
+        t := (t + 4095) yb (nob nat64(4095))
+        devolver t + ((6 + nat64(n) * 8 + 4095) yb (nob nat64(4095)))
+    fin
+
+    ; la cola número «número» del aparato, en q, de «máx» como mucho (la de
+    ; hoy: el tamaño lo elige el controlador, potencia de 2; la de siempre: el
+    ; del aparato, que no se puede cambiar, hasta 1024). Sin habilitar aún en
+    ; la de hoy (vt_habilita_cola, tras su vector)
+    público función vt_cola(v: puntero a Vt, q: puntero a Vq, número: nat32, máx: nat32): bool
+        variable n, p, off: nat32
+        variable f, t, ad: nat64
+        ceros_m(nat64(q), tamaño(Vq))
+        q.q := número
+        si v.moderno <> 0 entonces
+            si número >= v.numq entonces
+                vt_motivo := "el aparato no tiene esa cola"
+                devolver falso
+            fin
+            pon_m16(v.común + C_QSEL, número)
+            n := m16(v.común + C_QSIZE)
+            si n = 0 entonces
+                vt_motivo := "la cola no está (tamaño 0)"
+                devolver falso
+            fin
+            si n > máx entonces n := máx fin
+            p := 1
+            mientras p * 2 <= n hacer p := p * 2 fin
+            n := p
+        sino
+            sale16(v.io + A_QSEL, número)
+            n := entra16(v.io + A_QSIZE)
+            si n = 0 o n > MÁX_ANTIGUA o (n yb (n - 1)) <> 0 entonces
+                vt_motivo := "una cola de tamaño raro (la forma de siempre)"
+                devolver falso
+            fin
+        fin
+        q.n := n
+        t := octetos_cola(n)
+        f := pide_seguidos(t div 4096, 1)
+        si f = 0 entonces
+            vt_motivo := "no queda memoria seguida para la cola"
+            devolver falso
+        fin
+        ceros_m(virt(f), t)
+        q.mem := f
+        q.octetos := t
+        si v.moderno = 0 entonces
+            sale32(v.io + A_QADDR, nat32(f >> 12))
+            devolver cierto
+        fin
+        pon_m16(v.común + C_QSIZE, n)
+        ad := f
+        pon_m32(v.común + C_QDESC, nat32(ad))
+        pon_m32(v.común + C_QDESC + 4, nat32(ad >> 32))
+        ad := f + nat64(n) * 16
+        pon_m32(v.común + C_QDRIVER, nat32(ad))
+        pon_m32(v.común + C_QDRIVER + 4, nat32(ad >> 32))
+        ad := f + (vq_usado_base(q) - virt(f))
+        pon_m32(v.común + C_QDEVICE, nat32(ad))
+        pon_m32(v.común + C_QDEVICE + 4, nat32(ad >> 32))
+        ; el registro de avisar de esta cola, dentro de su zona (4.1.4.4)
+        off := m16(v.común + C_QNOFF)
+        si nat64(off) * nat64(v.mult) + 2 > v.notif_largo entonces
+            vt_motivo := "el registro de avisar de la cola cae fuera de su zona"
+            suelta_seguidos(f, t div 4096)
+            q.mem := 0
+            devolver falso
+        fin
+        q.timbre := v.notif + nat64(off) * nat64(v.mult)
+        devolver cierto
+    fin
+
+    ; (la de hoy) el vector de MSI-X de la cola (SIN_VECTOR: ninguno); cierto
+    ; si el aparato lo ha tomado (4.1.5.1.2)
+    público función vt_vector_cola(v: puntero a Vt, número: nat32, vec: nat32): bool
+        si v.moderno = 0 entonces devolver vec = SIN_VECTOR fin
+        pon_m16(v.común + C_QSEL, número)
+        pon_m16(v.común + C_QMSIX, vec)
+        devolver m16(v.común + C_QMSIX) = vec
+    fin
+
+    público función vt_vector_conf(v: puntero a Vt, vec: nat32): bool
+        si v.moderno = 0 entonces devolver vec = SIN_VECTOR fin
+        pon_m16(v.común + C_MSIX, vec)
+        devolver m16(v.común + C_MSIX) = vec
+    fin
+
+    ; (la de hoy) la cola, en marcha
+    público función vt_habilita_cola(v: puntero a Vt, número: nat32)
+        si v.moderno = 0 entonces devolver fin
+        pon_m16(v.común + C_QSEL, número)
+        pon_m16(v.común + C_QENABLE, 1)
+    fin
+
+    ; (de vuelta de S3, o tras reiniciar el aparato) la misma cola, en su
+    ; memoria de antes, a cero; falso si el aparato ya no da ese tamaño
+    público función vt_cola_otra_vez(v: puntero a Vt, q: puntero a Vq): bool
+        variable n: nat32
+        variable ad: nat64
+        ceros_m(virt(q.mem), q.octetos)
+        q.usado := 0
+        q.disp := 0
+        si v.moderno = 0 entonces
+            sale16(v.io + A_QSEL, q.q)
+            si entra16(v.io + A_QSIZE) <> q.n entonces devolver falso fin
+            sale32(v.io + A_QADDR, nat32(q.mem >> 12))
+            devolver cierto
+        fin
+        pon_m16(v.común + C_QSEL, q.q)
+        n := m16(v.común + C_QSIZE)
+        si n < q.n entonces devolver falso fin
+        pon_m16(v.común + C_QSIZE, q.n)
+        ad := q.mem
+        pon_m32(v.común + C_QDESC, nat32(ad))
+        pon_m32(v.común + C_QDESC + 4, nat32(ad >> 32))
+        ad := q.mem + nat64(q.n) * 16
+        pon_m32(v.común + C_QDRIVER, nat32(ad))
+        pon_m32(v.común + C_QDRIVER + 4, nat32(ad >> 32))
+        ad := q.mem + (vq_usado_base(q) - virt(q.mem))
+        pon_m32(v.común + C_QDEVICE, nat32(ad))
+        pon_m32(v.común + C_QDEVICE + 4, nat32(ad >> 32))
+        devolver cierto
+    fin
+
+    ; avisar al aparato de que hay algo en la cola
+    público función vt_avisa(v: puntero a Vt, q: puntero a Vq)
+        vt_barrera()
+        si v.moderno <> 0 entonces pon_m16(q.timbre, q.q) sino sale16(v.io + A_QNOTIFY, q.q) fin
+    fin
+
+    ; ---- dentro de una cola (virtual) ----
+    público función vq_desc(q: puntero a Vq, i: nat32): nat64
+        devolver virt(q.mem) + nat64(i) * 16
+    fin
+
+    público función vq_disp_base(q: puntero a Vq): nat64
+        devolver virt(q.mem) + nat64(q.n) * 16
+    fin
+
+    público función vq_usado_base(q: puntero a Vq): nat64
+        variable t: nat64
+        t := nat64(q.n) * 16 + 6 + nat64(q.n) * 2
+        t := (t + 4095) yb (nob nat64(4095))
+        devolver virt(q.mem) + t
+    fin
+
+    ; el descriptor i: fís, largo, marcas y el siguiente
+    público función vq_pon(q: puntero a Vq, i: nat32, fís: nat64, largo: nat32, marcas: nat32, sig: nat32)
+        variable d: nat64
+        d := vq_desc(q, i)
+        pon_m64(d, fís)
+        pon_m32(d + 8, largo)
+        pon_m16(d + 12, marcas)
+        pon_m16(d + 14, sig)
+    fin
+
+    ; el descriptor i, el último de su cadena (sin «sigue»)
+    público función vq_pon_fin(q: puntero a Vq, i: nat32)
+        variable d: nat64
+        d := vq_desc(q, i)
+        pon_m16(d + 12, m16(d + 12) yb (nob nat32(D_SIGUE)) yb 0xFFFF)
+        pon_m16(d + 14, 0)
+    fin
+
+    ; da al aparato la cadena que empieza en el descriptor «cabeza» (sin avisarle)
+    público función vq_da(q: puntero a Vq, cabeza: nat32)
+        variable i: nat32
+        i := q.disp
+        pon_m16(vq_disp_base(q) + 4 + nat64(i yb (q.n - 1)) * 2, cabeza)
+        vt_barrera()
+        q.disp := (i + 1) yb 0xFFFF
+        pon_m16(vq_disp_base(q) + 2, q.disp)
+        vt_barrera()
+    fin
+
+    ; el idx de lo usado que dice el aparato
+    público función vq_idx_usado(q: puntero a Vq): nat32
+        devolver m16(vq_usado_base(q) + 2)
+    fin
+
+    ; cuántos ha devuelto el aparato que aún no se han visto
+    público función vq_nuevos(q: puntero a Vq): nat32
+        devolver (vq_idx_usado(q) - q.usado) yb 0xFFFF
+    fin
+
+    ; el siguiente de lo usado (con vq_nuevos > 0): su cabeza y su largo; lo da por visto
+    público función vq_toma(q: puntero a Vq, ref cabeza: nat32, ref largo: nat32)
+        variable e: nat64
+        vt_barrera()
+        e := vq_usado_base(q) + 4 + nat64(q.usado yb (q.n - 1)) * 8
+        cabeza := m32(e)
+        largo := m32(e + 4)
+        q.usado := (q.usado + 1) yb 0xFFFF
+    fin
+
+fin Vtrans64.

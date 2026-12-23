@@ -65,6 +65,8 @@ const char *op_clase(const dk_ficha *f)
 		return "Disco SATA";
 	case DK_CLASE_USB:
 		return "Memoria USB";
+	case DK_CLASE_VIRTIO:
+		return "Disco virtual (virtio)";
 	default:
 		return "Partición";
 	}
