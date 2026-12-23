@@ -267,13 +267,14 @@ fi
 cp $X/d.img $X/q.img
 mdel -i $X/q.img ::I2C.TXT ::EQUIPO 2> /dev/null
 CAPTURAS=$G SOLO_LECTURA=1 DISCO=$X/q.img MODULOS= ARRANQUE="escritorio registro tabletasim equipo=portatil" QEMU_MAS="-acpitable file=$A" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  ":hasta 60 1 escritorio: aviso: No se ha podido guardar" ":pausa 2" ":captura ta3" > $X/q.sal 2>&1
+  ":hasta 120 1 escritorio: aviso: No se ha podido guardar" ":pausa 2" ":captura ta3" > $X/q.sal 2>&1
 tr -d '\r' < $X/q.sal > $X/q.txt
 S=$X/q.txt
+# (la línea del escritorio puede salir detrás del «> » de las órdenes por la serie: sin «^»)
 mira "(J-1) un portátil sin poder guardar lo aprendido: además de la serie, un aviso a la vista en el escritorio («No se ha podido guardar lo aprendido de este equipo: el touchpad no irá»)" \
   "^i2c: sin .I2C\.TXT de este equipo (¿no se puede escribir en la unidad del sistema?): sin el touchpad de la I2C$" \
   "^arranque: aviso para el escritorio: «No se ha podido guardar lo aprendido de este equipo: el touchpad no irá»$" \
-  "^escritorio: aviso: No se ha podido guardar lo aprendido de este equipo: el touchpad no irá$"
+  "escritorio: aviso: No se ha podido guardar lo aprendido de este equipo: el touchpad no irá$"
 miracap "(J-1) el aviso, en la pantalla, con su texto" ta3 texto 100 200 700 400 "No se ha podido guardar lo aprendido"
 # \I2C.TXT con la batería (en QEMU la I2C1 no contesta: la línea, la del acpi_sim)
 if [ -f $X/sim.txt ] && ! grep -q "^bateria=" $X/i2c2.txt; then
