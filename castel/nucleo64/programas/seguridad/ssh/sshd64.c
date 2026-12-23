@@ -1956,12 +1956,19 @@ static int servicio(int una)
 		/* [H-1] las acabadas mientras se esperaba esta, recogidas ANTES de
 		 * mirar los huecos (si no, una conexión que llega justo tras otra que
 		 * acaba de cerrarse se encontraba su hueco aún ocupado: «ya tiene 2
-		 * sin entrar: no se atiende»); y si aun así está lleno, hasta 0,3 s a
-		 * que acaben las que ya se están cerrando */
+		 * sin entrar: no se atiende») */
 		recoge(de_quien, MAX_TOTAL, &hijos);
+		/* (tras DeepSeek) el límite por minuto cuenta SIEMPRE (también las
+		 * rechazadas por los huecos) */
+		int mucho = demasiadas(&ip);
+		/* [Q-1, Claude 1] si ESA IP tiene sus huecos llenos, como mucho 2
+		 * vueltas de 30 ms a que acaben las suyas que ya se están cerrando
+		 * (antes, hasta 0,3 s: el único hilo que acepta dormía por cada
+		 * llamada de una IP que siguiera llamando, y los demás esperaban);
+		 * nunca con el tope por minuto ya pasado */
 		{
 			int e;
-			for (e = 0; e < 10 && (cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP || cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ); e++) {
+			for (e = 0; e < 2 && !mucho && cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP; e++) {
 				struct timespec ts = { 0, 30000000 };
 				nanosleep(&ts, 0);
 				recoge(de_quien, MAX_TOTAL, &hijos);
@@ -1981,10 +1988,7 @@ static int servicio(int una)
 					}
 				}
 		}
-		/* (tras DeepSeek) el límite por minuto cuenta SIEMPRE (también las
-		 * rechazadas por los huecos), y el registro de rechazos, como mucho
-		 * uno por segundo */
-		int mucho = demasiadas(&ip);
+		/* (el registro de rechazos, como mucho uno por segundo) */
 		if (hijos >= MAX_TOTAL || cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ
 		    || cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP
 		    || cuantas(de_quien, MAX_TOTAL, &ip, 0) >= MAX_POR_IP_TODAS || mucho) {
@@ -2004,6 +2008,11 @@ static int servicio(int una)
 				else
 					h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
 			}
+			/* [Q-1] la rechazada porque esa IP ya tiene sus huecos sin
+			 * entrar llenos cuenta como un sondeo (peso 1): el veto llega
+			 * antes a quien no para de llamar */
+			if (!mucho && cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP)
+				fallo_de(&ip, 0);
 			h_cerrar_red(s);
 			continue;
 		}

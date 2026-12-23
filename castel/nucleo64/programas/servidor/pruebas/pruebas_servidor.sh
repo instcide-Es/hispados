@@ -675,6 +675,34 @@ kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$V6" "$T/prog/SSHD"
   else ko "[anfitrión] los vetos de SSHD por /64: «$cf» | $(grep -a 'vet\|/64' "$V6/sshd.txt" | tail -3 | paste -sd '|') | $(tail -2 "$V6/ssh.txt" 2> /dev/null | paste -sd ' ')"; fi
 fi
 
+# [Q-1, Claude 1] una IP con sus 2 huecos sin entrar ocupados (2 conexiones mudas) que sigue
+# llamando: cada rechazada cuenta como sondeo (peso 1) y con 20 llega el veto (--veta 5/60:
+# 5 × 4); y el que acepta no se duerme 0,3 s por cada una (como mucho 2 × 30 ms): las 24
+# llamadas en pocos segundos, y en medio otra IP entra enseguida
+if [[ " $PARTES " == *" anfitrion "* ]] && [ -x "$T/prog/SSHD" ] && command -v ip > /dev/null && unshare -r -n true 2> /dev/null; then
+  Q1=$W/q1; mkdir -p "$Q1/casa"
+  ssh-keygen -q -t ed25519 -N '' -f "$Q1/buena" -C buena; cp "$Q1/buena.pub" "$Q1/ak"; printf 'sshd=si\n' > "$Q1/seg.txt"
+  timeout 120 unshare -r -n bash -c '
+Q1=$1; SSHD=$2
+ip link set lo up; ip addr add 127.0.0.9/8 dev lo 2> /dev/null
+HISPA_SSHD_SIN_SEPARAR=1 HISPA_SSHD_CORTAFUEGOS=$Q1/cf.txt HISPA_CASA=$Q1/casa HISPA_SEGURIDAD=$Q1/seg.txt HISPA_EDICION=servidor \
+  timeout 100 "$SSHD" --servicio --puerto 2222 --veta 5/60 --por-minuto 200 --llaves "$Q1/ak" > "$Q1/sshd.txt" 2>&1 &
+P=$!
+for i in $(seq 1 50); do grep -q "escuchando" "$Q1/sshd.txt" 2> /dev/null && break; sleep 0.2; done
+exec 5<>/dev/tcp/127.0.0.1/2222; exec 6<>/dev/tcp/127.0.0.1/2222; sleep 1
+t0=$(date +%s%N)
+for i in $(seq 1 24); do timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/2222; head -c 8 <&3" > /dev/null 2>&1; done
+t1=$(date +%s%N); echo "ms=$(( (t1 - t0) / 1000000 ))" > "$Q1/t.txt"
+timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.9/2222; head -c 8 <&3" > "$Q1/otra.txt" 2> /dev/null
+exec 5>&- 6>&-
+sleep 1; kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$Q1" "$T/prog/SSHD"
+  ms=$(sed -n 's/^ms=//p' "$Q1/t.txt" 2> /dev/null)
+  if grep -q "^veta=127.0.0.1:60:2222/tcp" "$Q1/cf.txt" 2> /dev/null && grep -q "127.0.0.1: 20 conexiones cerradas sin pedir entrar: vetada 60 s" "$Q1/sshd.txt" \
+     && [ -n "$ms" ] && [ "$ms" -lt 6000 ] && [ "$(head -c 8 "$Q1/otra.txt")" = "SSH-2.0-" ]; then
+    ok "[anfitrión] Q-1: con sus 2 huecos ocupados, una IP que sigue llamando se veta con 20 rechazadas (cada una, un sondeo: «veta=127.0.0.1:60:2222/tcp»); las 24 llamadas en $ms ms (sin 0,3 s por cada una), y otra IP entra a la vez"
+  else ko "[anfitrión] Q-1: $(cat "$Q1/cf.txt" 2> /dev/null | paste -sd '|') | $ms ms | otra «$(head -c 8 "$Q1/otra.txt" 2> /dev/null)» | $(grep -a 'vetada\|no se atiende' "$Q1/sshd.txt" | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+fi
+
 # ---------------------------------------------------------------------------
 if [[ " $PARTES " == *" qemu "* ]]; then
   Q=$W/q; mkdir -p "$Q"
