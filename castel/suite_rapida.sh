@@ -276,8 +276,10 @@ lanzador() {
     N=$NMAX
   fi
   [ ${#PARTES[@]} -lt "$N" ] && N=${#PARTES[@]}
-  local NECESITA=$(( 1500 + 400 * N ))
-  for p in "${PARTES[@]}"; do case " $PESADAS " in *" $p "*) NECESITA=$(( NECESITA + 7000 )); break ;; esac; done
+  # (unos 300 MB por carril: la copia del árbol, 113 MB, y lo que hace cada parte;
+  # y 3 GB para la pesada del momento: sus discos grandes son dispersos)
+  local NECESITA=$(( 1500 + 300 * N ))
+  for p in "${PARTES[@]}"; do case " $PESADAS " in *" $p "*) NECESITA=$(( NECESITA + 3000 )); break ;; esac; done
   [ "${LIBRE_MB:-0}" -ge "$NECESITA" ] || { echo "PARO: en /mnt/castelpc hay ${LIBRE_MB:-0} MB libres y hacen falta unos $NECESITA ($N carriles$(case " ${PARTES[*]} " in *" pae "*|*" grandes "*|*" ntfsexfat "*) echo ", con las pesadas";; esac)). Pruebe con menos carriles (-j) o espere a que acaben los demás."; exit 3; }
   [ "${MEM_MB:-0}" -ge 3072 ] || { echo "PARO: el PC tiene solo ${MEM_MB:-0} MB de RAM libres."; exit 3; }
 
