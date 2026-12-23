@@ -89,6 +89,7 @@ módulo Fat
     público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS (NTFS): no se abre
     público constante MOTIVO_GRANDE = 3         ; de más de 4 GB (exFAT): no se abre para escribir
     público constante MOTIVO_RED_AMBIGUO = 12   ; (SM-17, unired.cas) en la unidad de red hay varios que se enseñan con ese nombre
+    público constante MOTIVO_RED_PERMISO = 13   ; (unired.cas) lo niega el servidor de la unidad de red (los permisos de allí)
 
     constante NINGUNO = 0xFFFFFFFF
     constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)

@@ -244,6 +244,7 @@ módulo Llamadas
     público constante MOTIVO_TROCEADO = 10      ; demasiado troceado
     público constante MOTIVO_AMBIGUO = 11       ; ese nombre corto es de varios archivos
     público constante MOTIVO_RED_AMBIGUO = 12   ; (SM-17) en la unidad de red hay varios que se enseñan con ese nombre
+    público constante MOTIVO_RED_PERMISO = 13   ; lo niega el servidor de la unidad de red (los permisos de allí)
     público función motivo_del_error(e: nat32): nat32
         variable m: nat32
         m := llamada(252, 0, e, 0)
@@ -265,6 +266,7 @@ módulo Llamadas
                 caso MOTIVO_FORMATO: devolver "NTFS de una versión o forma que aquí solo se lee"
                 caso MOTIVO_TROCEADO: devolver "NTFS: el archivo está demasiado troceado para cambiarlo desde aquí"
                 caso MOTIVO_AMBIGUO: devolver "ese nombre corto es de varios archivos (NTFS): use el nombre largo"
+                caso MOTIVO_RED_PERMISO: devolver "el servidor no le deja: su usuario no tiene permiso para eso en esa carpeta de la red"
                 caso MOTIVO_RED_AMBIGUO: devolver "nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre (llevan letras que aquí no se pueden escribir); no se toca ninguno"
                 caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
                 caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"

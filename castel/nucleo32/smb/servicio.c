@@ -547,6 +547,7 @@ static void info_a(struct abierto *a, const struct smb_info *i)
  * servidor): va al núcleo en cab[1] de la respuesta de K_ABRIR y K_CAMBIA,
  * para que el programa pueda decirlo (la llamada 252, MOTIVO_RED_AMBIGUO) */
 #define MOTIVO_RED_AMBIGUO 12
+#define MOTIVO_RED_PERMISO 13		/* lo niega el servidor (sus permisos): no es «del sistema» de Hispa */
 static u32 motivo_dicho;
 
 static int con_raya(const char *t)
@@ -1916,8 +1917,8 @@ static void atiende(struct pedido *p, u8 *d)
 	switch (p->cab[0]) {
 	case K_ABRIR:
 		r = k_abrir(p, d, &c1, &c2, &c3, &c4, &c5);
-		if (r == E_DENEGADO && motivo_dicho)
-			c1 = motivo_dicho;		/* (SM-17: el porqué, para el núcleo) */
+		if (r == E_DENEGADO)			/* (SM-17: el porqué, para el núcleo; si no es el nombre, es el servidor) */
+			c1 = motivo_dicho ? motivo_dicho : MOTIVO_RED_PERMISO;
 		break;
 	case K_LEER:
 		r = k_leer(p, resp, &n);
@@ -1940,8 +1941,8 @@ static void atiende(struct pedido *p, u8 *d)
 		break;
 	case K_CAMBIA:
 		r = k_cambia(p, d);
-		if (r == E_DENEGADO && motivo_dicho)
-			c1 = motivo_dicho;		/* (SM-17) */
+		if (r == E_DENEGADO)
+			c1 = motivo_dicho ? motivo_dicho : MOTIVO_RED_PERMISO;
 		break;
 	case K_LIBRES:
 		r = k_libres(p, &c1, &c2);

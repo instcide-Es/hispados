@@ -35,7 +35,9 @@
 ;  de SMB. (SM-17) Con DENEGADO, K_ABRIR y K_CAMBIA pueden decir por qué en
 ;  cab[1] (Fat.MOTIVO_RED_AMBIGUO: el nombre lleva «_» y en su carpeta hay
 ;  varios que se enseñan así, con letras del servidor que no están en la
-;  437: no se toca ninguno); el programa lo sabe por la llamada 252. Si SMB.BIN se acaba, sus unidades se van (usuario.cas, con
+;  437: no se toca ninguno; Fat.MOTIVO_RED_PERMISO: lo niega el servidor,
+;  por los permisos de allí); el programa lo sabe por la llamada 252. Si
+;  SMB.BIN se acaba, sus unidades se van (usuario.cas, con
 ;  Red.smb_se_fue) y lo abierto en ellas da MAL hasta que se cierre.
 ;
 ;  Cada unidad es de quien la conectó (su usuario, Tarea.uid): otro usuario
@@ -237,7 +239,7 @@ módulo Unired
         r := de_red(pide(dirección(c[0]), dirección(d[0]), n, 0))
         si r <> 0 entonces
             abiertos[i].usado := falso
-            si r = DENEGADO y c[1] = Fat.MOTIVO_RED_AMBIGUO entonces Fat.apunta_motivo(r, Fat.MOTIVO_RED_AMBIGUO) fin
+            si r = DENEGADO y (c[1] = Fat.MOTIVO_RED_AMBIGUO o c[1] = Fat.MOTIVO_RED_PERMISO) entonces Fat.apunta_motivo(r, c[1]) fin
             devolver r
         fin
         si no es_red(u) entonces
@@ -507,7 +509,7 @@ módulo Unired
         c[6] := 0
         r := de_red(pide(dirección(c[0]), dirección(d[0]), n, 0))
         unis[u].libres_tic := 0                 ; (lo libre ha cambiado)
-        si r = DENEGADO y c[1] = Fat.MOTIVO_RED_AMBIGUO entonces Fat.apunta_motivo(r, Fat.MOTIVO_RED_AMBIGUO) fin
+        si r = DENEGADO y (c[1] = Fat.MOTIVO_RED_AMBIGUO o c[1] = Fat.MOTIVO_RED_PERMISO) entonces Fat.apunta_motivo(r, c[1]) fin
         devolver r
     fin
 

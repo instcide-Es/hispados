@@ -17839,6 +17839,12 @@ futura).
   atiende y de nadie más (SM-20): SMB.BIN lo pone a cero al empezar cada
   pedido, y el núcleo olvida el de la tarea antes de cada pedido a la
   unidad de red (Fat.olvida_motivo).
+- **Cuando lo niega el servidor** (los permisos del NAS, no los de
+  Hispa), se dice así: SMB.BIN contesta DENEGADO con el motivo 13
+  (`MOTIVO_RED_PERMISO`) y las órdenes y Mi equipo dicen «el servidor no
+  le deja: su usuario no tiene permiso para eso en esa carpeta de la
+  red», no «es del sistema (para cambiarlo a mano: ADMIN)», que es de
+  los archivos protegidos de Hispa.
 - **Con usuario, firma obligatoria** (SM-16): el nombre de un equipo lo
   contesta el primero de la red local que quiera (NetBIOS, mDNS), como en
   cualquier cliente SMB; por eso, con usuario y contraseña el cliente
@@ -17930,8 +17936,8 @@ la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
 ningún Samba de verdad ni con cuentas reales.
 
 Resultado (23/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
-SM-21): la parte 95, **81 bien y 0 mal** (con su arranque, `SOLO=smb`:
-139 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
+SM-21): la parte 95, **83 bien y 0 mal** (con su arranque, `SOLO=smb`:
+141 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
 SM-6, los nombres de SM-9, las letras sin sitio de SM-17, el registro con
 dos usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando
 (17 comprobaciones cada uno), con el dialecto comprobado por debajo de

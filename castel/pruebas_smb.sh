@@ -284,6 +284,7 @@ cp $Y/base.img $Y/v.img
 # (SM-9) ahora la trampa está en la raíz del recurso: es lo que enseña Mi equipo al abrir Z:
 printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa.txt
 # (SM-17) y dos que se ven igual, para cambiarle el nombre a uno desde Mi equipo
+printf 'No se deja tocar.\r\n' > $Y/q1/rec/prohibido     # (y uno que el servidor no deja cambiar: un permiso de allí)
 printf 'El de verdad.\r\n' > $Y/q1/rec/igual_.txt; printf 'El de la flecha.\r\n' > "$Y/q1/rec/igual→.txt"
 mmd -i $Y/v.img ::SMB && mcopy -i $Y/v.img $Y/SMB.INI ::SMB/
 CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 600 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" \
@@ -292,7 +293,8 @@ CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 Q
   ":clic @BUS-0-35" ":tecla end" ":tecla backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace" ":escribe $Q:$P1\\intercambio" \
   ":busca USU 0 0 800 600 negrita Usuario (vac" ":clic @USU+0+24" ":escribe prueba" ":busca CLA 0 0 800 600 negrita Contraseña" ":clic @CLA+0+24" ":escribe Clave-ñ1" ":pausa 1" ":captura e4" \
   ":tecla ret" ":pausa 10" ":captura e5" ":busca UZ 0 0 800 600 (Z:)" ":doble @UZ" ":pausa 8" ":captura e6" \
-  ":busca AMB 0 0 800 600 igual_.txt" ":clic @AMB" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e7" > $Y/ventana.sal 2>&1
+  ":busca AMB 0 0 800 600 igual_.txt" ":clic @AMB" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e7" \
+  ":tecla esc" ":pausa 1" ":busca PRO 0 0 800 600 prohibido" ":clic @PRO" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e8" > $Y/ventana.sal 2>&1
 tr -d '\r' < $Y/ventana.sal > $Y/ventana.txt
 kill -- -$PG1 -$PG2 -$PG3 -$PGL 2> /dev/null; wait $PG1 $PG2 $PG3 $PGL 2> /dev/null
 S=$Y/ventana.txt
@@ -309,6 +311,8 @@ miracap "(SM-9) Mi equipo, dentro de Z: (la raíz, con la trampa): los archivos 
 miracap "(SM-17) Mi equipo: cambiar el nombre (F2) a «igual_.txt», que en Z: son dos: lo dice, «nombre ambiguo» (no «denegado»)" e7 texto 0 0 800 600 "nombre ambiguo"
 if [ "$(cat $Y/q1/rec/igual_.txt)" = "$(printf 'El de verdad.\r\n')" ] && [ -e "$Y/q1/rec/igual→.txt" ] && [ "$(ls $Y/q1/rec | grep -ci '^otro')" = 0 ]; then ok "(SM-17) y en el servidor los dos siguen, sin tocar"
 else ko "(SM-17) Mi equipo ha tocado un nombre ambiguo: $(ls $Y/q1/rec | tr '\n' ' ')"; fi
+miracap "Mi equipo: cambiar el nombre a uno que el servidor no deja (un permiso de allí): «No se puede: el servidor no le deja...», no «es del sistema»" e8 texto 0 0 800 600 "el servidor no le deja" notexto 0 0 800 600 "es del sistema"
+if [ -e $Y/q1/rec/prohibido ] && [ "$(ls $Y/q1/rec | grep -ci '^otro')" = 0 ]; then ok "y sigue en el servidor con su nombre"; else ko "el prohibido se ha tocado: $(ls $Y/q1/rec | tr '\n' ' ')"; fi
 miracap "(SM-10) la casilla «Recordar esta conexión» dice lo que es: «Recordar guarda la contraseña en este equipo; quien tenga el disco puede sacarla.»" e2 \
   texto 0 0 800 600 "Recordar guarda la contraseña en este equipo;" texto 0 0 800 600 "quien tenga el disco puede sacarla."
 if [ "$(mdir -/ -b -i $Y/v.img :: 2> /dev/null | grep -ci '/U[0-9]*\.INI$')" = 0 ]; then ok "(SM-10) «Recordar» va desmarcada por omisión: conectar desde el cuadro sin tocarla no guarda nada en el disco (ningún U<usuario>.INI)"
@@ -365,8 +369,8 @@ if grep -q "^La vieja\." "$PD/nueva→.txt" && grep -q "^Texto nuevo\." $PD/nuev
   ok "QEMU (SM-17): COPY a «nueva_.txt» habiendo «nueva→.txt» en el servidor: se crea «nueva_.txt» y la otra NO se pisa (al crear, el nombre va tal cual)"
 else ko "QEMU (SM-17): crear con «_»: $(ls $PD | tr '\n' ' '); nueva→.txt: $(head -c 40 "$PD/nueva→.txt" 2>&1)"; fi
 # (SM-20) tras un «nombre ambiguo», un DENEGADO por otra causa no hereda el motivo
-if grep -q "^No puedo borrar .*prohibido\.txt: acceso denegado" $Y/perdidos.txt && ! grep "prohibido\.txt" $Y/perdidos.txt | grep -q "ambiguo" && grep -q "prohibido: acceso denegado" $Y/q1/ctl/registro && [ -e $PD/prohibido.txt ]; then
-  ok "QEMU (SM-20): justo después de dos «nombre ambiguo», borrar uno que el servidor no deja (un permiso) dice «acceso denegado», no «nombre ambiguo»"
+if grep -q "^No puedo borrar .*prohibido\.txt: el servidor no le deja: su usuario no tiene permiso para eso en esa carpeta de la red\.$" $Y/perdidos.txt && ! grep "prohibido\.txt" $Y/perdidos.txt | grep -q "ambiguo\|es del sistema" && grep -q "prohibido: acceso denegado" $Y/q1/ctl/registro && [ -e $PD/prohibido.txt ]; then
+  ok "QEMU (SM-20): justo después de dos «nombre ambiguo», borrar uno que el servidor no deja (un permiso) no dice «nombre ambiguo», ni «es del sistema... ADMIN» (que es de los archivos de Hispa): dice «el servidor no le deja: su usuario no tiene permiso para eso en esa carpeta de la red»"
 else ko "QEMU (SM-20): el motivo del pedido anterior: $(grep -m 2 'prohibido' $Y/perdidos.txt | tr '\n' ' ' | cut -c1-300)"; fi
 # (SM-21) la carpeta grande: DEL de cien de una vez
 r=$(ls $Y/q1/rec/muchos | wc -l)
