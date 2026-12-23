@@ -165,6 +165,7 @@ def main():
     fallidas = opcion(args, '--fallidas')
     carpeta_pc = opcion(args, '--carpeta-pc')
     sin_guardar = bandera(args, '--sin-guardar-tiempos')
+    quitadas = opcion(args, '--quitadas')
 
     filas = []
     for p, plazo, pesada in plan:
@@ -201,6 +202,8 @@ def main():
         extra += ' · %d sin acabar (plazo)' % cuenta['PLAZO']
     if cuenta.get('SIN'):
         extra += ' · %d sin correr' % cuenta['SIN']
+    if quitadas:
+        extra += ' · sin: %s' % quitadas
     linea = 'SUITE: Hispa-Pentium %s · %s carriles · %d min · %d/%d partes · %d bien, %d mal%s · %s' % (
         commit, carriles, minutos, acabadas, total, bien, mal, extra, veredicto)
 

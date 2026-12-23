@@ -28,6 +28,9 @@
 #                lanzaban los agentes, para comparar tiempos.
 #   --alfabetico   las partes en orden alfabético (sin ordenar por lo que
 #                tardaron la otra vez), para comparar tiempos.
+#   --sin LISTA  todas menos esas (p. ej. --sin 16: la 16, Castel de 16 bits
+#                en Hispa-8086 sin KVM, tarda más de dos horas ella sola y marca
+#                lo que dura la suite). La línea final lo dice («sin: 16»).
 #   --conserva   no borra la carpeta del PC al acabar (para mirar algo; dice
 #                cuál es y hay que borrarla a mano).
 #
@@ -191,7 +194,7 @@ corre() {
 
 # ------------------------------------------------------------ en el lanzador
 lanzador() {
-  local REF=HEAD N= REPETIR=1 SOLO_FALLIDAS= SIN_MEMORIA= ALFA= CONSERVA= PARTES=()
+  local REF=HEAD N= REPETIR=1 SOLO_FALLIDAS= SIN_MEMORIA= ALFA= CONSERVA= QUITA= PARTES=()
   while [ $# -gt 0 ]; do
     case $1 in
       -j) N=$2; shift 2 ;;
@@ -201,6 +204,7 @@ lanzador() {
       --sin-memoria) SIN_MEMORIA=1; shift ;;
       --alfabetico) ALFA=1; shift ;;
       --conserva) CONSERVA=1; shift ;;
+      --sin) QUITA="$QUITA $(echo "$2" | tr ',' ' ')"; shift 2 ;;
       -h|--help) sed -n '2,/^set -u/p' "$YO" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
       -*) echo "suite_rapida.sh: no sé qué es «$1» (mire --help)"; exit 3 ;;
       *) PARTES+=("$1"); shift ;;
@@ -233,7 +237,14 @@ lanzador() {
     [ ${#PARTES[@]} -gt 0 ] || { echo "La última corrida de $SHA no tuvo fallidas."; exit 0; }
   fi
   [ ${#PARTES[@]} -gt 0 ] || PARTES=($TODAS)
-  local p
+  local p q
+  if [ -n "$QUITA" ]; then
+    for q in $QUITA; do case " $TODAS " in *" $q "*) ;; *) echo "«$q» (de --sin) no es una parte de pruebas.sh ($SHA)"; exit 3 ;; esac; done
+    local QUEDAN=()
+    for p in "${PARTES[@]}"; do case " $QUITA " in *" $p "*) ;; *) QUEDAN+=("$p") ;; esac; done
+    PARTES=("${QUEDAN[@]}")
+    [ ${#PARTES[@]} -gt 0 ] || { echo "Con --sin no queda ninguna parte."; exit 3; }
+  fi
   for p in "${PARTES[@]}"; do
     case " $TODAS errores 32 08 " in *" $p "*) ;; *) echo "«$p» no es una parte de pruebas.sh ($SHA)"; exit 3 ;; esac
   done
@@ -326,7 +337,7 @@ lanzador() {
   local MIN=$(( ($(date +%s) - INICIO + 59) / 60 ))
   python3 -I "$INFORME" informe --res "$SAL/res" --entorno "$ENTORNO" --plan "$SAL/plan.1" --tiempos "$TIEMPOS" \
     --commit "$SHA" --carriles "$N" --minutos "$MIN" --minutos1 "$MIN1" --salida "$SAL/informe.txt" --fallidas "$SAL/fallidas.txt" \
-    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) ${CONSERVA:+--carpeta-pc $R}
+    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
 }
 
 case "${1:-}" in
