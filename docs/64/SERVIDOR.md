@@ -260,6 +260,10 @@ que quedaba) y `ADJ_OFFSET_SS_READ`; el hilo «desliz» la aplica.
   contraseña que no valen, o el tiempo) cuentan por IP; con **5 en 10
   minutos**, la IP queda vetada 10 minutos, y cada vez que vuelve a pasar, el
   doble (hasta 24 h; la reincidencia se olvida tras un día sin fallos).
+  Las que se cierran **sin haber pedido entrar** (un sondeo del puerto,
+  `ssh-keyscan`, un cliente que no se fía de la llave del equipo) cuentan
+  una cuarta parte: hacen falta 20 (H-1, §20.5). El veto se dice también por
+  la consola del equipo: «SSHD: IP, vetada 600 s en el cortafuegos (…)».
   `SSHD --veta N/S` o `sshd_veta=N/S` en seguridad.txt; `--veta no`, sin
   vetos. Siguen los límites de antes: 4 conexiones a la vez, 10 por minuto
   desde la misma IP, 2 minutos para entrar, y la espera tras una contraseña
@@ -2151,6 +2155,94 @@ USB** (xHCI) y un disco **SATA** (AHCI) de 38 GB arranca y la casa crece
 (GPT bien, fsck.fat bien); y los cinco cortes, en virtio-blk **y en NVMe**. Con
 esto, `pruebas_vps64.sh` da **34 bien, 0 mal** (en el PC, 23/12/2026; y
 virtio 19/0, servidor «qemu edicion» 50/0, discos 16/0, con el mismo núcleo).
+
+**H-1 (el cx23 de verdad: 15 minutos sin ping ni 22 tras volcar).** Lo
+medido: en QEMU, con un disco de 38 GB disperso, lleno (`fallocate`), sin
+caché (`cache=none,aio=threads`) y lento (`throttling.iops-total=200`,
+50 MB/s), el primer arranque —el que agranda la casa de 2,9 a 36 GB— tiene
+el 22 contestando a los **9 s** (disperso) y a los **17-18 s** (lento): la
+casa crece en 1-2 s, el GPT y el FAT32, y lo dice por la consola («Casa: la
+partición … crece …», «Casa: el FAT32 crece …»). La red y SSHD no esperan a
+nada más. Tampoco es DHCP (la espera más larga entre intentos es de 64 s).
+Lo que sí deja el VPS **mudo 10 minutos** es **el veto de SSHD**: contaba
+como fallo *cualquier* conexión acabada sin entrar (desde la auditoría del
+07/12, también las cerradas antes del intercambio de claves), y con 5 en 10
+minutos vetaba la IP en el cortafuegos del núcleo, que desde entonces no
+deja pasar nada de ella: ni el 22 ni el ping (que además el cortafuegos de
+serie no contesta). Mirar si el VPS ya contesta (un `nc -z`, `ssh-keyscan`,
+o `ssh` con la llave del equipo de antes en known_hosts, que corta tras el
+intercambio) son conexiones así: **reproducido en QEMU**, con 4 sondeos del
+22 la 5.ª conexión ya no contesta y el puerto queda mudo los 600 s del veto.
+Es la causa más probable de los 15 minutos del cx23 (el registro de SSHD de
+allí, `ADMIN SERVICIO registro sshd`, lo diría: «…: N intentos fallidos:
+vetada 600 s…»; no lo he mirado porque pide ADMIN). Lo arreglado (`sshd64.c`):
+el monitor sabe si la otra punta ha pedido entrar (el hijo de la red le
+avisa con el primer SSH_MSG_USERAUTH_REQUEST, y las preguntas de llave o
+contraseña también lo dicen); un intento fallido de verdad o el tiempo
+agotado pesan 4, una conexión cerrada sin pedir entrar pesa 1, y se veta con
+`N × 4` (con lo de serie: 5 intentos, o 20 sondeos; el tope de 10 conexiones
+por minuto desde una IP sigue). Y el veto **se dice por la consola** del
+equipo (lo que ve la consola web de Hetzner): «SSHD: IP, vetada 600 s en el
+cortafuegos (5 intentos fallidos en 12 s); no le contesta nada hasta
+entonces (SERVICIO registro sshd)». De paso, otro fallo de SSHD que salió
+al probarlo: los hijos acabados se recogían antes de esperar la conexión
+siguiente y no después, así que una conexión que llegaba justo tras otra
+recién cerrada encontraba su hueco aún ocupado («ya tiene 2 sin entrar: no
+se atiende»); ahora se recogen también al llegar, y si aun así está lleno,
+se espera hasta 0,3 s a las que ya se están cerrando. ¿Se repite en los arranques siguientes?
+El crecimiento, no (la casa ya llena el disco: en QEMU el 2.º y el 3.º
+arranque, SSH a los 20 s); los vetos viven en la memoria del núcleo y se
+olvidan al reiniciar, así que solo vuelve a pasar si se vuelve a fallar.
+Prueba (`pruebas_vps64.sh`, 3): 5 sondeos del 22 y 2 `ssh` con la llave del
+equipo cambiada no vetan; 5 intentos con una llave que no vale, sí, y la
+línea sale por la consola.
+
+**H-2 (IFCONFIG sin IPv6).** `local.cfg` sí se lee: el `grub.cfg` de lo
+instalado hace `source /boot/grub/local.cfg` y pasa `$local_args` al
+núcleo (en el cx23, en `/sistema/boot/grub/grub.cfg`, y el `local.cfg` de 46
+octetos está). Lo que faltaba era enseñarla: el núcleo no daba
+`/proc/net/if_inet6` ni `/proc/net/ipv6_route` y IFCONFIG solo sabía de
+IPv4. Ahora `red64.cas` da los dos (cada interfaz con su IPv6 global, la de
+enlace —fe80:: de su MAC— y la ruta por omisión por la puerta IPv6), e
+IFCONFIG dice «  IPv6 2a01:…::1/64 (global)», «  IPv6 fe80::…/64 (de
+enlace)» y «puerta de enlace IPv6: fe80::1 (por eth0)». Prueba
+(`pruebas_vps64.sh`, 3): `local.cfg` con `ip6=2001:db8:1:2::1/64` en la
+partición del sistema del disco volcado; la línea de órdenes del núcleo lo
+trae, la red lo pone («Red: eth0: IPv6 2001:db8:1:2::1/64 (fija, ip6=);
+puerta fe80::1») e IFCONFIG lo enseña. Que llegue de verdad desde Internet
+por IPv6 no se ha podido probar: ni este VPS ni el PC tienen IPv6. (Lo
+que queda: en la consola, la línea «Red: eth0: IPv6 …» puede salir mezclada
+con la del DHCP, que escribe otro hilo a la vez; es de la consola del núcleo
+—no guarda las líneas enteras de dos hilos—, no de la IPv6, y la prueba mira
+las dos mitades por separado.)
+
+**H-3 (tras la guía por SSH, «Hispa-64: entrar» sin 2FA).** El 2FA es **del
+Panel** (§«El Panel»: TOTP para entrar al Panel web); SSH entra con la llave
+(o la contraseña, si se deja) y la consola con la contraseña, sin 2FA: es lo
+querido. Lo que no era querido es que, en una sesión SSH, al acabar la guía
+sin paquetes (no hace falta reiniciar) ENTRAR siguiera con su bucle de la
+consola y pidiera «Usuario/Contraseña» en la misma sesión: entrar ahí era
+entrar con contraseña por la puerta de la guía. Ahora SSHD, cuando da
+ENTRAR sin cuentas, se lo dice (`HISPA_ENTRAR_SSH=1`) y ENTRAR, en cuanto
+hay una cuenta, acaba: «ENTRAR: la primera entrada está hecha. Vuelva a
+entrar con su cuenta y su llave: ssh NOMBRE@ESTE-EQUIPO», y la sesión se
+cierra. Prueba (`pruebas_vps64.sh`, 4 b): la guía por SSH sin nginx ni php;
+al acabar, la sesión se cierra sin «Hispa-64: entrar» ni «Usuario:».
+
+**«salir» por SSH.** No apaga: en ORDENES `salir` es `exit_group` del
+intérprete, así que por SSH cierra la sesión (solo el intérprete de la
+consola sin cuentas, el primero del sistema, apaga el equipo al acabar). La
+ayuda decía «se apaga el equipo» y hablaba de VirtualBox y de `/sata0p2`;
+ahora: «salir [CÓDIGO] se acaba: cierra esta sesión (por SSH, o la de una
+cuenta); solo el intérprete de la consola sin cuentas apaga el equipo», y
+«Dónde guardar» habla de `/casa` y de `listar /`. Prueba
+(`pruebas_vps64.sh`, 3): `salir` por SSH con terminal; otra sesión SSH
+contesta después y QEMU sigue en marcha.
+
+Con H-1, H-2, H-3 y «salir», `pruebas_vps64.sh` da **39 bien, 0 mal** (en
+el PC, 23/12/2026); y virtio 19/0, servidor «qemu edicion» 50/0 (la prueba
+de los vetos, con el arreglo de recoger los hijos) y discos 16/0, con el
+mismo núcleo.
 
 **N-1** `vi_recoge`: una tarjeta que devuelve más búferes de recibir de los
 que tiene ya no deja la red muda sin decirlo: `averiada()` (FAILED,
