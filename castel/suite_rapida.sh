@@ -131,7 +131,7 @@ parte() {
   ini=$(date +%s)
   # lo que escribe, tal cual (.log) y con el segundo en que lo escribe (.tlog:
   # para ver dónde se va el tiempo dentro de cada parte)
-  ( cd $d/castel && exec sudo -n -E env $MEMORIA_NASM TMPDIR=$d/tmp TZ=UTC PATH=$R/bin:$PATH:/usr/sbin:/sbin \
+  ( cd $d/castel && exec sudo -n env $MEMORIA_NASM TMPDIR=$d/tmp TZ=UTC PATH=$R/bin:$PATH:/usr/sbin:/sbin \
       SOLO=$P timeout -k 30 $PLAZO ./pruebas.sh ) 2>&1 < /dev/null | {
     SECONDS=0
     while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> $R/res/$P.$I.log > $R/res/$P.$I.tlog; }
@@ -322,7 +322,7 @@ lanzador() {
   tanda $N 1
   traer() {
     rm -rf "$SAL/res"; mkdir -p "$SAL/res"
-    if [ $DONDE = aqui ]; then tar -C $R -cf - res; else "${SSHC[@]}" "tar -C $R -cf - res"; fi | tar -xf - -C "$SAL"
+    if [ $DONDE = aqui ]; then tar -C $R -cf - res; else "${SSHC[@]}" "tar -C $R -cf - res"; fi | tar -xmf - -C "$SAL"
   }
   traer
   local MIN1=$(( ($(date +%s) - INICIO + 59) / 60 ))
