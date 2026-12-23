@@ -94,7 +94,7 @@ RP="-device pcie-root-port,id=rp1,bus=pcie.0,chassis=1,addr=2.0,multifunction=on
 for k in 2 3 4 5 6 7 8; do RP="$RP -device pcie-root-port,id=rp$k,bus=pcie.0,chassis=$k,addr=2.$((k - 1))"; done
 EXTRA="-device virtio-vga -device qemu-xhci,bus=rp2 -device virtio-serial-pci,disable-legacy=on,bus=rp3 -device virtio-balloon-pci,disable-legacy=on,bus=rp4 -device virtio-rng-pci,disable-legacy=on,bus=rp5"
 P22=$((20000 + RANDOM % 20000)); P84=$((P22 + 1)); P80=$((P22 + 2)); P443=$((P22 + 3))
-RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P443-:443"
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P443-:443"
 # ¿contesta algo en el puerto (por el hostfwd)? lo que diga en 6 s
 contesta() { python3 -I -c "
 import socket, sys
@@ -139,6 +139,11 @@ tras_reiniciar() {   # SALIDA CUENTA ETIQUETA
 }
 # 3. por la BIOS, el disco en virtio-scsi; la primera entrada por SSH
 D1=$T/vps1.img; vuelca "$D1" llave
+# [H-2] la IPv6 fija, como en el procedimiento (20.2, paso 7): /boot/grub/local.cfg en la
+# partición del sistema (QEMU, con ipv6=off: sin anuncios de router, como Hetzner)
+read -r si sf <<< "$(parte "$IMG" 3)"
+printf 'set local_args="ip6=2001:db8:1:2::1/64"\n' > "$T/local.cfg"
+mcopy -o -i "$D1@@$((si * 512))" "$T/local.cfg" ::boot/grub/local.cfg
 # shellcheck disable=SC2046
 maquina "$T/s1.txt" bios $RED $(SCSI "$D1")
 if esperaq "$T/s1.txt" "Bienvenido a Hispa-Servidor" 300 && hayq "$T/s1.txt" "^Cargador: GRUB .*con la BIOS" && hayq "$T/s1.txt" "^Línea de órdenes: servidor rapido sistema=[0-9A-F]+ ranura=A" \
@@ -182,6 +187,14 @@ k0=$(shq anamaria@127.0.0.1 "mostrar /casa/.ssh/authorized_keys" | tr -d '\r')
 k1=$(shq anamaria@127.0.0.1 "mostrar /casa/anamaria/.ssh/authorized_keys" | tr -d '\r')
 shq anamaria@127.0.0.1 "creardir /casa/.ssh" > "$T/s2-cd.txt"
 shq anamaria@127.0.0.1 "mostrar /casa/anamaria/.ssh/authorized_keys > /casa/.ssh/authorized_keys" > "$T/s2-es.txt"
+# [H-2] IFCONFIG enseña la IPv6 fija y su puerta (de /proc/net/if_inet6 e ipv6_route)
+ifc=$(shq anamaria@127.0.0.1 IFCONFIG | tr -d '\r')
+# (la línea «Red: eth0: IPv6 …» de la consola puede salir mezclada con la del DHCP, que
+# escribe otro hilo a la vez: se mira que esté, sin pedirla entera en una línea)
+if hayq "$T/s1.txt" "^Línea de órdenes: servidor rapido sistema=.* ip6=2001:db8:1:2::1/64" && hayq "$T/s1.txt" "^Red: eth0: IPv6 " && hayq "$T/s1.txt" "/64 \(fija, ip6=\); puerta" \
+   && grep -q "^  IPv6 2001:db8:1:2::1/64 (global)" <<< "$ifc" && grep -q "^  IPv6 fe80::.*/64 (de enlace)" <<< "$ifc" && grep -q "^puerta de enlace IPv6: fe80::1 (por eth0)" <<< "$ifc"; then
+  ok "[H-2] local.cfg de la partición del sistema llega al núcleo de lo instalado («… ip6=2001:db8:1:2::1/64»), la IPv6 se pone («Red: eth0: IPv6 2001:db8:1:2::1/64 (fija, ip6=); puerta fe80::1») e IFCONFIG la enseña: «$(grep -m1 '(global)' <<< "$ifc" | sed 's/^ *//')», «$(grep -m1 'puerta de enlace IPv6' <<< "$ifc")»"
+else ko "[H-2] línea: $(SQ "$T/s1.txt" | grep -a '^Línea de órdenes' | tail -1 | cut -c1-120) | $(SQ "$T/s1.txt" | grep -a 'IPv6' | tail -2 | paste -sd '|' | cut -c1-200) | IFCONFIG: $(grep -E 'IPv6|puerta' <<< "$ifc" | paste -sd '|' | cut -c1-300)"; fi
 para
 if [ "$(cuentaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)")" -ge 1 ] && ! hayq "$T/s1.txt" "ENTRAR: la primera cuenta, «pepeconsola»" \
    && [ "$(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | grep -cv '^#')" = 1 ] && mtype -i "$(casa_de "$D1")" ::.hispa/usuarios | grep -q '^anamaria:'; then

@@ -1631,6 +1631,36 @@ módulo Red64
         fin
     fin
 
+    ; [H-2] los 16 octetos de la IPv6 en d, en hexadecimal seguido (como en
+    ; /proc/net/if_inet6 e ipv6_route de Linux); y un octeto, con 2 cifras
+    función pon_hex16(ref e: Escrito, d: nat64)
+        variable i: nat32
+        i := 0
+        mientras i < 16 hacer
+            pon_hex2(e, nat32(m8(d + i)))
+            i := i + 1
+        fin
+    fin
+
+    función pon_hex2(ref e: Escrito, v: nat32)
+        variable h: puntero a byte
+        h := "0123456789abcdef"
+        pon_c(e, h[(v >> 4) yb 15])
+        pon_c(e, h[v yb 15])
+    fin
+
+    ; [H-2] una línea de /proc/net/if_inet6: «dirección índice prefijo ámbito marcas nombre»
+    función pon_inet6(ref e: Escrito, ficha: nat32, índice: nat32, ámbito: nat32, nombre: puntero a byte)
+        pon_hex16(e, dir_de(ficha))
+        pon_c(e, ' ')
+        pon_hex2(e, índice)
+        pon(e, " 40 ")
+        pon_hex2(e, ámbito)
+        pon(e, " 80 ")
+        pon(e, nombre)
+        pon_c(e, 10)
+    fin
+
     función igual(a: puntero a byte, b: puntero a byte): bool
         variable i: nat32
         i := 0
@@ -1640,7 +1670,7 @@ módulo Red64
 
     ; ¿es una de las rutas de texto de la red?
     público función es_texto_red(t: puntero a byte): bool
-        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/hispa-edicion") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/proc/stat") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
+        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/hispa-edicion") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/proc/net/if_inet6") o igual(t, "/proc/net/ipv6_route") o igual(t, "/proc/stat") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
     fin
 
     ; hace el texto de la ruta t: el objeto (Objet64.nuevo_texto), o 0
@@ -1744,6 +1774,32 @@ módulo Red64
                     pon(e, "\t00000000\t0001\t0\t0\t0\t")
                     pon_hex_ip(e, f.máscara)
                     pon(e, "\t0\t0\t0\n")
+                fin
+                i := i + 1
+            fin
+        sino si igual(t, "/proc/net/if_inet6") entonces
+            ; [H-2] las IPv6 de cada interfaz (la global, 00; la de enlace, 20),
+            ; como Linux: lo lee IFCONFIG
+            i := 1
+            mientras i < n_ifz hacer
+                f := ifz(i)
+                si f.ip6_gl <> 0 entonces pon_inet6(e, f.ip6_gl, i + 1, 0, dirección(f.nombre[0])) fin
+                si f.ip6_ll <> 0 entonces pon_inet6(e, f.ip6_ll, i + 1, 0x20, dirección(f.nombre[0])) fin
+                i := i + 1
+            fin
+        sino si igual(t, "/proc/net/ipv6_route") entonces
+            ; [H-2] la ruta por omisión de IPv6 (::/0 por la puerta) de cada
+            ; interfaz que la tiene, como Linux: «destino 00 origen 00 puerta
+            ; métrica uso refs marcas nombre»
+            i := 1
+            mientras i < n_ifz hacer
+                f := ifz(i)
+                si f.puerta6 <> 0 entonces
+                    pon(e, "00000000000000000000000000000000 00 00000000000000000000000000000000 00 ")
+                    pon_hex16(e, dir_de(f.puerta6))
+                    pon(e, " 00000400 00000000 00000000 00000003 ")
+                    pon(e, dirección(f.nombre[0]))
+                    pon_c(e, 10)
                 fin
                 i := i + 1
             fin

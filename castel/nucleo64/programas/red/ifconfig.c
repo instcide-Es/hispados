@@ -8,7 +8,8 @@
  * SIOCGIFNETMASK sobre un socket AF_INET/SOCK_DGRAM: si está arriba
  * (IFF_UP) y con enlace (IFF_RUNNING), su MAC, MTU, IP y máscara; los
  * paquetes y octetos, de /proc/net/dev; la puerta de enlace, de
- * /proc/net/route; los DNS, de /etc/resolv.conf. Si falta alguno de esos
+ * /proc/net/route; [H-2] las IPv6, de /proc/net/if_inet6, y su puerta, de
+ * /proc/net/ipv6_route; los DNS, de /etc/resolv.conf. Si falta alguno de esos
  * archivos, lo dice y sigue. Acaba con «IFCONFIG: N interfaces». */
 #include <unistd.h>
 #include <stdint.h>
@@ -21,6 +22,7 @@
 
 static char nombres[MAX_IF][IFNAMSIZ];
 static int n_if;
+static void ipv6_de(const char *nombre);
 
 static void añade(const char *n)
 {
@@ -129,6 +131,58 @@ static void interfaz(int fd, const char *nombre)
 	if (estadística(nombre, v))
 		printf("  recibidos: %llu paquetes (%llu octetos, %llu errores); enviados: %llu paquetes (%llu octetos, %llu errores)\n",
 		       v[1], v[0], v[2], v[9], v[8], v[10]);
+	ipv6_de(nombre);
+}
+
+/* [H-2] 32 cifras hexadecimales → 16 octetos; 0 si no valen */
+static int hex16(const char *t, unsigned char *d)
+{
+	int i;
+	for (i = 0; i < 16; i++) {
+		unsigned v;
+		if (sscanf(t + 2 * i, "%2x", &v) != 1)
+			return 0;
+		d[i] = (unsigned char)v;
+	}
+	return 1;
+}
+
+/* [H-2] las IPv6 de la interfaz (/proc/net/if_inet6: «dirección índice
+ * prefijo ámbito marcas nombre», en hexadecimal) */
+static void ipv6_de(const char *nombre)
+{
+	FILE *f = fopen("/proc/net/if_inet6", "r");
+	char l[256], a[40], ifn[IFNAMSIZ + 1], txt[INET6_ADDRSTRLEN];
+	unsigned idx, pre, amb, fl;
+	unsigned char d[16];
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f)) {
+		if (sscanf(l, "%32s %x %x %x %x %16s", a, &idx, &pre, &amb, &fl, ifn) != 6 || strcmp(ifn, nombre) || !hex16(a, d))
+			continue;
+		if (!inet_ntop(AF_INET6, d, txt, sizeof txt))
+			continue;
+		printf("  IPv6 %s/%u (%s)\n", txt, pre, amb == 0x20 ? "de enlace" : amb == 0x10 ? "de bucle" : "global");
+	}
+	fclose(f);
+}
+
+/* [H-2] la puerta de IPv6 (/proc/net/ipv6_route: la ruta ::/0) */
+static void puertas6(void)
+{
+	FILE *f = fopen("/proc/net/ipv6_route", "r");
+	char l[512], dst[40], gw[40], ifn[IFNAMSIZ + 1], txt[INET6_ADDRSTRLEN];
+	unsigned pl;
+	unsigned char d[16];
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f)) {
+		if (sscanf(l, "%32s %x %*32s %*x %32s %*x %*x %*x %*x %16s", dst, &pl, gw, ifn) != 4 || pl != 0 || !hex16(gw, d))
+			continue;
+		if (inet_ntop(AF_INET6, d, txt, sizeof txt))
+			printf("puerta de enlace IPv6: %s (por %s)\n", txt, ifn);
+	}
+	fclose(f);
 }
 
 /* /proc/net/route: «Iface Destination Gateway Flags RefCnt Use Metric Mask...»,
@@ -215,6 +269,7 @@ int main(int argc, char **argv)
 	for (i = 0; i < n_if; i++)
 		interfaz(fd, nombres[i]);
 	puertas();
+	puertas6();
 	dns();
 	printf("IFCONFIG: %d interfaces\n", n_if);
 	close(fd);
