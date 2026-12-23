@@ -190,17 +190,6 @@ else
   else ko "[local con clave] no se ha podido estrenar (código $rk): $(grep -E '^actualiza_vps|^ACTUALIZAR|Listo|En marcha' <<< "$ak" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
   sleep 25
   ADM() { python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$P22" "$T/k" "$T/kh" anamaria@127.0.0.1 "$@" 2>&1 | tr -d '\r'; }
-  shq "BUSYBOX echo bb-si" | tr -d '\r' | grep -q "^bb-si$" || ko "[local con clave] sin BusyBox para preparar las carpetas"
-  # el .H64 una vez (ya está: /casa/anamaria/SISTEMA-NUEVO.H64); cada caso, en su carpeta con su catálogo
-  caso() {   # CARPETA [CATALOGO-LOCAL-DIR] [solo-txt]
-    shq "BUSYBOX rm -rf /casa/anamaria/$1" > /dev/null; shq "BUSYBOX mkdir -p /casa/anamaria/$1" > /dev/null
-    shq "BUSYBOX cp /casa/anamaria/SISTEMA-NUEVO.H64 /casa/anamaria/$1/SISTEMA-NUEVO.H64" > /dev/null
-    if [ -n "${2:-}" ]; then
-      timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/$1/CATALOGO.TXT" < "$2/CATALOGO.TXT" > /dev/null 2>&1
-      [ "${3:-}" = solo-txt ] || timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/$1/CATALOGO.FIR" < "$2/CATALOGO.FIR" > /dev/null 2>&1
-    fi
-    ADM ACTUALIZAR --si local "/casa/anamaria/$1/SISTEMA-NUEVO.H64"
-  }
   # los catálogos, aquí (sobre el mismo archivo, con su nombre de allí)
   hazcat() {   # DIR CLAVE [VERSION-FALSA] [caducado]
     mkdir -p "$1"; ln -f "$K/c/SISTEMA-PQ.H64" "$1/SISTEMA-NUEVO.H64"
@@ -214,14 +203,31 @@ real = time.time; time.time = lambda: real() - 100 * 86400
 c.firma(sys.argv[2], sys.argv[3], None, 1)" "$IN/catalogo64.py" "$1" "$2" > /dev/null
     else python3 -I "$IN/catalogo64.py" firma "$1" "$2" > /dev/null; fi
   }
-  hazcat "$K/bueno" "$K/prueba.key"; hazcat "$K/otra" "$K/otra.key"; hazcat "$K/menor" "$K/prueba.key" 0.1.0; hazcat "$K/caducado" "$K/prueba.key" "" caducado
+  # (el bueno, el último: su serie —la hora— no puede ser menor que la del de la versión
+  # menor, que pasa las firmas y deja su serie en /sistema/ACTUALIZA.SER)
+  hazcat "$K/otra" "$K/otra.key"; hazcat "$K/menor" "$K/prueba.key" 0.1.0; hazcat "$K/caducado" "$K/prueba.key" "" caducado; sleep 1; hazcat "$K/bueno" "$K/prueba.key"
+  # todo en un tar (SSHD deja 10 conexiones por minuto desde una IP: pocas y
+  # con un minuto entre tandas): cada caso en su carpeta, con su catálogo (o
+  # sin él, o sin .FIR) y una copia del .H64 ya subido
+  rm -rf "$K/tar"; mkdir -p "$K/tar/k-sin" "$K/tar/k-sinfir"
+  cp "$K/bueno/CATALOGO.TXT" "$K/tar/k-sinfir/"
+  for x in otra menor caducado bueno; do mkdir -p "$K/tar/k-$x"; cp "$K/$x/CATALOGO.TXT" "$K/$x/CATALOGO.FIR" "$K/tar/k-$x/"; done
+  printf 'cd /casa/anamaria || exit 1\nfor d in k-sin k-sinfir k-otra k-menor k-caducado k-bueno; do cp SISTEMA-NUEVO.H64 $d/ || exit 1; done\necho prep-bien\n' > "$K/tar/prep.sh"
+  (cd "$K/tar" && tar -cf "$K/casos.tar" k-sin k-sinfir k-otra k-menor k-caducado k-bueno prep.sh)
+  sleep 61
+  timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/casos.tar bs=65536" < "$K/casos.tar" > /dev/null 2>&1
+  shq "BUSYBOX tar -x -f /casa/anamaria/casos.tar -C /casa/anamaria" > /dev/null
+  pr=$(shq "BUSYBOX sh /casa/anamaria/prep.sh" | tr -d '\r')
+  grep -q "^prep-bien$" <<< "$pr" || ko "[local con clave] no se han podido preparar las carpetas: «$pr»"
   o1=$(ADM ACTUALIZAR --si local)
+  sleep 61
+  caso() { ADM ACTUALIZAR --si local "/casa/anamaria/$1/SISTEMA-NUEVO.H64"; }
   o0=$(caso k-sin)
-  o2=$(caso k-sinfir "$K/bueno" solo-txt)
-  o3=$(caso k-otra "$K/otra")
-  o4=$(caso k-menor "$K/menor")
-  o5=$(caso k-caducado "$K/caducado")
-  o6=$(caso k-bueno "$K/bueno")
+  o2=$(caso k-sinfir)
+  o3=$(caso k-otra)
+  o4=$(caso k-menor)
+  o5=$(caso k-caducado)
+  o6=$(caso k-bueno)
   printf '%s\n== sin ==\n%s\n== sinfir ==\n%s\n== otra ==\n%s\n== menor ==\n%s\n== caducado ==\n%s\n== bueno ==\n%s\n' "$o1" "$o0" "$o2" "$o3" "$o4" "$o5" "$o6" > "$K/casos.txt"
   f6=""
   grep -q "con su catálogo firmado al lado: CATALOGO.TXT y CATALOGO.FIR" <<< "$o1" && ! grep -q "ENSAYO" <<< "$o1" || f6="$f6; el «Uso:» de producción"
