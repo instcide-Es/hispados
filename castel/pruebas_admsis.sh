@@ -218,6 +218,62 @@ miracap "(ADMIN-SISTEMA) Ctrl+V: «solo un administrador la puede cambiar», sin
 if grep -q "cuentas: entra Biblio2" $S && ! grep -q "en la ventana segura del núcleo" $S && ! saca $X/nor.img "HISPA/FIRMWARE/$N" $X/u3.bin; then
   ok "(ADMIN-SISTEMA) y no se ha preguntado nada ni copiado nada"
 else ko "(ADMIN-SISTEMA) a Biblio2 se le ha preguntado o se ha copiado:"; grep "^permisos: \|^cuentas: " $S | head -6 | sed 's/^/        /'; fi
+# ---- (motivos viejos, Claude 1, 23/12/2026) un PROTEGIDO de NTFS que no se pregunta (un volumen «sucio»: motivo 4)
+# y luego un DENEGADO de C:\HISPA: la llamada 252 no da el motivo de antes ni con el error de ahora ni con PROTEGIDO
+# (al entrar en cada llamada de archivos se olvida el de la tarea); y preguntando a la primera, el motivo sigue saliendo
+if command -v mkntfs > /dev/null && command -v ntfs-3g > /dev/null && command -v fusermount > /dev/null; then
+  cat > $X/umotivos.cas <<'CAS'
+módulo UMotivos
+    modelo usuario
+    importar Llamadas, Textos32, Formato
+    variable ruta: arreglo [32] de byte
+    función principal(): byte
+        variable r, r2, m1, m2, k: nat32
+        ; la unidad del NTFS sucio: la primera (de D: a G:, y C:) que dice PROTEGIDO al crear
+        copiar(ruta, "D:\\NUEVO.TXT")
+        r := 0
+        para k desde 0 hasta 4 hacer
+            si k = 4 entonces ruta[0] := 'C' sino ruta[0] := byte('D' + k) fin
+            r := crear(ruta)
+            si r = PROTEGIDO entonces romper fin
+            si no es_error(r) entonces
+                cerrar(r)
+                r := borrar(ruta)
+                r := 0
+            fin
+        fin
+        imprimir1("motivos: crear en el NTFS sucio (sin preguntar el motivo): %08X\n", r)
+        r2 := crear("\\HISPA\\MALO.TXT")
+        m1 := motivo_del_error(PROTEGIDO)
+        m2 := motivo_del_error(r2)
+        imprimir3("motivos: luego, crear en \\HISPA: %08X; motivo de PROTEGIDO %u; motivo de ese error %u\n", r2, m1, m2)
+        r := crear(ruta)
+        m1 := motivo_del_error(r)
+        imprimir2("motivos: otra vez en el NTFS sucio, preguntando: %08X motivo %u\n", r, m1)
+        r := crear(ruta)
+        r2 := crear_carpeta("\\HISPA\\MALA")
+        m1 := motivo_del_error(PROTEGIDO)
+        imprimir2("motivos: y tras una carpeta en \\HISPA (la 23): %08X; motivo de PROTEGIDO %u\n", r2, m1)
+        devolver 0
+    fin
+fin UMotivos.
+CAS
+  if python3 -I $AQUI/ccastel.py $X/umotivos.cas -o $X/umotivos.asm -I $AQUI/nucleo32 > $X/motivos.txt 2>&1 && nasm -f bin $X/umotivos.asm -o $X/MOTIVOS.BIN \
+     && nice python3 -I $AQUI/nucleo32/fsprueba/hazntfs.py $X/mot.img 32 $X/espm.txt --pequeño --sin-cifrado --sucio --inicio 2048 > /dev/null 2>&1; then
+    cp $X/nor.img $X/sism.img && mcopy -o -i $X/sism.img $X/MOTIVOS.BIN ::DOCUMENT/
+    cp $X/mot.img $X/mot.0
+    MEMORIA=128 ESCRIBE=1 SATA=$X/sism.img DISCO=$X/mot.img MODULOS= ARRANQUE=ordenes \
+      $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 Escriba AYUDA" ":pausa 2" "\\document\\motivos" ":hasta 60 1 motivos: y tras una carpeta" ":pausa 1" > $X/m.sal 2>&1
+    tr -d '\r' < $X/m.sal > $X/m.txt
+    S=$X/m.txt
+    mira "(motivos viejos) un PROTEGIDO de NTFS sin preguntar y luego un DENEGADO de C:\\HISPA: motivo 0 (también preguntando por PROTEGIDO); preguntando a la primera, el motivo del NTFS (4, sucio) sale; y tras la 23, 0" \
+      "motivos: crear en el NTFS sucio (sin preguntar el motivo): FFFFFFF5$" \
+      "motivos: luego, crear en .HISPA: FFFFFFF0; motivo de PROTEGIDO 0; motivo de ese error 0$" \
+      "motivos: otra vez en el NTFS sucio, preguntando: FFFFFFF5 motivo 4$" \
+      "motivos: y tras una carpeta en .HISPA (la 23): FFFFFFF0; motivo de PROTEGIDO 0$"
+    if cmp -s $X/mot.img $X/mot.0; then ok "(motivos viejos) y en el NTFS sucio no se ha escrito ni un octeto"; else ko "(motivos viejos) el NTFS sucio ha cambiado"; fi
+  else ko "(motivos viejos) no se han podido hacer MOTIVOS.BIN o el NTFS sucio: $(tail -n 2 $X/motivos.txt)"; fi
+else echo "  (sin mkntfs o ntfs-3g: lo de los motivos viejos no se prueba)"; fi
 # (GUARDA_ADMSIS=carpeta: lo que ha salido y las capturas se quedan ahí)
 [ -n "${GUARDA_ADMSIS:-}" ] && mkdir -p "$GUARDA_ADMSIS" && cp $X/*.sal $G/as*.ppm $G/an*.ppm "$GUARDA_ADMSIS/" 2> /dev/null
 return 0

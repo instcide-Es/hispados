@@ -3079,6 +3079,19 @@ módulo Fat
         devolver m
     fin
 
+    ; (motivos viejos, Claude 1, 23/12/2026) al entrar en cada llamada de
+    ; archivos (7, 21 a 24, 170: usuario.cas) se olvida el motivo que tuviera
+    ; la tarea que corre: uno que no se llegó a preguntar (un PROTEGIDO de
+    ; NTFS, por ejemplo) lo heredaba el siguiente error con el mismo número,
+    ; aunque fuera de otra unidad y por otra razón. Solo el de esta tarea
+    público función olvida_motivo()
+        si actual = nulo entonces devolver fin
+        si motivo_de <> actual.id entonces devolver fin
+        motivo := 0
+        motivo_de := 0
+        motivo_error := 0
+    fin
+
     ; abre en el volumen v, que es exFAT o NTFS (con «abrir_archivo»)
     función abre_en_ext(v: nat32, ruta: puntero a byte, modo: nat32): nat32
         variable i, r, tam, atr: nat32

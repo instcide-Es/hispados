@@ -1229,6 +1229,7 @@ módulo Usuario
                 si a = 0 o hay_tecla() entonces devolver leer_tecla() fin
                 devolver 0
             caso 7:
+                olvida_motivo()                         ; (motivos viejos) el de antes de esta tarea no vale para lo de ahora
                 si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
                 si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
                 ; (PROTEGE) la zona protegida y los secretos
@@ -1325,8 +1326,10 @@ módulo Usuario
             caso 20:
                 devolver cortar_archivo(a)
             caso 21..24:
+                olvida_motivo()                         ; (motivos viejos)
                 devolver atender_carpetas(n, a, b)
             caso 170, 171:
+                si n = 170 entonces olvida_motivo() fin     ; (motivos viejos)
                 devolver atender_explorador(n, a, b)
             caso 172:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) la visita no pone el tapiz (\HISPA\FONDO.HPM)
