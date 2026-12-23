@@ -26,7 +26,9 @@
 #   5. La misma imagen por UEFI (OVMF), y en virtio-blk (BIOS y UEFI): llega
 #      a la primera entrada.
 #   6. Cortes de luz al agrandar la casa (C-1): tras cada uno de los 5 pasos,
-#      parada en seco y kill -9; al arrancar otra vez, la GPT y la casa bien.
+#      parada en seco y kill -9; al arrancar otra vez, la GPT y la casa bien;
+#      en virtio-blk y en NVMe. Y la casa que crece en NVMe, en una memoria
+#      USB y en SATA (C-7).
 #   7. Discos preparados (C-2, C-4): la cabecera de la GPT con un tamaño
 #      enorme, y la casa con fsz = 0: ni parada ni escritura.
 # Última línea: «vps: N bien, M mal». Pesa: unos 30 minutos con KVM.
@@ -274,16 +276,18 @@ done
 # con la casa del disco: «casa=virtio0p4»)
 read -r si sf <<< "$(parte "$IMG" 3)"
 mcopy -o -i "$IMG@@$((si * 512))" ::boot/A/HISPA64.BIN "$T/HISPA64.BIN" && mcopy -o -i "$IMG@@$((si * 512))" ::boot/A/HISPA64.SIM "$T/HISPA64.SIM"
+cortes() {   # BUS (BLK|NVME|USB|SATA) CASA (su nombre en Discos64)
+local bus=$1 nc=$2 n
 for n in 1 2 3 4 5; do
   D=$T/vps-corte.img; vuelca "$D"
   # shellcheck disable=SC2046
-  AP=(-append "sinmusl sinpruebas casa=virtio0p4 prueba=cortecasa$n")
-  maquina "$T/sc$n.txt" bios -nic none $(BLK "$D") -kernel "$T/HISPA64.BIN" -initrd "$T/HISPA64.SIM"
+  AP=(-append "sinmusl sinpruebas casa=$nc prueba=cortecasa$n")
+  maquina "$T/sc$n.txt" bios -nic none $($bus "$D") -kernel "$T/HISPA64.BIN" -initrd "$T/HISPA64.SIM"
   AP=()
   c1=no; esperaq "$T/sc$n.txt" "^prueba: corte de luz tras el paso $n de agrandar la casa" 300 && c1=si
   kill -9 -- -"$QP" 2> /dev/null; wait "$QP" 2> /dev/null; QP=""
   # shellcheck disable=SC2046
-  maquina "$T/sd$n.txt" bios -nic none $(BLK "$D")
+  maquina "$T/sd$n.txt" bios -nic none $($bus "$D")
   esperaq "$T/sd$n.txt" "Bienvenido a Hispa-Servidor" 300; b=$?
   para
   read -r ci3 cf3 <<< "$(parte "$D" 4)"
@@ -294,10 +298,38 @@ for n in 1 2 3 4 5; do
   read -r t0 t6 <<< "$tot"
   dice=$(SQ "$T/sd$n.txt" | grep -a '^Casa: ' | grep -aE 'crece|copia del arranque|no crece|no se ha' | sed 's/^Casa: //' | paste -sd '|' | cut -c1-300)
   if [ $c1 = si ] && [ $b = 0 ] && grep -q "No problems found" <<< "$g" && [ $fk = si ] && [ "$t0" = "$t6" ] && [ $((cf3 - ci3 + 1)) -gt 70000000 ] && [ "$t0" -gt 70000000 ]; then
-    ok "[C-1, corte $n] la luz se va tras el paso $n de agrandar la casa; al arrancar otra vez: la GPT, bien (sgdisk -v), la casa de $(( (cf3 - ci3 + 1) / 2097152 )) GB y su FAT32 de $((t0 / 2097152)) GB (el arranque y su copia, iguales), fsck.fat bien; dijo: «$dice»"
-  else ko "[C-1, corte $n] cortado: $c1; arranca: $b; GPT: ${g:0:200}; casa $((cf3 - ci3 + 1)) sectores; FAT $t0/$t6; fsck $fk ($(tail -2 "$T/fsckc$n.txt" | paste -sd ' ' | cut -c1-200)); «$dice»"; fi
+    ok "[C-1, $bus, corte $n] la luz se va tras el paso $n de agrandar la casa; al arrancar otra vez: la GPT, bien (sgdisk -v), la casa de $(( (cf3 - ci3 + 1) / 2097152 )) GB y su FAT32 de $((t0 / 2097152)) GB (el arranque y su copia, iguales), fsck.fat bien; dijo: «$dice»"
+  else ko "[C-1, $bus, corte $n] cortado: $c1; arranca: $b; GPT: ${g:0:200}; casa $((cf3 - ci3 + 1)) sectores; FAT $t0/$t6; fsck $fk ($(tail -2 "$T/fsckc$n.txt" | paste -sd ' ' | cut -c1-200)); «$dice»"; fi
   rm -f "$D" "$T/casa3.part"
 done
+}
+# 6 b. [C-7] la casa que crece también en un NVMe, una memoria USB (xHCI) y un disco SATA
+# (AHCI) mayores que la imagen (la escritura de 33 sectores de gpt_agranda, desde una zona
+# alineada a 4 KB: nvme_es la pide); y los cinco cortes, en virtio-blk y en NVMe
+NVME() { echo "-drive file=$1,if=none,id=d0,format=raw -device nvme,drive=d0,serial=hispa0,bus=rp6,bootindex=1"; }
+USB() { echo "-drive file=$1,if=none,id=d0,format=raw -device qemu-xhci,id=xu,bus=rp7 -device usb-storage,drive=d0,bus=xu.0,bootindex=1"; }
+SATA() { echo "-drive file=$1,if=none,id=d0,format=raw -device ide-hd,drive=d0,bus=ide.0,bootindex=1"; }
+nc_nvme=""
+for bus in NVME USB SATA; do
+  D=$T/vps-$bus.img; vuelca "$D"
+  # shellcheck disable=SC2046
+  maquina "$T/s8-$bus.txt" bios -nic none $($bus "$D")
+  esperaq "$T/s8-$bus.txt" "Bienvenido a Hispa-Servidor" 300; b=$?
+  para
+  nc=$(SQ "$T/s8-$bus.txt" | grep -a "^Casa: la partición .* crece" | head -1 | sed 's/^Casa: la partición \([^ ]*\) .*/\1/')
+  [ $bus = NVME ] && nc_nvme=$nc
+  read -r ci8 cf8 <<< "$(parte "$D" 4)"
+  dd if="$D" of="$T/casa8.part" bs=4M iflag=skip_bytes,count_bytes skip=$((ci8 * 512)) count=$(((cf8 - ci8 + 1) * 512)) conv=sparse status=none
+  g=$(sgdisk -v "$D" 2>&1 | tr '\n' ' ')
+  fk=no; fsck.fat -n "$T/casa8.part" > "$T/fsck8.txt" 2>&1 && ! grep -qiE 'wrong|differ|dirty|lost|invalid' "$T/fsck8.txt" && fk=si
+  dice=$(SQ "$T/s8-$bus.txt" | grep -a '^Casa: ' | grep -a 'crece' | sed 's/^Casa: //' | paste -sd '|' | cut -c1-300)
+  if [ $b = 0 ] && [ -n "$nc" ] && hayq "$T/s8-$bus.txt" "^Casa: el FAT32 crece" && grep -q "No problems found" <<< "$g" && [ $fk = si ] && [ $((cf8 - ci8 + 1)) -gt 70000000 ]; then
+    ok "[C-7, $bus] la imagen volcada en un disco $bus de 38 GB arranca por la BIOS y la casa ($nc) crece: «$dice»; tras apagar, la GPT bien (sgdisk -v), la casa de $(( (cf8 - ci8 + 1) / 2097152 )) GB, fsck.fat bien"
+  else ko "[C-7, $bus] arranca: $b; casa «$nc»; $(SQ "$T/s8-$bus.txt" | grep -aE '^Casa|^Cargador|NVMe|USB|SATA|parado|MAL' | tail -5 | paste -sd '|' | cut -c1-400); GPT: ${g:0:160}; fsck $fk"; fi
+  rm -f "$D" "$T/casa8.part"
+done
+cortes BLK virtio0p4
+if [ -n "$nc_nvme" ]; then cortes NVME "$nc_nvme"; else ko "[C-7] los cortes en NVMe: no se sabe el nombre de la casa (el arranque normal no creció)"; fi
 # 7. [C-2] una GPT con la cabecera de delante de un tamaño enorme (0x7FFFFFF0: su CRC no
 # se puede ni calcular) y la copia buena al final: arranca con la copia, no se toca nada
 # (ni parada ni escritura); [C-4] un FAT32 con fsz = 0 en la casa: no se monta, no crece
