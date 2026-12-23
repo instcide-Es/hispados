@@ -34,9 +34,10 @@
 #   --conserva   no borra la carpeta del PC al acabar (para mirar algo; dice
 #                cuál es y hay que borrarla a mano).
 #
-# Variables: PLAZO_MAX (segundos; 5400 por omisión) y PLAZO_MIN (1200): cada
-# parte tiene de plazo el triple de lo que tardó la otra vez, entre esos dos
-# (las que no se conocen, PLAZO_MAX). PESADAS: las partes que llenan mucha RAM
+# Variables: PLAZO_MAX (segundos; 7200 por omisión) y PLAZO_MIN (1200): cada
+# parte tiene de plazo el triple de lo que tardó la otra vez, entre esos dos,
+# y nunca menos del doble de la otra vez (las que no se conocen, PLAZO_MAX).
+# PESADAS: las partes que llenan mucha RAM
 # (discos de varios GB en el tmpfs, máquinas de 8 GB) y van de una en una
 # (por omisión «pae memoria grandes ntfsexfat ntfsescritura»). DEST, PORT y
 # KEY: el PC (carlos@100.112.44.3, 2222, la llave de Albinyana). DONDE=pc o
@@ -225,7 +226,7 @@ lanzador() {
   local TIEMPOS=$AQUI/suite_rapida_tiempos.txt ENTORNO=$AQUI/suite_rapida_entorno.txt
   local INFORME=$AQUI/suite_rapida_informe.py
   local PESADAS=${PESADAS:-pae memoria grandes ntfsexfat ntfsescritura}
-  local PLAZO_MAX=${PLAZO_MAX:-5400} PLAZO_MIN=${PLAZO_MIN:-1200}
+  local PLAZO_MAX=${PLAZO_MAX:-7200} PLAZO_MIN=${PLAZO_MIN:-1200}
 
   # 1) las partes: de pruebas.sh de ESE commit
   local TODAS

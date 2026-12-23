@@ -19523,7 +19523,7 @@ una de las de la 0.8, sacadas de `pruebas.sh`) en su copia, **en N carriles a la
 vez** (12 por omisión, `-j N`; menos si el PC ya está cargado: lo mira y lo dice).
 Las **largas primero**, por lo que tardaron la otra vez
 (`castel/suite_rapida_tiempos.txt`, que se pone al día solo); cada parte con su
-**plazo** (el triple de la otra vez, entre 20 y 90 minutos), y la que se pasa se
+**plazo** (el triple de la otra vez, entre 20 minutos y 2 horas, y nunca menos del doble), y la que se pasa se
 para sin parar a las demás; las que llenan mucha RAM (`pae`, `memoria`,
 `grandes`, `ntfsexfat`, `ntfsescritura`) van de una en una.
 

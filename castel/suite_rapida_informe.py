@@ -133,7 +133,7 @@ def main():
     if orden == 'plan':
         tiempos = lee_tiempos(opcion(args, '--tiempos'))
         pesadas = set((opcion(args, '--pesadas') or '').split())
-        pmax = int(opcion(args, '--plazo-max', '5400'))
+        pmax = int(opcion(args, '--plazo-max', '7200'))
         pmin = int(opcion(args, '--plazo-min', '1200'))
         alfa = bandera(args, '--alfabetico')
         vistas = []
@@ -141,7 +141,10 @@ def main():
             if p not in vistas:
                 vistas.append(p)
         for p in orden_plan(vistas, tiempos, alfa):
-            plazo = pmax if p not in tiempos else max(pmin, min(pmax, 3 * tiempos[p]))
+            # el triple de la otra vez, entre PLAZO_MIN y PLAZO_MAX; pero nunca
+            # menos del doble de la otra vez (la 16 tarda más que PLAZO_MAX)
+            t = tiempos.get(p)
+            plazo = pmax if t is None else max(pmin, min(3 * t, max(pmax, 2 * t)))
             print(p, plazo, 1 if p in pesadas else 0)
         return 0
     res = opcion(args, '--res')
