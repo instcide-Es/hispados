@@ -19513,6 +19513,7 @@ sola orden, desde el VPS o desde el propio PC de Albinyana:
 castel/suite_rapida.sh                 # todas las partes, del commit HEAD
 castel/suite_rapida.sh -j 8 red tls    # solo esas, en 8 carriles como mucho
 castel/suite_rapida.sh --solo-fallidas # otra vez solo las que fallaron la última vez (mismo commit)
+castel/suite_rapida.sh --sin 16        # todas menos la 16 (Castel de 16 bits: dos horas y media ella sola)
 ```
 
 Lleva el árbol **exacto del commit** (`git archive`; lo no guardado no cuenta) a una
@@ -19549,8 +19550,10 @@ frágiles. Si hay frágiles, partes que no se pueden en el PC («NO SE PUDO
 acabaron en su plazo, se dice antes del veredicto. **VERDE** (código 0): ninguna
 mal ni sin acabar; **ROJO** (1): alguna falla también a la segunda;
 **INCOMPLETA** (2): ninguna mal, pero alguna no acabó; 3: no se pudo ni empezar.
-El informe (cada parte con su estado y su tiempo, y las líneas FAIL de las que
-fallan) queda en `build/suite-rapida/<commit>/informe.txt`, con los registros.
+El informe (cada parte con su estado y su tiempo, las líneas FAIL de las que
+fallan, lo que se saltan por dentro y, en las 10 más lentas, sus apartados más
+largos) queda en `build/suite-rapida/<commit>/informe.txt`, con los registros
+(`res/PARTE.1.log`, y `.tlog` con el segundo de cada línea).
 La carpeta del PC se borra siempre al acabar (también con Ctrl+C o si se corta
 la conexión), y solo se paran los procesos que usan esa carpeta.
 
