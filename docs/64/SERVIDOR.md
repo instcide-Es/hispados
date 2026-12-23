@@ -1814,14 +1814,20 @@ virtio 1.x y de SCSI):
 
 En los programas:
 
-- **SSHD sin cuentas, en la edición servidor**: con una llave de
-  `/casa/.ssh/authorized_keys` (la que se deja desde el rescate), la sesión
+- **SSHD sin cuentas, en lo instalado de la edición servidor** (con
+  `/sistema` y PANEL, y la primera entrada por hacer: lo mismo que mira
+  ENTRAR): con una llave de `/casa/.ssh/authorized_keys` (la que se deja
+  desde el rescate), la sesión
   **no es un intérprete de uid 0** sino **ENTRAR**: crea la primera cuenta y
   sigue con la primera entrada guiada, igual que en la consola. Las órdenes
   sueltas («exec») y sftp, no: «SSHD: aún no hay ninguna cuenta. Entre sin
   orden (ssh -t) para crear la del administrador.» Al crear la cuenta, la
   casa de antes (con su `.ssh`) pasa a ser suya: la guía dice «ya tiene 1
-  llave».
+  llave». Sin `/sistema` (arrancado por multiboot, las pruebas «qemu» de
+  este archivo), lo de siempre: la casa de un solo usuario, uid 0 con la
+  llave. *(La primera versión lo hacía en toda la edición servidor sin
+  cuentas, y la parte «qemu» de `pruebas_servidor.sh`, que entra así, salió
+  con 15 mal: corregido antes de entregar.)*
 - **`imagen_vps.sh ISO SALIDA [TAMAÑO]`**: la imagen de disco ya instalada.
   Arranca la ISO de la edición servidor en QEMU como un cx23 (q35, SeaBIOS,
   virtio-scsi solo de hoy detrás de un puerto raíz) y hace la instalación de
@@ -1837,7 +1843,10 @@ En los programas:
 ### 20.2 El procedimiento: volcar la imagen desde el sistema de rescate
 
 Para cuando se ensaye en el cx23 (no se ha tocado: lo hará Carlos o quien él
-diga). Lo que se necesita: `hispa-servidor-vps.img.xz` y `SHA256SUMS` (de
+diga). **La imagen de este ensayo es de pruebas**: la ISO se hizo con
+`CLAVE_PQ_PENDIENTE=1` (sin la clave ML-DSA-65 de las actualizaciones;
+apartado 11.x): sirve para ensayar el volcado y el arranque, no para un
+servidor de verdad ni para darla a nadie. La de verdad, con la ISO firmada. Lo que se necesita: `hispa-servidor-vps.img.xz` y `SHA256SUMS` (de
 `imagen_vps.sh`), una llave **ed25519** (SSHD solo sabe esas).
 
 1. **En la consola de Hetzner Cloud**: el servidor, «Rescue» → «Enable rescue
@@ -1923,7 +1932,37 @@ las cifras:
 | la misma, con `ip6=2a01:4f8:1c1e:8f2a::1/64` | además, 3 ecos de IPv6 a 2a00:1450:4001::1 por la MAC de fe80::1 (preguntada por ND) |
 
 **`nucleo64/pruebas_vps64.sh T ISO`** (la ISO de la edición servidor; en el
-PC): RESULTADO_VPS
+PC, con la ISO hecha con el núcleo de la rama): **13 bien, 0 mal**:
+
+- `imagen_vps.sh` (84 s): «INSTALAR: instalado en virtio0: sistema
+  /virtio0p3, casa /virtio0p4, …, edición servidor»; 4 GB (275 MB ocupados),
+  el .xz de 27 MB. La GPT: 1 BIOS (EF02, 1 MB), 2 EFI (EF00, 100 MB), 3
+  HISPA64 (1 GB), 4 CASA (2,9 GB, FAT32 de cúmulos de 16 KB con las FAT para
+  256 GB); fsck.fat, bien.
+- volcada en un disco de 38 GB, en la máquina de Hetzner imitada (q35,
+  SeaBIOS, 2 CPU, 4 GB, puertos raíz, virtio-scsi y virtio-net solo de hoy,
+  virtio-vga, xHCI, virtio-serial, el globo y virtio-rng): **arranca por la
+  BIOS del disco virtio-scsi** («servidor rapido sistema=… ranura=A»); **la
+  casa crece**: «de 2,8 GB a 36,9 GB» (la partición) y «de 2,7 GB a 36,7 GB»
+  (el FAT32);
+- sin cuentas, con la llave dejada en la casa, una orden suelta por SSH no se
+  ejecuta («SSHD: aún no hay ninguna cuenta…»);
+- **la primera entrada guiada por SSH** (`guia_ssh.py`, `ssh -tt`): la
+  cuenta, el 2FA, «ya tiene 1 llave», solo con llave, el equipo, nginx y php
+  del CD (con acme), el Panel desde la red de casa (en QEMU, por `hostfwd`),
+  y reinicia; tras reiniciar, SSH con la llave como la cuenta nueva, nginx,
+  php-fpm, panel, nginx-panel y sshd en marcha, y el Panel contesta por HTTPS
+  (HTTP 200);
+- tras apagar: la casa, de 36 GB, con la GPT al final; fsck.fat, bien;
+- otra copia, sin llave: **la primera entrada por la consola** (el teclado
+  español de QEMU: «Luis Peña», la llave pegada); tras reiniciar, lo mismo;
+- la misma imagen **por UEFI** (OVMF) del disco virtio-scsi, y **en
+  virtio-blk** por la BIOS y por UEFI: arranca, la casa crece y llega a la
+  primera entrada.
+
+**Lo de antes, sin cambios** (en el PC, con el núcleo y los programas de la
+rama): `pruebas_servidor.sh T "qemu edicion"` **50 bien, 0 mal** (la parte «qemu», sin `/sistema`: SSHD sin cuentas da uid 0 con la llave, como siempre; «edicion»: la ISO, INSTALAR a un NVMe por la BIOS, el arranque por UEFI, la primera entrada por la consola, el Panel con 2FA, la e1000);
+`pruebas_discos64.sh` (NVMe, SATA por AHCI y la memoria USB, con DISCOS) **16 bien, 0 mal**.
 
 ### 20.4 Lo que no se ha podido probar, y lo que queda
 

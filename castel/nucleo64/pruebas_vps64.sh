@@ -121,7 +121,7 @@ else ko "[BIOS, virtio-scsi] la casa no crece: $(SQ "$T/s1.txt" | grep -a '^Casa
 # (el aviso de SSHD va por la salida de errores del canal: con 2>&1)
 for _ in $(seq 1 30); do o=$(timeout 120 ssh $SO -i "$T/k" admin@127.0.0.1 "mostrar /etc/hostname" < /dev/null 2>&1); grep -q "SSHD\|hispa" <<< "$o" && break; sleep 3; done
 if grep -q "aún no hay ninguna cuenta. Entre sin orden" <<< "$o" && ! grep -q "hispa-64" <<< "$o"; then
-  ok "[BIOS, virtio-scsi] sin cuentas, con la llave del rescate, una orden suelta por SSH no se ejecuta: «$(head -1 <<< "$o" | tr -d '\r')»"
+  ok "[BIOS, virtio-scsi] sin cuentas, con la llave del rescate, una orden suelta por SSH no se ejecuta: «$(grep -m1 SSHD <<< "$o" | tr -d '\r')»"
 else ko "[BIOS, virtio-scsi] sin cuentas, una orden suelta por SSH: «$(paste -sd '|' <<< "$o" | cut -c1-200)» | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
 CL='Cla\ve-ñ@9x'
 python3 -I "$AQUI/programas/servidor/pruebas/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Ana María" "$CL" "vps-prueba" > "$T/guia1.txt" 2>&1
