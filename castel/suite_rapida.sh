@@ -291,7 +291,12 @@ lanzador() {
   # las tandas largas van en segundo plano con «wait», para que un kill (TERM)
   # o Ctrl+C se atiendan en el momento y no al acabar la tanda
   local HIJO=
-  tanda() { remoto "bash $R/corredor.sh corre $R $1 $2" < /dev/null & HIJO=$!; wait $HIJO; HIJO=; }
+  tanda() {
+    local r
+    remoto "bash $R/corredor.sh corre $R $1 $2" < /dev/null & HIJO=$!
+    wait $HIJO; r=$?; HIJO=
+    [ $r = 0 ] || echo "OJO: la tanda $2 ha acabado con el código $r (255: se ha cortado la conexión con el PC; 4: la han parado allí). Lo que no haya acabado sale como «sin correr»."
+  }
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   remoto "$(declare -f viejas); viejas"
   remoto "mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/res/nasm.traza && chmod 666 $R/res/nasm.traza && touch $R/.suite-rapida ${CONSERVA:+$R/.conserva}" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
