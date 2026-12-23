@@ -2589,7 +2589,8 @@ Prueba en `pruebas_actualiza_vps.sh`, paso 6, caso «cambia». ACTUALIZAR
 escribe?» (ya ha comprobado), la cuenta, desde otra sesión SSH y sin ADMIN,
 pone en su sitio `roto.H64` (el núcleo que no arranca, 9.9.9), y se contesta
 que sí. En la copia A tiene que quedar lo comprobado (su VERSION), no 9.9.9.
-Con el código de antes ese caso escribía el roto. Además, se mira que
+Con el código de antes, por cómo estaba hecho, ese caso habría escrito el
+roto; no lo he corrido para verlo. Además, se mira que
 `/sistema/descargas` no guarde ninguna `local-*`. (`admin_ssh.py` sabe ahora
 contestar una pregunta de elegir, con `ADMIN_ELIGE` y `ADMIN_ANTES`.)
 
@@ -2622,3 +2623,14 @@ código y no lo enseñan. **En SFTP solo se ve su casa**, también siendo
 administradora. Pruebas: `sftp_mensaje.py`, que habla SFTP a pelo por
 `ssh -s sftp`, en `pruebas_servidor [panel-sftp]` (root sin cuentas: `/casa`)
 y en `pruebas_vps64 [H-4]` (la administradora: `/casa/anamaria`).
+
+**Resultados.** Con la punta, en el PC, 23/12/2026, el mismo núcleo y la
+misma ISO para todas:
+
+| Batería | Resultado | Notas |
+|---|---|---|
+| `pruebas_vps64.sh` | **44/0** | [H-4], con el texto del error |
+| `pruebas_servidor.sh` «qemu edicion panel-sftp» | **55/0** | con [panel-sftp], que en la entrega anterior no corrió |
+| `pruebas_virtio64.sh` | **21/0** | |
+| `pruebas_discos64.sh` | **16/0** | |
+| `pruebas_actualiza_vps.sh` | **10/0** | el paso 6 con el caso «cambia» de L-1 |

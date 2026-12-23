@@ -2191,7 +2191,7 @@ E
   # shellcheck disable=SC2086
   me=$(timeout 60 python3 -I "$N64/programas/servidor/pruebas/sftp_mensaje.py" /casa/otra/no-esta.txt ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 2>&1)
   if grep -q "^sftp_mensaje: código 2, «.* (en SFTP solo se ve su casa: /casa)»$" <<< "$me"; then
-    ok "[panel-sftp] [H-4] un error de SFTPD dice lo que se ve: «$(sed 's/^sftp_mensaje: //' <<< "$me")»"
+    ok "[panel-sftp] [H-4] un error de SFTPD dice lo que se ve: $(sed 's/^sftp_mensaje: //' <<< "$me")"
   else ko "[panel-sftp] [H-4] el texto del error: «$me»"; fi
   # la copia programada, mandada por SFTP al otro servidor
   timeout 120 ssh ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 "PANEL --copia web-fuera" > "$Q/copia.txt" 2>&1; c=$?
