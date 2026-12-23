@@ -196,11 +196,16 @@ else
     python3 -I "$IN/catalogo64.py" catalogo "$1" > /dev/null
     [ -n "${3:-}" ] && sed -i "s/^sistema=[^ ]* /sistema=$3 /" "$1/CATALOGO.TXT"
     if [ "${4:-}" = caducado ]; then
+      # (firmado hace 100 días, para 1: catalogo64.py con la hora atrasada; corre su
+      # main al cargarse, así que se carga como programa con los argumentos de «firma»)
       python3 -I -c "
-import sys, time, importlib.util
-e = importlib.util.spec_from_file_location('c', sys.argv[1]); c = importlib.util.module_from_spec(e); e.loader.exec_module(c)
+import runpy, sys, time
 real = time.time; time.time = lambda: real() - 100 * 86400
-c.firma(sys.argv[2], sys.argv[3], None, 1)" "$IN/catalogo64.py" "$1" "$2" > /dev/null
+sys.argv = [sys.argv[1], 'firma', sys.argv[2], sys.argv[3], '--dias', '1']
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+except SystemExit as x:
+    sys.exit(x.code)" "$IN/catalogo64.py" "$1" "$2" > /dev/null
     else python3 -I "$IN/catalogo64.py" firma "$1" "$2" > /dev/null; fi
   }
   # (el bueno, el último: su serie —la hora— no puede ser menor que la del de la versión
