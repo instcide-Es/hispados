@@ -2534,3 +2534,31 @@ cuentas (la llave de `/casa/.ssh`) tiene `/casa` entera como casa. Pruebas:
 no sale; «pwd»: `/casa`) y `pruebas_vps64.sh [H-4]` (scp a
 `/casa/anamaria/…`, sftp con mkdir, put y get en una carpeta, y
 `/casa/../sistema`, no).
+
+**Lo que salió al probarlo.** En la primera tanda, la línea de `ip6=` salió
+partida («Red: eth0: IPv6 Red: eth0: enlace a 1000 Mbit/s…»): el hilo de la
+red escribía «enlace a» y «sin enlace» sin el cerrojo de la consola. Ahora lo
+toma, como la línea del DHCP y la de `ip6=`. Hubo también tres fallos de las
+pruebas, no del sistema, arreglados en las pruebas:
+- las conexiones de más de [H-4] y del paso 6 pasaban del tope de SSHD (10
+  por minuto desde una IP);
+- el catálogo caducado no se firmaba (catalogo64.py corre su main al
+  cargarse);
+- la serie del catálogo bueno tiene que ser la última: el de versión menor
+  pasa las firmas y deja la suya en `/sistema/ACTUALIZA.SER`.
+
+**Resultados.** Con la punta, en el PC, 23/12/2026, el mismo núcleo y la
+misma ISO para todas, las cuatro baterías a la vez:
+
+| Batería | Resultado | Notas |
+|---|---|---|
+| `pruebas_vps64.sh` | **44/0** | con [H-4] |
+| `pruebas_servidor.sh` «qemu edicion» | **52/0** | |
+| `pruebas_virtio64.sh` | **21/0** | con los dos de V-6 |
+| `pruebas_discos64.sh` | **16/0** | |
+| `pruebas_actualiza_vps.sh` | **10/0** | con los dos del paso 6 |
+| `prueba_copia_nueva.sh` (en el anfitrión) | **5/0** | |
+
+En toda la tanda no hizo falta ningún segundo aviso de virtio, así que el
+fallo de V-6 no se repitió: queda sin causa conocida. Si vuelve, la consola
+dirá con qué estado y si el segundo aviso lo salva.
