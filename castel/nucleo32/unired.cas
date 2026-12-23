@@ -1,0 +1,545 @@
+; =============================================================================
+;  unired.cas - (SMB) las UNIDADES DE RED de Hispa-Pentium: una carpeta
+;  compartida de otro equipo (\\servidor\recurso, por SMB 2 o 3) con su
+;  letra (Z:...), que los programas abren, leen y escriben como un disco.
+;
+;  Quien habla SMB es el servicio SMB.BIN (nucleo32/smb/, un programa del
+;  anillo 3 con su sello, SELLO_SMB): el núcleo no sabe de la red. Aquí está
+;  lo que el núcleo pone en medio: los manejadores de los archivos abiertos
+;  en las unidades de red (de RED_BASE en adelante, como los de la unidad
+;  en memoria de usuario.cas) y lo que se le pide a SMB.BIN por cada
+;  llamada (Red.pedir_núcleo: la tarea que llama espera la respuesta, como
+;  con la llamada 90). usuario.cas manda aquí lo de las unidades de clase
+;  U_RED (unidades.cas) y los manejadores de RED_BASE.
+;
+;  Las órdenes que el núcleo da a SMB.BIN (cab[0]; relleno[1] = 1 en su
+;  Pedido_red: solo el núcleo las puede dar) y lo que contesta:
+;    K_ABRIR     cab[1] el montaje, cab[2] el modo (PARA_LEER...); los
+;                octetos, la ruta desde la raíz del recurso (en la 437)
+;                -> cab[1] su número, cab[2] y cab[3] el tamaño (bajo y alto),
+;                cab[4] los atributos, cab[5] 1 si es una carpeta
+;    K_LEER      cab[1] el número, cab[2] la posición, cab[4] cuántos (hasta
+;                TROZO_RED) -> los octetos; cab[0], cuántos
+;    K_ESCRIBIR  cab[1] el número, cab[2] la posición; los octetos -> cab[0]
+;                cuántos; cab[1] el tamaño de ahora
+;    K_CERRAR    cab[1] el número
+;    K_ENTRADA   cab[1] el número, cab[2] cuál (desde 0) -> cab[0] 1 (o 0: no
+;                hay más); los octetos, una Entrada_red
+;    K_CORTAR    cab[1] el número, cab[2] el tamaño nuevo
+;    K_CAMBIA    cab[1] el montaje, cab[2] qué (0 borrar, 1 cambiar de
+;                nombre, 2 los atributos, 3 crear una carpeta, 4 borrarla),
+;                cab[3] los atributos nuevos (0xFFFFFFFF: solo leerlos); los
+;                octetos, «ruta\0ruta2\0» -> 0 (o los atributos)
+;    K_LIBRES    cab[1] el montaje -> cab[1] los K de todo, cab[2] los libres
+;  Los errores son los de fat.cas (NO_HAY, DENEGADO...); SMB.BIN traduce los
+;  de SMB. (SM-17) Con DENEGADO, K_ABRIR y K_CAMBIA pueden decir por qué en
+;  cab[1] (Fat.MOTIVO_RED_AMBIGUO: el nombre lleva «_» y en su carpeta hay
+;  varios que se enseñan así, con letras del servidor que no están en la
+;  437: no se toca ninguno; Fat.MOTIVO_RED_PERMISO: lo niega el servidor,
+;  por los permisos de allí); el programa lo sabe por la llamada 252. Si
+;  SMB.BIN se acaba, sus unidades se van (usuario.cas, con
+;  Red.smb_se_fue) y lo abierto en ellas da MAL hasta que se cierre.
+;
+;  Cada unidad es de quien la conectó (su usuario, Tarea.uid): otro usuario
+;  no la abre (DENEGADO), salvo el sistema (uid 0).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Unired
+
+    importar Tareas, Red, Fat, Nombres, Mem32, Textos32
+
+    público constante RED_BASE = 0x5200         ; los manejadores: de aquí en adelante («R»)
+    constante RED_ABIERTOS = 24
+    constante MAX_UNI = 8                       ; (las de unidades.cas: MAX_UNIDADES)
+    constante TROZO_RED = 8192                  ; (lo que va en un pedido: Red.MAX_DATOS)
+
+    constante K_ABRIR = 0x101
+    constante K_LEER = 0x102
+    constante K_ESCRIBIR = 0x103
+    constante K_CERRAR = 0x104
+    constante K_ENTRADA = 0x105
+    constante K_CORTAR = 0x106
+    constante K_CAMBIA = 0x107
+    constante K_LIBRES = 0x108
+
+    ; lo que da K_ENTRADA (la misma de nucleo32/smb/servicio.c)
+    tipo Entrada_red = estructura
+        atributos: nat32
+        tam_bajo, tam_alto: nat32
+        escrito, creado, leído: nat32           ; segundos desde el 1/1/1980, en UTC (0: no se sabe)
+        nombre: arreglo [256] de byte           ; el largo, en la 437, acabado en 0
+    fin
+
+    tipo Abierto_red = estructura
+        usado: bool
+        perdido: bool                           ; SMB.BIN se ha ido: todo da MAL hasta que se cierre
+        carpeta: bool
+        escribe: bool
+        dueño: nat32                            ; la tarea que lo abrió
+        unidad: nat32
+        num: nat32                              ; su número en SMB.BIN
+        tamaño, posición, atributos: nat32
+        índice: nat32                           ; (carpetas) la entrada siguiente
+        serie: nat32
+    fin
+
+    tipo Uni_red = estructura
+        hay: bool
+        montaje: nat32                          ; su número en SMB.BIN
+        uid: nat32                              ; de quién es
+        solo_leer: bool
+        total_k, libre_k: nat32                 ; (lo último que se supo; 0xFFFFFFFF: no se sabe)
+        libres_tic: nat32
+        nombre: arreglo [64] de byte            ; «\\servidor\recurso»
+        recurso: arreglo [24] de byte           ; «recurso» (hace de etiqueta)
+    fin
+
+    variable abiertos: arreglo [RED_ABIERTOS] de Abierto_red
+    variable unis: arreglo [MAX_UNI] de Uni_red
+    variable serie: nat32
+    variable cerrojo: Cerrojo                   ; (para coger y soltar sitios; nunca mientras se espera a SMB.BIN)
+
+    ; -------------------------------------------------------------------------
+    ;  Las unidades (las pone y las quita usuario.cas, con la llamada 271)
+    ; -------------------------------------------------------------------------
+    público función es_red(u: nat32): bool
+        devolver u < MAX_UNI y unis[u].hay
+    fin
+
+    público función pon_unidad(u: nat32, montaje: nat32, uid: nat32, solo_leer: bool, nombre: puntero a byte, recurso: puntero a byte)
+        si u >= MAX_UNI entonces devolver fin
+        unis[u].montaje := montaje
+        unis[u].uid := uid
+        unis[u].solo_leer := solo_leer
+        unis[u].total_k := 0xFFFFFFFF
+        unis[u].libre_k := 0xFFFFFFFF
+        unis[u].libres_tic := 0
+        copiar_hasta(dirección(unis[u].nombre[0]), nombre, 64)
+        copiar_hasta(dirección(unis[u].recurso[0]), recurso, 24)
+        unis[u].hay := cierto
+    fin
+
+    ; la unidad u se va: lo abierto en ella, perdido
+    público función quita_unidad(u: nat32)
+        variable i: nat32
+        si u >= MAX_UNI entonces devolver fin
+        unis[u].hay := falso
+        tomar(cerrojo)
+        para i desde 0 hasta RED_ABIERTOS - 1 hacer
+            si abiertos[i].usado y abiertos[i].unidad = u entonces abiertos[i].perdido := cierto fin
+        fin
+        soltar(cerrojo)
+    fin
+
+    público función montaje_red(u: nat32): nat32
+        si u >= MAX_UNI entonces devolver 0 fin
+        devolver unis[u].montaje
+    fin
+
+    público función uid_red(u: nat32): nat32
+        si u >= MAX_UNI entonces devolver 0 fin
+        devolver unis[u].uid
+    fin
+
+    público función nombre_red(u: nat32): puntero a byte
+        devolver dirección(unis[u].nombre[0])
+    fin
+
+    público función recurso_red(u: nat32): puntero a byte
+        devolver dirección(unis[u].recurso[0])
+    fin
+
+    público función solo_leer_red(u: nat32): bool
+        devolver u < MAX_UNI y unis[u].solo_leer
+    fin
+
+    ; ¿la puede usar la tarea que llama? (la suya, o el sistema)
+    función suya(u: nat32): bool
+        si no es_red(u) entonces devolver falso fin
+        devolver actual.uid = 0 o actual.uid = unis[u].uid
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Pedir a SMB.BIN
+    ; -------------------------------------------------------------------------
+    ; la cabecera, en la pila de quien llama (varias tareas a la vez)
+    función pide(c: puntero a nat32, datos: puntero a byte, largo: nat32, cabe: nat32): nat32
+        c[7] := largo
+        devolver Red.pedir_núcleo(c, datos, cabe)
+    fin
+
+    ; los errores de la red (los de RED.BIN y SIN_SMB): «el disco falla»
+    función de_red(r: nat32): nat32
+        si r = Red.SIN_SMB entonces devolver SIN_DISCO fin
+        si r >= 0xFFFFFFE0 y r < 0xFFFFFFF0 entonces devolver MAL fin
+        devolver r
+    fin
+
+    ; la ruta, entera y desde la raíz del recurso («\A\B.TXT»), a d; da su largo con el 0
+    función pon_ruta(d: puntero a byte, ruta: puntero a byte, cabe: nat32): nat32
+        variable n: nat32
+        n := longitud(ruta)
+        si n + 1 > cabe entonces devolver 0 fin
+        copiar_memoria(d, ruta, n + 1)
+        devolver n + 1
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los archivos
+    ; -------------------------------------------------------------------------
+    público función es_suyo(m: nat32): bool
+        devolver m >= RED_BASE y m < RED_BASE + RED_ABIERTOS
+    fin
+
+    función vale(m: nat32): bool
+        variable i: nat32
+        si m < RED_BASE o m >= RED_BASE + RED_ABIERTOS entonces devolver falso fin
+        i := m - RED_BASE
+        devolver abiertos[i].usado y no abiertos[i].perdido y abiertos[i].dueño = actual.id
+    fin
+
+    público función abre(u: nat32, ruta: puntero a byte, modo: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable d: arreglo [300] de byte
+        variable i, r, n, cuántos: nat32
+        si no es_red(u) entonces devolver SIN_DISCO fin
+        si no suya(u) entonces devolver DENEGADO fin
+        si modo > PARA_NUEVO entonces devolver MAL fin
+        si modo <> PARA_LEER y unis[u].solo_leer entonces devolver PROTEGIDO fin
+        n := pon_ruta(dirección(d[0]), ruta, 300)
+        si n = 0 entonces devolver NOMBRE_MALO fin
+        ; un sitio (los de cada tarea, como mucho la mitad)
+        tomar(cerrojo)
+        i := RED_ABIERTOS
+        cuántos := 0
+        para r desde 0 hasta RED_ABIERTOS - 1 hacer
+            si abiertos[r].usado entonces
+                si abiertos[r].dueño = actual.id entonces cuántos := cuántos + 1 fin
+            sino si i = RED_ABIERTOS entonces
+                i := r
+            fin
+        fin
+        si i < RED_ABIERTOS y cuántos < RED_ABIERTOS div 2 entonces
+            abiertos[i].usado := cierto
+            abiertos[i].perdido := cierto       ; (aún no vale: se está abriendo)
+            abiertos[i].dueño := actual.id
+        sino
+            i := RED_ABIERTOS
+        fin
+        soltar(cerrojo)
+        si i = RED_ABIERTOS entonces devolver LLENO fin
+        c[0] := K_ABRIR
+        c[1] := unis[u].montaje
+        c[2] := modo
+        c[3] := 0
+        c[4] := 0
+        c[5] := 0
+        c[6] := 0
+        r := de_red(pide(dirección(c[0]), dirección(d[0]), n, 0))
+        si r <> 0 entonces
+            abiertos[i].usado := falso
+            si r = DENEGADO y (c[1] = Fat.MOTIVO_RED_AMBIGUO o c[1] = Fat.MOTIVO_RED_PERMISO) entonces Fat.apunta_motivo(r, c[1]) fin
+            devolver r
+        fin
+        si no es_red(u) entonces
+            ; (se ha ido mientras se abría)
+            abiertos[i].usado := falso
+            devolver SIN_DISCO
+        fin
+        abiertos[i].unidad := u
+        abiertos[i].num := c[1]
+        abiertos[i].tamaño := c[2]
+        si c[3] <> 0 entonces abiertos[i].tamaño := 0xFFFFFFFE fin    ; (de 4 GB o más: se lee lo que cabe)
+        abiertos[i].atributos := c[4]
+        abiertos[i].carpeta := c[5] = 1
+        abiertos[i].escribe := modo <> PARA_LEER
+        abiertos[i].posición := 0
+        si modo = PARA_AÑADIR entonces abiertos[i].posición := abiertos[i].tamaño fin
+        abiertos[i].índice := 0
+        serie := serie + 1
+        abiertos[i].serie := serie
+        abiertos[i].perdido := falso
+        devolver RED_BASE + i
+    fin
+
+    público función lee(m: nat32, destino: puntero a byte, n: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable i, hechos, k, r: nat32
+        si no vale(m) entonces devolver MAL fin
+        i := m - RED_BASE
+        si abiertos[i].carpeta entonces devolver MAL fin
+        hechos := 0
+        mientras hechos < n hacer
+            k := n - hechos
+            si k > TROZO_RED entonces k := TROZO_RED fin
+            c[0] := K_LEER
+            c[1] := abiertos[i].num
+            c[2] := abiertos[i].posición
+            c[3] := 0
+            c[4] := k
+            c[5] := 0
+            c[6] := 0
+            r := de_red(pide(dirección(c[0]), destino + hechos, 0, k))
+            si no vale(m) entonces devolver MAL fin
+            si r >= PRIMER_ERROR entonces
+                si hechos > 0 entonces devolver hechos fin
+                devolver r
+            fin
+            si r > k entonces r := k fin
+            abiertos[i].posición := abiertos[i].posición + r
+            hechos := hechos + r
+            si r < k entonces romper fin
+            si actual.matar entonces romper fin
+        fin
+        devolver hechos
+    fin
+
+    público función escribe(m: nat32, origen: puntero a byte, n: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable i, hechos, k, r: nat32
+        si no vale(m) entonces devolver MAL fin
+        i := m - RED_BASE
+        si abiertos[i].carpeta o no abiertos[i].escribe entonces devolver MAL fin
+        hechos := 0
+        mientras hechos < n hacer
+            k := n - hechos
+            si k > TROZO_RED entonces k := TROZO_RED fin
+            c[0] := K_ESCRIBIR
+            c[1] := abiertos[i].num
+            c[2] := abiertos[i].posición
+            c[3] := 0
+            c[4] := 0
+            c[5] := 0
+            c[6] := 0
+            r := de_red(pide(dirección(c[0]), origen + hechos, k, 0))
+            si no vale(m) entonces devolver MAL fin
+            si r >= PRIMER_ERROR entonces
+                si hechos > 0 entonces devolver hechos fin
+                devolver r
+            fin
+            si r > k entonces r := k fin
+            abiertos[i].posición := abiertos[i].posición + r
+            abiertos[i].tamaño := c[1]
+            hechos := hechos + r
+            si r < k entonces
+                si hechos = 0 entonces devolver DISCO_LLENO fin
+                romper
+            fin
+        fin
+        devolver hechos
+    fin
+
+    público función cierra(m: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable i, r: nat32
+        si m < RED_BASE o m >= RED_BASE + RED_ABIERTOS entonces devolver MAL fin
+        i := m - RED_BASE
+        si no abiertos[i].usado o abiertos[i].dueño <> actual.id entonces devolver MAL fin
+        r := 0
+        si no abiertos[i].perdido entonces
+            c[0] := K_CERRAR
+            c[1] := abiertos[i].num
+            c[2] := 0
+            c[3] := 0
+            c[4] := 0
+            c[5] := 0
+            c[6] := 0
+            r := de_red(pide(dirección(c[0]), nulo, 0, 0))
+        fin
+        abiertos[i].usado := falso
+        abiertos[i].perdido := falso
+        si r >= PRIMER_ERROR entonces devolver MAL fin
+        devolver 0
+    fin
+
+    ; lo de una tarea que acaba: solo se sueltan los sitios (SMB.BIN cierra
+    ; lo suyo con el aviso de que ha acabado: red.cas, AVISO_ACABÓ)
+    público función cerrar_todos_red(dueño: nat32)
+        variable i: nat32
+        tomar(cerrojo)
+        para i desde 0 hasta RED_ABIERTOS - 1 hacer
+            si abiertos[i].usado y abiertos[i].dueño = dueño entonces
+                abiertos[i].usado := falso
+                abiertos[i].perdido := falso
+            fin
+        fin
+        soltar(cerrojo)
+    fin
+
+    ; SMB.BIN se ha ido: todo, perdido; las unidades, fuera
+    público función todo_fuera()
+        variable u: nat32
+        para u desde 0 hasta MAX_UNI - 1 hacer quita_unidad(u) fin
+    fin
+
+    público función tamaño_red(m: nat32): nat32
+        si no vale(m) entonces devolver MAL fin
+        devolver abiertos[m - RED_BASE].tamaño
+    fin
+
+    público función es_carpeta_red(m: nat32): bool
+        devolver vale(m) y abiertos[m - RED_BASE].carpeta
+    fin
+
+    público función serie_red(m: nat32): nat32
+        si no vale(m) o no abiertos[m - RED_BASE].escribe entonces devolver 0 fin
+        devolver abiertos[m - RED_BASE].serie
+    fin
+
+    público función mueve(m: nat32, cuánto: nat32, origen: nat32): nat32
+        variable i, de, r: nat32
+        si no vale(m) entonces devolver MAL fin
+        i := m - RED_BASE
+        si abiertos[i].carpeta o origen > DESDE_FINAL entonces devolver MAL fin
+        de := 0
+        si origen = DESDE_AQUÍ entonces de := abiertos[i].posición fin
+        si origen = DESDE_FINAL entonces de := abiertos[i].tamaño fin
+        r := de + cuánto
+        si cuánto >= 0x80000000 y r > de entonces devolver MAL fin
+        si cuánto < 0x80000000 y r < de entonces devolver MAL fin
+        si r >= PRIMER_ERROR entonces devolver MAL fin
+        abiertos[i].posición := r
+        devolver r
+    fin
+
+    público función corta(m: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable i, r: nat32
+        si no vale(m) entonces devolver MAL fin
+        i := m - RED_BASE
+        si abiertos[i].carpeta o no abiertos[i].escribe entonces devolver MAL fin
+        c[0] := K_CORTAR
+        c[1] := abiertos[i].num
+        c[2] := abiertos[i].posición
+        c[3] := 0
+        c[4] := 0
+        c[5] := 0
+        c[6] := 0
+        r := de_red(pide(dirección(c[0]), nulo, 0, 0))
+        si r = 0 y vale(m) entonces abiertos[i].tamaño := abiertos[i].posición fin
+        devolver r
+    fin
+
+    ; la entrada siguiente de una carpeta abierta: 1, 0 (no hay más) o MAL.
+    ; Como la de fat.cas: el nombre corto (8.3, hecho del largo, como exFAT)
+    ; y, si se pide, el largo
+    público función entrada_red(m: nat32, e: puntero a byte, nombre_largo: puntero a byte, cabe: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable er: Entrada_red
+        variable corto: arreglo [13] de byte
+        variable i, r, f, h, s: nat32
+        si no vale(m) entonces devolver MAL fin
+        i := m - RED_BASE
+        si no abiertos[i].carpeta entonces devolver MAL fin
+        c[0] := K_ENTRADA
+        c[1] := abiertos[i].num
+        c[2] := abiertos[i].índice
+        c[3] := 0
+        c[4] := 0
+        c[5] := 0
+        c[6] := 0
+        llenar(puntero(nat32(dirección(er))), tamaño(Entrada_red), 0)
+        r := de_red(pide(dirección(c[0]), puntero(nat32(dirección(er))), 0, tamaño(Entrada_red)))
+        si r >= PRIMER_ERROR entonces devolver r fin
+        si r = 0 entonces devolver 0 fin
+        si no vale(m) entonces devolver MAL fin
+        abiertos[i].índice := abiertos[i].índice + 1
+        er.nombre[255] := 0
+        hazcorto(dirección(er.nombre[0]), dirección(corto[0]))
+        llenar(e, 32, 0)
+        copiar_hasta(e, dirección(corto[0]), 13)
+        e[13] := byte(er.atributos yb 0x37)
+        f := 0
+        h := 0
+        fecha_fat(utc_a_local(er.leído), f, h)
+        pon16(e + 14, f)
+        si er.atributos yb CARPETA = 0 entonces
+            si er.tam_alto <> 0 entonces pon32(e + 16, 0xFFFFFFFF) sino pon32(e + 16, er.tam_bajo) fin
+            pon32(e + 24, er.tam_alto)
+        fin
+        fecha_fat(utc_a_local(er.escrito), f, h)
+        pon16(e + 20, f)
+        pon16(e + 22, h)
+        fecha_fat(utc_a_local(er.creado), f, h)
+        s := f ob (h << 16)
+        pon32(e + 28, s)
+        si nombre_largo <> nulo y cabe > 0 entonces copiar_hasta(nombre_largo, dirección(er.nombre[0]), cabe) fin
+        devolver 1
+    fin
+
+    función pon16(p: puntero a byte, v: nat32)
+        p[0] := byte(v)
+        p[1] := byte(v >> 8)
+    fin
+
+    función pon32(p: puntero a byte, v: nat32)
+        p[0] := byte(v)
+        p[1] := byte(v >> 8)
+        p[2] := byte(v >> 16)
+        p[3] := byte(v >> 24)
+    fin
+
+    ; borrar (0), cambiar de nombre (1), los atributos (2; nuevos =
+    ; 0xFFFFFFFF: leerlos), crear una carpeta (3) y borrarla (4)
+    público función cambia(u: nat32, qué: nat32, ruta: puntero a byte, ruta2: puntero a byte, nuevos: nat32): nat32
+        variable c: arreglo [8] de nat32
+        variable d: arreglo [600] de byte
+        variable n, k, r: nat32
+        si no es_red(u) entonces devolver SIN_DISCO fin
+        si no suya(u) entonces devolver DENEGADO fin
+        si unis[u].solo_leer y (qué <> 2 o nuevos <> 0xFFFFFFFF) entonces devolver PROTEGIDO fin
+        n := pon_ruta(dirección(d[0]), ruta, 300)
+        si n = 0 entonces devolver NOMBRE_MALO fin
+        si ruta2 <> nulo entonces
+            k := pon_ruta(dirección(d[n]), ruta2, 300)
+            si k = 0 entonces devolver NOMBRE_MALO fin
+            n := n + k
+        sino
+            d[n] := 0
+            n := n + 1
+        fin
+        c[0] := K_CAMBIA
+        c[1] := unis[u].montaje
+        c[2] := qué
+        c[3] := nuevos
+        c[4] := 0
+        c[5] := 0
+        c[6] := 0
+        r := de_red(pide(dirección(c[0]), dirección(d[0]), n, 0))
+        unis[u].libres_tic := 0                 ; (lo libre ha cambiado)
+        si r = DENEGADO y (c[1] = Fat.MOTIVO_RED_AMBIGUO o c[1] = Fat.MOTIVO_RED_PERMISO) entonces Fat.apunta_motivo(r, c[1]) fin
+        devolver r
+    fin
+
+    ; los K de todo y los libres de la unidad u (lo último que se supo, de
+    ; hace menos de 30 s; si no, se pregunta). Falso si no se sabe
+    público función espacio(u: nat32, ref total_k: nat32, ref libre_k: nat32): bool
+        variable c: arreglo [8] de nat32
+        variable r: nat32
+        total_k := 0
+        libre_k := 0xFFFFFFFF
+        si no es_red(u) o no suya(u) entonces devolver falso fin
+        si unis[u].libres_tic <> 0 y tics - unis[u].libres_tic < 3000 entonces
+            total_k := unis[u].total_k
+            libre_k := unis[u].libre_k
+            devolver cierto
+        fin
+        c[0] := K_LIBRES
+        c[1] := unis[u].montaje
+        c[2] := 0
+        c[3] := 0
+        c[4] := 0
+        c[5] := 0
+        c[6] := 0
+        r := pide(dirección(c[0]), nulo, 0, 0)
+        si r <> 0 o no es_red(u) entonces devolver falso fin
+        unis[u].total_k := c[1]
+        unis[u].libre_k := c[2]
+        unis[u].libres_tic := tics
+        si unis[u].libres_tic = 0 entonces unis[u].libres_tic := 1 fin
+        total_k := c[1]
+        libre_k := c[2]
+        devolver cierto
+    fin
+
+fin Unired.

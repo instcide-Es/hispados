@@ -43,7 +43,7 @@ módulo UEquipo
 
     modelo usuario
 
-    importar Llamadas, Controles, Iconos, Exoper, Grafico, Textos32, Formato, Mem32, Particiones   ; (DISCOS) Formatear y Particiones
+    importar Llamadas, Controles, Iconos, Exoper, Grafico, Textos32, Formato, Mem32, Particiones, Redes   ; (DISCOS) Formatear y Particiones; (SMB) las unidades de red
 
     ; ---- dónde se está ----
     constante L_EQUIPO = 0
@@ -182,6 +182,7 @@ módulo UEquipo
     constante D_PARTICIONES = 10                ; (DISCOS) las particiones de un disco
     constante D_CREAR = 11                      ; (DISCOS) una partición nueva
     constante D_BORRAR_ESCRITO = 12             ; (DISCOS) borrar una partición: escribir BORRAR
+    constante D_RED = 13                        ; (SMB) «Conectar a unidad de red»
     variable cuadro: nat32
     variable cuadro_título: arreglo [80] de byte
     variable nombre_nuevo: arreglo [MAX_LARGO] de byte     ; (VFAT) un nombre largo (16 hasta la 0.8.17: 8+3)
@@ -189,6 +190,19 @@ módulo UEquipo
     variable reemplaza: bool                    ; (D_NOMBRE) lo primero que se escriba sustituye al nombre
     variable de_quién: ent32                    ; (D_NOMBRE, D_PROPIEDADES) el item
     variable confirma: nat32                    ; (D_CONFIRMA) lo que se hará con «Sí»
+    ; (SMB) «Conectar a unidad de red» (D_RED): lo que se escribe y lo encontrado en la red
+    variable rd_letra: arreglo [4] de byte
+    variable rd_ruta: arreglo [100] de byte
+    variable rd_usuario: arreglo [64] de byte
+    variable rd_clave: arreglo [128] de byte    ; (se borra al conectar y al cerrar el cuadro)
+    variable rd_ver, rd_recordar: bool
+    variable rd_equipos: arreglo [2048] de byte ; «nombre (IP)|...»: las opciones del desplegable
+    variable rd_ips: arreglo [40] de arreglo [64] de byte   ; la IP de cada uno (lo que va tras «\\»)
+    variable rd_n, rd_eq: nat32
+    variable rd_recursos: arreglo [2048] de byte
+    variable rd_rec_n, rd_rec: nat32
+    variable rd_aviso: arreglo [200] de byte
+    variable rd_datos: arreglo [8192] de byte
     variable confirma_texto: arreglo [160] de byte
     constante CF_BORRAR = 1
     constante CF_VACIAR = 2
@@ -551,12 +565,14 @@ módulo UEquipo
             caso MEDIO_IMAGEN:
                 si u.clase = 9 entonces devolver "CD virtual (una imagen montada)" fin
                 devolver "Disco virtual (una imagen montada)"
+            caso MEDIO_RED: devolver "Unidad de red (una carpeta compartida de otro equipo, por SMB)"     ; (SMB)
         fin
         devolver "En memoria"
     fin
 
     ; (NTFS-EXFAT) lo que se dice de una unidad exFAT o NTFS, debajo de lo libre
     función texto_sistema(ref u: Info_unidad): puntero a byte
+        si u.medio = MEDIO_RED entonces devolver "SMB" fin          ; (SMB)
         si u.clase = 7 entonces
             ; (NTFS-ESCRITURA) de leer y escribir; si no, por qué (el motivo, en la mitad de arriba de relleno[0])
             si u.solo_lectura = 0 entonces devolver "NTFS" fin
@@ -2432,6 +2448,7 @@ módulo UEquipo
                 caso D_PARTICIONES: pinta_particiones()
                 caso D_CREAR: pinta_crear()
                 caso D_BORRAR_ESCRITO: pinta_borrar_escrito()
+                caso D_RED: pinta_red()                         ; (SMB)
             fin
             si no asegurar_foco() entonces romper fin
             vueltas := vueltas + 1
@@ -4091,10 +4108,11 @@ módulo UEquipo
                 menú(Controles.v, men_x(k), men_y(), "Atr\xA0s|Adelante|Subir      Retroceso|-|Mi equipo|Papelera|-|Buscar archivos... F3", grises, k ob CON_FLECHAS)
             caso M_HERRAMIENTAS:
                 si lugar <> L_PAPELERA o no hay entonces grises := grises ob 2 fin
+                si no es_de_red_elegida() entonces grises := grises ob 1024 fin       ; (SMB)
                 si es_admin() entonces
-                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Dejar el modo administrador|-|Discos y particiones...", grises, k ob CON_FLECHAS)
+                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Dejar el modo administrador|-|Discos y particiones...|-|Conectar a unidad de red...|Desconectar la unidad de red", grises, k ob CON_FLECHAS)
                 sino
-                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Modo administrador...|-|Discos y particiones...", grises, k ob CON_FLECHAS)
+                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Modo administrador...|-|Discos y particiones...|-|Conectar a unidad de red...|Desconectar la unidad de red", grises, k ob CON_FLECHAS)
                 fin
             si no:
                 menú(Controles.v, men_x(k), men_y(), "Las teclas|Acerca del explorador", 0, k ob CON_FLECHAS)
@@ -4136,7 +4154,9 @@ módulo UEquipo
                 si no se_formatea(item(primero_marcado()).unidad) entonces grises := grises ob 16 fin
                 si no de_disco(item(primero_marcado()).unidad) entonces grises := grises ob 32 fin
             fin
-            si en_algo y primero_marcado() >= 0 y item(primero_marcado()).unidad >= 0 y us[item(primero_marcado()).unidad].quitable = 2 entonces
+            si en_algo y es_de_red_elegida() entonces
+                menú(Controles.v, x, yy, "Abrir|Desconectar|Propiedades|-|Formatear...|Particiones...", grises ob 16 ob 32, M_CONTEXTO)      ; (SMB)
+            sino si en_algo y primero_marcado() >= 0 y item(primero_marcado()).unidad >= 0 y us[item(primero_marcado()).unidad].quitable = 2 entonces
                 menú(Controles.v, x, yy, "Abrir|Expulsar|Propiedades|-|Formatear...|Particiones...", grises, M_CONTEXTO)      ; (CD)
             sino
                 menú(Controles.v, x, yy, "Abrir|Quitar con seguridad|Propiedades|-|Formatear...|Particiones...", grises, M_CONTEXTO)
@@ -4247,6 +4267,8 @@ módulo UEquipo
                     caso 3: edita_asociaciones()
                     caso 5: cambia_admin()              ; (PROTEGE)
                     caso 7: pide_particiones(-1)        ; (DISCOS)
+                    caso 9: pide_red()                  ; (SMB)
+                    caso 10: desconecta_red()
                 fin
             caso M_AYUDA:
                 si op = 0 entonces
@@ -4258,7 +4280,7 @@ módulo UEquipo
                 si lugar = L_EQUIPO entonces
                     según op
                         caso 0: abre_elegidos()
-                        caso 1: si es_de_expulsar() entonces expulsa_unidad() sino quita_memoria() fin     ; (CD)
+                        caso 1: si es_de_red_elegida() entonces desconecta_red() sino si es_de_expulsar() entonces expulsa_unidad() sino quita_memoria() fin     ; (CD) (SMB)
                         caso 2: pide_propiedades()
                         caso 4: si primero_marcado() >= 0 entonces pide_formatear(item(primero_marcado()).unidad) fin       ; (DISCOS)
                         caso 5: si primero_marcado() >= 0 entonces pide_particiones(disco_de(item(primero_marcado()).unidad)) fin
@@ -4342,6 +4364,340 @@ módulo UEquipo
         d[0] := us[item(k).unidad].letra
         r := Llamadas.quitar_memoria(us[item(k).unidad].letra)
         si r = QUITADA entonces formatear(aviso, 200, "Ya puede quitar la memoria %c:.", d) sino si r = ES_DEL_SISTEMA entonces formatear(aviso, 200, "%c: es la memoria del sistema: no se puede quitar.", d) sino formatear(aviso, 200, "%c: no es una memoria USB que se pueda quitar.", d) fin
+        relee_conservando()
+        refresca_árbol()
+    fin
+
+    ; =========================================================================
+    ;  (SMB) Las unidades de red: «Conectar a unidad de red» (el servicio
+    ;  SMB.BIN, la llamada 270: Redes.pide_smb). Buscar en la red no conecta
+    ;  con nadie; «Ver lo que comparte» pregunta a ese equipo (sin usuario,
+    ;  salvo que se haya escrito uno); la contraseña solo va al conectar, y se
+    ;  borra de la memoria en cuanto se ha mandado (o al cerrar el cuadro).
+    ; =========================================================================
+    ; ¿lo elegido en Mi equipo es una unidad de red?
+    función es_de_red_elegida(): bool
+        variable k: ent32
+        si lugar <> L_EQUIPO entonces devolver falso fin
+        k := primero_marcado()
+        devolver k >= 0 y item(k).unidad >= 0 y us[item(k).unidad].medio = MEDIO_RED
+    fin
+
+    función pide_red()
+        rd_letra[0] := 0
+        rd_ruta[0] := 0
+        rd_usuario[0] := 0
+        llenar(dirección(rd_clave[0]), 128, 0)
+        rd_ver := falso
+        rd_recordar := falso
+        rd_aviso[0] := 0
+        si rd_n = 0 entonces copiar(rd_equipos, "(pulse «Buscar equipos»)") fin
+        si rd_rec_n = 0 entonces copiar(rd_recursos, "(elija antes un equipo)") fin
+        abre_cuadro(D_RED, "Conectar a unidad de red")
+        foco := ID_D + 1
+    fin
+
+    función pinta_red()
+        variable yy, x, al, a1, a2: ent32
+        ; (cabe en Mi equipo a 800 x 600: la ventana deja unos 470 puntos)
+        al := 440
+        si al > alto - 8 entonces al := alto - 8 fin
+        marco_cuadro(620, al)
+        yy := dy + 38
+        yy := yy + campo(ID_D + 1, dx + 16, yy, dan - 32, "Carpeta compartida: \\\\equipo\\recurso", rd_ruta, falso) + 8
+        x := dx + 16
+        x := x + botón(ID_D + 6, x, yy, "Buscar equipos en la red", falso, falso) + 8
+        botón(ID_D + 8, x, yy, "Ver lo que comparte", falso, rd_n = 0)
+        yy := yy + alto_botón() + 8
+        yy := yy + desplegable(ID_D + 7, dx + 16, yy, dan - 32, "Equipos encontrados", rd_equipos, rd_eq, rd_n = 0) + 6
+        yy := yy + desplegable(ID_D + 9, dx + 16, yy, dan - 32, "Sus recursos compartidos (elija uno)", rd_recursos, rd_rec, rd_rec_n = 0) + 10
+        ; la letra, el usuario y la contraseña, en una fila
+        a1 := campo(ID_D, dx + 16, yy, 70, "Unidad", rd_letra, falso)
+        a2 := campo(ID_D + 2, dx + 100, yy, 230, "Usuario (vac\xA1o: invitado)", rd_usuario, falso)
+        si a2 > a1 entonces a1 := a2 fin
+        a2 := campo_clave(ID_D + 3, ID_D + 4, dx + 344, yy, dan - 360, "Contrase\xA4a", rd_clave, rd_ver)
+        si a2 > a1 entonces a1 := a2 fin
+        yy := yy + a1 + 4
+        ; (SM-10) desmarcada por omisión, y dice lo que es: la contraseña (su
+        ; resumen) se queda en el disco, cifrada con una llave que está en el
+        ; mismo disco: protege de los otros usuarios, no de quien se lo lleve
+        casilla(ID_D + 5, dx + 16, yy, "Recordar esta conexi\xA2n", rd_recordar)
+        yy := yy + alto_botón()
+        corto_en(dx + 16, yy, "Recordar guarda la contrase\xA4a en este equipo;", dan - 32, C_TEXTO, falso)
+        yy := yy + 16
+        corto_en(dx + 16, yy, "quien tenga el disco puede sacarla.", dan - 32, C_TEXTO, falso)
+        yy := yy + 18
+        si rd_aviso[0] <> 0 entonces corto_en(dx + 16, yy, rd_aviso, dan - 32, C_PELIGRO, cierto) fin
+        yy := dy + dal - alto_botón() - 14
+        botón(ID_D + 10, dx + dan - ancho_botón("Conectar") - ancho_botón("Cancelar") - 24, yy, "Conectar", cierto, rd_ruta[0] = 0)
+        botón(ID_D + 11, dx + dan - ancho_botón("Cancelar") - 16, yy, "Cancelar", falso, falso)
+    fin
+
+    función tecla_red(c: nat32): bool
+        si c = '\n' y (foco = ID_D o foco = ID_D + 1 o foco = ID_D + 2 o foco = ID_D + 3) entonces
+            conecta_red()
+            devolver cierto
+        fin
+        si foco = ID_D entonces
+            campo_tecla(rd_letra, 3, c)
+            devolver cierto
+        fin
+        si foco = ID_D + 1 entonces
+            campo_tecla(rd_ruta, 100, c)
+            devolver cierto
+        fin
+        si foco = ID_D + 2 entonces
+            campo_tecla(rd_usuario, 64, c)
+            devolver cierto
+        fin
+        si foco = ID_D + 3 entonces
+            clave_tecla(rd_clave, 128, c)
+            devolver cierto
+        fin
+        si foco = ID_D + 7 y rd_n > 0 entonces
+            si c = '\n' o c = ' ' entonces abrir_desplegable(ID_D + 7, rd_equipos) sino si desplegable_tecla(rd_equipos, rd_eq, c) entonces elige_red(ID_D + 7, rd_eq) fin
+            devolver cierto
+        fin
+        si foco = ID_D + 9 y rd_rec_n > 0 entonces
+            si c = '\n' o c = ' ' entonces abrir_desplegable(ID_D + 9, rd_recursos) sino si desplegable_tecla(rd_recursos, rd_rec, c) entonces elige_red(ID_D + 9, rd_rec) fin
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    función pulsa_red(id: nat32)
+        si id = ID_D + 4 entonces rd_ver := no rd_ver fin
+        si id = ID_D + 5 entonces rd_recordar := no rd_recordar fin
+        si id = ID_D + 6 entonces busca_red() fin
+        si id = ID_D + 7 y rd_n > 0 entonces abrir_desplegable(ID_D + 7, rd_equipos) fin
+        si id = ID_D + 8 entonces ver_recursos() fin
+        si id = ID_D + 9 y rd_rec_n > 0 entonces abrir_desplegable(ID_D + 9, rd_recursos) fin
+        si id = ID_D + 10 entonces conecta_red() fin
+        si id = ID_D + 11 entonces cierra_cuadro_disco() fin
+    fin
+
+    ; el campo número «cuál» (desde 0, separados por tabuladores) de la línea en t, a d
+    función campo_tab(t: puntero a byte, cuál: nat32, d: puntero a byte, cabe: nat32)
+        variable i, k, n: nat32
+        i := 0
+        n := 0
+        mientras t[i] <> 0 y t[i] <> '\n' y n < cuál hacer
+            si t[i] = 9 entonces n := n + 1 fin
+            i := i + 1
+        fin
+        k := 0
+        mientras t[i] <> 0 y t[i] <> '\n' y t[i] <> 9 y k + 1 < cabe hacer
+            si t[i] <> '|' entonces
+                d[k] := t[i]
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+        d[k] := 0
+    fin
+
+    ; la línea siguiente (tras el «\n» desde i), o 0xFFFFFFFF si no hay más
+    función tras_línea(t: puntero a byte, i: nat32, cabe: nat32): nat32
+        mientras i < cabe y t[i] <> 0 y t[i] <> '\n' hacer i := i + 1 fin
+        si i >= cabe o t[i] = 0 entonces devolver 0xFFFFFFFF fin
+        i := i + 1
+        si i >= cabe o t[i] = 0 entonces devolver 0xFFFFFFFF fin
+        devolver i
+    fin
+
+    función busca_red()
+        variable r, i: nat32
+        variable ip: arreglo [20] de byte
+        variable nombre: arreglo [64] de byte
+        copiar(rd_aviso, "Buscando equipos en la red local (unos segundos)...")
+        pinta()
+        llenar(dirección(rd_datos[0]), 8192, 0)
+        r := pide_smb(SMB_BUSCAR, 0, 2500, dirección(rd_datos[0]), 0, 8191)
+        rd_n := 0
+        rd_eq := 0
+        rd_equipos[0] := 0
+        si r >= 0xFFFFFF00 entonces
+            copiar(rd_aviso, "No se puede buscar: no est\xA0 el servicio de las unidades de red, o no hay red.")
+            copiar(rd_equipos, "(no se ha podido buscar)")
+            devolver
+        fin
+        i := 0
+        mientras i <> 0xFFFFFFFF y rd_n < 40 hacer
+            campo_tab(dirección(rd_datos[i]), 0, ip, 20)
+            campo_tab(dirección(rd_datos[i]), 1, nombre, 64)
+            si ip[0] <> 0 entonces
+                si rd_n > 0 entonces concatenar(rd_equipos, "|") fin
+                si nombre[0] <> 0 entonces
+                    concatenar(rd_equipos, nombre)
+                    concatenar(rd_equipos, " (")
+                    concatenar(rd_equipos, ip)
+                    concatenar(rd_equipos, ")")
+                sino
+                    concatenar(rd_equipos, ip)
+                fin
+                ; (a «\\IP»: un nombre de mDNS o de NetBIOS puede no resolverse luego por DNS)
+                copiar_hasta(dirección(rd_ips[rd_n][0]), ip, 64)
+                rd_n := rd_n + 1
+            fin
+            i := tras_línea(rd_datos, i, 8192)
+        fin
+        si rd_n = 0 entonces
+            copiar(rd_equipos, "(ninguno: escriba la carpeta a mano)")
+            copiar(rd_aviso, "No se ha encontrado ning\xA3n equipo. Se puede conectar igual escribiendo \\\\equipo\\recurso.")
+        sino
+            rd_aviso[0] := 0
+            elige_red(ID_D + 7, 0)
+        fin
+        rd_rec_n := 0
+        copiar(rd_recursos, "(pulse «Ver lo que comparte»)")
+    fin
+
+    función ver_recursos()
+        variable r, i, k: nat32
+        variable nombre: arreglo [90] de byte
+        si rd_n = 0 o rd_eq >= rd_n entonces devolver fin
+        copiar(rd_aviso, "Preguntando al equipo lo que comparte...")
+        pinta()
+        llenar(dirección(rd_datos[0]), 8192, 0)
+        k := 0
+        k := pon_campo(k, "\\\\")
+        k := k - 1
+        k := pon_campo(k, dirección(rd_ips[rd_eq][0]))
+        ; (sin usuario, salvo que se haya escrito: entonces se ha pedido ir a ese equipo con él)
+        k := pon_campo(k, rd_usuario)
+        k := pon_campo(k, "")
+        si rd_usuario[0] <> 0 entonces k := pon_campo(k, rd_clave) sino k := pon_campo(k, "") fin
+        r := pide_smb(SMB_RECURSOS, 0, 0, dirección(rd_datos[0]), k, 8191)
+        rd_datos[8191] := 0
+        i := longitud(dirección(rd_datos[0]))
+        llenar(dirección(rd_datos[i]), 8192 - i, 0)      ; (lo que se mandó, con la contraseña, fuera)
+        rd_rec_n := 0
+        rd_rec := 0
+        rd_recursos[0] := 0
+        si r >= 0xFFFFFF00 entonces
+            copiar(rd_aviso, "No se ha podido ver lo que comparte")
+            si rd_datos[0] >= ' ' entonces
+                concatenar(rd_aviso, ": ")
+                rd_datos[150] := 0
+                concatenar(rd_aviso, rd_datos)
+            fin
+            concatenar(rd_aviso, ". Puede escribir el recurso a mano.")
+            copiar(rd_recursos, "(escriba el recurso a mano)")
+            devolver
+        fin
+        i := 0
+        mientras i <> 0xFFFFFFFF y rd_rec_n < 60 hacer
+            campo_tab(dirección(rd_datos[i]), 0, nombre, 90)
+            ; (los de administración, «IPC$», «C$»..., no se enseñan)
+            si nombre[0] <> 0 y nombre[longitud(nombre) - 1] <> '$' entonces
+                si rd_rec_n > 0 entonces concatenar(rd_recursos, "|") fin
+                concatenar(rd_recursos, nombre)
+                rd_rec_n := rd_rec_n + 1
+            fin
+            i := tras_línea(rd_datos, i, 8192)
+        fin
+        si rd_rec_n = 0 entonces
+            copiar(rd_recursos, "(no comparte nada que se vea)")
+            copiar(rd_aviso, "Ese equipo no ense\xA4a ning\xA3n recurso (quiz\xA0 con usuario y contrase\xA4a s\xA1).")
+        sino
+            rd_aviso[0] := 0
+            elige_red(ID_D + 9, 0)
+        fin
+    fin
+
+    ; pone t (con su 0) en rd_datos desde k; da el k de después
+    función pon_campo(k: nat32, t: puntero a byte): nat32
+        variable n: nat32
+        n := longitud(t)
+        si k + n + 1 > 8000 entonces devolver k fin
+        copiar_memoria(dirección(rd_datos[k]), t, n + 1)
+        devolver k + n + 1
+    fin
+
+    ; lo elegido en uno de los desplegables: la carpeta, escrita
+    función elige_red(k: nat32, op: nat32)
+        variable t: arreglo [90] de byte
+        si k = ID_D + 7 y op < rd_n entonces
+            rd_eq := op
+            copiar(rd_ruta, "\\\\")
+            concatenar(rd_ruta, dirección(rd_ips[op][0]))
+            concatenar(rd_ruta, "\\")
+            rd_rec_n := 0
+            copiar(rd_recursos, "(pulse «Ver lo que comparte»)")
+        fin
+        si k = ID_D + 9 y op < rd_rec_n y rd_n > 0 entonces
+            rd_rec := op
+            opción_de(rd_recursos, op, t, 90)
+            copiar(rd_ruta, "\\\\")
+            concatenar(rd_ruta, dirección(rd_ips[rd_eq][0]))
+            concatenar(rd_ruta, "\\")
+            concatenar(rd_ruta, t)
+        fin
+    fin
+
+    función conecta_red()
+        variable r, k, letra, opciones: nat32
+        variable d: arreglo [1] de nat32
+        si rd_ruta[0] <> '\\' o rd_ruta[1] <> '\\' entonces
+            copiar(rd_aviso, "La carpeta se escribe as\xA1: \\\\equipo\\recurso")
+            devolver
+        fin
+        letra := 0
+        si rd_letra[0] <> 0 entonces
+            letra := mayúscula(rd_letra[0])
+            si letra < 'D' o letra > 'Z' o (rd_letra[1] <> 0 y rd_letra[1] <> ':') entonces
+                copiar(rd_aviso, "La unidad es una letra de la D a la Z (por ejemplo Z).")
+                devolver
+            fin
+        fin
+        opciones := 0
+        si rd_recordar entonces opciones := opciones ob 1 fin
+        si rd_usuario[0] = 0 entonces opciones := opciones ob 2 fin
+        copiar(rd_aviso, "Conectando...")
+        pinta()
+        llenar(dirección(rd_datos[0]), 8192, 0)
+        k := pon_campo(0, rd_ruta)
+        k := pon_campo(k, rd_usuario)
+        k := pon_campo(k, "")
+        k := pon_campo(k, rd_clave)
+        llenar(dirección(rd_clave[0]), 128, 0)              ; (la contraseña, fuera)
+        r := pide_smb(SMB_USAR, letra, opciones, dirección(rd_datos[0]), k, 8191)
+        rd_datos[8191] := 0
+        k := longitud(dirección(rd_datos[0]))
+        llenar(dirección(rd_datos[k]), 8192 - k, 0)
+        si r >= 0xFFFFFF00 entonces
+            si r = 0xFFFFFFDF entonces
+                copiar(rd_aviso, "No est\xA0 el servicio de las unidades de red (SMB.BIN).")
+            sino si rd_datos[0] >= ' ' entonces
+                copiar(rd_aviso, "No se ha podido conectar: ")
+                rd_datos[160] := 0
+                concatenar(rd_aviso, rd_datos)
+                concatenar(rd_aviso, ".")
+            sino
+                copiar(rd_aviso, "No se ha podido conectar.")
+            fin
+            devolver
+        fin
+        cuadro := D_NADA
+        foco := ID_CONTENIDO
+        rd_datos[190] := 0
+        copiar(aviso, rd_datos)
+        relee_conservando()
+        refresca_árbol()
+    fin
+
+    función desconecta_red()
+        variable k: ent32
+        variable r: nat32
+        variable d: arreglo [1] de nat32
+        si no es_de_red_elegida() entonces
+            copiar(aviso, "Elija en Mi equipo la unidad de red que quiere desconectar.")
+            devolver
+        fin
+        k := primero_marcado()
+        d[0] := us[item(k).unidad].letra
+        r := pide_smb(SMB_QUITAR, us[item(k).unidad].letra, 0, dirección(rd_datos[0]), 0, 0)
+        si r >= 0xFFFFFF00 entonces formatear(aviso, 200, "No se ha podido desconectar %c:.", d) sino formatear(aviso, 200, "%c: desconectada.", d) fin
         relee_conservando()
         refresca_árbol()
     fin
@@ -4871,6 +5227,7 @@ módulo UEquipo
 
     ; (DISCOS) Esc en un cuadro de discos: a Particiones, si se venía de ahí
     función cierra_cuadro_disco()
+        si cuadro = D_RED entonces llenar(dirección(rd_clave[0]), 128, 0) fin     ; (SMB) la contraseña, fuera
         si (cuadro = D_FORMATEAR y fd_desde_particiones) o cuadro = D_CREAR o cuadro = D_BORRAR_ESCRITO entonces
             abre_cuadro(D_PARTICIONES, "Particiones")
             foco := ID_D + 1
@@ -4882,6 +5239,7 @@ módulo UEquipo
 
     ; las teclas en un cuadro de discos (cierto si eran suyas)
     función tecla_disco(c: nat32): bool
+        si cuadro = D_RED entonces devolver tecla_red(c) fin      ; (SMB)
         si cuadro = D_FORMATEAR entonces
             si foco = ID_D entonces
                 si c = '\n' o c = ' ' entonces abrir_desplegable(ID_D, fd_opciones) sino desplegable_tecla(fd_opciones, fd_fat, c) fin
@@ -4945,6 +5303,8 @@ módulo UEquipo
     ; los botones (y las casillas) de los cuadros de discos
     función pulsa_disco(id: nat32)
         según nat16(cuadro)
+            caso D_RED:
+                pulsa_red(id)                           ; (SMB)
             caso D_FORMATEAR:
                 si id = ID_D entonces abrir_desplegable(ID_D, fd_opciones) fin
                 si id = ID_D + 2 entonces fd_rápido := no fd_rápido fin
@@ -4974,6 +5334,10 @@ módulo UEquipo
 
     ; lo elegido en un desplegable de un cuadro de discos (cierto si era suyo)
     función menú_disco(k: nat32, op: nat32): bool
+        si cuadro = D_RED y (k = ID_D + 7 o k = ID_D + 9) entonces
+            si op <> SIN_ELEGIR entonces elige_red(k, op) fin       ; (SMB)
+            devolver cierto
+        fin
         si cuadro = D_FORMATEAR y k = ID_D entonces
             si op <> SIN_ELEGIR entonces fd_fat := op fin
             devolver cierto
@@ -5125,8 +5489,8 @@ módulo UEquipo
                 fin
             caso D_AYUDA:
                 cuadro := D_NADA
-            caso D_FORMATEAR, D_PARTICIONES, D_CREAR, D_BORRAR_ESCRITO:
-                pulsa_disco(id)                         ; (DISCOS)
+            caso D_FORMATEAR, D_PARTICIONES, D_CREAR, D_BORRAR_ESCRITO, D_RED:
+                pulsa_disco(id)                         ; (DISCOS) (SMB)
         fin
         si cuadro = D_NADA entonces foco := ID_CONTENIDO fin
     fin
@@ -5386,6 +5750,9 @@ módulo UEquipo
         fin
         si cuadro = D_NOMBRE y id = ID_D entonces devolver nombre_nuevo fin
         si cuadro = D_ABRIR_CON y id = ID_D + 1 entonces devolver otro_prog fin
+        si cuadro = D_RED y id = ID_D entonces devolver rd_letra fin         ; (SMB) (la contraseña, no)
+        si cuadro = D_RED y id = ID_D + 1 entonces devolver rd_ruta fin
+        si cuadro = D_RED y id = ID_D + 2 entonces devolver rd_usuario fin
         devolver nulo
     fin
 

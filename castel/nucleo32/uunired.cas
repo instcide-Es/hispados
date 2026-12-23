@@ -1,0 +1,436 @@
+; =============================================================================
+;  uunired.cas - (SMB) UNIRED.BIN: las unidades de red desde la consola (lo
+;  mismo que «Conectar a unidad de red» de Mi equipo). Habla con el servicio
+;  de las unidades de red (SMB.BIN, la llamada 270: Redes.pide_smb).
+;    UNIRED USAR [Z:] \\equipo\recurso [usuario] [/RECORDAR] [/INVITADO]
+;    UNIRED QUITAR Z:
+;    UNIRED LISTA                 (o UNIRED solo) las conectadas
+;    UNIRED BUSCAR [/SONDEO]      los equipos de la red local
+;    UNIRED VER \\equipo [usuario]  los recursos compartidos de un equipo
+;    UNIRED RECORDADAS | OLVIDAR Z: | VOLVER | REGISTRO
+;  También con «RED USAR...», «RED QUITAR...» (el intérprete de órdenes,
+;  uordenes.cas, lo manda aquí). La contraseña NUNCA va en la línea de
+;  órdenes: se pregunta aquí, sin enseñarla (un «*» por letra), y se borra
+;  de la memoria en cuanto se ha mandado.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Uunired
+
+    modelo usuario
+
+    importar Llamadas, Redes, Textos32, Formato, Mem32
+
+    constante CABE = 8192
+    variable args: arreglo [300] de byte
+    variable pal: arreglo [8] de arreglo [128] de byte
+    variable n_pal: nat32
+    variable datos: arreglo [CABE] de byte
+    variable clave: arreglo [128] de byte
+    variable línea: arreglo [300] de byte
+
+    ; las palabras de los argumentos (lo que va entre comillas, una: «"\\pc\mis fotos"»)
+    función parte()
+        variable i, k: nat32
+        variable dentro: bool
+        n_pal := 0
+        i := 0
+        mientras args[i] <> 0 y n_pal < 8 hacer
+            mientras args[i] = ' ' hacer i := i + 1 fin
+            si args[i] = 0 entonces romper fin
+            k := 0
+            dentro := falso
+            mientras args[i] <> 0 y (args[i] <> ' ' o dentro) hacer
+                si args[i] = '"' entonces
+                    dentro := no dentro
+                sino si k + 1 < 128 entonces
+                    pal[n_pal][k] := args[i]
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+            pal[n_pal][k] := 0
+            n_pal := n_pal + 1
+        fin
+    fin
+
+    función es_error(r: nat32): bool
+        devolver r >= 0xFFFFFF00
+    fin
+
+    ; lo que ha fallado: el texto que dio SMB.BIN, o uno según el número
+    función di_error(r: nat32)
+        si r = 0xFFFFFFDF entonces
+            escribir("No está el servicio de las unidades de red (SMB.BIN).\n")
+        sino si datos[0] <> 0 y datos[0] >= ' ' entonces
+            datos[CABE - 1] := 0
+            imprimir1("No se ha podido: %s.\n", nat32(dirección(datos[0])))
+        sino si r = 0xFFFFFFFF entonces
+            escribir("No existe.\n")
+        sino si r = 0xFFFFFFF0 entonces
+            escribir("No tiene permiso.\n")
+        sino
+            imprimir1("No se ha podido (error %x).\n", r)
+        fin
+    fin
+
+    ; la contraseña, sin enseñarla: un «*» por letra; Retroceso borra; Esc o
+    ; Ctrl+C, dejarlo (falso)
+    función pide_clave(): bool
+        variable c, n: nat32
+        escribir("Contraseña: ")
+        n := 0
+        mientras cierto hacer
+            c := tecla()
+            si c = '\n' o c = 13 entonces
+                escribir("\n")
+                clave[n] := 0
+                devolver cierto
+            sino si c = CTRL_C o c = 27 entonces
+                escribir(" (dejado)\n")
+                llenar(dirección(clave[0]), 128, 0)
+                devolver falso
+            sino si c = 8 entonces
+                si n > 0 entonces
+                    n := n - 1
+                    clave[n] := 0
+                    escribir_car(8)
+                    escribir_car(' ')
+                    escribir_car(8)
+                fin
+            sino si c >= ' ' y c < 256 y n + 1 < 128 entonces
+                clave[n] := byte(c)
+                n := n + 1
+                escribir("*")
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; pone t en datos desde k, con su 0; da el k de después
+    función pon(k: nat32, t: puntero a byte): nat32
+        variable n: nat32
+        n := longitud(t)
+        si k + n + 1 > CABE entonces devolver k fin
+        copiar_memoria(dirección(datos[k]), t, n + 1)
+        devolver k + n + 1
+    fin
+
+    ; lo que se mandó y vuelve la respuesta en el mismo sitio: lo que queda
+    ; detrás del texto de la respuesta (lo que se mandó, con la contraseña), a cero
+    función borra_detrás()
+        variable n: nat32
+        datos[CABE - 1] := 0
+        n := longitud(dirección(datos[0]))
+        llenar(dirección(datos[n]), CABE - n, 0)
+    fin
+
+    función es_ruta(t: puntero a byte): bool
+        devolver t[0] = '\\' y t[1] = '\\' y t[2] <> 0
+    fin
+
+    función es_letra(t: puntero a byte): bool
+        devolver t[0] <> 0 y t[1] = ':' y t[2] = 0
+    fin
+
+    función usar(): byte
+        variable i, k, letra, opciones, r: nat32
+        variable ruta, usuario: puntero a byte
+        letra := 0
+        opciones := 0
+        ruta := nulo
+        usuario := nulo
+        para i desde 1 hasta n_pal - 1 hacer
+            si iguales_sin_caja(dirección(pal[i][0]), "/RECORDAR") entonces
+                opciones := opciones ob 1
+            sino si iguales_sin_caja(dirección(pal[i][0]), "/INVITADO") entonces
+                opciones := opciones ob 2
+            sino si es_letra(dirección(pal[i][0])) y letra = 0 y ruta = nulo entonces
+                letra := pal[i][0]
+            sino si es_ruta(dirección(pal[i][0])) y ruta = nulo entonces
+                ruta := dirección(pal[i][0])
+            sino si ruta <> nulo y usuario = nulo entonces
+                usuario := dirección(pal[i][0])
+            sino
+                imprimir1("No se entiende «%s».\n", nat32(dirección(pal[i][0])))
+                devolver 1
+            fin
+        fin
+        si ruta = nulo entonces
+            escribir("Uso: UNIRED USAR [Z:] \\\\equipo\\recurso [usuario] [/RECORDAR] [/INVITADO]\n")
+            devolver 1
+        fin
+        clave[0] := 0
+        si usuario <> nulo y opciones yb 2 = 0 entonces
+            imprimir2("Usuario «%s» en %s.\n", nat32(usuario), nat32(ruta))
+            si no pide_clave() entonces devolver 1 fin
+        sino si usuario = nulo entonces
+            opciones := opciones ob 2
+        fin
+        llenar(dirección(datos[0]), CABE, 0)
+        k := pon(0, ruta)
+        si usuario <> nulo y opciones yb 2 = 0 entonces k := pon(k, usuario) sino k := pon(k, "") fin
+        k := pon(k, "")
+        k := pon(k, dirección(clave[0]))
+        llenar(dirección(clave[0]), 128, 0)            ; (la contraseña, fuera)
+        escribir("Conectando...\n")
+        r := pide_smb(SMB_USAR, letra, opciones, dirección(datos[0]), k, CABE)
+        borra_detrás()
+        si es_error(r) entonces
+            di_error(r)
+            devolver 1
+        fin
+        datos[CABE - 1] := 0
+        imprimir1("%s\n", nat32(dirección(datos[0])))
+        devolver 0
+    fin
+
+    ; una lista de líneas «a\tb\tc\n», en columnas
+    función enseña(n: nat32, anchos: puntero a nat32, columnas: nat32)
+        variable i, c, k, j: nat32
+        i := 0
+        c := 0
+        k := 0
+        mientras i < n y datos[i] <> 0 hacer
+            si datos[i] = 9 o datos[i] = '\n' entonces
+                si c < columnas entonces
+                    j := k
+                    mientras j < anchos[c] hacer
+                        escribir(" ")
+                        j := j + 1
+                    fin
+                fin
+                si datos[i] = '\n' entonces
+                    escribir("\n")
+                    c := 0
+                sino
+                    escribir(" ")
+                    c := c + 1
+                fin
+                k := 0
+            sino
+                escribir_trozo(dirección(datos[i]), 1)
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+    fin
+
+    función lista(): byte
+        variable r: nat32
+        variable anchos: arreglo [5] de nat32
+        llenar(dirección(datos[0]), CABE, 0)
+        r := pide_smb(SMB_LISTA, 0, 0, dirección(datos[0]), 0, CABE)
+        si es_error(r) entonces
+            di_error(r)
+            devolver 1
+        fin
+        si datos[0] = 0 entonces
+            escribir("No hay ninguna unidad de red conectada.\n")
+            devolver 0
+        fin
+        escribir("Unidad  Recurso                         Usuario       Estado\n")
+        anchos[0] := 6
+        anchos[1] := 31
+        anchos[2] := 13
+        anchos[3] := 20
+        anchos[4] := 0
+        enseña(CABE, dirección(anchos[0]), 5)
+        devolver 0
+    fin
+
+    función qué_es(q: nat32, t: puntero a byte)
+        t[0] := 0
+        si q yb 1 <> 0 entonces copiar_hasta(t, "archivos compartidos", 40)
+        sino si q yb 2 <> 0 entonces copiar_hasta(t, "impresora", 40)
+        sino si q yb 8 <> 0 entonces copiar_hasta(t, "equipo", 40)
+        sino si q yb 4 <> 0 entonces copiar_hasta(t, "página web", 40)
+        sino copiar_hasta(t, "aparato", 40)
+        fin
+    fin
+
+    función buscar(): byte
+        variable r, i, k, c, q, sondeo: nat32
+        variable campos: arreglo [5] de arreglo [80] de byte
+        variable t: arreglo [40] de byte
+        sondeo := 0
+        si n_pal > 1 y iguales_sin_caja(dirección(pal[1][0]), "/SONDEO") entonces sondeo := 1 fin
+        escribir("Buscando equipos en la red local (mDNS, NetBIOS y WS-Discovery)...\n")
+        llenar(dirección(datos[0]), CABE, 0)
+        r := pide_smb(SMB_BUSCAR, sondeo, 3000, dirección(datos[0]), 0, CABE)
+        si es_error(r) entonces
+            di_error(r)
+            devolver 1
+        fin
+        si r = 0 entonces
+            escribir("No se ha encontrado ningún equipo. Se puede conectar igual escribiendo \\\\equipo\\recurso.\n")
+        sino
+            escribir("IP               Nombre               Qué es\n")
+        fin
+        i := 0
+        mientras i < CABE y datos[i] <> 0 hacer
+            c := 0
+            k := 0
+            mientras i < CABE y datos[i] <> 0 y datos[i] <> '\n' hacer
+                si datos[i] = 9 entonces
+                    si c < 5 entonces campos[c][k] := 0 fin
+                    c := c + 1
+                    k := 0
+                sino si c < 5 y k + 1 < 80 entonces
+                    campos[c][k] := datos[i]
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+            si c < 5 entonces campos[c][k] := 0 fin
+            si i < CABE y datos[i] = '\n' entonces i := i + 1 fin
+            si c >= 3 entonces
+                q := 0
+                texto_a_natural(dirección(campos[3][0]), q)
+                qué_es(q, t)
+                si campos[1][0] = 0 entonces copiar_hasta(dirección(campos[1][0]), "(sin nombre)", 80) fin
+                imprimir3("%s", nat32(dirección(campos[0][0])), 0, 0)
+                k := longitud(dirección(campos[0][0]))
+                mientras k < 17 hacer
+                    escribir(" ")
+                    k := k + 1
+                fin
+                imprimir1("%s", nat32(dirección(campos[1][0])))
+                k := longitud(dirección(campos[1][0]))
+                mientras k < 21 hacer
+                    escribir(" ")
+                    k := k + 1
+                fin
+                imprimir1("%s\n", nat32(dirección(t[0])))
+            fin
+        fin
+        si cab_smb[1] <> 0 entonces
+            escribir("(Se sigue mirando despacio el resto de la red: vuelva a escribir UNIRED BUSCAR dentro de un rato.)\n")
+        fin
+        escribir("Buscar no conecta con nadie ni manda ninguna contraseña. Para ver lo que comparte uno: UNIRED VER \\\\equipo\n")
+        devolver 0
+    fin
+
+    función ver(): byte
+        variable r, k: nat32
+        variable usuario: puntero a byte
+        variable anchos: arreglo [3] de nat32
+        si n_pal < 2 entonces
+            escribir("Uso: UNIRED VER \\\\equipo [usuario]\n")
+            devolver 1
+        fin
+        usuario := ""
+        clave[0] := 0
+        si n_pal > 2 entonces
+            usuario := dirección(pal[2][0])
+            imprimir2("Usuario «%s» en %s.\n", nat32(usuario), nat32(dirección(pal[1][0])))
+            si no pide_clave() entonces devolver 1 fin
+        fin
+        llenar(dirección(datos[0]), CABE, 0)
+        k := pon(0, dirección(pal[1][0]))
+        k := pon(k, usuario)
+        k := pon(k, "")
+        k := pon(k, dirección(clave[0]))
+        llenar(dirección(clave[0]), 128, 0)
+        r := pide_smb(SMB_RECURSOS, 0, 0, dirección(datos[0]), k, CABE)
+        borra_detrás()
+        si es_error(r) entonces
+            di_error(r)
+            si n_pal <= 2 entonces escribir("(Sin usuario. Pruebe con: UNIRED VER \\\\equipo usuario)\n") fin
+            devolver 1
+        fin
+        imprimir2("Recursos compartidos de %s (%u):\n", nat32(dirección(pal[1][0])), r)
+        escribir("Nombre                Tipo  Comentario\n")
+        anchos[0] := 21
+        anchos[1] := 5
+        anchos[2] := 0
+        enseña(CABE, dirección(anchos[0]), 3)
+        devolver 0
+    fin
+
+    función con_letra(orden: nat32, qué: puntero a byte): byte
+        variable r: nat32
+        si n_pal < 2 o no es_letra(dirección(pal[1][0])) entonces
+            imprimir1("Uso: UNIRED %s Z:\n", nat32(qué))
+            devolver 1
+        fin
+        llenar(dirección(datos[0]), CABE, 0)
+        r := pide_smb(orden, pal[1][0], 0, dirección(datos[0]), 0, CABE)
+        si es_error(r) entonces
+            di_error(r)
+            devolver 1
+        fin
+        si orden = SMB_QUITAR entonces imprimir1("%c: desconectada.\n", mayúscula(pal[1][0])) fin
+        si orden = SMB_OLVIDAR entonces imprimir1("%c: ya no se recuerda (la contraseña guardada, borrada).\n", mayúscula(pal[1][0])) fin
+        devolver 0
+    fin
+
+    función principal(): byte
+        variable r: nat32
+        variable anchos: arreglo [4] de nat32
+        argumentos(args, 300)
+        parte()
+        si n_pal = 0 entonces devolver lista() fin
+        si iguales_sin_caja(dirección(pal[0][0]), "USAR") o iguales_sin_caja(dirección(pal[0][0]), "USE") entonces
+            devolver usar()
+        sino si iguales_sin_caja(dirección(pal[0][0]), "QUITAR") o iguales_sin_caja(dirección(pal[0][0]), "DELETE") entonces
+            devolver con_letra(SMB_QUITAR, "QUITAR")
+        sino si iguales_sin_caja(dirección(pal[0][0]), "LISTA") entonces
+            devolver lista()
+        sino si iguales_sin_caja(dirección(pal[0][0]), "BUSCAR") entonces
+            devolver buscar()
+        sino si iguales_sin_caja(dirección(pal[0][0]), "VER") entonces
+            devolver ver()
+        sino si iguales_sin_caja(dirección(pal[0][0]), "OLVIDAR") entonces
+            devolver con_letra(SMB_OLVIDAR, "OLVIDAR")
+        sino si iguales_sin_caja(dirección(pal[0][0]), "VOLVER") entonces
+            r := pide_smb(SMB_RECONECTAR, 0, 0, dirección(datos[0]), 0, 0)
+            si es_error(r) entonces
+                di_error(r)
+                devolver 1
+            fin
+            imprimir1("%u unidades recordadas, conectadas otra vez.\n", r)
+            devolver 0
+        sino si iguales_sin_caja(dirección(pal[0][0]), "RECORDADAS") entonces
+            llenar(dirección(datos[0]), CABE, 0)
+            r := pide_smb(SMB_RECORDADAS, 0, 0, dirección(datos[0]), 0, CABE)
+            si es_error(r) entonces
+                di_error(r)
+                devolver 1
+            fin
+            si datos[0] = 0 entonces
+                escribir("No se recuerda ninguna unidad de red.\n")
+            sino
+                anchos[0] := 6
+                anchos[1] := 31
+                anchos[2] := 13
+                anchos[3] := 0
+                enseña(CABE, dirección(anchos[0]), 4)
+            fin
+            devolver 0
+        sino si iguales_sin_caja(dirección(pal[0][0]), "REGISTRO") entonces
+            llenar(dirección(datos[0]), CABE, 0)
+            r := pide_smb(SMB_REGISTRO, 0, 0, dirección(datos[0]), 0, CABE - 1)
+            si es_error(r) entonces
+                di_error(r)
+                devolver 1
+            fin
+            si r < CABE entonces datos[r] := 0 fin
+            escribir_trozo(dirección(datos[0]), longitud(dirección(datos[0])))
+            devolver 0
+        fin
+        escribir("Uso:\n")
+        escribir("  UNIRED USAR [Z:] \\\\equipo\\recurso [usuario] [/RECORDAR] [/INVITADO]\n")
+        escribir("  UNIRED QUITAR Z:          desconectarla\n")
+        escribir("  UNIRED LISTA              las conectadas\n")
+        escribir("  UNIRED BUSCAR [/SONDEO]   los equipos de la red local\n")
+        escribir("  UNIRED VER \\\\equipo [usuario]   lo que comparte\n")
+        escribir("  UNIRED RECORDADAS | OLVIDAR Z: | VOLVER | REGISTRO\n")
+        escribir("La contraseña se pregunta aparte (no se escribe en la línea).\n")
+        escribir("Con usuario, la conexión va siempre firmada y no se entra como invitado.\n")
+        escribir("/RECORDAR guarda la contraseña en este equipo; quien tenga el disco puede\n")
+        escribir("sacarla. VOLVER conecta las recordadas sin preguntar nada: su usuario se\n")
+        escribir("presenta al equipo de la red que conteste a ese nombre. OLVIDAR Z: la borra.\n")
+        devolver 1
+    fin
+
+fin Uunired.

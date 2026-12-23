@@ -56,6 +56,18 @@
 ;        se las pasa a RED.BIN por la 90, como un programa más (rwifi.cas)
 ;                                                     -> (SIN_WIFI: no hay)
 ;
+;   270  (SMB) pedir al SERVICIO DE LAS UNIDADES DE RED (SMB.BIN,
+;        nucleo32/smb/): como la 90, pero el pedido va a SMB.BIN (las
+;        órdenes P_: conectar una unidad, quitarla, buscar en la red, los
+;        recursos de un equipo...; redes.cas, pide_smb). El núcleo pone en
+;        el pedido quién lo hace (su usuario, relleno[0]) y si viene del
+;        propio núcleo (relleno[1] = 1: las órdenes K_ de los archivos de
+;        una unidad de red, unired.cas, que un programa no puede mandar).
+;        SMB.BIN se apunta con la 91 (sin puertos; solo con SELLO_SMB) y
+;        pide a RED.BIN sus conexiones TCP y UDP por la 90. Los octetos de
+;        un pedido de SMB (pueden llevar una contraseña) se borran del
+;        hueco en cuanto se contestan              -> (SIN_SMB: no hay)
+;
 ;  Si el servicio se acaba (o lo acaban), el núcleo apaga el DMA de su
 ;  tarjeta antes de devolver su memoria, quita los registros de su vista y
 ;  contesta SIN_RED a los que esperaban.
@@ -75,6 +87,7 @@ módulo Red
     público constante SIN_RED = 0xFFFFFFEF      ; no hay servicio de red
     público constante SIN_TLS = 0xFFFFFFE3      ; (TLS) no hay servicio TLS (TLS.BIN)
     público constante SIN_WIFI = 0xFFFFFFE1     ; (WIFI) no hay servicio Wi-Fi (WIFI.BIN)
+    público constante SIN_SMB = 0xFFFFFFDF      ; (SMB) no hay servicio de unidades de red (SMB.BIN)
     ; (WIFI) lo que dice WIFI.BIN con la 96 (para el icono de la bandeja)
     público constante WIFI_NADA = 0             ; no hay servicio Wi-Fi
     público constante WIFI_SIN_TARJETA = 1      ; no hay tarjeta, o no se ha podido encender
@@ -115,7 +128,9 @@ módulo Red
     constante A_RED = 0
     constante A_TLS = 1
     constante A_WIFI = 2                        ; (WIFI)
-    constante A_NADIE = 3
+    constante A_SMB = 3                         ; (SMB) el servicio de las unidades de red (SMB.BIN, nucleo32/smb/)
+    constante A_NADIE = 4
+    constante N_DESTINOS = 4
 
     tipo Hueco = estructura
         estado: nat32
@@ -124,6 +139,8 @@ módulo Red
         id, serie, cabe, largo: nat32
         cab: arreglo [8] de nat32
         datos: puntero a byte                   ; (del montón: MAX_DATOS)
+        del_núcleo: nat32                       ; (SMB) 1: lo pide el núcleo (pedir_núcleo), no el programa
+        uid: nat32                              ; (SMB) el usuario de la tarea que pide (Tarea.uid)
     fin
 
     ; lo que recibe el servicio (la llamada 92); detrás, los octetos
@@ -143,9 +160,9 @@ módulo Red
     variable cuota_dicha: nat32                 ; (0.8.29, K-M1) el último programa del que se ha dicho que ha llegado a su cuota
     variable serie: nat32
     ; (TLS) lo de los servicios: [0, MAX_TAREAS) el de red; detrás, el TLS; (WIFI) y el Wi-Fi
-    variable usaron: arreglo [3 * MAX_TAREAS] de nat32  ; las tareas que han usado la red
-    variable avisos: arreglo [3 * MAX_TAREAS] de nat32  ; las que han acabado, para decírselo al servicio
-    variable n_avisos: arreglo [3] de nat32
+    variable usaron: arreglo [N_DESTINOS * MAX_TAREAS] de nat32  ; las tareas que han usado la red ((SMB) y SMB.BIN, detrás)
+    variable avisos: arreglo [N_DESTINOS * MAX_TAREAS] de nat32  ; las que han acabado, para decírselo al servicio
+    variable n_avisos: arreglo [N_DESTINOS] de nat32
 
     público variable servicio: puntero a Tarea          ; nulo: no hay
     variable servicio_id: nat32
@@ -160,6 +177,12 @@ módulo Red
     variable servicio_wifi_id: nat32
     variable wifi_espera: bool
     público variable estado_wifi: nat32                  ; WIFI_... (lo que dijo WIFI.BIN con la 96)
+    ; (SMB) el servicio de las unidades de red (SMB.BIN)
+    público variable servicio_smb: puntero a Tarea
+    variable servicio_smb_id: nat32
+    variable smb_espera: bool
+    público variable sin_smb: bool                       ; no está SMB.BIN: no se vuelve a intentar
+    público variable smb_se_fue: bool                    ; SMB.BIN ha acabado: usuario.cas quita sus unidades
     público variable barras_wifi: nat32                  ; la señal, de 0 a 4 rayitas
     público variable señal_wifi: ent32                   ; en dBm
     variable aparato_wifi: nat32
@@ -210,16 +233,27 @@ módulo Red
         devolver hay_wifi() y servicio_wifi = actual
     fin
 
+    ; (SMB)
+    público función hay_smb(): bool
+        devolver servicio_smb <> nulo y servicio_smb.id = servicio_smb_id y servicio_smb.estado <> ACABADA y servicio_smb.estado <> LIBRE
+    fin
+
+    público función es_smb(): bool
+        devolver hay_smb() y servicio_smb = actual
+    fin
+
     función destino_actual(): nat32
         si es_servicio() entonces devolver A_RED fin
         si es_tls() entonces devolver A_TLS fin
         si es_wifi() entonces devolver A_WIFI fin
+        si es_smb() entonces devolver A_SMB fin
         devolver A_NADIE
     fin
 
     función hay_destino(d: nat32): bool
         si d = A_TLS entonces devolver hay_tls() fin
         si d = A_WIFI entonces devolver hay_wifi() fin
+        si d = A_SMB entonces devolver hay_smb() fin
         devolver hay_servicio()
     fin
 
@@ -246,6 +280,8 @@ módulo Red
             si tls_espera y hay_tls() entonces despertar_dormida(servicio_tls) fin
         sino si d = A_WIFI entonces
             si wifi_espera y hay_wifi() entonces despertar_dormida(servicio_wifi) fin
+        sino si d = A_SMB entonces
+            si smb_espera y hay_smb() entonces despertar_dormida(servicio_smb) fin
         sino
             despierta_servicio()
         fin
@@ -267,20 +303,45 @@ módulo Red
     ; -------------------------------------------------------------------------
     función pedir(a: nat32, b: nat32, c: nat32, d: nat32): nat32
         variable cab: puntero a nat32
-        variable h: puntero a Hueco
-        variable i, largo, bi, r, sin, usados, suyos: nat32
-        sin := SIN_RED
-        si d = A_TLS entonces sin := SIN_TLS fin
-        si d = A_WIFI entonces sin := SIN_WIFI fin
+        variable largo, sin: nat32
+        sin := sin_de(d)
         si no hay_destino(d) entonces devolver sin fin
-        ; (el de red no pide a nadie; el TLS y el Wi-Fi, solo al de red)
-        si es_servicio() o (d = A_TLS y es_tls()) o (d = A_WIFI y es_wifi()) entonces devolver NO_VALE fin
+        ; (el de red no pide a nadie; el TLS y el Wi-Fi, solo al de red; (SMB)
+        ; SMB.BIN, al de red y no a sí mismo)
+        si es_servicio() o (d = A_TLS y es_tls()) o (d = A_WIFI y es_wifi()) o (d = A_SMB y es_smb()) entonces devolver NO_VALE fin
         si no puede(a, 32, cierto) entonces devolver NO_VALE fin
         cab := puntero(a)
         largo := cab[7]
         si largo > MAX_DATOS o c > 0x10000000 entonces devolver NO_VALE fin
         si largo > 0 y no puede(b, largo, falso) entonces devolver NO_VALE fin
         si c > 0 y no puede(b, c, cierto) entonces devolver NO_VALE fin
+        devolver pedir_de(cab, puntero(b), c, d, 0)
+    fin
+
+    función sin_de(d: nat32): nat32
+        si d = A_TLS entonces devolver SIN_TLS fin
+        si d = A_WIFI entonces devolver SIN_WIFI fin
+        si d = A_SMB entonces devolver SIN_SMB fin
+        devolver SIN_RED
+    fin
+
+    ; (SMB) lo que pide el NÚCLEO a SMB.BIN (unired.cas: abrir, leer, escribir
+    ; en una unidad de red, por la tarea que hace la llamada): la cabecera y
+    ; los octetos son del núcleo, sin mirar (no son del programa). SMB.BIN lo
+    ; sabe por relleno[1] = 1: solo así hace las órdenes de los archivos
+    público función pedir_núcleo(cab: puntero a nat32, datos: puntero a byte, cabe: nat32): nat32
+        si no hay_smb() entonces devolver SIN_SMB fin
+        si es_smb() entonces devolver NO_VALE fin       ; (SMB.BIN no se pide a sí mismo: se quedaría esperando)
+        si cab[7] > MAX_DATOS entonces devolver NO_VALE fin
+        devolver pedir_de(cab, datos, cabe, A_SMB, 1)
+    fin
+
+    ; lo común de pedir: cab y b ya mirados (del programa, o del núcleo)
+    función pedir_de(cab: puntero a nat32, b: puntero a byte, c: nat32, d: nat32, del_núcleo: nat32): nat32
+        variable h: puntero a Hueco
+        variable i, largo, bi, r, sin, usados, suyos: nat32
+        sin := sin_de(d)
+        largo := cab[7]
         ; (0.8.18, el Acer One 10: las firmas del Escudo, 21 MB por el Wi-Fi,
         ; se quedaban a medias para siempre) el hueco se COGE con las
         ; interrupciones quitadas y ya no está libre mientras se llena. Antes
@@ -328,13 +389,15 @@ módulo Red
             fin
         fin
         para i desde 0 hasta 7 hacer h.cab[i] := cab[i] fin
-        si largo > 0 entonces copiar_memoria(h.datos, puntero(b), largo) fin
+        si largo > 0 entonces copiar_memoria(h.datos, b, largo) fin
         h.largo := largo
         h.cabe := c
         si h.cabe > MAX_DATOS entonces h.cabe := MAX_DATOS fin
         h.tarea := actual
         h.id := actual.id
         h.destino := d
+        h.del_núcleo := del_núcleo
+        h.uid := actual.uid
         apunta_uso(actual.id, d)
         bi := sin_interrupciones()
         serie := serie + 1
@@ -345,6 +408,7 @@ módulo Red
             si actual.matar o no hay_destino(d) entonces
                 ; (con Ctrl+C: lo que conteste el servicio se tirará, por la serie)
                 h.estado := H_LIBRE
+                si d = A_SMB entonces llenar(h.datos, MAX_DATOS, 0) fin   ; (SMB) (por si llevaba una contraseña)
                 reponer(bi)
                 devolver sin
             fin
@@ -355,9 +419,12 @@ módulo Red
         largo := h.cab[7]
         si largo > h.cabe entonces largo := h.cabe fin
         cab[7] := largo
-        si largo > 0 entonces copiar_memoria(puntero(b), h.datos, largo) fin
+        si largo > 0 entonces copiar_memoria(b, h.datos, largo) fin
         actual.es_octetos := actual.es_octetos + largo + h.largo     ; (ADMIN-TAREAS) lo que ha movido por la red
         r := h.cab[0]
+        ; (SMB) lo que va a SMB.BIN puede llevar una contraseña (P_USAR): el
+        ; hueco, a cero antes de soltarlo
+        si d = A_SMB entonces llenar(h.datos, MAX_DATOS, 0) fin
         h.estado := H_LIBRE
         devolver r
     fin
@@ -412,6 +479,14 @@ módulo Red
                     p.tarea := h.id
                     p.cabe := h.cabe
                     p.largo := h.largo
+                    ; (SMB) a SMB.BIN, quién pide: el usuario y si es el núcleo
+                    p.relleno[0] := 0
+                    p.relleno[1] := 0
+                    p.relleno[2] := 0
+                    si d = A_SMB entonces
+                        p.relleno[0] := h.uid
+                        p.relleno[1] := h.del_núcleo
+                    fin
                     para i desde 0 hasta 7 hacer p.cab[i] := h.cab[i] fin
                     si h.largo > 0 entonces copiar_memoria(puntero(a + tamaño(Pedido_red)), h.datos, h.largo) fin
                     ; (0.8.18) si quien pedía se ha ido mientras se copiaba (Ctrl+C,
@@ -425,9 +500,9 @@ módulo Red
                 reponer(bi)
                 devolver 0
             fin
-            si d = A_TLS entonces tls_espera := cierto sino si d = A_WIFI entonces wifi_espera := cierto sino servicio_espera := cierto fin
+            si d = A_TLS entonces tls_espera := cierto sino si d = A_WIFI entonces wifi_espera := cierto sino si d = A_SMB entonces smb_espera := cierto sino servicio_espera := cierto fin
             dormir(espera)
-            si d = A_TLS entonces tls_espera := falso sino si d = A_WIFI entonces wifi_espera := falso sino servicio_espera := falso fin
+            si d = A_TLS entonces tls_espera := falso sino si d = A_WIFI entonces wifi_espera := falso sino si d = A_SMB entonces smb_espera := falso sino servicio_espera := falso fin
             reponer(bi)
             vueltas := vueltas + 1
         fin
@@ -504,6 +579,22 @@ módulo Red
         devolver 0
     fin
 
+    ; (SMB) SMB.BIN se apunta como servicio de las unidades de red: sin
+    ; puertos ni memoria de DMA (como TLS.BIN), solo por su sello
+    función apuntarse_smb(): nat32
+        si hay_smb() entonces
+            si servicio_smb = actual entonces devolver 0 fin
+            devolver EN_USO
+        fin
+        si no actual.servicio o actual.sello <> SELLO_SMB entonces devolver NO_VALE fin
+        si es_servicio() o es_tls() o es_wifi() entonces devolver NO_VALE fin
+        servicio_smb := actual
+        servicio_smb_id := actual.id
+        sin_smb := falso
+        smb_se_fue := falso
+        devolver 0
+    fin
+
     ; (WIFI) 0: lo de RED.BIN; 1: lo de WIFI.BIN
     función de_quién(): nat32
         si es_wifi() entonces devolver 1 fin
@@ -518,7 +609,8 @@ módulo Red
         si no actual.servicio entonces devolver NO_VALE fin
         si actual.sello = SELLO_TLS entonces devolver apuntarse_tls() fin
         si actual.sello = SELLO_WIFI entonces devolver apuntarse_wifi() fin       ; (WIFI, PROTEGE)
-        si es_tls() o es_wifi() entonces devolver NO_VALE fin
+        si actual.sello = SELLO_SMB entonces devolver apuntarse_smb() fin         ; (SMB)
+        si es_tls() o es_wifi() o es_smb() entonces devolver NO_VALE fin
         si hay_servicio() entonces
             si servicio = actual entonces devolver 0 fin
             devolver EN_USO
@@ -684,6 +776,25 @@ módulo Red
             para i desde 0 hasta MAX_TAREAS - 1 hacer usaron[MAX_TAREAS + i] := 0 fin
             reponer(bi)
         fin
+        ; (SMB) el servicio de las unidades de red: los que le esperaban, con
+        ; SIN_SMB (y usuario.cas quita las unidades: smb_se_fue); como ha usado
+        ; la red, se le dice a RED.BIN más abajo
+        si hay_smb() y servicio_smb = t entonces
+            bi := sin_interrupciones()
+            servicio_smb := nulo
+            smb_se_fue := cierto
+            n_avisos[A_SMB] := 0
+            para i desde 0 hasta MAX_HUECOS - 1 hacer
+                si huecos[i].destino = A_SMB y (huecos[i].estado = H_PEDIDO o huecos[i].estado = H_EN_SERVICIO) entonces
+                    huecos[i].cab[0] := SIN_SMB
+                    huecos[i].cab[7] := 0
+                    huecos[i].estado := H_RESPONDIDO
+                    despertar_tarea(huecos[i].tarea)
+                fin
+            fin
+            para i desde 0 hasta MAX_TAREAS - 1 hacer usaron[A_SMB * MAX_TAREAS + i] := 0 fin
+            reponer(bi)
+        fin
         ; (WIFI) el servicio Wi-Fi: su tarjeta deja de hacer DMA, sus registros
         ; fuera de su vista, los que le esperaban con SIN_WIFI; y, como ha
         ; usado la red, se le dice a RED.BIN más abajo
@@ -757,7 +868,7 @@ módulo Red
             si huecos[i].estado <> H_LIBRE y huecos[i].tarea = t entonces huecos[i].estado := H_LIBRE fin
         fin
         reponer(bi)
-        para d desde A_RED hasta A_WIFI hacer      ; (WIFI) también el servicio Wi-Fi
+        para d desde A_RED hasta A_SMB hacer       ; (WIFI) también el servicio Wi-Fi; (SMB) y SMB.BIN
             para i desde 0 hasta MAX_TAREAS - 1 hacer
                 si usaron[d * MAX_TAREAS + i] = t.id entonces
                     usaron[d * MAX_TAREAS + i] := 0
@@ -783,6 +894,7 @@ módulo Red
             caso 90: devolver pedir(a, b, c, A_RED)
             caso 99: devolver pedir(a, b, c, A_TLS)        ; (TLS)
             caso 100: devolver pedir(a, b, c, A_WIFI)      ; (WIFI)
+            caso 270: devolver pedir(a, b, c, A_SMB)       ; (SMB) a SMB.BIN
             caso 91: devolver apuntarse()
             caso 92: devolver siguiente(a, b)
             caso 93: devolver contestar(a, b)

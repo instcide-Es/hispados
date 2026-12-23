@@ -88,6 +88,8 @@ módulo Fat
     público constante MOTIVO_NTFS = 1           ; NTFS: no se puede cambiar (algo que no se entiende); 4 a 10: los de ntfs.cas
     público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS (NTFS): no se abre
     público constante MOTIVO_GRANDE = 3         ; de más de 4 GB (exFAT): no se abre para escribir
+    público constante MOTIVO_RED_AMBIGUO = 12   ; (SM-17, unired.cas) en la unidad de red hay varios que se enseñan con ese nombre
+    público constante MOTIVO_RED_PERMISO = 13   ; (unired.cas) lo niega el servidor de la unidad de red (los permisos de allí)
 
     constante NINGUNO = 0xFFFFFFFF
     constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)
@@ -3059,7 +3061,7 @@ módulo Fat
     fin
 
     ; apunta por qué no se ha podido (si hay un motivo): de esta tarea, con este error
-    función apunta_motivo(r: nat32, m: nat32)
+    público función apunta_motivo(r: nat32, m: nat32)
         si r < PRIMER_ERROR o m = 0 entonces devolver fin
         motivo := m
         motivo_error := r
@@ -3080,10 +3082,13 @@ módulo Fat
     fin
 
     ; (motivos viejos, Claude 1, 23/12/2026) al entrar en cada llamada de
-    ; archivos (7, 21 a 24, 170: usuario.cas) se olvida el motivo que tuviera
+    ; archivos (7, 21 a 25, 170 y 266: usuario.cas) se olvida el motivo que tuviera
     ; la tarea que corre: uno que no se llegó a preguntar (un PROTEGIDO de
     ; NTFS, por ejemplo) lo heredaba el siguiente error con el mismo número,
-    ; aunque fuera de otra unidad y por otra razón. Solo el de esta tarea
+    ; aunque fuera de otra unidad y por otra razón. Solo el de esta tarea.
+    ; (JUNTA) Es también el (SM-20) de las unidades de red: unired.cas lo
+    ; llamaba antes de cada pedido; ya no hace falta, todo pedido de archivos
+    ; entra por esas llamadas (y la 25, cambiar de carpeta, y la 266)
     público función olvida_motivo()
         si actual = nulo entonces devolver fin
         si motivo_de <> actual.id entonces devolver fin

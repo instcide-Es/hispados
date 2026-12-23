@@ -92,9 +92,10 @@ módulo Llamadas
     público constante MEDIO_SD = 6              ; (SDHCI) una tarjeta SD (sdhci.cas)
     público constante MEDIO_EMMC = 7            ; (SDHCI) un eMMC (el disco de dentro de las tabletas)
     público constante MEDIO_PCCARD = 8          ; (TRAVELMATE-2) una tarjeta PC Card ATA de 16 bits (una CF con su adaptador)
+    público constante MEDIO_RED = 9             ; (SMB) una unidad de red (clase 5, «SMB»; quitable 3: se desconecta con SMB.BIN)
     público tipo Info_unidad = estructura
         letra: byte                             ; 0: un disco sin ningún volumen que se pueda leer
-        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; 0: nada
+        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; (SMB) 5: de red; 0: nada
         medio: byte                             ; MEDIO_...
         solo_lectura: byte
         total_k, libre_k: nat32                 ; en K (libre_k = 0xFFFFFFFF: no se sabe)
@@ -249,6 +250,8 @@ módulo Llamadas
     público constante MOTIVO_FORMATO = 9        ; una versión o forma de NTFS que aquí no se escribe
     público constante MOTIVO_TROCEADO = 10      ; demasiado troceado
     público constante MOTIVO_AMBIGUO = 11       ; ese nombre corto es de varios archivos
+    público constante MOTIVO_RED_AMBIGUO = 12   ; (SM-17) en la unidad de red hay varios que se enseñan con ese nombre
+    público constante MOTIVO_RED_PERMISO = 13   ; lo niega el servidor de la unidad de red (los permisos de allí)
     público función motivo_del_error(e: nat32): nat32
         variable m: nat32
         m := llamada(252, 0, e, 0)
@@ -270,6 +273,8 @@ módulo Llamadas
                 caso MOTIVO_FORMATO: devolver "NTFS de una versión o forma que aquí solo se lee"
                 caso MOTIVO_TROCEADO: devolver "NTFS: el archivo está demasiado troceado para cambiarlo desde aquí"
                 caso MOTIVO_AMBIGUO: devolver "ese nombre corto es de varios archivos (NTFS): use el nombre largo"
+                caso MOTIVO_RED_PERMISO: devolver "el servidor no le deja: su usuario no tiene permiso para eso en esa carpeta de la red"
+                caso MOTIVO_RED_AMBIGUO: devolver "nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre (llevan letras que aquí no se pueden escribir); no se toca ninguno"
                 caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
                 caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"
             fin

@@ -7,7 +7,7 @@
 #   $W/f     el núcleo (SEMILLA.BIN y sus copias ESCRIT*.BIN que piden el modo
 #            gráfico), los programas (con (PANEL) PANEL.BIN, el Panel de
 #            control, y HORARED.BIN, la hora por Internet), ACPI.BIN, TLS.BIN, SSH.BIN, SSHD.BIN,
-#            WG.BIN, TAILSCAL.BIN, (WIFI) WIFI.BIN con el microcódigo de las
+#            WG.BIN, TAILSCAL.BIN, (SMB) SMB.BIN y UNIRED.BIN (las unidades de red), (WIFI) WIFI.BIN con el microcódigo de las
 #            Broadcom, SONIDO.BIN (y los sonidos del sistema: INICIO.WAV,
 #            APAGAR.WAV, AVISO.WAV y ERROR.WAV) y LEEME.TXT
 #   $W/i     lo que solo vale para instalar: los textos del sistema instalado,
@@ -29,7 +29,7 @@ python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT10.BIN 1024 768 32 
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT6.BIN 1024 600 32 > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT13.BIN 1366 768 32 > /dev/null
 MODULOS=
-for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI ufwintel:FWINTEL uinstala:INSTALAR uasiste:ASISTE uformat:FORMATEA uparti:PARTICIO ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED uraton:RATON; do
+for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI ufwintel:FWINTEL uinstala:INSTALAR uasiste:ASISTE uformat:FORMATEA uparti:PARTICIO ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED uraton:RATON uunired:UNIRED; do
   f=${p%%:*}; N=${p##*:}
   python3 -I $AQUI/../ccastel.py $AQUI/$f.cas -o $W/$f.asm > /dev/null
   nasm -f bin $W/$f.asm -o $W/f/$N.BIN
@@ -69,6 +69,12 @@ for N in SSH SSHD WG TAILSCAL ARGON2; do
   MODULOS="$MODULOS  module /$N.BIN $N.BIN
 "
 done
+# (SMB) el servicio de las unidades de red (nucleo32/smb/: SMB 2/3 y NTLMv2,
+# con lo de BearSSL que hace falta), igual: en la raíz, como módulo y, al
+# instalar, a \HISPA (lo pone en marcha el núcleo la primera vez que se pide)
+bash $AQUI/smb/hacer.sh $W/f/SMB.BIN
+MODULOS="$MODULOS  module /SMB.BIN SMB.BIN
+"
 # (explorador) las miniaturas del explorador (nucleo32/miniat/: stb_image),
 # otro programa: en la raíz, como módulo y, al instalar, a \HISPA
 bash $AQUI/miniat/hacer.sh $W/f/MINIAT.BIN
@@ -396,6 +402,10 @@ LA CARPETA \HISPA
                reloj del PC mal, pide la hora a actualiza.hispados.es;
                TLS.CCH y TLS.SEM son suyos. Más autoridades: los .CER de
                la carpeta \HISPA\RAICES
+  SMB.BIN      el servicio de las unidades de red (carpetas compartidas de
+               otros equipos, por SMB 2 o 3: Mi equipo, «Conectar a unidad de
+               red», o RED USAR). La carpeta SMB es suya: las conexiones
+               recordadas de cada usuario, con la clave cifrada
   SSH, TS, WG  lo de SSH (las llaves y la contraseña, resumida), Tailscale
                y WireGuard: las llaves secretas no se dan a nadie
   HISPA.INI    los ajustes: usuario, equipo, teclado (es o us) y modo

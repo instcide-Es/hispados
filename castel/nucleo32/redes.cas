@@ -121,6 +121,32 @@ módulo Redes
         devolver llamada(99, nat32(dirección(cab[0])), nat32(datos), cabe)
     fin
 
+    ; (SMB) al servicio de las unidades de red (SMB.BIN, la llamada 270):
+    ; lo que contesta, en cab_smb (cab_smb[1]...). Las órdenes, las de
+    ; nucleo32/smb/servicio.c (P_...)
+    público constante SMB_USAR = 1              ; cab[1] la letra (0: la primera libre), cab[2] 1 recordar, 2 invitado; «\\servidor\recurso\0usuario\0dominio\0clave\0»
+    público constante SMB_QUITAR = 2            ; cab[1] la letra
+    público constante SMB_LISTA = 3             ; -> «Z:\t\\servidor\recurso\tusuario\testado\n» las de este usuario
+    público constante SMB_BUSCAR = 4            ; cab[1] 1: también el sondeo de la red; cab[2] la espera (ms) -> «ip\tnombre\tgrupo\tqué\tpuerto\n»
+    público constante SMB_RECURSOS = 5          ; «\\servidor\0usuario\0dominio\0clave\0» -> «nombre\ttipo\tcomentario\n»
+    público constante SMB_REGISTRO = 6
+    público constante SMB_RECONECTAR = 7        ; las recordadas de este usuario -> cuántas
+    público constante SMB_OLVIDAR = 8           ; cab[1] la letra
+    público constante SMB_RECORDADAS = 9        ; -> «Z:\t\\servidor\recurso\tusuario\n»
+    público variable cab_smb: arreglo [8] de nat32
+
+    público función pide_smb(orden: nat32, a: nat32, b: nat32, datos: puntero a byte, largo: nat32, cabe: nat32): nat32
+        cab_smb[0] := orden
+        cab_smb[1] := a
+        cab_smb[2] := b
+        cab_smb[3] := 0
+        cab_smb[4] := 0
+        cab_smb[5] := 0
+        cab_smb[6] := 0
+        cab_smb[7] := largo
+        devolver llamada(270, nat32(dirección(cab_smb[0])), nat32(datos), cabe)
+    fin
+
     ; (TLS) ¿es una conexión cifrada?
     público función es_segura(s: nat32): bool
         devolver s >= PRIMERA_SEGURA y s < PRIMERA_SEGURA + 0x100

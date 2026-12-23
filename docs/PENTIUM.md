@@ -18660,6 +18660,311 @@ Descargas; los 128
 accesos, el aviso de la carpeta del sistema y «Abrir» con una dirección web
 son del sistema instalado.
 
+## 14 septemquinquagies. Las unidades de red (SMB) y el Entorno de red (rama pentium-smb, «(SMB)», 22/12/2026)
+
+Hispa-Pentium conecta como una letra más (Z:, Y:...) una carpeta compartida
+de otro equipo: un Samba (la Raspberry con «intercambio», con usuario y
+contraseña), un Windows o un NAS, por **SMB 2 o 3** (dialectos 2.0.2, 2.1,
+3.0, 3.0.2 y 3.1.1). Los programas (Mi equipo, Pluma, Cuentas, el Mirador,
+la consola: DIR, TYPE, COPY, MD, REN, DEL...) abren y guardan en ella como en
+un disco. Y busca los equipos de la red local (mDNS, NetBIOS y
+WS-Discovery) y lo que comparte cada uno (srvsvc). Solo es **cliente**:
+Hispa no comparte nada ni abre ningún puerto (compartir es una etapa
+futura).
+
+### Cómo se usa
+
+- **Mi equipo**: Herramientas → «Conectar a unidad de red...»: la carpeta
+  (`\\equipo\recurso`, o `\\equipo:puerto\recurso`), «Buscar equipos en la
+  red» (un desplegable con lo encontrado) y «Ver lo que comparte» (otro con
+  sus recursos: elegir uno escribe la carpeta), la letra (vacía: la primera
+  libre de la Z hacia atrás), el usuario (vacío: como invitado), la
+  contraseña (con «*» y «Mostrar la contraseña», el aviso de Bloq Mayús) y
+  «Recordar esta conexión». Con teclado (Tab, Intro, Esc) y ratón; los
+  avisos, en palabras (no solo en rojo). En una unidad de red, el botón
+  secundario dice «Desconectar» (y Herramientas → «Desconectar la unidad de
+  red»).
+- **Consola**: `RED USAR Z: \\equipo\recurso usuario [/RECORDAR]` (la
+  contraseña se pregunta aparte, con un «*» por letra: nunca en la línea de
+  órdenes), `RED QUITAR Z:`, `RED LISTA`, `RED BUSCAR [/SONDEO]`,
+  `RED VER \\equipo [usuario]`, `RED RECORDADAS`, `RED OLVIDAR Z:`,
+  `RED VOLVER` (conecta las recordadas) y `RED REGISTRO`. `RED` es una
+  orden del intérprete (uordenes.cas) que lanza **UNIRED.BIN**
+  (uunired.cas): RED.BIN es el servicio de red, no una orden. También
+  `UNIRED USAR ...`.
+- Los errores, claros: «usuario o contraseña incorrectos», «ese recurso
+  compartido no existe en el servidor», «no se encuentra el equipo «X»», «el
+  servidor exige cifrado y no se ha podido acordar», «el servidor solo sabe
+  SMB1 (no se usa: es inseguro)», «el servidor no deja entrar sin usuario»,
+  «el servidor no ha aceptado su usuario: ha ofrecido entrar como
+  invitado»...
+
+### Cómo va por dentro
+
+- **SMB.BIN** (castel/nucleo32/smb/, C del anillo 3 como TLS.BIN, con lo de
+  BearSSL que hace falta: AES, GHASH, SHA-2 y HMAC; smb/hacer.sh), con su
+  sello **SELLO_SMB = 30** (permisos.cas; B_SMB = 0x40000000). Lo pone en
+  marcha el núcleo la primera vez que se le pide (usuario.cas, lanza_smb).
+  Habla con los servidores por las conexiones TCP de RED.BIN (la llamada 90)
+  y busca por UDP (O_UDP, O_UDP_ENVIAR). Ficheros: cripto.c (MD4, MD5,
+  HMAC-MD5, RC4, AES-CMAC, CCM, GCM, el KDF de SP 800-108), ntlm.c (NTLMv2
+  dentro de SPNEGO, con su lector DER), smb2.c (el cliente SMB 2/3), rpc.c
+  (DCE/RPC y srvsvc), descubre.c (mDNS, NetBIOS, WS-Discovery y su XML
+  mínimo), nombres.c (la 437 y UTF-16), servicio.c (el servicio).
+- **Llamadas nuevas**: **270** (los programas → SMB.BIN, como la 90: un
+  Pedido_red; Redes.pide_smb; las órdenes SMB_USAR 1, SMB_QUITAR 2,
+  SMB_LISTA 3, SMB_BUSCAR 4, SMB_RECURSOS 5, SMB_REGISTRO 6,
+  SMB_RECONECTAR 7, SMB_OLVIDAR 8, SMB_RECORDADAS 9, en redes.cas) y
+  **271** (solo SMB.BIN: a=0 pone una unidad de red con un Pon_red {letra,
+  montaje, uid, solo_leer, nombre[64], recurso[24]} y da su letra; a=1 la
+  quita: b la letra, c el montaje). Error nuevo: **SIN_SMB = 0xFFFFFFDF**
+  (no hay SMB.BIN). red.cas: el destino A_SMB = 3; el usuario de quien pide
+  (relleno[0]) y si lo pide el núcleo (relleno[1] = 1) los pone red.cas, no
+  el programa; los octetos de los pedidos de SMB (con la contraseña) se
+  borran del hueco al contestar o al cancelarse.
+- **Las unidades**: unidades.cas, la clase U_RED = 3 (pon_red, quita_red,
+  es_de_red; nunca A:, B:, C:, M: ni la de un lector). Info_unidad: clase 5,
+  medio **MEDIO_RED = 9** (llamadas.cas), quitable 3, el nombre
+  `\\servidor\recurso` y la etiqueta, el recurso. **unired.cas**: los
+  manejadores de los archivos abiertos en unidades de red, de **RED_BASE =
+  0x5200** en adelante (24; la mitad como mucho por tarea), y lo que se le
+  pide a SMB.BIN por cada llamada (Red.pedir_núcleo): K_ABRIR 0x101,
+  K_LEER, K_ESCRIBIR, K_CERRAR, K_ENTRADA, K_CORTAR, K_CAMBIA (borrar,
+  cambiar de nombre, atributos, crear y borrar carpetas), K_LIBRES (con 30 s
+  de caché), documentados en su cabecera. usuario.cas lleva ahí las
+  llamadas 7, 8, 9, 12, 13, 18, 19, 20 y 28, las carpetas, el explorador y
+  Info_unidad de esas unidades. Los nombres cortos (8.3) de las entradas se
+  hacen del largo (como en exFAT); un nombre corto con «~» que da un
+  programa de DOS se busca en su carpeta (servicio.c, del_corto).
+- **Lectura y escritura**: trozos de 8 K por pedido, un caché de lectura de
+  4 × 64 K por archivo abierto en SMB.BIN (READ de 64 K al servidor), los
+  tamaños negociados (MaxRead/MaxWrite) y los créditos.
+- **La conexión se cae**: SMB.BIN vuelve a entrar solo (smb_caida) con el
+  resumen de la contraseña que guarda en memoria, y vuelve a abrir lo que
+  estaba abierto (la «generación» de cada montaje).
+- **Cada unidad es de quien la conecta** (su usuario): otro usuario no la ve
+  por dentro (DENEGADO), salvo el sistema (uid 0); RED LISTA enseña solo las
+  suyas. Los permisos de dentro los pone el servidor (con el usuario de
+  SMB). Programas lanzados desde una unidad de red: no (no se cargan
+  programas de ahí).
+
+### La seguridad
+
+- **Nunca SMB1, NTLMv1 ni LM**: el NEGOTIATE solo ofrece SMB 2/3; una
+  respuesta SMB1 se rechaza; la respuesta LMv2 va a cero (con marca de
+  tiempo del servidor) y la NT es siempre NTLMv2 ([MS-NLMP] 3.3.2), con MIC y
+  mechListMIC (y se comprueba el del servidor).
+- **La firma**: HMAC-SHA256 (2.x) y AES-CMAC (3.x), siempre que el servidor
+  la exija (o ExigirFirma=SI en SMB.INI); cada respuesta firmada se
+  comprueba (en tiempo constante); por debajo de 3.1.1 (2.0.2, 2.1, 3.0 y
+  3.0.2), VALIDATE_NEGOTIATE en cuanto hay firma (contra quien rebaje el
+  dialecto quitando los 3.x del NEGOTIATE: [MS-SMB2] 3.2.5.5 y 3.2.5.14.12;
+  un servidor 2.x que no la sabe contesta un error firmado, y vale; si
+  corta la conexión al preguntárselo, no se entra); con 3.1.1, la
+  preautenticación con SHA-512.
+- **Invitado, solo si se pide**: si se da usuario y el servidor (o alguien
+  en medio: el SESSION_SETUP llega sin firma) contesta con una sesión de
+  invitado, no se entra («el servidor no ha aceptado su usuario: ha
+  ofrecido entrar como invitado»); una sesión de invitado va sin firma ni
+  cifrado y solo se acepta con el usuario vacío.
+- **El cifrado**: AES-128-CCM y AES-128-GCM (3.0 en adelante), de la sesión
+  o del recurso; en una sesión cifrada no se acepta nada sin cifrar, y una
+  respuesta cifrada solo se acepta cuando hay claves de cifrado de esa
+  sesión (nunca de invitado ni antes de derivarlas).
+- **Todo lo que viene del servidor se mira con límites**: cabeceras, tamaños
+  y desplazamientos de cada respuesta (la parte fija de cada orden tiene que
+  llegar entera, y los datos tienen que caer detrás de ella: smb2.c,
+  cuerpo() y trozo()), los créditos, los buffers de seguridad,
+  las entradas de las carpetas, los nombres (UTF-16), el NDR de srvsvc, los
+  AV_PAIR de NTLM, el DER de SPNEGO. **Ningún búfer se llena «hasta el tope
+  menos algo» para añadir luego**: se cuenta lo que se va a escribir y, si
+  no cabe, se rechaza (un reto de NTLM con más información de la que cabe
+  con lo que añade el cliente no se sigue; las cuentas de cada búfer de
+  ntlm.c están escritas en su cabecera y atadas con `_Static_assert`). Nada
+  se recorta en silencio: ni la contraseña (256 letras), ni el usuario y el
+  dominio (63), ni la ruta. Los analizadores de mDNS (la compresión
+  de nombres solo hacia atrás y 32 saltos como mucho: nada de bucles),
+  NetBIOS y WS-Discovery (un XML propio, sin DOCTYPE, sin CDATA, sin más
+  entidades que las cinco, 64 niveles como mucho).
+- **Los nombres que da el servidor** (SM-9): una entrada de carpeta con
+  `\ / : * ? " < > |`, con letras de control, que sea «.» o «..», vacía, de
+  más de 255 letras o acabada en espacio o punto **no se da** a los
+  programas (nombres.c, `nombre_vale`; servicio.c, k_entrada y del_corto):
+  se salta y se apunta una vez por carpeta abierta. Un disco FAT no trae
+  «..\X»; la red sí, y quien copia una carpeta pega el nombre detrás del
+  destino. No se le cambian letras: un nombre cambiado no se podría abrir.
+- **Las letras que no están en la página 437** (SM-17): los programas ven
+  los nombres en la 437, y una letra del servidor que no está en ella se
+  enseña como «_» («nota→.txt» se ve «nota_.txt»). El archivo se sigue
+  enseñando (es un archivo legítimo del NAS). Al usar una ruta con «_»,
+  SMB.BIN mira la carpeta del servidor y pide el nombre de verdad (UTF-16)
+  de lo que se enseña así (perdidos.c; nombres.c, `casa_lista`): para
+  **leer**, el que se llama así de verdad y, si no lo hay, el que se
+  enseña así; para **borrar, cambiar de nombre, los atributos y abrir
+  para escribir**, solo si no hay duda: si en la carpeta hay más de uno
+  que se enseña con ese nombre (el de verdad y otro, o dos), **no se toca
+  ninguno**: «nombre ambiguo» (DENEGADO con el motivo 12 de la llamada
+  252, `MOTIVO_RED_AMBIGUO`; las órdenes lo dicen así, y queda en RED
+  REGISTRO); y si la carpeta no se puede mirar entera, tampoco. Al
+  **crear** (un archivo, una carpeta, el nombre nuevo de REN) nunca se
+  busca: el nombre va tal cual, y guardar «nota_.txt» no pisa
+  «nota→.txt» (quedan los dos, y a partir de ahí ese nombre es ambiguo
+  para borrar: se arregla desde otro equipo). No se guarda nada entre
+  pedidos: lo que piden los programas es un texto de la 437, y dos
+  entradas que dan el mismo texto no se distinguen por él.
+  **No se pide la carpeta entera** (SM-21): se le pide al servidor solo lo
+  que casa con el nombre, con «*» donde va cada «_» («foto_0001.jpg» ->
+  el patrón «foto*0001.jpg» del QUERY_DIRECTORY; los comodines, los de
+  [MS-FSA] 2.1.4.4), y contesta una lista de una o dos entradas, mida lo
+  que mida la carpeta: borrar cientos de «foto_NNNN.jpg» seguidos de una
+  carpeta de miles es rápido. «*» y no «?», porque una letra de fuera del
+  plano básico son dos unidades de UTF-16 para el servidor y un solo «_»
+  aquí. Lo que llega se mira igual (un servidor puede casar también el
+  nombre corto, o no filtrar): entonces se sigue hasta el final de la
+  carpeta, sin más tope que dos minutos. El porqué es del pedido que se
+  atiende y de nadie más (SM-20): SMB.BIN lo pone a cero al empezar cada
+  pedido, y el núcleo olvida el de la tarea antes de cada pedido a la
+  unidad de red (Fat.olvida_motivo).
+- **Cuando lo niega el servidor** (los permisos del NAS, no los de
+  Hispa), se dice así: SMB.BIN contesta DENEGADO con el motivo 13
+  (`MOTIVO_RED_PERMISO`) y las órdenes y Mi equipo dicen «el servidor no
+  le deja: su usuario no tiene permiso para eso en esa carpeta de la
+  red», no «es del sistema (para cambiarlo a mano: ADMIN)», que es de
+  los archivos protegidos de Hispa.
+- **Con usuario, firma obligatoria** (SM-16): el nombre de un equipo lo
+  contesta el primero de la red local que quiera (NetBIOS, mDNS), como en
+  cualquier cliente SMB; por eso, con usuario y contraseña el cliente
+  exige la firma (SIGNING_REQUIRED) y no acepta una sesión de invitado. Lo
+  que sí recibe quien se haga pasar por el equipo es la respuesta NTLMv2
+  (con ella se puede probar contraseñas sin conexión): una contraseña
+  larga es la defensa. `RED VOLVER` conecta las recordadas sin preguntar.
+- **Un programa cualquiera no tumba SMB.BIN** (SM-13): los pedidos de la
+  llamada 270 con 0, 1 o 2 octetos de sitio se contestan sin escribir de
+  más (SITIO.BIN, smb/pruebas/usitio.cas). **El registro** (RED REGISTRO,
+  SM-15) da a cada usuario sus líneas y las generales; todas, solo al
+  sistema (uid 0). Cada línea lleva el número ENTERO de su usuario (los 32
+  bits, SM-18; registro.h, probado en Linux con dos usuarios).
+- **No se mandan credenciales a quien no se ha pedido**: buscar en la red no
+  conecta con nadie; «Ver lo que comparte» va sin usuario, salvo que se
+  haya escrito uno (se ha pedido ir a ese equipo con él); nada se conecta
+  solo a un equipo encontrado.
+- **Las contraseñas**: se preguntan en la ventana o en UNIRED sin
+  enseñarlas; nunca van a la línea de órdenes ni a ningún registro; al
+  llegar a SMB.BIN se pasan a su resumen NT (MD4 de UTF-16, lo que pide
+  NTLMv2) y se borran; el programa borra lo que mandó y el núcleo borra el
+  hueco del pedido. «Recordar»: el resumen NT va cifrado con AES-128-GCM
+  (una llave al azar de 16 octetos en `\HISPA\SMB\SMB.LLV`, con el servidor y
+  el recurso como datos autenticados) en `\HISPA\SMB\U<usuario>.INI`; la
+  carpeta `\HISPA\SMB` es un secreto que solo lee y escribe SMB.BIN
+  (permisos.cas, regla_propia). Ojo: el resumen NT equivale a la contraseña
+  para entrar en ese servidor (por eso va cifrado y en la zona protegida),
+  aunque no deja saber la contraseña. Olvidarla: RED OLVIDAR Z:.
+  **Lo que protege y lo que no** (SM-10): la llave está en el mismo disco
+  que lo cifrado; protege de los otros usuarios mientras Hispa está en
+  marcha (la prueba de usuarios lo comprueba: otro usuario no lee
+  SMB.LLV ni U<uid>.INI, ni por la consola ni con un programa), no de
+  quien se lleve el disco o arranque otro sistema. Por eso la casilla va
+  desmarcada y lo dice: «Recordar guarda la contraseña en este equipo;
+  quien tenga el disco puede sacarla». En U<usuario>.INI no entran «|» ni
+  saltos de línea (se rechazan al conectar) y, si no cabe una más, se dice
+  («demasiadas unidades recordadas»), no se corta (SM-11).
+- **El azar** (SM-12, SM-19): las claves de sesión, la sal y los retos
+  salen de un pozo propio de SMB.BIN (cripto.c, `pozo_saca`): SHA-256 de
+  su estado, 32 octetos del pozo del núcleo (la llamada 210, pozo.cas), el
+  contador de ciclos, los tics y un contador que no vuelve atrás; y en el
+  estado se **remueve** el número de cada conexión y lo que manda cada
+  servidor antes de que el cliente saque nada suyo (su respuesta al
+  NEGOTIATE, con su GUID y su sal, y su reto de NTLM, con el momento en
+  que llegan). Aunque el azar del núcleo fuera flojo o se repitiera, dos
+  conexiones no sacan lo mismo. **El nonce del cifrado** (CCM y GCM) no
+  sale del azar: es un contador de 64 bits por conexión que solo sube
+  (el resto del campo a cero), que es lo que pide [MS-SMB2] 2.2.41 (que
+  no se repita en la sesión); las claves cambian con cada sesión.
+  El pozo, en un Pentium sin RDRAND, junta el momento (TSC) de cada
+  interrupción del reloj, el teclado, el ratón, la red y el disco, y la
+  semilla guardada del arranque anterior (\HISPA\AZAR.SEM). Es flojo en
+  el primer arranque de un sistema recién puesto (sin semilla y con pocas
+  interrupciones todavía), cuando el sistema no está en FAT o va desde la
+  memoria (no se guarda semilla) y en un procesador sin TSC.
+- **El sondeo** (RED BUSCAR /SONDEO, la reserva cuando nadie contesta a
+  mDNS, NetBIOS ni WS-Discovery): solo la propia red, una /24 como mucho
+  (la de la IP), un equipo cada 0,2 s, solo el puerto 445 (abrir y cerrar
+  la conexión, sin hablar).
+
+### De dónde sale (sala limpia)
+
+Escrito aquí a partir de las especificaciones públicas; nada copiado ni
+traducido de Samba, cifs de Linux, libsmb2, ReactOS, Wine ni otros. Cada
+fichero dice en su cabecera de qué norma sale: [MS-SMB2] (el protocolo, la
+firma, el cifrado, la preautenticación), [MS-NLMP] (NTLMv2, MIC, la firma
+de NTLM), [MS-SPNG] y RFC 4178 (SPNEGO), [MS-DTYP], [MS-FSCC] (las clases
+de información), [MS-SRVS] y [C706]/[MS-RPCE] (srvsvc y DCE/RPC), RFC 1001
+y 1002 (NetBIOS), RFC 6762 y 6763 (mDNS y DNS-SD), WS-Discovery y
+[MS-WSD]/[MS-PBSD], RFC 1320/1321/2104/4493/3610 y NIST SP 800-38C/38D/108
+(la criptografía). Lo de debajo, de BearSSL 0.6 (MIT, terceros/bearssl).
+
+### Las pruebas (la parte 95, SOLO=smb, pruebas_smb.sh)
+
+En Linux (ASan y UBSan): los vectores oficiales (smb/pruebas/vectores.c), el
+cliente contra **un servidor SMB2/3 de pruebas en Python**
+(smb/pruebas/servidor_smb.py, escrito aquí para la batería: ni el VPS ni el
+PC de pruebas tienen `smbd`, y no se instala nada) en los cinco dialectos
+firmando, cifrado CCM y GCM, los fallos, el corte, srvsvc, y el fuzzing de
+los analizadores y de las conversaciones grabadas y mutadas
+(fuzz_analizadores.c). En QEMU: RED USAR/QUITAR, DIR, TYPE, COPY de 1 MB de
+ida y vuelta, MD, REN, DEL con acentos, la contraseña mala, el cifrado, el
+corte y la vuelta, y buscar en una red de mentira (smb/pruebas/lan_falsa.py:
+SMB.INI «Descubrir=» manda las preguntas a esa IP en vez de a los grupos de
+multidifusión, para que las pruebas no salgan a ninguna red de verdad), y
+Mi equipo a 800 x 600: Herramientas > «Conectar a unidad de red...»,
+«Buscar equipos en la red», el usuario y la contraseña (con asteriscos) en
+la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
+ningún Samba de verdad ni con cuentas reales.
+
+Resultado (23/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
+SM-21): la parte 95, **83 bien y 0 mal** (con su arranque, `SOLO=smb`:
+141 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
+SM-6, los nombres de SM-9, las letras sin sitio de SM-17, el registro con
+dos usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando
+(17 comprobaciones cada uno), con el dialecto comprobado por debajo de
+3.1.1; CCM y GCM, con el nonce de cada mensaje mirado por el servidor (un
+contador que solo sube); el azar con el núcleo «muerto»; las letras sin
+sitio en la 437 contra el servidor (18 comprobaciones y lo que queda en
+él), también contra un servidor que no filtra las listas; una carpeta de
+4.003 archivos (borrar 500 «foto_NNNN.jpg» seguidos, con listas de una o
+dos entradas; y lo mismo con un servidor que no filtra y da 801 listas
+por nombre); 19 casos de fallo (contraseña mala, firma mala,
+VALIDATE_NEGOTIATE en 2.0.2, 2.1 y 3.0.2, un intermediario que rebaja el
+dialecto, solo SMB1, invitado ofrecido a quien dio usuario, invitado con
+firma exigida...); la firma exigida con usuario; el corte en 2.0.2 y
+3.1.1 (19 cada uno); seis conversaciones grabadas (archivos e IPC$ en
+3.1.1, 3.0.2 y 2.0.2) y 400 000 entradas de fuzzing sin un fallo; y en
+QEMU la consola, la carpeta trampa de un servidor malo (DIR, COPY y Mi
+equipo), la carpeta de las letras sin sitio (TYPE, DEL, REN y COPY: lo
+ambiguo se niega con «nombre ambiguo», lo creado no pisa nada, y un
+«denegado» de después no hereda el motivo), DEL de cien de una vez en una
+carpeta de 3.001, SITIO.BIN (75 pedidos con 0, 1 y 2 octetos de sitio),
+la red de mentira y Mi equipo (con F2 sobre un nombre ambiguo: lo dice).
+Y siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook`
+99 y `usuarios` 209 (0 mal en todas).
+
+### Lo que falta
+
+- Compartir carpetas de Hispa (ser servidor): una etapa futura.
+- «Recordar» (SM-10 c): cuando la cuenta de Hispa tenga contraseña,
+  envolver la llave (SMB.LLV) con una derivada de ella, para que llevarse
+  el disco no baste. Para la siguiente versión.
+- El mismo filtro de nombres para los discos: fat.cas (nombres largos),
+  exfat.cas, ntfs.cas e iso.cas tampoco filtran al LEER los nombres de un
+  disco hecho a mano (sí al crear). Mejor en un solo sitio, en
+  usuario.cas (las llamadas de las entradas de carpeta).
+- Kerberos (dominios de Active Directory): solo NTLMv2.
+- Lanzar programas desde una unidad de red.
+- Los archivos de más de 4 GB se leen hasta 4 GB (las llamadas son de 32
+  bits).
+- Las notificaciones de cambios (CHANGE_NOTIFY), los oplocks/leases (se
+  piden sin ninguno) y DFS.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

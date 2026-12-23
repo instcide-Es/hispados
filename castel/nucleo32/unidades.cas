@@ -39,6 +39,7 @@ módulo Unidades
     público constante NINGUNA = 0xFFFFFFFF
     público constante U_FAT = 1                 ; un volumen FAT de un disco
     público constante U_MEMORIA = 2             ; los módulos del cargador
+    público constante U_RED = 3                 ; (SMB) una unidad de red: una carpeta compartida de otro equipo (unired.cas)
 
     público tipo Unidad = estructura
         hay: bool
@@ -561,6 +562,56 @@ módulo Unidades
         fin
         si n < 4 entonces letras[n] := 0 sino letras[4] := 0 fin
         devolver n
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (SMB) Las unidades de red (las conecta SMB.BIN: la llamada 271)
+    ; -------------------------------------------------------------------------
+    ; una ficha para una unidad de red con esa letra (0: la primera libre de
+    ; la Z: hacia atrás, hasta la N:). Da la unidad, o NINGUNA si la letra
+    ; está cogida (por una unidad o por un lector de CD) o no queda sitio
+    público función pon_red(letra: nat32): nat32
+        variable u: nat32
+        si letra >= 'a' y letra <= 'z' entonces letra := letra - 32 fin
+        si letra = 0 entonces
+            letra := 'Z'
+            mientras letra >= 'N' y (por_letra(letra) <> NINGUNA o letra_de_lector(letra)) hacer letra := letra - 1 fin
+            si letra < 'N' entonces devolver NINGUNA fin
+        fin
+        ; (ni la A: ni la B:, de las disqueteras; ni la C:; ni la M:, la de memoria)
+        si letra < 'D' o letra > 'Z' o letra = 'M' entonces devolver NINGUNA fin
+        si por_letra(letra) <> NINGUNA o letra_de_lector(letra) entonces devolver NINGUNA fin
+        u := libre()
+        si u = NINGUNA entonces devolver NINGUNA fin
+        ; (lo de Fat de ese sitio, nada: que ninguna llamada de disco lo tome por un volumen)
+        si volúmenes[u].montado entonces devolver NINGUNA fin
+        unidades[u].hay := cierto
+        unidades[u].letra := letra
+        unidades[u].clase := U_RED
+        unidades[u].disco := 0xFFFFFFFF
+        unidades[u].partición := 0
+        cambios := cambios + 1
+        devolver u
+    fin
+
+    ; la unidad de red u se va (los programas que trabajaban en ella pasan a la del sistema)
+    público función quita_red(u: nat32)
+        variable t: nat32
+        si u >= MAX_UNIDADES - 1 entonces devolver fin
+        si no unidades[u].hay o unidades[u].clase <> U_RED entonces devolver fin
+        unidades[u].hay := falso
+        cambios := cambios + 1
+        para t desde 0 hasta MAX_TAREAS - 1 hacer
+            si tareas[t].estado <> Tareas.LIBRE y tareas[t].unidad = u + 1 entonces
+                tareas[t].unidad := 0
+                tareas[t].carpeta[0] := 0
+            fin
+        fin
+    fin
+
+    público función es_de_red(u: nat32): bool
+        si u >= MAX_UNIDADES entonces devolver falso fin
+        devolver unidades[u].hay y unidades[u].clase = U_RED
     fin
 
     ; -------------------------------------------------------------------------
