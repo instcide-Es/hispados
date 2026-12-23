@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo Ip64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Sondeo64, Chacha64, Redcom64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Tun64, Cortaf64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Sondeo64, Chacha64, Redcom64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Tun64, Cortaf64
 
     constante MAX_ARP = 32
     constante LO_N = 256
@@ -1450,6 +1450,7 @@ módulo Ip64
         variable p, fin121: nat64
         variable concesión: nat64
         variable cambia, con121, omisión121: bool
+        variable bc: nat64
         x := ifz(i)
         si n < 240 o m8(d) <> 2 o be32(d + 4) <> x.dhcp_xid o be32(d + 236) <> 0x63825363 entonces devolver fin
         si no misma_mac(d + 28, nat64(dirección(x.mac[0]))) entonces devolver fin
@@ -1547,6 +1548,9 @@ módulo Ip64
             si cambia entonces
                 cambios := cambios + 1
                 si dice_dhcp entonces
+                    ; (la línea entera de una vez: con el cerrojo de la consola,
+                    ; otro hilo —la de ip6=, la del hilo de la red— no la corta)
+                    bc := toma_atento(dirección(cerrojo_consola))
                     escribir("Red: ", dirección(x.nombre[0]), ": IP ")
                     escribe_ip(x.ip)
                     escribir("/", bits_de(x.máscara), " (DHCP de ")
@@ -1559,6 +1563,7 @@ módulo Ip64
                     escribir("; DNS ")
                     escribe_ip(x.dns)
                     escribir("\n")
+                    suelta(dirección(cerrojo_consola), bc)
                 fin
                 ; (que los vecinos se pregunten otra vez)
                 olvida_vecinos(i)
@@ -1921,6 +1926,7 @@ módulo Ip64
         variable i, j, v6, bits: nat32
         variable f, g: nat32
         variable x: puntero a Ifz
+        variable bc: nat64
         si n_ifz < 2 o t[0] = 0 entonces devolver fin
         ; la dirección
         i := 0
@@ -1976,11 +1982,14 @@ módulo Ip64
         x.pref6_hasta := nob nat64(0)
         x.puerta6 := g
         x.puerta6_hasta := nob nat64(0)
+        ; (la línea entera de una vez: la del DHCP, de otro hilo, salía en medio)
+        bc := toma_atento(dirección(cerrojo_consola))
         escribir("Red: ", dirección(x.nombre[0]), ": IPv6 ")
         escribe_ip6(nat64(dirección(d[0])))
         escribir("/64 (fija, ip6=); puerta ")
         escribe_ip6(nat64(dirección(p[0])))
         escribir("\n")
+        suelta(dirección(cerrojo_consola), bc)
     fin
 
     ; las tarjetas, «lo» y el hilo (con «ip=...» de la línea, o vacío)
