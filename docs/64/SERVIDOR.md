@@ -2562,3 +2562,63 @@ misma ISO para todas, las cuatro baterías a la vez:
 En toda la tanda no hizo falta ningún segundo aviso de virtio, así que el
 fallo de V-6 no se repitió: queda sin causa conocida. Si vuelve, la consola
 dirá con qué estado y si el segundo aviso lo salva.
+
+### 20.8 La quinta revisión de Claude 1 (23/12/2026): L-1 y dos retoques
+
+Claude 1 dio BIEN a 1ec26158 para ensayo, y el coordinador pasó el cx23 a
+esa versión con `actualiza_vps.sh local`. Para producción faltaba esto.
+
+**L-1: `local` escribía lo que había en la ruta al escribir, no lo
+comprobado.** Antes se comprobaba el .H64 por su ruta (tamaño y SHA-256) y
+luego `escribe_copia` lo volvía a abrir por la ruta. Ese archivo está en la
+casa de una cuenta, así que otro proceso de esa misma cuenta, sin la
+contraseña de ADMIN, podía cambiarlo entre la comprobación y el uso. Entonces
+uid 0 escribiría en `/sistema` un sistema sin firmar. SUMAS.TXT no lo caza,
+porque va dentro del propio tar. Ahora se hace como en el camino de la red:
+- El .H64 se abre UNA vez (`O_NOFOLLOW`, y solo si es un archivo de verdad) y
+  se copia a `/sistema/descargas/local-NOMBRE`, donde solo escribe uid 0.
+- El tamaño y la SHA-256 se comprueban en la copia, y el tar se saca de la
+  copia.
+- La copia se borra al acabar, salga bien o no.
+- CATALOGO.TXT y CATALOGO.FIR se abren una vez cada uno (`O_NOFOLLOW`) y se
+  usa lo leído.
+- En ensayo (sin firma) se hace igual.
+
+Prueba en `pruebas_actualiza_vps.sh`, paso 6, caso «cambia». ACTUALIZAR
+`local` corre sin `--si`, con el catálogo bueno. Cuando pregunta «¿Se
+escribe?» (ya ha comprobado), la cuenta, desde otra sesión SSH y sin ADMIN,
+pone en su sitio `roto.H64` (el núcleo que no arranca, 9.9.9), y se contesta
+que sí. En la copia A tiene que quedar lo comprobado (su VERSION), no 9.9.9.
+Con el código de antes ese caso escribía el roto. Además, se mira que
+`/sistema/descargas` no guarde ninguna `local-*`. (`admin_ssh.py` sabe ahora
+contestar una pregunta de elegir, con `ADMIN_ELIGE` y `ADMIN_ANTES`.)
+
+El caso de un enlace puesto en el sitio del archivo no tiene prueba propia.
+La casa es FAT32 y no admite enlaces, así que no se puede crear allí. El
+código lo cubre de todos modos: abre con `O_NOFOLLOW`, y de una carpeta
+enlazada lo que cuenta es lo copiado.
+
+**El mismo patrón en otros caminos (comprobar por la ruta y volver a abrir,
+leyendo de donde escribe una cuenta).** Mirado en ACTUALIZAR y en INSTALAR:
+- Lo bajado (sistema y paquetes, también con `--desde file://…`) va a
+  `/sistema/descargas`, solo de uid 0. Se comprueba allí y se usa de allí.
+- Los catálogos de la red se comprueban en la memoria.
+- `instala-cd` lee de `/sistema/paquetes-cd`, solo de uid 0.
+- INSTALAR no lee nada de una casa: lee de la unidad en memoria y del CD.
+- `--cacert RUTA` solo elige en qué CA se confía para HTTPS; lo bajado sigue
+  necesitando las dos firmas.
+
+No queda ningún otro caso.
+
+**V-6, comentario.** En `ejecuta()` se dice ahora que `vt_dice_cola` lee el
+ISR, y que leerlo lo borra. No se pierde nada, porque ese bucle no depende de
+la interrupción: mira la cola usada en cada vuelta y, como mucho, cada 20 ms.
+
+**H-4, el texto del error.** Un error de SFTPD de «no está» o «no se puede»
+trae ahora el texto «… (en SFTP solo se ve su casa: /casa/CUENTA)». Lo
+enseñan los clientes que muestran el texto del servidor (FileZilla,
+WinSCP…). El `sftp` y el `scp` de OpenSSH escriben el suyo a partir del
+código y no lo enseñan. **En SFTP solo se ve su casa**, también siendo
+administradora. Pruebas: `sftp_mensaje.py`, que habla SFTP a pelo por
+`ssh -s sftp`, en `pruebas_servidor [panel-sftp]` (root sin cuentas: `/casa`)
+y en `pruebas_vps64 [H-4]` (la administradora: `/casa/anamaria`).
