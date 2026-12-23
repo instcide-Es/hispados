@@ -861,6 +861,12 @@ módulo Hispa64
             ; [etapa 13] «usuarios»: la casa de antes, al primer usuario; «prueba=cortemigra»: cortada a medias
             pide_usuarios := tiene("usuarios")
             prueba_migra := tiene("prueba=cortemigra")
+            ; [vps] «prueba=cortecasaN»: la luz se va tras el paso N de agrandar la casa (Discos64.corte)
+            si tiene("prueba=cortecasa1") entonces Discos64.prueba_corte := 1 fin
+            si tiene("prueba=cortecasa2") entonces Discos64.prueba_corte := 2 fin
+            si tiene("prueba=cortecasa3") entonces Discos64.prueba_corte := 3 fin
+            si tiene("prueba=cortecasa4") entonces Discos64.prueba_corte := 4 fin
+            si tiene("prueba=cortecasa5") entonces Discos64.prueba_corte := 5 fin
             prepara_casa(dirección(v[0]))
             si tiene("prueba=cortediario1") entonces prepara_corte(1) fin
             si tiene("prueba=cortediario2") entonces prepara_corte(2) fin

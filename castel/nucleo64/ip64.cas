@@ -1449,7 +1449,7 @@ módulo Ip64
         variable puerta121, w, sig: nat32
         variable p, fin121: nat64
         variable concesión: nat64
-        variable cambia, con121: bool
+        variable cambia, con121, omisión121: bool
         x := ifz(i)
         si n < 240 o m8(d) <> 2 o be32(d + 4) <> x.dhcp_xid o be32(d + 236) <> 0x63825363 entonces devolver fin
         si no misma_mac(d + 28, nat64(dirección(x.mac[0]))) entonces devolver fin
@@ -1462,6 +1462,7 @@ módulo Ip64
         servidor := 0
         concesión := 86400
         con121 := falso
+        omisión121 := falso
         puerta121 := 0
         q := d + 240
         fin_ := d + n
@@ -1509,7 +1510,10 @@ módulo Ip64
                         con121 := falso
                         romper
                     fin
-                    si w = 0 entonces puerta121 := be32(p + 1) fin
+                    si w = 0 entonces
+                        puerta121 := be32(p + 1)
+                        omisión121 := cierto
+                    fin
                     p := p + 1 + sig + 4
                 fin
             fin
@@ -1549,6 +1553,9 @@ módulo Ip64
                     escribe_ip(x.dhcp_servidor)
                     escribir(", ", concesión, " s); puerta ")
                     escribe_ip(x.puerta)
+                    ; [D-1] con la 121, de dónde sale la puerta (o por qué no hay)
+                    si con121 y omisión121 entonces escribir(" (de la opción 121)")
+                    sino si con121 entonces escribir(" (la opción 121, sin ruta por omisión: sin puerta, aunque venga la 3)") fin
                     escribir("; DNS ")
                     escribe_ip(x.dns)
                     escribir("\n")

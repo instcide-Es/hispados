@@ -30,7 +30,7 @@
 ; =============================================================================
 módulo Casa64
 
-    importar Cifras64, Es64, Monton64, Fisica64, Hilos64, Reloj64, Discos64, Nodos64, Fat64, Vfs64, Procesos, Redcom64
+    importar Cifras64, Es64, Monton64, Fisica64, Hilos64, Reloj64, Sinc64, Discos64, Nodos64, Fat64, Vfs64, Procesos, Redcom64
 
     constante NADA = 0xFFFFFFFF
     constante ENODEV = -19                      ; [etapa 13]
@@ -132,6 +132,25 @@ módulo Casa64
         devolver NADA
     fin
 
+    ; [vps] (crece) la copia del arranque (el sector 6) con otro total de
+    ; sectores que el arranque (un crecer cortado entre los dos): el del
+    ; arranque. (Los libres del FSInfo ya estaban a «no se sabe» desde antes de
+    ; tocar el arranque, y Fat64 los ha contado al montar.) pág: 16 páginas
+    función repara_copia(d: nat32, pág: nat64, tot: nat64)
+        variable k: nat64
+        k := virt(pág) + 4096
+        si no es_directo(d, 6, 1, pág + 4096, falso) entonces devolver fin
+        si m16(k + 510) <> 0xAA55 o nat64(m32(k + 32)) = tot o m8(k + 13) <> m8(virt(pág) + 13) entonces devolver fin
+        pon_m32(k + 32, nat32(tot))
+        si es_directo(d, 6, 1, pág + 4096, cierto) entonces
+            ; (lo que tenga la caché de bloques de ese trozo, fuera: el FSInfo
+            ; va en el mismo bloque de 4 KB, y al guardarlo con el diario
+            ; volvería a escribir la copia de antes. Lo vio la prueba del corte 4)
+            cb_olvida(d)
+            escribir("Casa: la copia del arranque (el sector 6) decía otro tamaño (un crecer cortado): puesta al día\n")
+        fin
+    fin
+
     ; ---- [etapa 12] la casa crece ----
     ; La partición, hasta el final de la memoria USB (si es la última de su
     ; GPT y detrás queda sitio: la imagen copiada en una memoria más grande),
@@ -141,7 +160,7 @@ módulo Casa64
     ; las entradas de la FAT de los cúmulos nuevos ya están a cero (se mira).
     ; Antes del diario: es lo primero que se escribe en la casa al montarla
     función crece(m: nat32, d: nat32)
-        variable k, pág, ant, part, tot, datos, res, nf, fsz, spc, ahora_c, cabe_c, part_c, nuevo, fi, x, s, s_fin, i: nat64
+        variable k, pág, ant, part, tot, datos, res, nf, fsz, spc, ahora_c, cabe_c, part_c, nuevo, fi, x, s, s_fin, i, f, base: nat64
         variable bien: bool
         casa_crecida := 0
         si sector_dk(d) <> 512 entonces devolver fin
@@ -174,6 +193,13 @@ módulo Casa64
         fi := nat64(m16(k + 48))
         datos := res + nf * fsz
         part := sectores_dk(d)
+        ; [C-4] solo un FAT32 de sectores de 512 con sus FAT de verdad (el
+        ; montaje ya rechaza fsz = 0 y nf = 0, pero este sector se lee otra vez,
+        ; y en un FAT16 el fsz de 32 bits no está: fsz × 128 − 2 daría la vuelta)
+        si bien entonces bien := m16(k + 11) = 512 y m16(k + 22) = 0 y m16(k + 17) = 0 y fsz >= 1 y nf >= 1 y nf <= 4 y res >= 1 y spc yb (spc - 1) = 0 fin
+        ; [vps] un crecer cortado entre el arranque y su copia (la luz): la copia
+        ; (el sector 6) con el tamaño de antes; se pone el de ahora
+        si bien y spc <> 0 y tot > datos y tot <= part entonces repara_copia(d, pág, tot) fin
         si no bien o spc = 0 o tot >= part o tot <= datos o part > 0xFFFFFFFF entonces
             suelta_seguidos(pág, 16)
             devolver
@@ -189,42 +215,65 @@ módulo Casa64
             suelta_seguidos(pág, 16)
             devolver
         fin
-        ; las entradas de los cúmulos nuevos, a cero (en la primera FAT)
-        s := res + ((ahora_c + 2) * 4) div 512
-        s_fin := res + ((nuevo + 2) * 4 + 511) div 512
-        mientras bien y s < s_fin hacer
-            x := s_fin - s
-            si x > 128 entonces x := 128 fin
-            bien := es_directo(d, s, x, pág, falso)
-            i := 0
-            mientras bien y i < x * 512 hacer
-                ; (las entradas de antes que caen en el primer sector, no)
-                si (s * 512 + i - res * 512) div 4 >= ahora_c + 2 y (s * 512 + i - res * 512) div 4 < nuevo + 2 entonces
-                    si m32(k + i) yb 0x0FFFFFFF <> 0 entonces bien := falso fin
+        ; las entradas de los cúmulos nuevos, a cero, en TODAS las FAT ([C-5]:
+        ; Fat64 lee la primera, o la activa si no se reflejan, y escribe en
+        ; todas; fsck y otros sistemas miran también la segunda)
+        f := 0
+        mientras bien y f < nf hacer
+            base := res + f * fsz
+            s := base + ((ahora_c + 2) * 4) div 512
+            s_fin := base + ((nuevo + 2) * 4 + 511) div 512
+            mientras bien y s < s_fin hacer
+                x := s_fin - s
+                si x > 128 entonces x := 128 fin
+                bien := es_directo(d, s, x, pág, falso)
+                i := 0
+                mientras bien y i < x * 512 hacer
+                    ; (las entradas de antes que caen en el primer sector, no)
+                    si (s * 512 + i - base * 512) div 4 >= ahora_c + 2 y (s * 512 + i - base * 512) div 4 < nuevo + 2 entonces
+                        si m32(k + i) yb 0x0FFFFFFF <> 0 entonces bien := falso fin
+                    fin
+                    i := i + 4
                 fin
-                i := i + 4
+                s := s + x
             fin
-            s := s + x
+            f := f + 1
         fin
         si no bien entonces
-            escribir("Casa: no crece (la FAT no está a cero detrás de los ", ahora_c, " cúmulos)\n")
+            escribir("Casa: no crece (la FAT ", f, " no está a cero detrás de los ", ahora_c, " cúmulos, o no se puede leer)\n")
             suelta_seguidos(pág, 16)
             devolver
         fin
+        ; [vps] el orden, por si se va la luz: 1, los libres del FSInfo a «no se
+        ; sabe» (0xFFFFFFFF, que siempre vale: Fat64 los cuenta al montar); 2,
+        ; el arranque; 3, su copia (el sector 6; si falta, la arregla
+        ; repara_copia al arrancar otra vez); 4, los libres de verdad
+        si fi > 0 y fi < res y es_directo(d, fi, 1, pág, falso) entonces
+            si m32(k) = 0x41615252 y m32(k + 484) = 0x61417272 y m32(k + 488) <> 0xFFFFFFFF entonces
+                pon_m32(k + 488, 0xFFFFFFFF)
+                bien := es_directo(d, fi, 1, pág, cierto)
+            fin
+        fin
         ; el arranque y su copia (el sector 6)
-        bien := es_directo(d, 0, 1, pág, falso)
+        si bien entonces bien := es_directo(d, 0, 1, pág, falso) fin
         si bien entonces
             pon_m32(k + 32, nat32(datos + nuevo * spc))
             bien := es_directo(d, 0, 1, pág, cierto)
         fin
+        ; ([vps] si se corta aquí: el arranque ya dice lo nuevo y su copia lo de
+        ; antes (la arregla repara_copia al arrancar otra vez); los cúmulos
+        ; nuevos, libres (sus entradas, a cero: mirado); el FSInfo, «no se
+        ; sabe»: Fat64 los cuenta al montar)
+        si bien entonces corte(4) fin
         si bien y es_directo(d, 6, 1, pág, falso) y m16(k + 510) = 0xAA55 entonces
             pon_m32(k + 32, nat32(datos + nuevo * spc))
             bien := es_directo(d, 6, 1, pág, cierto)
         fin
-        ; los libres del FSInfo
-        si bien y fi > 0 y fi < res y es_directo(d, fi, 1, pág, falso) entonces
-            si m32(k) = 0x41615252 y m32(k + 484) = 0x61417272 y m32(k + 488) <> 0xFFFFFFFF entonces
-                pon_m32(k + 488, m32(k + 488) + nat32(nuevo - ahora_c))
+        si bien entonces corte(5) fin
+        ; los libres del FSInfo: los de antes (los del montaje) y los nuevos
+        si bien y fi > 0 y fi < res y mm(m).libres <> 0xFFFFFFFF y es_directo(d, fi, 1, pág, falso) entonces
+            si m32(k) = 0x41615252 y m32(k + 484) = 0x61417272 entonces
+                pon_m32(k + 488, nat32(mm(m).libres + (nuevo - ahora_c)))
                 bien := es_directo(d, fi, 1, pág, cierto)
             fin
         fin
@@ -625,7 +674,21 @@ módulo Casa64
     ; diario lo deja hecho o sin hacer, nunca a medias); la base; y al final
     ; se quita la marca. Si al arrancar sigue la marca, se acaba lo que
     ; quedaba (con el mismo nombre). 0, o el error
+    ; [vps] de uno en uno: dos ENTRAR a la vez (la consola y SSH, en la imagen
+    ; de un VPS sin cuentas) no crean dos «primeras» cuentas: el segundo
+    ; espera, y luego ve /casa/.hispa/usuarios y le da EEXIST (sin el
+    ; cerrojo, podía tomar la marca a medias del primero por un corte de luz
+    ; y seguirla como suya)
+    variable migra_m: Mutex
     público función casa_migra(pedido: puntero a byte): ent64
+        variable r: ent64
+        cierra_mutex(dirección(migra_m))
+        r := casa_migra_(pedido)
+        abre_mutex(dirección(migra_m))
+        devolver r
+    fin
+
+    función casa_migra_(pedido: puntero a byte): ent64
         variable b, nombre: puntero a byte
         variable cuenta: arreglo [32] de byte
         variable visible: arreglo [64] de byte

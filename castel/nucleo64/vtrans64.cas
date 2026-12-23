@@ -140,13 +140,13 @@ módulo Vtrans64
                 si puesta_pci[k] = i y puesta_bar[k] = b entonces devolver puesta_v[k] + off fin
                 k := k + 1
             fin
+            ; (con la tabla llena, no: cada vez sería otra ventana entera)
+            si n_puestas >= MAX_PUESTAS entonces devolver 0 fin
             v := mapea_disp(base, tam, sin_caché())
-            si n_puestas < MAX_PUESTAS entonces
-                puesta_pci[n_puestas] := i
-                puesta_bar[n_puestas] := b
-                puesta_v[n_puestas] := v
-                n_puestas := n_puestas + 1
-            fin
+            puesta_pci[n_puestas] := i
+            puesta_bar[n_puestas] := b
+            puesta_v[n_puestas] := v
+            n_puestas := n_puestas + 1
             devolver v + off
         fin
         devolver mapea_disp(base + off, largo, sin_caché())
@@ -170,7 +170,8 @@ módulo Vtrans64
         mientras p >= 0x40 y p <= 0xF0 y n < 48 hacer
             c := conf(i, p)
             largo_cap := (c >> 16) yb 0xFF
-            si c yb 0xFF = 0x09 y largo_cap >= 16 entonces
+            ; (la capacidad entera, dentro de los 256 octetos de la configuración)
+            si c yb 0xFF = 0x09 y largo_cap >= 16 y p + largo_cap <= 0x100 entonces
                 tipo_ := (c >> 24) yb 0xFF
                 b := conf(i, p + 4) yb 0xFF
                 off := nat64(conf(i, p + 8))
@@ -278,6 +279,26 @@ módulo Vtrans64
             si va entonces cede() sino pausa() fin
         fin
         devolver cierto
+    fin
+
+    ; [V-3] un aparato que no se pone en marcha (o que se da por roto): FAILED,
+    ; reiniciado (deja de usar sus colas) y sin bus master (sin DMA); la
+    ; memoria de la cola q (si la hay), devuelta solo si se ha reiniciado de
+    ; verdad (si no, el aparato aún podría escribir en ella: se pierde).
+    ; Cierto si se ha reiniciado (o no llegó a usarse)
+    público función vt_abandona(v: puntero a Vt, q: puntero a Vq): bool
+        variable bien: bool
+        bien := cierto
+        si v.moderno <> 0 o v.io <> 0 entonces
+            vt_pon_estado(v, ST_FAILED)
+            bien := vt_reinicia(v)
+        fin
+        pon_conf(v.pci, 4, (conf(v.pci, 4) yb 0xFFFF) yb nob nat32(4))
+        si q <> nulo y q.mem <> 0 y bien entonces
+            suelta_seguidos(q.mem, q.octetos div 4096)
+            q.mem := 0
+        fin
+        devolver bien
     fin
 
     ; lo de 3.1.1 hasta los rasgos: reiniciado, ACKNOWLEDGE, DRIVER, los rasgos

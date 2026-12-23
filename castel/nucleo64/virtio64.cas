@@ -37,6 +37,7 @@ módulo Virtio64
     variable q_sig_tx: nat32
     variable rx_buf: arreglo [USADOS_RX] de nat64
     variable tx_buf: arreglo [BUFS_TX] de nat64
+    variable tx_dado: arreglo [BUFS_TX] de bool   ; [N-2] el búfer k de enviar está en la tarjeta (hasta que lo devuelve)
     variable vi_motivo: puntero a byte
     variable vi_pci: nat32
 
@@ -91,7 +92,7 @@ módulo Virtio64
         con_estado := vt_tiene(vt(), F_STATUS)
         si no vt_cola(vt(), qr(), 0, MÁX_Q) o no vt_cola(vt(), qt(), 1, MÁX_Q) entonces
             vi_motivo := vt_motivo
-            vt_pon_estado(vt(), ST_FAILED)
+            vt_abandona(vt(), nulo)
             devolver falso
         fin
         ; (sin MSI-X: la patilla y el ISR)
@@ -116,6 +117,9 @@ módulo Virtio64
                 fr := pide()
                 si fr = 0 entonces
                     vi_motivo := "no queda memoria"
+                    ; [N-3] (las colas ya habilitadas y búferes dados: FAILED,
+                    ; reiniciada y sin bus master; lo dado, sin soltar)
+                    vt_abandona(vt(), nulo)
                     devolver falso
                 fin
             fin
@@ -129,10 +133,12 @@ módulo Virtio64
                 fr := pide()
                 si fr = 0 entonces
                     vi_motivo := "no queda memoria"
+                    vt_abandona(vt(), nulo)
                     devolver falso
                 fin
             fin
             tx_buf[k] := fr + nat64(k yb 1) * 2048
+            tx_dado[k] := falso
             k := k + 1
         fin
         q_sig_tx := 0
@@ -143,22 +149,48 @@ módulo Virtio64
         devolver cierto
     fin
 
+    ; [N-1] la tarjeta miente (devuelve lo que no tiene): FAILED, reiniciada y
+    ; sin bus master (Vtrans64.vt_abandona; sus colas y búferes, sin soltar:
+    ; podría escribir aún), fuera de uso, y se dice (la consola y el registro)
+    público variable vi_averiada: puntero a byte
+    función averiada(por: puntero a byte)
+        si vi_n = 0 entonces devolver fin
+        vi_n := 0
+        vi_averiada := por
+        vi_descartados := vi_descartados + 1
+        vt_abandona(vt(), nulo)
+        escribir("Red: virtio-net ")
+        escribe_bdf(vi_pci)
+        escribir(": ", por, ": reiniciada y fuera de uso (sin red hasta reiniciar el sistema)\n")
+    fin
+
     ; ---- lo que piden la pila y el hilo «red» ----
     público función vi_envía(n: nat32, d: nat64, l: nat32): bool
-        variable k, u: nat32
+        variable k, u, i: nat32
         variable x: nat64
         si vi_n = 0 o l > 1518 entonces devolver falso fin
-        ; (lo ya enviado: se sabe por lo usado de la cola 1; si la tarjeta dice
-        ; más de lo que se le ha dado, no se cree)
-        u := vq_idx_usado(qt())
-        si ((cola[1].disp - u) yb 0xFFFF) <= n_tx entonces
-            cola[1].usado := u
-        sino
-            vi_descartados := vi_descartados + 1
+        ; [N-2] lo ya enviado, búfer a búfer: lo que la tarjeta devuelve en la
+        ; cola 1 (QUÉ búfer, no solo cuántos: puede devolverlos en otro orden).
+        ; Uno que no está dado, no se cree; más de los dados, la tarjeta miente
+        u := vq_nuevos(qt())
+        si u > n_tx entonces
+            averiada("devuelve más búferes de enviar de los que tiene")
+            devolver falso
         fin
-        ; (como mucho n_tx en vuelo)
-        si ((cola[1].disp - cola[1].usado) yb 0xFFFF) >= n_tx entonces devolver falso fin
+        mientras u > 0 hacer
+            vq_toma(qt(), k, i)
+            si k < n_tx y tx_dado[k] entonces tx_dado[k] := falso sino vi_descartados := vi_descartados + 1 fin
+            u := u - 1
+        fin
+        ; uno libre, desde el siguiente de la rueda
+        i := 0
         k := q_sig_tx
+        mientras i < n_tx y tx_dado[k] hacer
+            k := (k + 1) mod n_tx
+            i := i + 1
+        fin
+        si i >= n_tx entonces devolver falso fin
+        tx_dado[k] := cierto
         x := virt(tx_buf[k])
         ceros_k(x, nat64(hdr))
         copia_k(x + hdr, d, nat64(l))
@@ -175,9 +207,10 @@ módulo Virtio64
             nuevos := vq_nuevos(qr())
             si nuevos = 0 entonces devolver 0 fin
             si nuevos > n_rx entonces
-                ; (más de los que tiene: no se cree; se da todo por visto)
-                vi_descartados := vi_descartados + 1
-                cola[0].usado := vq_idx_usado(qr())
+                ; [N-1] (más de los que tiene: no se cree.) Antes se daba todo
+                ; por visto y los búferes no se volvían a dar: la red, muda
+                ; para siempre y sin decirlo. Ahora: averiada, y se dice
+                averiada("devuelve más búferes de recibir de los que tiene")
                 devolver 0
             fin
             vq_toma(qr(), k, l)
@@ -232,6 +265,11 @@ módulo Virtio64
             da_rx(k)
             k := k + 1
         fin
+        k := 0
+        mientras k < n_tx hacer
+            tx_dado[k] := falso
+            k := k + 1
+        fin
         q_sig_tx := 0
         vt_listo(vt())
         vt_avisa(vt(), qr())
@@ -262,6 +300,7 @@ módulo Virtio64
                     ifz_n := alta_ifz(T_VIRTIO, 0, nat64(dirección(mac[0])), "virtio-net (paravirtualizada)")
                     si ifz_n = 0xFFFFFFFF entonces
                         vi_n := 0
+                        vt_abandona(vt(), nulo)           ; [N-3] (que no siga con las colas y el DMA puestos)
                         escribir(": no caben más interfaces\n")
                         devolver
                     fin

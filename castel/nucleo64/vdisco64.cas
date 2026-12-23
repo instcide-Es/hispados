@@ -92,6 +92,7 @@ módulo Vdisco64
         cdb, sense: nat32           ; (scsi) sus tamaños
         pág: nat64                  ; física
         id: nat64                   ; (scsi) el número de la siguiente orden
+        plazo_fin: nat64                ; [V-4] (scsi) el final del plazo de la petición entera, con sus repeticiones (0: sin él)
         mutex: Mutex
         suceso: Suceso
     fin
@@ -158,7 +159,7 @@ módulo Vdisco64
         x.roto := 1
         vd_motivo := por
         vd_fallos := vd_fallos + 1
-        vt_reinicia(x.t)
+        vt_abandona(x.t, nulo)            ; (FAILED, reiniciado y sin bus master; la cola se queda: no se reusa)
         escribir("virtio (disco): ")
         escribe_bdf(x.t.pci)
         escribir(": ", por, "; reiniciado, y fuera de uso\n")
@@ -167,13 +168,16 @@ módulo Vdisco64
     ; la cadena que empieza en el descriptor 0, al aparato; cierto si vuelve
     ; (y, en «largo», lo que dice que ha escrito)
     función ejecuta(x: puntero a Vc, ref largo: nat32): bool
-        variable t0: nat64
+        variable t0, fin_: nat64
         variable vueltas, nuevos, cabeza: nat32
         rearma(dirección(x.suceso))
         vq_da(x.q, 0)
         vt_avisa(x.t, x.q)
         vd_peticiones := vd_peticiones + 1
         t0 := ahora_ns()
+        ; (el plazo: 30 s; o lo que quede del de la petición entera, si es menos)
+        fin_ := t0 + PLAZO
+        si x.plazo_fin <> 0 y x.plazo_fin < fin_ entonces fin_ := x.plazo_fin fin
         vueltas := 0
         mientras cierto hacer
             nuevos := vq_nuevos(x.q)
@@ -190,7 +194,7 @@ módulo Vdisco64
                 devolver cierto
             fin
             vueltas := vueltas + 1
-            si ahora_ns() - t0 > PLAZO entonces
+            si ahora_ns() > fin_ entonces
                 averiado(x, "una petición sin respuesta en 30 s")
                 devolver falso
             fin
@@ -307,15 +311,22 @@ módulo Vdisco64
     ; lo mismo, otra vez si hace falta (hasta 20; esperando un poco a partir de la segunda)
     función scsi(x: puntero a Vc, obj: nat32, lun: nat32, cdb: puntero a byte, n: nat32, fís: nat64, bytes: nat32, escribe: bool, entero: bool): nat32
         variable k, e: nat32
+        ; [V-4] hasta 20 veces (BUSY, RESET, ABORTED, UNIT ATTENTION...), pero
+        ; todas dentro de los 30 s de la petición: un aparato que siempre dice
+        ; BUSY no tiene el mutex más que eso
+        x.plazo_fin := ahora_ns() + PLAZO
+        e := MAL
         k := 0
-        mientras k < 20 hacer
+        mientras k < 20 y ahora_ns() < x.plazo_fin hacer
             e := scsi_una(x, obj, lun, cdb, n, fís, bytes, escribe, entero)
-            si e <> OTRA entonces devolver e fin
+            si e <> OTRA entonces romper fin
+            e := MAL
             vd_repetidas := vd_repetidas + 1
             si k > 0 y va entonces duerme_ms(50) fin
             k := k + 1
         fin
-        devolver MAL
+        x.plazo_fin := 0
+        devolver e
     fin
 
     función be32_(d: nat64): nat32
@@ -488,6 +499,20 @@ módulo Vdisco64
     fin
 
     ; ---- poner en marcha un aparato ----
+    ; [V-3] pon_ctl no ha podido: el aparato, abandonado (FAILED, reiniciado y
+    ; sin bus master: Vtrans64.vt_abandona) y lo reservado, devuelto (la
+    ; página de las peticiones, solo si se ha visto reiniciado). Falso
+    función suelta_ctl(x: puntero a Vc, abierto: bool): bool
+        variable bien: bool
+        bien := cierto
+        si abierto entonces bien := vt_abandona(x.t, x.q) fin
+        si x.pág <> 0 y bien entonces devuelve(x.pág) fin
+        si x.q <> nulo entonces libera(puntero(nat64(x.q))) fin
+        si x.t <> nulo entonces libera(puntero(nat64(x.t))) fin
+        libera(puntero(nat64(x)))
+        devolver falso
+    fin
+
     función pon_ctl(i: nat32, clase: nat32, sin_msix: bool): bool
         variable x: puntero a Vc
         variable t: puntero a Vt
@@ -504,14 +529,14 @@ módulo Vdisco64
         x.pág := pide()
         si x.t = nulo o x.q = nulo o x.pág = 0 entonces
             vd_motivo := "no queda memoria"
-            devolver falso
+            devolver suelta_ctl(x, falso)
         fin
         ceros(virt(x.pág), 4096)
         x.clase := clase
         t := x.t
         si no vt_abre(t, i) entonces
             vd_motivo := vt_motivo
-            devolver falso
+            devolver suelta_ctl(x, cierto)
         fin
         si clase = C_BLK entonces
             bajos := (1 << B_SIZE_MAX) ob (1 << B_SEG_MAX) ob (1 << B_RO) ob (1 << B_BLK_SIZE) ob (1 << B_FLUSH)
@@ -522,18 +547,16 @@ módulo Vdisco64
         fin
         si no vt_empieza(t, bajos, 0) entonces
             vd_motivo := vt_motivo
-            devolver falso
+            devolver suelta_ctl(x, cierto)
         fin
         ; la cola de órdenes
         si no vt_cola(t, x.q, x.cola, MÁX_COLA) entonces
             vd_motivo := vt_motivo
-            vt_pon_estado(t, ST_FAILED)
-            devolver falso
+            devolver suelta_ctl(x, cierto)
         fin
         si x.q.n < 4 entonces
             vd_motivo := "la cola es demasiado pequeña"
-            vt_pon_estado(t, ST_FAILED)
-            devolver falso
+            devolver suelta_ctl(x, cierto)
         fin
         ; los trozos: lo que deja el aparato, en sectores de 512 enteros
         x.seg_largo := POR_ORDEN
@@ -559,15 +582,13 @@ módulo Vdisco64
             sense := vt_conf32(t, S_SENSE)
             si cdb < 16 o cdb > 256 o sense > 1024 entonces
                 vd_motivo := "unos tamaños de cdb y «sense» que no caben"
-                vt_pon_estado(t, ST_FAILED)
-                devolver falso
+                devolver suelta_ctl(x, cierto)
             fin
             x.cdb := cdb
             x.sense := sense
             si vt_conf32(t, S_NUMQ) = 0 entonces
                 vd_motivo := "sin colas de órdenes (num_queues 0)"
-                vt_pon_estado(t, ST_FAILED)
-                devolver falso
+                devolver suelta_ctl(x, cierto)
             fin
             sx := vt_conf32(t, S_SEG_MAX)
             si sx >= 1 y sx < x.seg_máx entonces x.seg_máx := sx fin
@@ -581,8 +602,7 @@ módulo Vdisco64
         x.por_vez := x.por_vez yb 0xFFFFF000          ; (de 4 KB enteros: vale para sectores de 512 a 4096)
         si x.por_vez < 4096 entonces
             vd_motivo := "deja trozos demasiado pequeños"
-            vt_pon_estado(t, ST_FAILED)
-            devolver falso
+            devolver suelta_ctl(x, cierto)
         fin
         ; las interrupciones: MSI-X (la forma de hoy), o la INTx del _PRT, o mirar
         ; (con MSI-X puesto la patilla no se usa: si el aparato no toma el

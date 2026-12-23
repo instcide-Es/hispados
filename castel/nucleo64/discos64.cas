@@ -55,6 +55,16 @@ módulo Discos64
     variable dk_esc_parte: arreglo [MAX_DISCOS] de bool              ; [etapa 11 a] esa partición sola, de escribir (la casa)
     variable dk_algo_esc: arreglo [MAX_DISCOS] de bool               ; [etapa 11 a] (los de abajo) alguna partición suya lo es
     variable dk_tabla: arreglo [MAX_DISCOS] de nat32                 ; (los de abajo) 0 ninguna, 1 MBR, 2 GPT, 3 un volumen sin tabla
+    ; [vps, C-1] (GPT) de la cabecera que valió (su CRC y el de sus entradas):
+    ; dónde estaba (1, la de delante; o la copia del final) y dónde dice que
+    ; está la otra
+    variable dk_gpt_lba: arreglo [MAX_DISCOS] de nat64
+    variable dk_gpt_otra: arreglo [MAX_DISCOS] de nat64
+    ; [vps] (las pruebas: «prueba=cortecasa=N») parar en seco tras el paso N
+    ; de agrandar la casa, como un corte de luz: 1, las entradas de la copia;
+    ; 2, la cabecera de la copia; 3, la cabecera y las entradas de delante;
+    ; (Casa64) 4, el arranque del FAT32; 5, su copia (el sector 6). 0: nunca
+    público variable prueba_corte: nat32
     ; [h64-archivos] las memorias USB en marcha: el disco que se ha quitado
     ; (muerto por usb_muere) y si algún montaje lo usa aún (Vfs64: dk_usa); un
     ; hueco muerto, quitado y sin montaje se vuelve a dar a otro (nuevo_disco)
@@ -338,8 +348,22 @@ módulo Discos64
         ent := l64(virt(t) + 72)
         n := l32(virt(t) + 80)
         esz := l32(virt(t) + 84)
-        si bien entonces bien := esz = 128 y n = 128 y ent = 2 fin
+        ; [C-2] ANTES de nada: el tamaño de la cabecera, de 92 a 512 (el CRC no
+        ; lee fuera del sector), y que sea la de delante que validó lee_gpt
+        si bien entonces bien := esz = 128 y n = 128 y ent = 2 y dk_gpt_lba[d] = 1 y l32(virt(t) + 12) >= 92 y l32(virt(t) + 12) <= 512 fin
+        ; [C-3] y coherente: ella en el 1, su copia donde dijo al arrancar (antes
+        ; del final: el disco ha crecido), el primer utilizable tras las
+        ; entradas y el último antes de la copia de antes
+        si bien entonces
+            bien := l64(virt(t) + 24) = 1 y l64(virt(t) + 32) = dk_gpt_otra[d] y dk_gpt_otra[d] < dk_sectores[d] - 1 y l64(virt(t) + 40) >= 34 y l64(virt(t) + 48) + 33 <= dk_gpt_otra[d] y l64(virt(t) + 40) <= l64(virt(t) + 48)
+        fin
         si bien entonces bien := es_abajo(d, 2, 32, t + 4096, falso) fin
+        ; [C-1] lo leído otra vez, con sus CRC (la cabecera y las entradas)
+        si bien entonces
+            i := l32(virt(t) + 16)
+            pon_l32(virt(t) + 16, 0)
+            bien := crc32(virt(t), l32(virt(t) + 12)) = i y crc32(virt(t) + 4096, 128 * 128) = l32(virt(t) + 88)
+        fin
         ; (la página de la cabecera y las 4 de las entradas: t, t + 4096...)
         nuevo_fin := dk_sectores[d] - 34
         mía := NADA
@@ -351,7 +375,10 @@ módulo Discos64
                 ini := l64(e + 32)
                 fin_ := l64(e + 40)
                 si l64(e) <> 0 o l64(e + 8) <> 0 entonces
-                    si ini = dk_base[p] entonces mía := i
+                    ; [C-3] la nuestra acaba donde Discos64 la tiene, dentro de lo utilizable
+                    si ini = dk_base[p] entonces
+                        mía := i
+                        si fin_ <> dk_base[p] + dk_sectores[p] - 1 o ini < l64(virt(t) + 40) o fin_ > l64(virt(t) + 48) entonces bien := falso fin
                     sino si ini > dk_base[p] entonces bien := falso fin
                 fin
                 i := i + 1
@@ -368,7 +395,15 @@ módulo Discos64
             pon_l32(virt(t) + 16, 0)
             pon_l32(virt(t) + 16, crc32(virt(t), l32(virt(t) + 12)))
             ; la copia: las entradas en el final - 33, la cabecera en el último
+            ; Orden (un corte de luz en medio no deja la casa sin tabla): 1, las
+            ; entradas de la copia al final; 2, su cabecera; 3, la cabecera y
+            ; las entradas de delante, en UNA escritura (los 33 sectores
+            ; seguidos). Hasta el 3, la de delante es la de antes y vale (y el
+            ; disco sigue «creciendo»: al arrancar se hace otra vez); si el 3
+            ; queda a medias, la de delante no vale (su CRC) y lee_tabla toma
+            ; la copia del final, ya nueva
             bien := es_abajo(d, dk_sectores[d] - 33, 32, t + 4096, cierto)
+            si bien entonces corte(1) fin
             si bien entonces
                 otro := t + 32768
                 copia_oct(virt(otro), virt(t), 512)
@@ -379,9 +414,14 @@ módulo Discos64
                 pon_l32(virt(otro) + 16, crc32(virt(otro), l32(virt(otro) + 12)))
                 bien := es_abajo(d, dk_sectores[d] - 1, 1, otro, cierto)
             fin
-            ; y la de delante, la última (si se corta antes, la de delante sigue como era)
-            si bien entonces bien := es_abajo(d, 2, 32, t + 4096, cierto) fin
-            si bien entonces bien := es_abajo(d, 1, 1, t, cierto) fin
+            si bien entonces corte(2) fin
+            ; y la de delante, la última: la cabecera (en el sector de antes de
+            ; las entradas, t + 3584) y las entradas, de una vez
+            si bien entonces
+                copia_oct(virt(t) + 3584, virt(t), 512)
+                bien := es_abajo(d, 1, 33, t + 3584, cierto)
+            fin
+            si bien entonces corte(3) fin
             si bien entonces
                 dk_sectores[p] := nuevo_fin - dk_base[p] + 1
                 cb_olvida(d)
@@ -391,22 +431,25 @@ módulo Discos64
         devolver dk_sectores[p]
     fin
 
-    ; ¿el disco de abajo d es más grande que cuando se hizo su GPT? (la copia
-    ; de la cabecera, la que dice la de delante, no está en el último sector:
-    ; una imagen copiada en un disco mayor, como la de un VPS volcada desde
-    ; su sistema de rescate, o un disco virtual agrandado)
+    ; ¿el disco de abajo d es más grande que cuando se hizo su GPT? (una imagen
+    ; copiada en un disco mayor, como la de un VPS volcada desde su sistema de
+    ; rescate, o un disco virtual agrandado). [C-1] Con la cabecera que validó
+    ; lee_gpt (los dos CRC): la de delante, y la copia que dice antes del
+    ; último sector. (Si valió la copia del final, el disco no ha crecido
+    ; desde que se escribió: una GPT volcada en uno mayor deja la copia a
+    ; medias del disco, donde lee_tabla no la busca)
     público función gpt_creció(d: nat32): bool
-        variable t, otra: nat64
-        variable bien: bool
         d := dk_padre[d]
         si dk_tabla[d] <> 2 o dk_sector[d] <> 512 entonces devolver falso fin
-        t := pide()
-        si t = 0 entonces devolver falso fin
-        bien := es_abajo(d, 1, 1, t, falso)
-        si bien entonces bien := l32(virt(t)) = 0x20494645 y l32(virt(t) + 4) = 0x54524150 fin
-        otra := l64(virt(t) + 32)
-        devuelve(t)
-        devolver bien y otra < dk_sectores[d] - 1
+        devolver dk_gpt_lba[d] = 1 y dk_gpt_otra[d] < dk_sectores[d] - 1
+    fin
+
+    ; [vps] (las pruebas) el corte de luz del paso n: se dice y este hilo se
+    ; queda parado (lo escrito, escrito; la prueba para QEMU)
+    público función corte(n: nat32)
+        si prueba_corte <> n entonces devolver fin
+        escribir("prueba: corte de luz tras el paso ", n, " de agrandar la casa\n")
+        mientras cierto hacer duerme_ms(1000) fin
     fin
 
     ; lee o escribe sectores del disco de abajo d, de o a la física fís (seguida)
@@ -1450,6 +1493,8 @@ módulo Discos64
         si bien y crc32(buf, total) <> crc_e entonces bien := falso fin
         si bien entonces
             dk_tabla[d] := 2
+            dk_gpt_lba[d] := lba
+            dk_gpt_otra[d] := l64(t + 32)
             i := 0
             mientras i < n hacer
                 e := buf + nat64(i) * esz
