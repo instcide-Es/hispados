@@ -222,9 +222,13 @@ rm -f "$T/scp.abs" "$T/scp.robado"
 timeout 120 scp -q $SC -P $P22 -i "$T/k" "$T/scp.bin" anamaria@127.0.0.1:/casa/anamaria/scp-entera.bin 2>> "$T/ssh-err.txt" < /dev/null; ra=$?
 timeout 120 sftp $SC -P $P22 -i "$T/k" -b "$T/sftp-h4.txt" anamaria@127.0.0.1 > "$T/sftp-h4.out" 2>&1 < /dev/null
 k4=$(shq anamaria@127.0.0.1 "dir /casa/anamaria/scp-entera.bin" | tr -d '\r')
-if [ $ra = 0 ] && grep -q "scp-entera" <<< "$k4" && grep -q "Remote working directory: /casa/anamaria$" "$T/sftp-h4.out" && cmp -s "$T/scp.bin" "$T/scp.abs" && [ ! -e "$T/scp.robado" ]; then
-  ok "[H-4] SFTP con la ruta entera de verdad: scp a /casa/anamaria/scp-entera.bin (ORDENES lo ve ahí); sftp: «pwd» /casa/anamaria, mkdir y put/get en /casa/anamaria/Documentos-h4, iguales; /casa/../sistema, no"
-else ko "[H-4] scp/sftp con ruta entera: scp $ra; «$(paste -sd '|' <<< "$k4" | cut -c1-120)»; $(grep -vE '^sftp>' "$T/sftp-h4.out" | head -4 | paste -sd '|' | cut -c1-300)"; fi
+# (y el texto de un error, el que enseñan FileZilla o WinSCP: en SFTP solo se ve su casa; también siendo administradora)
+# shellcheck disable=SC2086
+m4=$(timeout 60 python3 -I "$AQUI/programas/servidor/pruebas/sftp_mensaje.py" /casa/otra/x.bin $SO -i "$T/k" anamaria@127.0.0.1 2>&1)
+if [ $ra = 0 ] && grep -q "scp-entera" <<< "$k4" && grep -q "Remote working directory: /casa/anamaria$" "$T/sftp-h4.out" && cmp -s "$T/scp.bin" "$T/scp.abs" && [ ! -e "$T/scp.robado" ] \
+   && grep -q "^sftp_mensaje: código 2, «.* (en SFTP solo se ve su casa: /casa/anamaria)»$" <<< "$m4"; then
+  ok "[H-4] SFTP con la ruta entera de verdad: scp a /casa/anamaria/scp-entera.bin (ORDENES lo ve ahí); sftp: «pwd» /casa/anamaria, mkdir y put/get en /casa/anamaria/Documentos-h4, iguales; /casa/../sistema, no; el error dice «$(sed 's/^sftp_mensaje: código 2, //' <<< "$m4")»"
+else ko "[H-4] scp/sftp con ruta entera (mensaje «$m4»): scp $ra; «$(paste -sd '|' <<< "$k4" | cut -c1-120)»; $(grep -vE '^sftp>' "$T/sftp-h4.out" | head -4 | paste -sd '|' | cut -c1-300)"; fi
 rm -f "$T/scp.bin" "$T/scp.vuelta" "$T/scp.abs" "$T/scp.robado"
 # (SSHD deja 10 conexiones por minuto desde una IP —«--por-minuto»—: con las de [H-4] se
 # pasaba, y las siguientes salían «Connection closed». Un minuto, y sigue)

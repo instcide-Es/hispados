@@ -225,6 +225,15 @@ static uint32_t de_errno(int e)
 static int estado_errno(uint32_t id)
 {
 	int e = errno;
+	char m[600];
+
+	/* [H-4] lo que no está, con lo que se ve: en SFTP, solo la casa (lo
+	 * enseñan los clientes que muestran el texto del servidor: FileZilla,
+	 * WinSCP...; el sftp y el scp de OpenSSH dicen el suyo por el código) */
+	if (de_errno(e) == FX_NO_SUCH_FILE || de_errno(e) == FX_PERMISSION_DENIED) {
+		snprintf(m, sizeof m, "%s (en SFTP solo se ve su casa: %s)", strerror(e), raiz[0] ? raiz : "/");
+		return estado(id, de_errno(e), m);
+	}
 	return estado(id, de_errno(e), strerror(e));
 }
 

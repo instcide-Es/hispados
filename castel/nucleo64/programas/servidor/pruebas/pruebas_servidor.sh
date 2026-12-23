@@ -2187,6 +2187,12 @@ E
      && cmp -s "$Q/grande.bin" "$Q/vuelto2.bin" && cmp -s "$Q/grande.bin" "$Q/vuelto3.bin"; then
     ok "[panel-sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) con SSHD de Hispa-64 (el subsistema sftp: SFTPD): bajar, subir y bajar 300 KB iguales, mkdir, rename, rm; [H-4] las rutas enteras, las de verdad («pwd»: /casa; /casa/dentro/x vale) y las de antes («/dentro/x», desde la casa); con «..» no se sale"
   else ko "[panel-sftp] sftp: $c | $(grep -vE '^sftp>' "$Q/sftp.txt" | head -5 | paste -sd '|' | cut -c1-400) | $(serie "$Q/serie.txt" | grep -a sshd | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+  # [H-4] el texto del error, el que enseñan FileZilla o WinSCP: dice que en SFTP solo se ve la casa
+  # shellcheck disable=SC2086
+  me=$(timeout 60 python3 -I "$N64/programas/servidor/pruebas/sftp_mensaje.py" /casa/otra/no-esta.txt ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 2>&1)
+  if grep -q "^sftp_mensaje: código 2, «.* (en SFTP solo se ve su casa: /casa)»$" <<< "$me"; then
+    ok "[panel-sftp] [H-4] un error de SFTPD dice lo que se ve: «$(sed 's/^sftp_mensaje: //' <<< "$me")»"
+  else ko "[panel-sftp] [H-4] el texto del error: «$me»"; fi
   # la copia programada, mandada por SFTP al otro servidor
   timeout 120 ssh ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 "PANEL --copia web-fuera" > "$Q/copia.txt" 2>&1; c=$?
   l=$(ls "$Q/otro/copias"/web-fuera-*.tar 2> /dev/null | head -1)
