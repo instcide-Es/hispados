@@ -17,7 +17,7 @@
  *   limpiar                         borra la pantalla
  *   ver                             la versión
  *   ayuda                           esto
- *   salir [CÓDIGO]                  se acaba
+ *   salir [CÓDIGO]                  se acaba (la sesión; la de la consola sin cuentas, apaga)
  * [10 c] Los nombres, en español, como en Hispa-8086 y Hispa-386 (y en
  * mayúsculas o minúsculas); los de siempre en inglés (dir, ls, type, cat,
  * echo, pwd, mkdir, md, rmdir, rd, rm, del, cp, copy, mv, ren, move, cls,
@@ -391,7 +391,8 @@ static void ayuda(void)
 	   "  limpiar                    borra la pantalla\n"
 	   "  ver                        la versi\xc3\xb3n\n"
 	   "  ayuda                      esto\n"
-	   "  salir [C\xc3\x93" "DIGO]             se acaba (en Hispa-64, se apaga el equipo)\n"
+	   "  salir [C\xc3\x93" "DIGO]             se acaba: cierra esta sesi\xc3\xb3n (por SSH, o la de una cuenta);\n"
+	   "                             solo el int\xc3\xa9rprete de la consola sin cuentas apaga el equipo\n"
 	   "Cualquier otra palabra es un programa (por su ruta, o por su nombre: en la\n"
 	   "carpeta actual y en \xc2\xab/\xc2\xbb), con sus argumentos. \xc2\xab> ARCHIVO\xc2\xbb y \xc2\xab>> ARCHIVO\xc2\xbb\n"
 	   "llevan lo que se escribe a un archivo; \xc2\xab< ARCHIVO\xc2\xbb, lo que se lee. Ctrl+C\n"
@@ -402,10 +403,9 @@ static void ayuda(void)
 	   "(borrardir), rm y del (borrar), cp y copy (copiar), mv, ren y move (mover),\n"
 	   "echo (eco), cls y clear (limpiar), help (ayuda) y exit (salir).\n"
 	   "D\xc3\xb3nde guardar: \xc2\xab/\xc2\xbb es de solo leer (la unidad en memoria). En \xc2\xab/tmp\xc2\xbb se\n"
-	   "puede siempre (32 MB en memoria: se pierde al apagar). Para que quede, arranque\n"
-	   "con \xc2\xab" "escritura en los discos\xc2\xbb (en el men\xc3\xba del arranque) y guarde en la\n"
-	   "partici\xc3\xb3n de pruebas: en VirtualBox, con el .vdi, \xc2\xab" "cd /sata0p2\xc2\xbb (\xc2\xab" "listar /\xc2\xbb\n"
-	   "dice los discos que hay).\n");
+	   "puede siempre (32 MB en memoria: se pierde al apagar). Lo que tiene que quedar,\n"
+	   "en la casa: \xc2\xab/casa\xc2\xbb (con cuentas, la carpeta de cada una: \xc2\xab" "cd\xc2\xbb sin nada dice\n"
+	   "d\xc3\xb3nde est\xc3\xa1). \xc2\xab" "listar /\xc2\xbb dice los discos que hay.\n");
 }
 
 static void ver(void)

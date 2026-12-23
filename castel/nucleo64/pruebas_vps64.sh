@@ -195,6 +195,13 @@ if hayq "$T/s1.txt" "^Línea de órdenes: servidor rapido sistema=.* ip6=2001:db
    && grep -q "^  IPv6 2001:db8:1:2::1/64 (global)" <<< "$ifc" && grep -q "^  IPv6 fe80::.*/64 (de enlace)" <<< "$ifc" && grep -q "^puerta de enlace IPv6: fe80::1 (por eth0)" <<< "$ifc"; then
   ok "[H-2] local.cfg de la partición del sistema llega al núcleo de lo instalado («… ip6=2001:db8:1:2::1/64»), la IPv6 se pone («Red: eth0: IPv6 2001:db8:1:2::1/64 (fija, ip6=); puerta fe80::1») e IFCONFIG la enseña: «$(grep -m1 '(global)' <<< "$ifc" | sed 's/^ *//')», «$(grep -m1 'puerta de enlace IPv6' <<< "$ifc")»"
 else ko "[H-2] línea: $(SQ "$T/s1.txt" | grep -a '^Línea de órdenes' | tail -1 | cut -c1-120) | $(SQ "$T/s1.txt" | grep -a 'IPv6' | tail -2 | paste -sd '|' | cut -c1-200) | IFCONFIG: $(grep -E 'IPv6|puerta' <<< "$ifc" | paste -sd '|' | cut -c1-300)"; fi
+# [menor] «salir» en una sesión SSH (con terminal) cierra la sesión, no apaga el servidor
+printf 'salir\n' | timeout 60 ssh $SO -tt -i "$T/k" anamaria@127.0.0.1 > "$T/salir.txt" 2>&1
+sleep 5
+sv=$(shq anamaria@127.0.0.1 ver | tr -d '\r' | head -1)
+if [ -n "$sv" ] && kill -0 "$QP" 2> /dev/null; then
+  ok "[salir] «salir» por SSH (con terminal) cierra la sesión y el servidor sigue: otra sesión dice «$sv»; la ayuda de ORDENES ya no dice que apaga"
+else ko "[salir] tras «salir» por SSH: «$sv»; QEMU $(kill -0 "$QP" 2> /dev/null && echo vivo || echo apagado); $(tail -c 300 "$T/salir.txt" | tr -d '\r' | paste -sd ' ')"; fi
 para
 if [ "$(cuentaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)")" -ge 1 ] && ! hayq "$T/s1.txt" "ENTRAR: la primera cuenta, «pepeconsola»" \
    && [ "$(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | grep -cv '^#')" = 1 ] && mtype -i "$(casa_de "$D1")" ::.hispa/usuarios | grep -q '^anamaria:'; then
