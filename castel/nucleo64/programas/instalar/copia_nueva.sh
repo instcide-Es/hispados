@@ -48,8 +48,15 @@ sha256sum -c -s SUMAS.TXT || mal "lo escrito en la copia $OTRA no está bien (SH
 echo "copia_nueva: $n archivos escritos y comprobados (SUMAS.TXT)"
 ver=$(head -n 1 VERSION 2> /dev/null | tr -d '\r"')
 : > modulos.cfg.nuevo
-for f in $(ls prog | LC_ALL=C sort); do
-  case "$f" in .*|*.sig) continue ;; esac
+# (cada nombre va tal cual a una línea de GRUB: solo letras, cifras, «.», «_»
+# y «-»; un espacio o un salto de línea metería otra orden: si uno no
+# cumple, nada. El glob no parte los nombres, como hacía «$(ls)»)
+for p in prog/*; do
+  f=${p#prog/}
+  case "$f" in *.sig) continue ;; esac
+  case "$f" in
+    ''|*[!A-Za-z0-9._-]*) rm -f modulos.cfg.nuevo; mal "un programa con un nombre que no vale para GRUB en $D/prog (solo letras, cifras, «.», «_» y «-»): no se usa; la $AHORA sigue" ;;
+  esac
   m=${f%.xz}
   echo "module2 /boot/$OTRA/prog/$f $m" >> modulos.cfg.nuevo
 done

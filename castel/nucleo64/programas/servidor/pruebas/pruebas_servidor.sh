@@ -1786,11 +1786,17 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   for f in PANEL INSTALAR ENTRAR SERVICIO SSHD ACTUALIZAR EDICION.TXT PAQUETES.TXT HISPA64.INS panel.servicio panel-ayudante.servicio cron.servicio nginx.H64P php.H64P acme.H64P; do
     enun $f || fi1="$fi1; falta $f en la unidad"; done
   for f in PLUMA CUENTAS NAVEGADOR JUEGOS MHOLA; do enun $f && fi1="$fi1; sobra $f en la unidad"; done
+  # (Claude 1) SFTPD (scp y sftp), sí; las herramientas de ensayo de actualizar sin rescate
+  # (copia_nueva.sh, actualiza_vps.sh, admin_ssh.py: van por SSH desde fuera), ni en la
+  # unidad ni en ningún sitio de la ISO
+  enun SFTPD || fi1="$fi1; falta SFTPD en la unidad"
+  for f in copia_nueva.sh actualiza_vps.sh admin_ssh.py; do enun $f && fi1="$fi1; sobra $f en la unidad"; done
+  grep -aqE "copia_nueva: (bien|MAL)|actualiza_vps: (bien|MAL)|admin_ssh: (acabado|MAL)" "$ISO" 2> /dev/null && fi1="$fi1; una herramienta de ensayo dentro de la ISO"
   # (lo decidido el 07/12: sin la clave ML-DSA-65, solo de pruebas, con el
   # aviso grande por la salida de errores y el archivo que lo dice)
   [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q "IMAGEN SOLO DE PRUEBAS (CLAVE_PQ_PENDIENTE=1)" "$Q/img.txt" || fi1="$fi1; sin el aviso de imagen solo de pruebas"
   if [ -z "$fi1" ]; then
-    ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; en la unidad ($(wc -l <<< "$un") archivos), PANEL, INSTALAR, ENTRAR, SERVICIO, SSHD y ACTUALIZAR sí, la oficina y lo de prueba no; los paquetes de la pila ($pq) con PAQUETES.TXT; solo de pruebas (CLAVE_PQ_PENDIENTE=1: el aviso grande y SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT)"
+    ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; en la unidad ($(wc -l <<< "$un") archivos), PANEL, INSTALAR, ENTRAR, SERVICIO, SSHD, SFTPD y ACTUALIZAR sí, la oficina, lo de prueba y las herramientas de ensayo (copia_nueva.sh, actualiza_vps.sh, admin_ssh.py) no; los paquetes de la pila ($pq) con PAQUETES.TXT; solo de pruebas (CLAVE_PQ_PENDIENTE=1: el aviso grande y SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT)"
   else ko "[edición] la ISO: ${fi1#; } | «$pe1», «$pq»"; fi
   if [ -s "$ISO" ]; then
   # 2. por UEFI, sin discos: la entrada de servidor y el menú del CD

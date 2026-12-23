@@ -749,6 +749,23 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 			nombres[n++] = strdup(e->d_name);
 	}
 	closedir(d);
+	/* (Claude 1) cada nombre va tal cual a una línea de GRUB: solo letras,
+	 * cifras, «.», «_» y «-» (un espacio o un salto de línea metería otra
+	 * orden de GRUB); si uno no cumple, nada */
+	for (k = 0; k < n; k++) {
+		const char *c;
+
+		for (c = nombres[k]; *c; c++)
+			if (!((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-'))
+				break;
+		if (*c || strlen(nombres[k]) > 200) {
+			ui_aviso("Un programa de %s con un nombre que no vale para GRUB: «%.60s» (solo letras, cifras, «.», «_» y «-»).", prog, nombres[k]);
+			ui_dice("MAL: un nombre que no vale para modulos.cfg en %s", prog);
+			for (k = 0; k < n; k++)
+				free(nombres[k]);
+			return -1;
+		}
+	}
 	for (k = 0; k < n; k++) {
 		int j;
 
@@ -829,7 +846,10 @@ static int escribe_copia(const char *tar_, const char *ver_)
 		char pre[64];
 
 		snprintf(pre, sizeof pre, "/boot/%s/prog", otra);
-		haz_modulos(r, pre, mods, sizeof mods);
+		if (haz_modulos(r, pre, mods, sizeof mods) <= 0) {
+			ui_aviso("La copia %s no trae programas que se puedan cargar (prog/): no se usa (la de ahora sigue).", otra);
+			return -1;
+		}
 	}
 	snprintf(r, sizeof r, "%s/modulos.cfg", d);
 	if (escribe_todo(r, mods, strlen(mods)))
