@@ -2135,6 +2135,23 @@ USB); solo la casa de Hispa (la partición que se monta como `/casa`), nunca
 otra, y nunca si la copia de la GPT ya está al final (quien la «arregla» con
 `sgdisk -e` decide no crecer).
 
+**C-7 (segunda vuelta de Claude 1).** El arreglo de C-1 escribía la
+cabecera y las entradas de delante de una vez desde `t + 3584`: una
+dirección física **no alineada a 4 KB**. virtio la admite, pero `nvme_es`
+pide la dirección alineada (con 5 páginas pone la lista de PRP con
+desplazamiento 0xE00, que NVMe no admite): en un NVMe clonado a uno mayor la
+casa no habría crecido nunca. Ahora `gpt_agranda` pide 16 páginas y monta
+los 33 sectores en una zona alineada (`t + 40960`: la cabecera en el 0 y las
+entradas en el 512) y escribe desde ahí. (AHCI y el xHCI de la memoria USB
+admiten cualquier dirección, pero así va igual para todos.) Las demás
+lecturas y escrituras de lo tocado (`gpt_agranda`, `Casa64.crece`,
+`repara_copia`) van desde el principio de una página. Prueba
+(`pruebas_vps64.sh`, 6 b): la imagen volcada en un **NVMe**, una **memoria
+USB** (xHCI) y un disco **SATA** (AHCI) de 38 GB arranca y la casa crece
+(GPT bien, fsck.fat bien); y los cinco cortes, en virtio-blk **y en NVMe**. Con
+esto, `pruebas_vps64.sh` da **34 bien, 0 mal** (en el PC, 23/12/2026; y
+virtio 19/0, servidor «qemu edicion» 50/0, discos 16/0, con el mismo núcleo).
+
 **N-1** `vi_recoge`: una tarjeta que devuelve más búferes de recibir de los
 que tiene ya no deja la red muda sin decirlo: `averiada()` (FAILED,
 reiniciada, sin bus master, fuera de uso) y «Red: virtio-net …: devuelve más
