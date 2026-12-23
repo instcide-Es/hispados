@@ -53,7 +53,11 @@ amb_corre() {      # imagen (de $X), clase (x o iso), ro o rw, órdenes -> $S (e
 # ¿dice esa orden «lee» (o «dir») que el nombre es ambiguo? (NOMBRE_MALO, y el motivo 11 en la línea siguiente)
 amb_ambiguo() { grep -A1 -- "^$1: error FFFFFFF3$\|^ERROR $1: FFFFFFF3$" $S | grep -q '^  motivo 11$'; }
 # el sitio de la entrada cuyo nombre largo es ese, en el último «dirs:» de $1 (la n-ésima, si hay varias)
-amb_sitio() { grep -- "^E [^|]*|$2|[DA]|" $1 | sed -n "${3:-1}p" | sed 's/.*|//'; }
+amb_sitio() { grep -- "^E [^|]*|$2|[DA]|" $1 | sed -n "${3:-1}p" | cut -d'|' -f5; }
+# el sitio pedido va de parámetro, de la llamada a la búsqueda del último trozo: sin variables de un solo uso
+if ! grep -q 'b_sitio\|q_sitio\|q_crear\|pide_sitio' $AQUI/nucleo32/fat.cas $AQUI/nucleo32/exfat.cas $AQUI/nucleo32/ntfs.cas $AQUI/nucleo32/ntfsesc.cas $AQUI/nucleo32/iso.cas; then
+  ok "el sitio y el «crear» van de parámetro en fat.cas, exfat.cas, ntfs.cas, ntfsesc.cas e iso.cas: no queda ninguna variable (b_sitio, q_sitio, q_crear, pide_sitio) que un camino de error pueda dejar puesta"
+else ko "quedan variables de un solo uso para el sitio: $(grep -l 'b_sitio\|q_sitio\|q_crear\|pide_sitio' $AQUI/nucleo32/*.cas | tr '\n' ' ')"; fi
 for v in fat32:x:FAT32 exfat:x:exFAT ntfs:x:NTFS rr:iso:"ISO 9660 con Rock Ridge" joliet:iso:"ISO 9660 con Joliet"; do
   que=${v##*:}; cl=${v#*:}; cl=${cl%%:*}; v=${v%%:*}
   case $v in ntfs) [ $hay_ntfs = si ] || continue ;; rr|joliet) [ $hay_iso = si ] || continue ;; esac
@@ -76,6 +80,13 @@ for v in fat32:x:FAT32 exfat:x:exFAT ntfs:x:NTFS rr:iso:"ISO 9660 con Rock Ridge
       ok "$que: el nombre corto calculado INFORM~1.TXT es de dos archivos: «nombre ambiguo» (antes se abría uno de los dos, sin avisar)"
     else ko "$que: INFORM~1.TXT no da «nombre ambiguo»: $(grep -A1 'INFORM~1.TXT:' $S | tr '\n' ' ')"; fi
   fi
+  # -- (ND-8) el núcleo dice de cada entrada si su nombre lleva letras de fuera --
+  S=$X/l-$v-fuera.txt
+  amb_corre $l $cl ro "dirs:\\CAMARA|dirs:\\RAYAS"
+  if [ "$(grep -c '^E [^|]*|IMG_00[0-9][0-9]\.txt|A|[0-9]*|[0-9]*$' $S)" = 70 ] && [ "$(grep -c '^E [^|]*|__\.txt|A|17|[0-9]*|fuera$' $S)" = 2 ] && [ "$(grep -c '|fuera$' $S)" = 4 ] \
+     && [ "$(grep -c '^E [^|]*|_[xy]\.txt|A|[0-9]*|[0-9]*|fuera$' $S)" = 2 ] && [ "$(grep -c '^E [^|]*|_[xy]\.txt|A|[0-9]*|[0-9]*$' $S)" = 2 ] && grep -q '^E [^|]*|a_b\.txt|A|[0-9]*|[0-9]*$' $S; then
+    ok "$que: de cada entrada se sabe si su nombre lleva letras de fuera de la 437 (266/7): las 70 «IMG_00NN.txt» y «a_b.txt» no; los dos «__.txt», «日x.txt» y «№y.txt» sí; «_x.txt» y «_y.txt» de verdad, no"
+  else ko "$que: la marca de letras de fuera no es la que toca: $(grep -c '|fuera$' $S) marcadas: $(grep '|fuera$\|_[xy]\.txt' $S | tr '\n' ' ')"; fi
   # -- con el sitio: justo esa entrada --
   a=$(amb_sitio $X/l-$v-dir.txt '__\.txt' 1); b=$(amb_sitio $X/l-$v-dir.txt '__\.txt' 2)
   s25=$(amb_sitio $X/l-$v-dir.txt 'Informe anual 2025\.txt'); s26=$(amb_sitio $X/l-$v-dir.txt 'Informe anual 2026\.txt'); sf=$(amb_sitio $X/l-$v-dir.txt 'foto_1\.jpg')
@@ -101,7 +112,25 @@ for v in fat32:x:FAT32 exfat:x:exFAT ntfs:x:NTFS rr:iso:"ISO 9660 con Rock Ridge
   if grep -q '^lee .AMBI.normal\.txt: error FFFFFFFF$' $S && grep -A1 "^sitio $s25$" $S | grep -q '^lee .AMBI.__\.txt: error FFFFFFFF$' && [ "$(grep -c '^E DENTRO\.TXT|DENTRO\.TXT|A|' $S)" = 2 ] && [ "$(grep -c '^dir .AMBI.__: [13] entradas$' $S)" = 2 ]; then
     ok "$que: el sitio de otra entrada no vale para un nombre que no es el suyo («no está»: el sitio no salta el nombre, ni los permisos de la ruta); y cada carpeta «__» se abre por su sitio"
   else ko "$que: sitio de otro nombre, o las carpetas «__» por su sitio: $(grep '^lee\|^dir\|^ERROR' $S | tr '\n' ' ')"; fi
+  # -- una orden con sitio que acaba en error no deja nada puesto para la siguiente --
+  # (el sitio va de parámetro hasta la búsqueda: no hay variables que puedan quedar puestas)
+  S=$X/l-$v-tras-error.txt
+  amb_corre $l $cl ro "sitio:7|lee:\\AMBI\\normal.txt|lee:\\AMBI\\normal.txt|sitio:7|lee:\\NOESTA\\x.txt|lee:\\AMBI\\solo_.txt|sitio:7|dirs:\\AMBI\\nada|lee:\\AMBI\\Informe anual 2026.txt|sitio:7|atrs:\\AMBI\\normal.txt|atrs:\\AMBI\\normal.txt|sitio:7|borra:\\AMBI\\normal.txt|sitio:7|rd:\\AMBI\\normal.txt|sitio:7|ren:\\AMBI\\normal.txt=\\AMBI\\otro.txt|lee:\\AMBI\\normal.txt|lee:\\RAIZ.TXT|dirs:\\AMBI"
+  if [ "$(grep -c '^lee .AMBI.normal\.txt: \[soy el normal\]$' $S)" = 2 ] && grep -q '^lee .AMBI.solo_\.txt: \[soy el unico con signo\]$' $S && grep -q '^lee .AMBI.Informe anual 2026\.txt: \[soy el de 2026\]$' $S \
+     && grep -q '^lee .RAIZ\.TXT: \[soy el de la raiz\]$' $S && [ "$(grep -c '^atrs .AMBI.normal\.txt: \(20\|1\)$' $S)" = 1 ] && [ "$(grep -c '^atrs .AMBI.normal\.txt: FFFFFFFF$' $S)" = 1 ] \
+     && [ "$(grep -c '^E [^|]*|normal\.txt|A|15|' $S)" = 1 ] && ! grep -q 'otro\.txt' $S; then
+    ok "$que: tras abrir, listar, leer atributos, borrar, RD y REN con un sitio que acaban en error, lo siguiente (sin sitio) va como siempre, y no se ha tocado nada"
+  else ko "$que: una orden con sitio que acaba en error deja algo puesto: $(grep '^lee\|^atrs\|^borra\|^rd\|^ren\|^ERROR' $S | tr '\n' ' ')"; fi
   [ $cl = iso ] && continue
+  # -- (ND-5) los atributos, por el sitio --
+  cp $l $X/$v-atr.img
+  S=$X/l-$v-atr.txt
+  amb_corre $X/$v-atr.img x rw "atrs:\\AMBI\\__.txt|atr:\\AMBI\\__.txt=1|sitio:$sj|atr:\\AMBI\\__.txt=1|sitio:$sj|atrs:\\AMBI\\__.txt|sitio:$sc|atrs:\\AMBI\\__.txt|sitio:$sj|borra:\\AMBI\\__.txt|sitio:$sc|borra:\\AMBI\\__.txt|sitio:$sj|lee:\\AMBI\\__.txt"
+  if grep -A1 '^atrs .AMBI.__\.txt: FFFFFFF3$' $S | grep -q '^  motivo 11$' && grep -A1 '^atr .AMBI.__\.txt: FFFFFFF3$' $S | grep -q '^  motivo 11$' \
+     && grep -A1 "^sitio $sj$" $S | grep -q '^atr .AMBI.__\.txt: 1$' && grep -A1 "^sitio $sj$" $S | grep -q '^atrs .AMBI.__\.txt: 1$' && grep -A1 "^sitio $sc$" $S | grep -q '^atrs .AMBI.__\.txt: 20$' \
+     && grep -A1 "^sitio $sj$" $S | grep -q '^borra .AMBI.__\.txt: FFFFFFF5$' && grep -A1 "^sitio $sc$" $S | grep -q '^borra .AMBI.__\.txt: 0$' && grep -q '^lee .AMBI.__\.txt: \[soy el de Japon\]$' $S; then
+    ok "$que: (ND-5) los atributos de uno de los dos «__.txt», por su sitio: «solo lectura» se pone en el de Japón y no en el de China (sin sitio, «nombre ambiguo», y no se cambia ninguno); el de solo lectura no se borra y el otro sí"
+  else ko "$que: (ND-5) los atributos por el sitio: $(grep '^atr\|^borra\|^lee\|motivo' $S | tr '\n' ' ')"; fi
   # -- al escribir: crear no pisa; borrar y renombrar, justo el del sitio --
   cp $l $X/$v-rw.img
   S=$X/l-$v-escribe.txt
@@ -166,6 +195,13 @@ ORD=()
 for k in $todas; do
   ORD+=("md C:\\S$k" "copy $k:\\AMBI\\*.txt C:\\S$k" "type $k:\\AMBI\\__.txt" "type $k:\\AMBI\\INFORM~1.TXT" "type $k:\\AMBI\\solo_.txt")
 done
+# (ND-8) setenta con «_» y después los dos que se ven igual; y el que se llama de verdad como se ve otro
+for k in $todas; do
+  ORD+=("md C:\\K$k" "copy $k:\\CAMARA\\*.* C:\\K$k" "md C:\\R$k" "copy $k:\\RAYAS\\*.* C:\\R$k")
+done
+# y más nombres con letras de fuera de los que caben en la lista (del exFAT)
+# (es largo, y lo tecleado mientras tanto no cabe en la cola del teclado: se espera a que acabe)
+ORD+=("md C:\\LL" "copy E:\\LLENA\\*.* C:\\LL" ":hasta 240 $((3 * $(echo $todas | wc -w) + 1)) archivo(s) copiado(s).")
 for k in $uw; do
   ORD+=("del $k:\\AMBI\\__.txt" "del $k:\\AMBI\\Informe*2025.txt" "ren $k:\\AMBI\\solo_.txt unico.txt" "copy C:\\NUEVO.TXT $k:\\AMBI\\foto_1.jpg" "del $k:\\DOS\\*.txt" "type $k:\\AMBI\\foto_1.jpg" "type $k:\\AMBI\\unico.txt")
 done
@@ -182,9 +218,38 @@ for k in $todas; do
   esp=7; [ $k = D ] && esp=9          # (en la FAT, además, «A B.TXT» y «AB.TXT»)
   [ "$(mdir -b -i $X/c.img ::S$k 2> /dev/null | grep -c .)" = $esp ] || mal=$((mal + 1))
 done
-if [ $mal = 0 ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, __\.txt' $S)" = $n ]; then
+if [ $mal = 0 ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, __\.txt' $S)" = $((2 * n)) ]; then     # (una vez en \AMBI y otra en \CAMARA)
   ok "COPY \\AMBI\\*.txt de las $n unidades ($todas) a C:: cada «Informe anual» con lo suyo; de los dos «__.txt» se copia uno y del otro se dice que no se copia (antes: «8 copiados», y uno solo en el destino, sin decir nada)"
 else ko "COPY \\AMBI\\*.txt: $mal cosas mal en C:; «no se copia» sale $(grep -c '^  no se copia' $S) veces de $n: $(mdir -/ -b -i $X/c.img ::SE 2> /dev/null | tr '\n' ' ')"; fi
+# (ND-8) \CAMARA: 70 con «_» y, después, los dos «__.txt»: 71 en el destino, cada foto con lo suyo, y se dice del otro
+mal=0
+for k in $todas; do
+  [ "$(mdir -b -i $X/c.img ::K$k 2> /dev/null | grep -c .)" = 71 ] || mal=$((mal + 1))
+  [ "$(mdir -b -i $X/c.img ::K$k 2> /dev/null | grep -c 'IMG_00[0-9][0-9]\.txt')" = 70 ] || mal=$((mal + 1))
+  [ "$(mtype -i $X/c.img ::K$k/IMG_0001.txt 2> /dev/null | tr -d '\r')" = "soy la foto 1" ] || mal=$((mal + 1))
+  [ "$(mtype -i $X/c.img ::K$k/IMG_0070.txt 2> /dev/null | tr -d '\r')" = "soy la foto 70" ] || mal=$((mal + 1))
+  mtype -i $X/c.img "::K$k/__.txt" 2> /dev/null | grep -q '^soy el de \(Japon\|China\)' || mal=$((mal + 1))
+done
+if [ $mal = 0 ] && [ "$(grep -c '^ *71 archivo(s) copiado(s)\.$' $S)" = $n ] && ! grep -q 'no se copia.*IMG_' $S; then
+  ok "(ND-8) COPY \\CAMARA\\*.* de las $n unidades: 70 archivos con «_» en su nombre (IMG_0001.txt...) y DESPUÉS los dos «__.txt»: se copian los 70 y uno de los dos, y del otro se dice (con la lista de 64 de antes, los dos «__.txt» ya no se veían: uno pisaba al otro callando)"
+else ko "(ND-8) COPY \\CAMARA\\*.*: $mal cosas mal; «71 copiados» $(grep -c '^ *71 archivo(s) copiado(s)' $S) de $n; $(grep -c 'no se copia.*IMG_' $S) «no se copia» de más"; fi
+# \RAYAS: el que se llama de verdad «_x.txt» y el que se ve así, en los dos órdenes: uno de cada pareja, y se dice
+mal=0
+for k in $todas; do
+  [ "$(mdir -b -i $X/c.img ::R$k 2> /dev/null | grep -c .)" = 3 ] || mal=$((mal + 1))
+  mtype -i $X/c.img "::R$k/_x.txt" 2> /dev/null | grep -q '^soy el \(de Japon con x\|que se llama raya x\)' || mal=$((mal + 1))
+  mtype -i $X/c.img "::R$k/_y.txt" 2> /dev/null | grep -q '^soy el \(del signo con y\|que se llama raya y\)' || mal=$((mal + 1))
+  [ "$(mtype -i $X/c.img "::R$k/a_b.txt" 2> /dev/null | tr -d '\r')" = "soy a raya b" ] || mal=$((mal + 1))
+done
+if [ $mal = 0 ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, _x\.txt' $S)" = $n ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, _y\.txt' $S)" = $n ]; then
+  ok "(ND-8) COPY \\RAYAS\\*.* de las $n unidades: «_x.txt» de verdad y «日x.txt» (se ve igual), y «№y.txt» y «_y.txt» (en la FAT32, este orden): de cada pareja se copia el primero y del otro se dice; «a_b.txt», solo, se copia"
+else ko "(ND-8) COPY \\RAYAS\\*.*: $mal cosas mal; «no se copia» _x $(grep -c 'se llama igual, _x\.txt' $S), _y $(grep -c 'se llama igual, _y\.txt' $S) de $n"; fi
+# \LLENA: 330 nombres con letras de fuera, todos distintos; en la lista caben 321: esos se copian; de los otros 9 se dice
+k=$(mdir -b -i $X/c.img ::LL 2> /dev/null | grep -c .)
+if [ "$k" = 321 ] && [ "$(grep -c '^  no se copia: hay demasiados archivos con letras que aquí no se pueden escribir' $S)" = 9 ] && grep -q '^ *321 archivo(s) copiado(s)\.$' $S \
+   && [ "$(mtype -i $X/c.img "::LL/_$(printf 'x%.0s' $(seq 91))0000.txt" 2> /dev/null | tr -d '\r')" = "soy el 0" ]; then
+  ok "(ND-8) COPY E:\\LLENA\\*.* (330 nombres con letras de fuera, todos distintos; en la lista caben 321): se copian 321 y de los otros 9 se dice que no se copian (nunca se copia uno sin saber si pisa a otro)"
+else ko "(ND-8) COPY E:\\LLENA\\*.*: en el destino $k (321); «demasiados» $(grep -c 'no se copia: hay demasiados' $S) (9); $(grep 'archivo(s) copiado' $S | tail -1)"; fi
 i=$((n - 1))
 if [ "$(grep -c '^No puedo abrir [D-H]:.AMBI.__\.txt: nombre ambiguo: casa con varios de su carpeta' $S)" = $n ] && [ "$(grep -c '^No puedo abrir [E-H]:.AMBI.INFORM~1\.TXT: nombre ambiguo' $S)" = $i ] \
    && [ "$(grep -c '^soy el unico con signo$' $S)" = $((n + $(echo $uw | wc -w))) ]; then
@@ -223,6 +288,23 @@ ORD=(":tecla meta_l-r" ":pausa 1" ":escribe equipo E:\\CORTOS" ":tecla ret" ":pa
 ORD+=(":tecla f4" ":escribe E:\\CORTOS" ":tecla ret" ":pausa 3" ":tecla end" ":pausa 1" ":tecla delete" ":pausa 5" ":captura am4")
 [ -n "$eq_ntfs" ] && ORD+=(":tecla f4" ":escribe $eq_ntfs:\\CORTOS" ":tecla ret" ":pausa 3" ":tecla end" ":pausa 1" ":tecla delete" ":pausa 5" ":captura am5")
 ORD+=(":tecla f4" ":escribe E:\\DOS" ":tecla ret" ":pausa 3" ":tecla end" ":pausa 1" ":tecla delete" ":pausa 5" ":captura am6" ":pausa 3")
+# (ND-9) abrir (Intro: el doble clic) cada uno de los dos «Informe anual» de E:\AMBI, que es exFAT: su ruta
+# lleva el nombre largo, con espacios, y va entre comillas al Bloc de notas: se abre EL SUYO
+ORD+=(":tecla f4" ":escribe E:\\AMBI" ":tecla ret" ":pausa 3" ":tecla i" ":pausa 1" ":tecla ret" ":pausa 6" ":captura am7" ":tecla alt-f4" ":pausa 3"
+  ":tecla right" ":pausa 1" ":tecla ret" ":pausa 6" ":captura am8" ":tecla alt-f4" ":pausa 3")
+# (ND-5) (ND-10) los dos «__.txt» de \LEE, de solo lectura (se ponen aquí, por su sitio). En Mi equipo: al
+# último se le quita en Propiedades (Archivo > Propiedades, Espacio en «De solo lectura», Aceptar); y el
+# primero, que lo sigue siendo, se borra del todo (Mayús+Supr, Tabulador a «Sí», Intro)
+i=1
+for k in E $eq_ntfs; do
+  S=$X/lee-$k.txt
+  timeout --foreground 60 $AQUI/corre32/corre32.sh -C $X $X/fs/FATPRUEBA.BIN "d2.img|x|${ini[$i]}|ro|dirs:\\LEE" 2>&1 | iconv -f CP437 -t UTF-8 > $S
+  a=$(amb_sitio $S '__\.txt' 1); b=$(amb_sitio $S '__\.txt' 2)
+  timeout --foreground 60 $AQUI/corre32/corre32.sh -C $X $X/fs/FATPRUEBA.BIN "d2.img|x|${ini[$i]}|rw|sitio:$a|atr:\\LEE\\__.txt=1|sitio:$b|atr:\\LEE\\__.txt=1" > $X/lee-pon-$k.txt 2>&1
+  i=$((i + 1))
+  ORD+=(":tecla f4" ":escribe $k:\\LEE" ":tecla ret" ":pausa 3" ":tecla end" ":pausa 1" ":tecla alt-a" ":pausa 1" ":tecla down" ":tecla down" ":tecla down" ":tecla down" ":tecla down" ":tecla down" ":tecla down" ":pausa 1" ":tecla ret" ":pausa 2"
+    ":tecla spc" ":pausa 1" ":tecla tab" ":tecla tab" ":tecla tab" ":pausa 1" ":tecla ret" ":pausa 3" ":captura lee1$k" ":tecla home" ":pausa 1" ":tecla shift-delete" ":pausa 2" ":tecla tab" ":pausa 1" ":tecla ret" ":pausa 5" ":captura lee2$k")
+done
 S=$X/e.sal
 CAPTURAS=$G MEMORIA=128 ESCRIBE=1 DISCO=$X/c2.img SATA=$X/d2.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$l" timeout --foreground 600 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 90 1 escritorio: en marcha" ":pausa 6" \
   "${ORD[@]}" 2>&1 | tr -d '\r' > $S
@@ -233,6 +315,22 @@ for k in "DEST:E (exFAT)" ${eq_ntfs:+"DEST2:$eq_ntfs (NTFS)"} ${eq_cd:+"DEST3:$e
      && [ "$(mtype -i $X/c2.img ::$k/IMG_20261201_101010.jpg 2> /dev/null | tr -d '\r')" = "soy la foto de las 10:10:10" ] && [ "$(mtype -i $X/c2.img ::$k/IMG_20261201_101011.jpg 2> /dev/null | tr -d '\r')" = "soy la foto de las 10:10:11" ]; then
     ok "Mi equipo copia \\CORTOS de $que a C:\\$k (Control+A, Control+C, Control+V): los cuatro archivos, cada uno con lo suyo (antes, por el nombre corto INFORM~1.TXT o IMG_20~1.JPG: el primero dos veces, o «¿Reemplazar?»; y de un CD, carpetas vacías)"
   else ko "Mi equipo, al copiar \\CORTOS de $que a C:\\$k: $(mdir -b -i $X/c2.img ::$k 2> /dev/null | tr '\n' ' ') $(mtype -i $X/c2.img "::$k/Informe anual 2026.txt" 2>&1 | tr -d '\r' | head -1)"; fi
+done
+miracap "(ND-9) Mi equipo abre «Informe anual 2025.txt» de E:\\AMBI (exFAT; su nombre corto, INFORM~1.TXT, es también el del de 2026): el Bloc de notas recibe la ruta entera (con espacios, entre comillas) y enseña el de 2025" am7 \
+  texto 0 0 799 599 "soy el de 2025"
+miracap "(ND-9) y el de al lado, «Informe anual 2026.txt»: se abre el de 2026 (no el primero que casa, ni «E:\\AMBI\\Informe»)" am8 \
+  texto 0 0 799 599 "soy el de 2026"
+i=1
+for k in "E (exFAT)" ${eq_ntfs:+"$eq_ntfs (NTFS)"}; do
+  S=$X/lee-queda-${k%% *}.txt
+  timeout --foreground 60 $AQUI/corre32/corre32.sh -C $X $X/fs/FATPRUEBA.BIN "d2.img|x|${ini[$i]}|ro|dirs:\\LEE" 2>&1 | iconv -f CP437 -t UTF-8 > $S
+  a=$(amb_sitio $S '__\.txt' 1)
+  timeout --foreground 60 $AQUI/corre32/corre32.sh -C $X $X/fs/FATPRUEBA.BIN "d2.img|x|${ini[$i]}|ro|sitio:$a|atrs:\\LEE\\__.txt" 2>&1 | iconv -f CP437 -t UTF-8 >> $S
+  i=$((i + 1))
+  # queda uno, y es el que ya no es de solo lectura: Propiedades cambió el elegido (y no el otro), y se ha borrado el otro, que lo era
+  if [ "$(grep -c '^E [^|]*|__\.txt|A|17|' $S)" = 1 ] && grep -q '^atrs .LEE.__\.txt: \(0\|32\)$' $S && cap $G/lee1${k%% *}.ppm texto 0 470 799 500 "Atributos cambiados."; then
+    ok "(ND-5) (ND-10) Mi equipo, en $k, con dos «__.txt» de solo lectura: Propiedades le quita el «solo lectura» al elegido (por su sitio: antes, «nombre ambiguo»), y «Borrar del todo» borra el otro, que lo sigue siendo (antes no se podía): queda uno, el que ya no es de solo lectura"
+  else ko "(ND-5) (ND-10) Mi equipo, en $k, Propiedades y borrar uno de solo lectura de dos «__.txt»: $(grep '^E \|^atrs' $S | tr '\n' ' ')"; fi
 done
 # lo que queda tras borrar el último: tres, cada uno con lo suyo, y en la Papelera el que falta (y no otro)
 declare -A crc

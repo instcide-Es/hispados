@@ -337,6 +337,19 @@ CORTOS = [
     ('IMG_20261201_101011.jpg', 'soy la foto de las 10:10:11'),
 ]
 DOS = AMBIGUOS[:2]
+# (ND-8) \CAMARA: setenta archivos con «_» en su nombre de verdad (las fotos
+# de una cámara) y, DESPUÉS, los dos que se ven «__.txt»: COPY *.* no puede
+# dejar de verlos por haber apuntado antes los otros setenta.
+CAMARA = [('IMG_%04d.txt' % k, 'soy la foto %d' % k) for k in range(1, 71)] + DOS
+# \RAYAS: un nombre con letras de fuera y otro que se llama DE VERDAD como
+# se ve el primero, en los dos órdenes (en la FAT, el orden es este)
+RAYAS = [
+    ('\u65e5x.txt', 'soy el de Japon con x'),          # «_x.txt»
+    ('_x.txt', 'soy el que se llama raya x'),
+    ('_y.txt', 'soy el que se llama raya y'),
+    ('\u2116y.txt', 'soy el del signo con y'),          # «_y.txt»
+    ('a_b.txt', 'soy a raya b'),                        # y uno con raya, solo
+]
 
 
 def dice(t):
@@ -355,7 +368,10 @@ def haz_fat_amb(imagen):
     ambi.append((b'AB      TXT', None, A, dice('soy AB, sin espacio')))
     cortos = [(None, n, A, dice(t)) for n, t in CORTOS]
     dos = [(None, n, A, dice(t)) for n, t in DOS]
+    camara = [(None, n, A, dice(t)) for n, t in CAMARA]
+    rayas = [(None, n, A, dice(t)) for n, t in RAYAS]
     raiz = [(b'AMBI       ', None, 0, ambi), (b'CORTOS     ', None, 0, cortos), (b'DOS        ', None, 0, dos),
+            (b'CAMARA     ', None, 0, camara), (b'RAYAS      ', None, 0, rayas), (b'LEE        ', None, 0, [(None, n, A, dice(t)) for n, t in DOS]),
             (b'RAIZ    TXT', None, A, dice('soy el de la raiz'))]
     assert v.carpeta(raiz, 0, raiz=True) == 2
     v.escribe(imagen)
@@ -375,6 +391,9 @@ def haz_fat_muchos(imagen, n):
     v.escribe(imagen)
 
 
+LLENA = 330
+
+
 def haz_arbol_amb(c):
     os.makedirs(c + '/AMBI')
     for n, t in AMBIGUOS:
@@ -382,10 +401,17 @@ def haz_arbol_amb(c):
     for n, t in AMBIGUAS:
         os.makedirs(c + '/AMBI/' + n)
         pon(c + '/AMBI/' + n + '/DENTRO.TXT', dice(t))
-    for carpeta, lista in (('CORTOS', CORTOS), ('DOS', DOS)):
+    for carpeta, lista in (('CORTOS', CORTOS), ('DOS', DOS), ('CAMARA', CAMARA), ('RAYAS', RAYAS), ('LEE', DOS)):     # (\LEE: los dos «__.txt», para ponerlos de solo lectura: ND-5 y ND-10)
         os.makedirs(c + '/' + carpeta)
         for n, t in lista:
             pon(c + '/' + carpeta + '/' + n, dice(t))
+    # (ND-8) \LLENA (no en la FAT32): más nombres con letras de fuera, todos
+    # distintos, de los que caben en la lista de COPY (32768 octetos; cada
+    # uno, sus 100 letras y 2 más: caben 321). Los que no caben no se copian,
+    # y se dice
+    os.makedirs(c + '/LLENA')
+    for k in range(LLENA):
+        pon(c + '/LLENA/\u65e5' + 'x' * 91 + '%04d.txt' % k, dice('soy el %d' % k))
     pon(c + '/RAIZ.TXT', dice('soy el de la raiz'))
 
 
