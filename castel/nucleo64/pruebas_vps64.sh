@@ -325,6 +325,10 @@ esperaq "$T/s-h3.txt" "servicios: «sshd» arranca" 300; sleep 3
 SIN_PAQ=1 python3 -I "$AQUI/programas/servidor/pruebas/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Eva Sin" "$CL" "vps-h3" > "$T/guia-h3.txt" 2>&1
 g3=$(tr -d '\r' < "$T/guia-h3.txt")
 para
+# (Claude 1) y con «n» a «¿Solo con llave?», el aviso de que SSH con contraseña no lleva segundo factor
+if grep -q "^  AVISO: SSH con contraseña NO lleva segundo factor: el 2FA del paso 2 es solo" <<< "$g3"; then
+  ok "[2FA] en la guía, SSH también con contraseña: «AVISO: SSH con contraseña NO lleva segundo factor: el 2FA del paso 2 es solo para el Panel…»"
+else ko "[2FA] el aviso de la contraseña sin segundo factor: $(grep -aE 'llave|AVISO' <<< "$g3" | tail -4 | paste -sd '|' | cut -c1-300)"; fi
 if grep -q "^guia_ssh: bien (sin paquetes: la sesión se cierra)" <<< "$g3" && grep -q "^ENTRAR: la primera entrada está hecha. Vuelva a entrar con su cuenta y su llave: ssh evasin@" <<< "$g3"; then
   ok "[H-3] la primera entrada por SSH sin paquetes (sin reinicio): «ENTRAR: la primera entrada está hecha. Vuelva a entrar con su cuenta y su llave: ssh evasin@ESTE-EQUIPO», y la sesión se cierra; ni «Hispa-64: entrar» ni «Usuario:» por SSH"
 else ko "[H-3] $(grep -aE 'guia_ssh|ENTRAR|entrar|Usuario|Paso' <<< "$g3" | tail -6 | paste -sd '|' | cut -c1-500)"; fi

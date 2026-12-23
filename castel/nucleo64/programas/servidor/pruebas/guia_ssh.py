@@ -11,7 +11,8 @@
 # guía: el 2FA (el código, calculado aquí del secreto que enseña), la llave
 # (la de antes, que ya tiene: «3»), solo con llave, el equipo EQUIPO, sin
 # dominio, nginx y php del CD, el Panel desde la red de casa («2»), «¿Lo
-# hago?» y reiniciar. [H-3] Con SIN_PAQ=1, nginx y php no: no se reinicia, y
+# hago?» y reiniciar. [H-3] Con SIN_PAQ=1, SSH también con contraseña («n»: el
+# aviso de que no lleva segundo factor), nginx y php no: no se reinicia, y
 # ENTRAR tiene que cerrar la sesión (sin «Hispa-64: entrar» ni «Usuario:»).
 # Todo lo que llega, a la salida; la última línea:
 # «guia_ssh: bien» o «guia_ssh: MAL (en qué paso)».
@@ -112,7 +113,7 @@ PASOS = [
     ('Pulse Intro cuando los tenga apuntados', '', 30),
     (r'ya tiene 1 llave', None, 20),
     (r'Escriba 1, 2 o 3 \[3\]: ', '', 10),
-    (r'¿Solo con llave\?', '', 10),
+    (r'¿Solo con llave\?', 'n' if SIN_PAQ else '', 10),   # (SIN_PAQ: también con contraseña: el aviso)
     (r'Nombre del equipo', EQUIPO, 20),
     (r'Dominio de la web', '', 10),
     (r'  nginx [^,]*, el servidor web', 'n' if SIN_PAQ else '', 30),

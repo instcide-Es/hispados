@@ -681,6 +681,11 @@ int primera_main(int argc, char **argv)
 		printf("  Sin llave: por SSH se entrará con la contraseña.\n");
 		solo_llave = 0;
 	}
+	/* (Claude 1, 23/12/2026) el 2FA del paso 2 es solo del Panel */
+	if (!solo_llave)
+		printf("  AVISO: SSH con contraseña NO lleva segundo factor: el 2FA del paso 2 es solo\n"
+		       "  para el Panel, y por SSH se entrará con la contraseña sola. Lo más seguro es\n"
+		       "  solo con llave (después: ADMIN SEGURIDAD pon sshd_contrasena=no).\n");
 
 	/* ---- 4. el nombre y el dominio ---- */
 	paso(4, "el nombre del equipo y el dominio (los dos, si quiere)");
@@ -949,6 +954,8 @@ int primera_main(int argc, char **argv)
 	printf("\n===============================================================\n");
 	printf("Hecho. Hispa-Servidor está preparado.\n");
 	printf("  Cuenta: %s.  SSH: %s (sin 2FA).\n", cuenta, solo_llave ? "solo con llave" : "con contraseña o llave");
+	if (!solo_llave)
+		printf("  AVISO: SSH con contraseña NO lleva segundo factor.\n");
 	printf("  2FA: solo para el Panel (SSH y la consola no lo piden).\n");
 	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_texto(desde));
 	if (con_nginx)

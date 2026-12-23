@@ -97,6 +97,50 @@ static int servidor(void)
 	return v;
 }
 
+/* [servidor] (Claude 1, 23/12/2026) las cuentas con el 2FA del Panel dado de
+ * alta (en /casa/.hispa/panel/2fa.txt, «CUENTA:SECRETO:...»; HISPA_PANEL_DIR
+ * en las pruebas), separadas por comas, en l; cuántas */
+static int cuentas_con_2fa(char *l, size_t cabe)
+{
+	char r[400], t[256];
+	const char *d = getenv("HISPA_PANEL_DIR");
+	FILE *f;
+	int n = 0;
+	l[0] = 0;
+	if (d && d[0])
+		snprintf(r, sizeof r, "%s/2fa.txt", d);
+	else
+		snprintf(r, sizeof r, "%s/.hispa/panel/2fa.txt", access("/casa/.hispa", F_OK) == 0 ? "/casa" : "/tmp");
+	f = fopen(r, "re");
+	if (!f)
+		return 0;
+	while (fgets(t, sizeof t, f)) {
+		char *c = strchr(t, ':');
+		if (t[0] == '#' || !c || c == t || !strncmp(t, "alta:", 5) || c[1] == ':' || c[1] == '\n' || !c[1])
+			continue;
+		*c = 0;
+		if (strlen(l) + strlen(t) + 3 < cabe)
+			snprintf(l + strlen(l), cabe - strlen(l), "%s%s", n ? ", " : "", t);
+		n++;
+	}
+	fclose(f);
+	return n;
+}
+
+static int si(const char *c);
+
+/* [servidor] el aviso, si con la contraseña por SSH hay cuentas con 2FA (que
+ * es solo del Panel): por SSH, la contraseña sola basta */
+static void avisa_contrasena_sin_2fa(void)
+{
+	char l[200];
+	if (!servidor() || !si("sshd_contrasena") || !cuentas_con_2fa(l, sizeof l))
+		return;
+	printf("SEGURIDAD: AVISO: SSH con contraseña NO lleva segundo factor. El 2FA de «%s» es solo\n"
+	       "  para el Panel: por SSH se entra con la contraseña sola. Lo más seguro, solo con llave:\n"
+	       "  ADMIN SEGURIDAD pon sshd_contrasena=no\n", l);
+}
+
 static const char *pord(const char *c)
 {
 	if (servidor() && !strcmp(c, "sshd"))
@@ -650,6 +694,7 @@ static int orden_pon(int argc, char **argv)
 		return 1;
 	}
 	aplica_cortafuegos();
+	avisa_contrasena_sin_2fa();
 	if (cambia_sshd) {
 		para("SSHD");
 		if (si("sshd")) {

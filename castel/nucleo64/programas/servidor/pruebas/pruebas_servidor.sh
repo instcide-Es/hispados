@@ -878,6 +878,17 @@ except Exception: sys.exit(1)" "$P70"; }
      && grep -q "«veta=1.2.3.6:300:70000/tcp»: Invalid argument" <<< "$o" && grep -q "«veta=1.2.3.6:300:22»: Invalid argument" <<< "$o" && grep -q "^cf: vetos=0$" <<< "$o2"; then
     ok "[QEMU] los vetos de un solo puerto TCP («veta=1.2.3.5:300:22/tcp» → «vetada=1.2.3.5 300 22/tcp»; con IPv6 también); el de la IP entera es otro; puerto 0, 70000, /udp o sin /tcp, EINVAL; «perdona=IP» quita los dos"
   else ko "[QEMU] los vetos de un puerto: $(paste -sd '|' <<< "$o") || $(paste -sd '|' <<< "$o2")"; fi
+  # (Claude 1, 23/12/2026) con una cuenta con el 2FA del Panel, poner la contraseña por SSH avisa
+  # de que SSH con contraseña NO lleva segundo factor; quitarla, no
+  sh_ "creardir /casa/.hispa/panel" > /dev/null 2>&1
+  sh_ "eco prueba2fa:JBSWY3DPEHPK3PXP:0 > /casa/.hispa/panel/2fa.txt" > /dev/null
+  oa1=$(sh_ "SEGURIDAD pon sshd_contrasena=si"); sleep 2; for _ in $(seq 1 30); do [ -n "$(sh_ ver)" ] && break; sleep 1; done
+  oa2=$(sh_ "SEGURIDAD pon sshd_contrasena=no"); sleep 2; for _ in $(seq 1 30); do [ -n "$(sh_ ver)" ] && break; sleep 1; done
+  sh_ "borrar /casa/.hispa/panel/2fa.txt" > /dev/null
+  oa3=$(sh_ "SEGURIDAD pon sshd_contrasena=si"); sleep 2; for _ in $(seq 1 30); do [ -n "$(sh_ ver)" ] && break; sleep 1; done
+  if grep -q "^SEGURIDAD: AVISO: SSH con contraseña NO lleva segundo factor. El 2FA de «prueba2fa» es solo" <<< "$oa1" && ! grep -q "AVISO" <<< "$oa2" && ! grep -q "AVISO" <<< "$oa3" && grep -q "guardado y aplicado" <<< "$oa3"; then
+    ok "[QEMU] SEGURIDAD pon sshd_contrasena=si con una cuenta con el 2FA del Panel: «AVISO: SSH con contraseña NO lleva segundo factor. El 2FA de «prueba2fa» es solo para el Panel…»; con =no, o sin 2FA, sin aviso"
+  else ko "[QEMU] el aviso de la contraseña sin 2FA: $(paste -sd '|' <<< "$oa1" | cut -c1-300) || $(paste -sd '|' <<< "$oa2" | cut -c1-120) || $(paste -sd '|' <<< "$oa3" | cut -c1-120)"; fi
   # (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS de verdad, y sin cuentas un uid de servicio no lee nada fuera de lo suyo
   pv=$(sh_ "MSERV privs" | sed 's/^privs: //' | paste -sd '|')
   if [ "$pv" = "get=0|set2=Invalid argument|hereda=privs-get: 1|sin=privs-get: 0|admin_1000=eleva|admin_1000_nnp=no eleva|admin_130=no eleva|servicio_hispa=Permission denied|servicio_consola=Permission denied|servicio_teclado=Permission denied|servicio_energia=Permission denied|normal_hispa=bien|fin" ]; then
