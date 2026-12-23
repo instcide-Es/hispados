@@ -18668,6 +18668,14 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
   abre desde el programa, o con la oficina de Pentium (Pluma, Cuentas...),
   que sí entiende las comillas. Un programa puesto a mano en ASOCIA.TXT ha
   de entenderlas también.
+- **Las flechas del Mirador** (la imagen anterior y la siguiente de la
+  carpeta) van por el nombre corto de cada imagen (`mira_carpeta` y `otra`
+  de `mirador.c`): en una carpeta de exFAT o NTFS con dos imágenes del mismo
+  nombre corto («Informe anual 2025.bmp» y «... 2026.bmp») la que se abre
+  con el doble clic es la suya (probado, ND-9 (b)), pero al pasar con las
+  flechas a una de esas el núcleo se niega con «nombre ambiguo» (leído en
+  el código, sin probar en QEMU): no se abre otra por error, pero tampoco
+  se ve. Queda por hacer que el Mirador liste por el nombre largo.
 - Una ruta de más de 247 letras no se puede dar a un programa desde Mi
   equipo (ND-9 (a)): se dice, y no se abre.
 - En una unidad de red no hay «sitio» de la entrada (ND-4): dos archivos
