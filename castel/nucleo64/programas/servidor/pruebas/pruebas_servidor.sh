@@ -669,9 +669,9 @@ for a in fe80::b fe80::c fe80::d; do intenta "$a%lo" "fe80::a%lo"; done
 sleep 1
 kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$V6" "$T/prog/SSHD"
   cf=$(paste -sd '|' "$V6/cf.txt" 2> /dev/null)
-  if [ "$cf" = "veta=[2001:db8:1:2::a]:60|veta=[2001:db8:1:2::b]:60|veta=[2001:db8:7:7::a]:60|veta=[2001:db8:7:7::b]:60|veta=[2001:db8:1:2::c]:60|veta=[2001:db8:1:2::]/64:60|veta=[fe80::b]:60|veta=[fe80::c]:60|veta=[fe80::d]:60" ] \
+  if [ "$cf" = "veta=[2001:db8:1:2::a]:60:2222/tcp|veta=[2001:db8:1:2::b]:60:2222/tcp|veta=[2001:db8:7:7::a]:60:2222/tcp|veta=[2001:db8:7:7::b]:60:2222/tcp|veta=[2001:db8:1:2::c]:60:2222/tcp|veta=[2001:db8:1:2::]/64:60:2222/tcp|veta=[fe80::b]:60:2222/tcp|veta=[fe80::c]:60:2222/tcp|veta=[fe80::d]:60:2222/tcp" ] \
      && ! grep -q "/64" "$V6/cf2.txt" && grep -q "sshd: \[2001:db8:1:2::\]/64: 3 direcciones distintas vetadas en 60 s: el /64 entero, vetado 60 s" "$V6/sshd.txt"; then
-    ok "[anfitrión] SSHD veta cada IPv6 entre corchetes («veta=[2001:db8:1:2::a]:60») y, con 3 distintas del mismo /64, el /64 entero («veta=[2001:db8:1:2::]/64:60»); con 2, o con 2 de otro /64, o con 3 de enlace (fe80::), no"
+    ok "[anfitrión] SSHD veta cada IPv6 entre corchetes, solo su puerto («veta=[2001:db8:1:2::a]:60:2222/tcp») y, con 3 distintas del mismo /64, el /64 entero («veta=[2001:db8:1:2::]/64:60:2222/tcp»); con 2, o con 2 de otro /64, o con 3 de enlace (fe80::), no"
   else ko "[anfitrión] los vetos de SSHD por /64: «$cf» | $(grep -a 'vet\|/64' "$V6/sshd.txt" | tail -3 | paste -sd '|') | $(tail -2 "$V6/ssh.txt" 2> /dev/null | paste -sd ' ')"; fi
 fi
 
@@ -842,6 +842,14 @@ except Exception: sys.exit(1)" "$P70"; }
      && ! grep -q "/64 " <<< "$o2" && grep -q "^cf: vetada=2001:db8:1:2:0:0:0:9 " <<< "$o2" && grep -q "^cf: vetos=0$" <<< "$o3"; then
     ok "[QEMU] los vetos de un /64 de IPv6 en /dev/cortafuegos («veta=[2001:db8:1:2::77]/64:600»: el /64, sin lo de detrás; uno más corto no lo acorta; una IP de dentro es otro veto); /64 de una IPv4, /48 y /640, EINVAL; «perdona=[…]/64» quita el /64 y no la IP"
   else ko "[QEMU] los vetos de un /64: $(paste -sd '|' <<< "$o") || $(paste -sd '|' <<< "$o2") || $(paste -sd '|' <<< "$o3")"; fi
+  # (Claude 1, 23/12/2026) los vetos de un solo puerto TCP: «veta=IP:S:PUERTO/tcp» (lo que manda SSHD); y «perdona=IP» los quita todos
+  o=$(sh_ "MSERV cf veta=1.2.3.5:300:22/tcp veta=1.2.3.5:300 veta=[2001:db8:5::1]:300:2222/tcp veta=1.2.3.6:300:0/tcp veta=1.2.3.6:300:22/udp veta=1.2.3.6:300:70000/tcp veta=1.2.3.6:300:22")
+  o2=$(sh_ "MSERV cf perdona=1.2.3.5 perdona=[2001:db8:5::1]")
+  if grep -qE "^cf: vetada=1\.2\.3\.5 (29[0-9]|300) 22/tcp$" <<< "$o" && grep -qE "^cf: vetada=1\.2\.3\.5 (29[0-9]|300)$" <<< "$o" && grep -qE "^cf: vetada=2001:db8:5:0:0:0:0:1 (29[0-9]|300) 2222/tcp$" <<< "$o" \
+     && grep -q "«veta=1.2.3.6:300:0/tcp»: Invalid argument" <<< "$o" && grep -q "«veta=1.2.3.6:300:22/udp»: Invalid argument" <<< "$o" \
+     && grep -q "«veta=1.2.3.6:300:70000/tcp»: Invalid argument" <<< "$o" && grep -q "«veta=1.2.3.6:300:22»: Invalid argument" <<< "$o" && grep -q "^cf: vetos=0$" <<< "$o2"; then
+    ok "[QEMU] los vetos de un solo puerto TCP («veta=1.2.3.5:300:22/tcp» → «vetada=1.2.3.5 300 22/tcp»; con IPv6 también); el de la IP entera es otro; puerto 0, 70000, /udp o sin /tcp, EINVAL; «perdona=IP» quita los dos"
+  else ko "[QEMU] los vetos de un puerto: $(paste -sd '|' <<< "$o") || $(paste -sd '|' <<< "$o2")"; fi
   # (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS de verdad, y sin cuentas un uid de servicio no lee nada fuera de lo suyo
   pv=$(sh_ "MSERV privs" | sed 's/^privs: //' | paste -sd '|')
   if [ "$pv" = "get=0|set2=Invalid argument|hereda=privs-get: 1|sin=privs-get: 0|admin_1000=eleva|admin_1000_nnp=no eleva|admin_130=no eleva|servicio_hispa=Permission denied|servicio_consola=Permission denied|servicio_teclado=Permission denied|servicio_energia=Permission denied|normal_hispa=bien|fin" ]; then

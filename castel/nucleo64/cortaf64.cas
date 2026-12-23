@@ -33,7 +33,12 @@
 ;  cortafuegos encendido o no; caducan solos. Hasta 256 (lleno: se sustituye
 ;  el que antes caduca). Los pone SSHD con los intentos fallidos. Leerlo da
 ;  «vetos=N» y, de los 40 primeros, «vetada=IP SEGUNDOS_QUE_QUEDAN» (un
-;  /64, «vetada=2001:db8:1:2:0:0:0:0/64 S»).
+;  /64, «vetada=2001:db8:1:2:0:0:0:0/64 S»). (Claude 1, 23/12/2026) Con
+;  «veta=IP:SEGUNDOS:PUERTO/tcp» (y «veta=[PREFIJO::]/64:SEGUNDOS:PUERTO/tcp»)
+;  el veto es SOLO para lo que llega por TCP a ese puerto: el ping, el Panel y
+;  las webs siguen (así se distingue «vetado» de «caído», y los demás de
+;  detrás de la misma IP no se quedan sin nada); se lee «vetada=IP S 22/tcp».
+;  «perdona=IP» quita todos los vetos de esa IP (con puerto o sin él).
 ;  [servidor] (07/12/2026, lo abierto del P1 del Panel) Los puertos TCP
 ;  RESERVADOS para un uid: «reserva=PUERTO/tcp:UID» y «libera=PUERTO/tcp»
 ;  (hasta 8). Un puerto reservado solo lo puede ligar (bind, en TCP y en UDP)
@@ -75,6 +80,7 @@ módulo Cortaf64
     tipo Veto = estructura
         usada, v6: nat32
         pref: nat32                         ; 0: la IP entera; 64: el /64 de IPv6 (de d, los 8 primeros)
+        puerto: nat32                       ; [Claude 1] 0: todo lo de esa IP; si no, solo TCP a ese puerto
         d: arreglo [16] de byte             ; la IP (IPv4: los 4 primeros, en orden de red)
         caduca: nat64                       ; ahora_ns() en que caduca
     fin
@@ -280,9 +286,14 @@ módulo Cortaf64
         variable a_p, de_p, t: nat32
         si i = 0 entonces devolver cierto fin
         ; [servidor] lo vetado, fuera (con el cortafuegos encendido o no)
-        si n_vetos > 0 y vetada(de, src) entonces
-            cf_vetados := cf_vetados + 1
-            devolver falso
+        si n_vetos > 0 entonces
+            ; (el puerto de destino, si es TCP: para los vetos de un puerto)
+            a_p := 0
+            si proto = 6 y l >= 4 entonces a_p := be16(d + 2) fin
+            si vetada(de, src, a_p) entonces
+                cf_vetados := cf_vetados + 1
+                devolver falso
+            fin
         fin
         si no cf_activo entonces devolver cierto fin
         si ifz(i).clase = T_TUN y cf_confía_túnel entonces devolver cierto fin
@@ -351,9 +362,9 @@ módulo Cortaf64
 
     ; ¿el veto k es justo ese (la misma IP o el mismo /64)? (para alargarlo o
     ; quitarlo: el veto de una IP de un /64 vetado es otro veto)
-    función mismo_veto(k: nat32, ip16: puntero a byte, v6: nat32, pref: nat32): bool
+    función mismo_veto(k: nat32, ip16: puntero a byte, v6: nat32, pref: nat32, puerto: nat32): bool
         variable j, lim: nat32
-        si vetos[k].v6 <> v6 o vetos[k].pref <> pref entonces devolver falso fin
+        si vetos[k].v6 <> v6 o vetos[k].pref <> pref o vetos[k].puerto <> puerto entonces devolver falso fin
         lim := 16
         si v6 = 0 entonces lim := 4 fin
         si pref = 64 entonces lim := 8 fin
@@ -365,7 +376,8 @@ módulo Cortaf64
         devolver cierto
     fin
 
-    función vetada(de: nat32, src: nat64): bool
+    ; (tcp_a: el puerto TCP de destino, o 0 si no es TCP)
+    función vetada(de: nat32, src: nat64, tcp_a: nat32): bool
         variable k, usados: nat32
         variable ahora: nat64
         ahora := ahora_ns()
@@ -378,7 +390,7 @@ módulo Cortaf64
                     n_vetos := n_vetos - 1
                 sino
                     usados := usados + 1
-                    si es_esta(k, de, src) entonces devolver cierto fin
+                    si es_esta(k, de, src) y (vetos[k].puerto = 0 o vetos[k].puerto = tcp_a) entonces devolver cierto fin
                 fin
             fin
             k := k + 1
@@ -387,7 +399,7 @@ módulo Cortaf64
     fin
 
     ; pon (o alarga) el veto de la IP de ip16 (v6 o no; pref 64: su /64) por s segundos
-    función pon_veto(ip16: puntero a byte, v6: nat32, pref: nat32, s: nat64)
+    función pon_veto(ip16: puntero a byte, v6: nat32, pref: nat32, s: nat64, puerto: nat32)
         variable k, libre, viejo, j: nat32
         variable ahora: nat64
         ahora := ahora_ns()
@@ -399,7 +411,7 @@ módulo Cortaf64
                 vetos[k].usada := 0
                 n_vetos := n_vetos - 1
             fin
-            si vetos[k].usada <> 0 y mismo_veto(k, ip16, v6, pref) entonces
+            si vetos[k].usada <> 0 y mismo_veto(k, ip16, v6, pref, puerto) entonces
                 ; (alarga, nunca acorta: un veto largo puesto a mano no lo deja corto otro)
                 si ahora + s * 1000000000 > vetos[k].caduca entonces vetos[k].caduca := ahora + s * 1000000000 fin
                 devolver
@@ -415,6 +427,7 @@ módulo Cortaf64
         vetos[libre].usada := 1
         vetos[libre].v6 := v6
         vetos[libre].pref := pref
+        vetos[libre].puerto := puerto
         j := 0
         mientras j < 16 hacer
             vetos[libre].d[j] := ip16[j]
@@ -424,18 +437,21 @@ módulo Cortaf64
         n_vetos := n_vetos + 1
     fin
 
+    ; (todos los de esa IP o ese /64: con puerto y sin él)
     función quita_veto(ip16: puntero a byte, v6: nat32, pref: nat32): bool
         variable k: nat32
+        variable alguno: bool
+        alguno := falso
         k := 0
         mientras k < MAX_VETOS hacer
-            si vetos[k].usada <> 0 y mismo_veto(k, ip16, v6, pref) entonces
+            si vetos[k].usada <> 0 y mismo_veto(k, ip16, v6, pref, vetos[k].puerto) entonces
                 vetos[k].usada := 0
                 n_vetos := n_vetos - 1
-                devolver cierto
+                alguno := cierto
             fin
             k := k + 1
         fin
-        devolver falso
+        devolver alguno
     fin
 
     función valor_hex(c: byte): nat32
@@ -545,7 +561,7 @@ módulo Cortaf64
     ; «veta=[IP]/64:SEGUNDOS»), «perdona=IP» (o «perdona=[IP]/64»), «perdona=todos»
     función orden_veto(t: puntero a byte, i: nat32, veta: bool): bool
         variable ip: arreglo [16] de byte
-        variable v6, k, pref: nat32
+        variable v6, k, pref, pu: nat32
         variable s: nat64
         variable corchete: bool
         si no veta y tras(t, i, "todos") y t[i] = 0 entonces
@@ -603,8 +619,21 @@ módulo Cortaf64
             i := i + 1
             k := k + 1
         fin
-        si k = 0 o t[i] <> 0 o s = 0 o s > 604800 entonces devolver falso fin
-        pon_veto(dirección(ip[0]), v6, pref, s)
+        si k = 0 o s = 0 o s > 604800 entonces devolver falso fin
+        ; (Claude 1) «:PUERTO/tcp»: solo ese puerto TCP
+        pu := 0
+        si t[i] = ':' entonces
+            i := i + 1
+            k := 0
+            mientras t[i] >= '0' y t[i] <= '9' y k < 6 hacer
+                pu := pu * 10 + nat32(t[i] - '0')
+                i := i + 1
+                k := k + 1
+            fin
+            si k = 0 o pu = 0 o pu > 65535 o no tras(t, i, "/tcp") entonces devolver falso fin
+        fin
+        si t[i] <> 0 entonces devolver falso fin
+        pon_veto(dirección(ip[0]), v6, pref, s, pu)
         devolver cierto
     fin
 
@@ -903,6 +932,11 @@ módulo Cortaf64
                 fin
                 pon_t(t, k, " ")
                 pon_n(t, k, (vetos[j].caduca - ahora + 999999999) div 1000000000)
+                si vetos[j].puerto <> 0 entonces
+                    pon_t(t, k, " ")
+                    pon_n(t, k, nat64(vetos[j].puerto))
+                    pon_t(t, k, "/tcp")
+                fin
                 pon_t(t, k, "\n")
                 n := n + 1
             fin

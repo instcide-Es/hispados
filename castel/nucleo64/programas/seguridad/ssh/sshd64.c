@@ -41,7 +41,8 @@
  * - [servidor] Los vetos (como fail2ban): las conexiones que acaban sin entrar
  *   por no saber entrar (llave o contraseña que no valen, o el tiempo) se
  *   cuentan por IP; con 5 en 10 minutos, la IP se veta en el cortafuegos del
- *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
+ *   núcleo (/dev/cortafuegos, «veta=IP:S:PUERTO/tcp»: solo el puerto de
+ *   SSH; el ping y lo demás siguen) 10 minutos, y cada vez que vuelve
  *   a pasar, el doble (hasta 24 h). [H-1] Las que se cierran sin haber pedido
  *   entrar (un sondeo del puerto, «ssh-keyscan», el cliente que no se fía de
  *   la llave del equipo) cuentan una cuarta parte: hacen falta 20. El veto se
@@ -246,7 +247,10 @@ static void veta(const dirip *ip, u32 s)
 	 * entiende /dev/cortafuegos (cortaf64.cas, orden_veto); sin ellos, los
 	 * segundos se leían como un grupo más de la dirección, la orden daba
 	 * EINVAL y una IPv6 no se vetaba nunca */
-	k = snprintf(l, sizeof l, es_v4(ip) ? "veta=%s:%u\n" : "veta=[%s]:%u\n", t, s);
+	/* (Claude 1, 23/12/2026) solo el puerto de SSH (TCP): el ping, el Panel
+	 * y las webs siguen contestando a esa IP («vetado», no «caído»; y los
+	 * demás de detrás de la misma IP no se quedan sin nada) */
+	k = snprintf(l, sizeof l, es_v4(ip) ? "veta=%s:%u:%u/tcp\n" : "veta=[%s]:%u:%u/tcp\n", t, s, puerto);
 	orden_cf(l, k, t);
 }
 
@@ -333,7 +337,7 @@ static void cuenta_64(const dirip *ip)
 	memset(p.a + 8, 0, 8);
 	inet_ntop(AF_INET6, p.a, t, sizeof t);
 	h_apunta("[%s]/64: %u direcciones distintas vetadas en %u s: el /64 entero, vetado %u s en el cortafuegos (la %u.ª vez)", t, red64[i].n, (u32)veta_s, s, red64[i].nivel + 1);
-	n = snprintf(l, sizeof l, "veta=[%s]/64:%u\n", t, s);
+	n = snprintf(l, sizeof l, "veta=[%s]/64:%u:%u/tcp\n", t, s, puerto);
 	orden_cf(l, n, t);
 	red64[i].nivel++;
 	red64[i].n = 0;
@@ -383,12 +387,14 @@ static void fallo_de(const dirip *ip, int intento)
 		dir_a_texto(ip, t, sizeof t);
 		if (!malos[i].sondeos)
 			snprintf(q, sizeof q, "%u intentos fallidos", malos[i].intentos);
+		else if (!malos[i].intentos)
+			snprintf(q, sizeof q, "%u conexiones cerradas sin pedir entrar", malos[i].sondeos);
 		else
 			snprintf(q, sizeof q, "%u intentos fallidos y %u conexiones cerradas sin pedir entrar", malos[i].intentos, malos[i].sondeos);
 		h_apunta("%s: %s: vetada %u s en el cortafuegos (la %u.ª vez)", t, q, s, malos[i].nivel + 1);
 		/* [H-1] y por la consola: quien mira la del VPS sabe por qué no
-		 * contesta (ni al ping: el veto lo corta todo desde esa IP) */
-		a_consola("SSHD: %s, vetada %u s en el cortafuegos (%s en %u s); no le contesta nada hasta entonces (SERVICIO registro sshd)", t, s, q, (ahora - malos[i].desde) / h_hz);
+		 * le contesta el SSH (el veto es solo para el puerto de SSHD) */
+		a_consola("SSHD: %s, vetada %u s en el cortafuegos (%s en %u s); no le contesta el SSH hasta entonces (el ping y lo demás, sí; SERVICIO registro sshd)", t, s, q, (ahora - malos[i].desde) / h_hz);
 		veta(ip, s);
 		malos[i].nivel++;
 		malos[i].n = malos[i].intentos = malos[i].sondeos = 0;

@@ -234,9 +234,17 @@ else ko "[salir] tras «salir» por SSH: «$sv»; QEMU $(kill -0 "$QP" 2> /dev/n
 ssh-keygen -q -t ed25519 -N '' -f "$T/mala" -C mala
 sleep 62   # (pasado el minuto: con las de antes, más de 10 en un minuto no se atienden ni cuentan)
 for _ in 1 2 3 4 5; do timeout 30 ssh $SO -i "$T/mala" anamaria@127.0.0.1 true > /dev/null 2>&1; done
-if esperaq "$T/s1.txt" "^SSHD: 10\.0\.2\.2, vetada 600 s en el cortafuegos \(5 intentos fallidos en [0-9]+ s\); no le contesta nada hasta entonces" 20; then
+if esperaq "$T/s1.txt" "^SSHD: 10\.0\.2\.2, vetada 600 s en el cortafuegos \(5 intentos fallidos en [0-9]+ s\); no le contesta el SSH hasta entonces \(el ping y lo demás, sí" 20; then
   ok "[H-1] 5 intentos con una llave que no vale sí vetan 10.0.2.2, y la consola lo dice: «$(SQ "$T/s1.txt" | grep -a '^SSHD: 10.0.2.2, vetada' | tail -1 | cut -c1-160)»"
 else ko "[H-1] el veto por la consola: $(SQ "$T/s1.txt" | grep -a 'veta' | tail -2 | paste -sd '|' | cut -c1-300)"; fi
+# (Claude 1) el veto es SOLO para el SSH: vetada 10.0.2.2, el 22 no le contesta y el Panel
+# (8443, nginx-panel) sí. (El ping no se mira: la red de usuario de QEMU no lleva ICMP de fuera
+# adentro, y el cortafuegos de serie no contesta al ping)
+v22=$(timeout 8 bash -c "exec 3<>/dev/tcp/127.0.0.1/$P22; head -c 8 <&3" 2> /dev/null)
+vpa=$(curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$P84/")
+if [ -z "$v22" ] && [ -n "$vpa" ] && [ "$vpa" != 000 ]; then
+  ok "[veto] vetada 10.0.2.2 por SSHD, el 22 no le contesta y el Panel sí (HTTPS en el 8443: HTTP $vpa): el veto es solo para el puerto de SSH («veta=IP:600:22/tcp»)"
+else ko "[veto] vetada 10.0.2.2: el 22 «$v22»; el Panel «$vpa»"; fi
 para
 if [ "$(cuentaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)")" -ge 1 ] && ! hayq "$T/s1.txt" "ENTRAR: la primera cuenta, «pepeconsola»" \
    && [ "$(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | grep -cv '^#')" = 1 ] && mtype -i "$(casa_de "$D1")" ::.hispa/usuarios | grep -q '^anamaria:'; then
