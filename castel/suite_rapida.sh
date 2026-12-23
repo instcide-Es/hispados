@@ -78,7 +78,7 @@ mata() {
         [ "$n" -gt 1 ] || continue
         case "$anc" in *" $n "*) continue ;; esac
         c=$(readlink $d/cwd 2> /dev/null)
-        l=$(tr "\0" " " < $d/cmdline 2> /dev/null)
+        l=$(tr "\0" " " 2> /dev/null < $d/cmdline)
         case "$c/" in "$R"/*) v="$v $n"; continue ;; esac
         case "$l" in *"$R"*) v="$v $n" ;; esac
       done
@@ -276,7 +276,11 @@ lanzador() {
     if [ -n "$CONSERVA" ]; then echo "(--conserva: la carpeta del PC se queda: $R; bórrela a mano)"; return; fi
     remoto "$(declare -f mata); mata $R; sudo -n rm -rf $R" > /dev/null 2>&1
   }
-  trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; limpia; exit 4' INT TERM HUP
+  # las tandas largas van en segundo plano con «wait», para que un kill (TERM)
+  # o Ctrl+C se atiendan en el momento y no al acabar la tanda
+  local HIJO=
+  tanda() { remoto "bash $R/corredor.sh corre $R $1 $2" < /dev/null & HIJO=$!; wait $HIJO; HIJO=; }
+  trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   remoto "$(declare -f viejas); viejas"
   remoto "mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/.suite-rapida ${CONSERVA:+$R/.conserva}" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
@@ -293,7 +297,7 @@ lanzador() {
   echo "${#PARTES[@]} partes en $N carriles$( [ -n "$SIN_MEMORIA" ] && echo ', sin la memoria de NASM')$( [ -n "$ALFA" ] && echo ', en orden alfabético'); las largas primero: $(head -5 "$SAL/plan.1" | cut -d' ' -f1 | tr '\n' ' ')..."
 
   # 5) la primera tanda: todas
-  remoto "bash $R/corredor.sh corre $R $N 1"
+  tanda $N 1
   traer() {
     rm -rf "$SAL/res"; mkdir -p "$SAL/res"
     if [ $DONDE = aqui ]; then tar -C $R -cf - res; else "${SSHC[@]}" "tar -C $R -cf - res"; fi | tar -xf - -C "$SAL"
@@ -311,7 +315,7 @@ lanzador() {
       python3 -I "$INFORME" plan --tiempos "$TIEMPOS" --pesadas "$PESADAS" --plazo-max $PLAZO_MAX --plazo-min $PLAZO_MIN $REP > "$SAL/plan.2"
       sube_plan="cat > $R/plan.2"
       if [ $DONDE = aqui ]; then bash -c "$sube_plan" < "$SAL/plan.2"; else "${SSHC[@]}" "$sube_plan" < "$SAL/plan.2"; fi
-      remoto "bash $R/corredor.sh corre $R $N2 2"
+      tanda $N2 2
       traer
     fi
   fi
