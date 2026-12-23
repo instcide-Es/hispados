@@ -581,11 +581,15 @@ módulo Arrseguro
         k := número_drv(n)
         si en_arranque y se_guarda y k < N y pend yb (nat32(1) << k) = 0 entonces
             tomar(cerrojo_a)
-            pend := pend ob (nat32(1) << k)
-            n_orden := n_orden + 1
-            orden[k] := n_orden
-            empezó[k] := tics
-            guarda_volátil()
+            ; (junta 23/12) se mira otra vez con el cerrojo ya tomado: lo de
+            ; fuera es solo para no tomarlo sin falta (como en driver_listo)
+            si en_arranque y pend yb (nat32(1) << k) = 0 entonces
+                pend := pend ob (nat32(1) << k)
+                n_orden := n_orden + 1
+                orden[k] := n_orden
+                empezó[k] := tics
+                guarda_volátil()
+            fin
             soltar(cerrojo_a)
         fin
         cuelga_si_prueba(n)
@@ -611,6 +615,17 @@ módulo Arrseguro
         si k >= N o pend yb (nat32(1) << k) = 0 entonces devolver fin
         si tarda_en_prueba(k) entonces devolver fin      ; (las pruebas)
         tomar(cerrojo_a)
+        ; (junta 23/12) el «¿está pendiente?» de arriba se miraba SIN el
+        ; cerrojo: dos tareas a la vez (cada llamada al sistema pasa por
+        ; mira_drivers_listos mientras hay pendientes, y el escritorio cada
+        ; segundo) lo veían pendiente las dos; la segunda esperaba al cerrojo
+        ; (la primera está escribiendo el sector) y lo daba por listo OTRA vez:
+        ; el sector escrito dos veces y «RED.BIN, listo» dos veces en el
+        ; registro (4 cambios en un arranque de 3). Se mira otra vez, ya dentro
+        si pend yb (nat32(1) << k) = 0 entonces
+            soltar(cerrojo_a)
+            devolver
+        fin
         pend := pend yb (nob (nat32(1) << k))
         si en_arranque entonces guarda_volátil() fin
         soltar(cerrojo_a)
