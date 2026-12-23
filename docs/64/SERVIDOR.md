@@ -1846,8 +1846,13 @@ Para cuando se ensaye en el cx23 (no se ha tocado: lo hará Carlos o quien él
 diga). **La imagen de este ensayo es de pruebas**: la ISO se hizo con
 `CLAVE_PQ_PENDIENTE=1` (sin la clave ML-DSA-65 de las actualizaciones;
 apartado 11.x): sirve para ensayar el volcado y el arranque, no para un
-servidor de verdad ni para darla a nadie. La de verdad, con la ISO firmada. Lo que se necesita: `hispa-servidor-vps.img.xz` y `SHA256SUMS` (de
-`imagen_vps.sh`), una llave **ed25519** (SSHD solo sabe esas).
+servidor de verdad ni para darla a nadie. Por eso `imagen_vps.sh`, con una
+ISO así, la llama **`hispa-servidor-vps-ENSAYO.img`** y deja a su lado
+`LEEME-ENSAYO.TXT` («DE ENSAYO: NO PARA PRODUCCIÓN», en `SHA256SUMS`). La de
+verdad, con la ISO firmada (sin «-ENSAYO»). Lo que se necesita:
+`hispa-servidor-vps-ENSAYO.img.xz` (en la de verdad, sin «-ENSAYO») y
+`SHA256SUMS` (de `imagen_vps.sh`), una llave **ed25519** (SSHD solo sabe
+esas). Abajo, el nombre de la de verdad.
 
 1. **En la consola de Hetzner Cloud**: el servidor, «Rescue» → «Enable rescue
    & power cycle», con el sistema `linux64` y **la llave ed25519** elegida
@@ -1911,8 +1916,12 @@ servidor de verdad ni para darla a nadie. La de verdad, con la ISO firmada. Lo q
 
 ### 20.3 Las pruebas
 
+*(Tras la revisión de Claude 1, 20.5: todo otra vez con el núcleo y los
+programas de la rama, en el PC, 23/12/2026 por la mañana: virtio **19/0**,
+VPS **26/0**, servidor «qemu edicion» **50/0**, discos **16/0**.)*
+
 **`nucleo64/pruebas_virtio64.sh T`** (multiboot; el núcleo de la rama; en el
-PC, 23/12/2026): **18 bien, 0 mal**. Lo que mira, en HISPA-64.md, sección 76;
+PC, 23/12/2026): **19 bien, 0 mal**. Lo que mira, en HISPA-64.md, sección 76;
 las cifras:
 
 | Máquina | Lo que sale |
@@ -1928,13 +1937,16 @@ las cifras:
 | sectores de 4096 (scsi y blk) | los 3 discos de 4096; el crudo, los mismos octetos que con 512 |
 | virtio-net de transición y de siempre | DHCP |
 | la red de Hetzner (`red_hetzner.py`) | IP 178.105.79.33/32, puerta 172.31.1.1: 3 ecos a 1.1.1.1 por la MAC de la puerta, 1 ARP; pide la 121 |
-| la misma, con la 121 y una opción 3 falsa (10.9.9.9) | la ruta, la de la 121 (la 3, no) |
+| la misma, con la 121 y una opción 3 falsa (10.9.9.9) | la ruta, la de la 121 (la 3, no): «puerta 172.31.1.1 (de la opción 121)» |
+| la 121 solo con 172.31.1.1/32 (sin ruta por omisión) y la 3 de verdad | sin puerta, y lo dice: «puerta 0.0.0.0 (la opción 121, sin ruta por omisión: sin puerta, aunque venga la 3)»; 5 pings de fuera sin respuesta |
 | la misma, con `ip6=2a01:4f8:1c1e:8f2a::1/64` | además, 3 ecos de IPv6 a 2a00:1450:4001::1 por la MAC de fe80::1 (preguntada por ND) |
 
 **`nucleo64/pruebas_vps64.sh T ISO`** (la ISO de la edición servidor; en el
-PC, con la ISO hecha con el núcleo de la rama): **13 bien, 0 mal**:
+PC, con la ISO hecha con el núcleo de la rama): **26 bien, 0 mal** (eran 13; las
+13 nuevas, de la revisión: la imagen de ensayo, S-1 ×2, S-2, S-3, S-4, los 5
+cortes de C-1, C-2 y C-4):
 
-- `imagen_vps.sh` (84 s): «INSTALAR: instalado en virtio0: sistema
+- `imagen_vps.sh` (81 s; `hispa-servidor-vps-ENSAYO.img`, con su `LEEME-ENSAYO.TXT`): «INSTALAR: instalado en virtio0: sistema
   /virtio0p3, casa /virtio0p4, …, edición servidor»; 4 GB (275 MB ocupados),
   el .xz de 27 MB. La GPT: 1 BIOS (EF02, 1 MB), 2 EFI (EF00, 100 MB), 3
   HISPA64 (1 GB), 4 CASA (2,9 GB, FAT32 de cúmulos de 16 KB con las FAT para
@@ -1958,10 +1970,22 @@ PC, con la ISO hecha con el núcleo de la rama): **13 bien, 0 mal**:
   español de QEMU: «Luis Peña», la llave pegada); tras reiniciar, lo mismo;
 - la misma imagen **por UEFI** (OVMF) del disco virtio-scsi, y **en
   virtio-blk** por la BIOS y por UEFI: arranca, la casa crece y llega a la
-  primera entrada.
+  primera entrada;
+- lo de la revisión (20.5): antes de la guía solo cortafuegos, hora y sshd, y
+  solo contesta el 22 («SSH-2.0-Hispa64_1.0»; 80, 443 y 8443, nada); dos
+  ENTRAR a la vez, una cuenta; la llave de antes, fuera de `/casa/.ssh`, y
+  la cuenta no puede volver a ponerla; con el archivo de cuentas roto o
+  quitado, «Connection closed»; los 5 cortes de luz (la GPT bien, la casa de
+  36 GB, el arranque y su copia iguales, fsck.fat bien); la cabecera de la
+  GPT con tamaño 0x7FFFFFF0 y la casa con fsz = 0: ni parada ni escritura.
+  **El corte 4 encontró un fallo de verdad**: `repara_copia` ponía bien la
+  copia del arranque, pero la caché de bloques tenía aún el bloque de 4 KB
+  de los sectores 0-7 de antes y, al guardar el FSInfo con el diario, volvía
+  a escribir la copia vieja (fsck.fat: el arranque y su copia distintos). Arreglado (`cb_olvida` tras
+  escribir), y la tanda entera otra vez: 26/0.
 
 **Lo de antes, sin cambios** (en el PC, con el núcleo y los programas de la
-rama): `pruebas_servidor.sh T "qemu edicion"` **50 bien, 0 mal** (la parte «qemu», sin `/sistema`: SSHD sin cuentas da uid 0 con la llave, como siempre; «edicion»: la ISO, INSTALAR a un NVMe por la BIOS, el arranque por UEFI, la primera entrada por la consola, el Panel con 2FA, la e1000);
+rama, ya con lo de la revisión): `pruebas_servidor.sh T "qemu edicion"` **50 bien, 0 mal** (la parte «qemu», sin `/sistema`: SSHD sin cuentas da uid 0 con la llave, como siempre; «edicion»: la ISO, INSTALAR a un NVMe por la BIOS, el arranque por UEFI, la primera entrada por la consola, el Panel con 2FA, la e1000);
 `pruebas_discos64.sh` (NVMe, SATA por AHCI y la memoria USB, con DISCOS) **16 bien, 0 mal**.
 
 ### 20.4 Lo que no se ha podido probar, y lo que queda
@@ -1978,4 +2002,165 @@ rama): `pruebas_servidor.sh T "qemu edicion"` **50 bien, 0 mal** (la parte «qem
   con `ip6=` (paso 7). Leerlo (como cloud-init) sería lo siguiente.
 - virtio-blk y virtio-scsi con una sola cola y una petición a la vez.
 - virtio-rng no se usa (el azar ya tiene RDRAND/RDSEED).
+- **La capacidad del disco se lee una vez** (al ponerlo en marcha): si el
+  proveedor agranda el disco con la máquina encendida (virtio-blk avisa con
+  un cambio de configuración; virtio-scsi, con un «capacity data has
+  changed»), no se ve hasta reiniciar; al reiniciar, la casa crece sola
+  (Casa64.crece). No se atiende el aviso en caliente.
+
+### 20.5 La revisión de Claude 1 (23/12/2026): lo arreglado y lo que se pregunta
+
+**S-1. El archivo de cuentas que no se lee no es «sin cuentas».** Antes,
+`cu_lee` < 0 (sin archivo, o que no se puede leer) era lo mismo, y en lo
+instalado de la edición servidor llevaba a la rama de siempre: uid 0 con la
+llave de `/casa/.ssh`. Ahora: `cu_lee` da -1 con su errno también si la
+lectura falla a medias (`ferror`: una carpeta en su sitio, un fallo del
+disco; nunca ENOENT); y SSHD (`conexion()`), en lo instalado de la edición
+servidor (`instalado_servidor()`: edición servidor, `/sistema`, sin `-k`),
+**cierra la conexión** si el error no es ENOENT, o si es ENOENT pero la
+primera entrada ya se hizo (`/casa/.hispa/primera-entrada.txt`) o no toca
+(`sin_cuentas_servidor()` falso): «el archivo de cuentas no se puede leer: no
+entra nadie» en el registro. Solo «sin archivo y la primera entrada por
+hacer» lleva a ENTRAR (nunca a un intérprete de uid 0). Fuera de lo instalado
+(multiboot, las pruebas «qemu»), lo de siempre. Un archivo que se lee pero sin
+ninguna línea buena da 0 cuentas: nadie entra (cu_busca no encuentra a
+nadie). La prueba (`pruebas_vps64.sh`, 3): tras la primera entrada, desde
+fuera, el archivo de cuentas cambiado por una carpeta, y luego quitado, con
+la llave puesta otra vez en `/casa/.ssh/authorized_keys`: ni «admin» con esa
+llave ni la cuenta entran.
+
+**S-2. La llave de antes de las cuentas.** Al crear la primera cuenta,
+`casa_migra` pasa la casa de antes (con su `.ssh`) a `/casa/CUENTA`: la llave
+ya no está en `/casa/.ssh`. Si quedara (no se pudo mover), ENTRAR la aparta:
+`rename` a `authorized_keys.usada`, y lo dice («ENTRAR: /casa/.ssh/authorized_keys
+(la llave de antes de las cuentas), apartada»). **¿Quién puede escribir en
+`/casa/.ssh` con cuentas?** Solo uid 0. En `vfs64.cas`, `vfs_permiso` →
+`clase_casa`: `/casa` es la clase 1 (escribir: EACCES a todos menos uid 0),
+`/casa/.ssh` la 2 y lo de dentro la 3, con dueño 0 (no es la carpeta de
+ninguna cuenta: `dueño_trozo`), así que escribir da EACCES a toda cuenta
+(también a un administrador sin ADMIN) y a los uid de servicio (que además no
+escriben fuera de `/dev` y de lo suyo, `es_uid_servicio`, ni siquiera sin
+cuentas). Sin cuentas, solo uid 0 (los de servicio, no). Y **SSHD no mira
+esa llave nunca con cuentas** (`llave_vale`: `/casa/.ssh/authorized_keys`
+solo con `n_usuarios < 0`) **ni si el archivo de cuentas falla** (S-1: se
+cierra antes). La prueba: tras la guía, `/casa/.ssh/authorized_keys` no está
+(ni dentro ni en el disco, con mtools), sí en `/casa/anamaria/.ssh`; y
+«anamaria» (uid 1000) no puede `creardir /casa/.ssh` ni escribir
+`/casa/.ssh/authorized_keys`.
+
+**S-3. Dos ENTRAR a la vez (SSH y la consola).** La primera cuenta la crea
+el núcleo (`cu_nucleo(2)` → `Casa64.casa_migra`), que ahora va **bajo un
+mutex** (`migra_m`): la segunda espera, y luego ve `/casa/.hispa/usuarios` y
+devuelve EEXIST (ya lo hacía si no hay una migración a medias); ENTRAR dice
+«La primera cuenta ya se ha creado (en otra sesión): entre con ella.» y vuelve
+a pedir usuario. (Un O_EXCL sobre el archivo de cuentas no bastaba: la
+migración mueve la casa antes de escribirlo; el mutex cubre la migración
+entera.) La prueba: con la guía por SSH ya en el paso 2, la consola escribe
+otra cuenta («Pepe Consola»): sale ese aviso y en la base solo está
+«anamaria».
+
+**S-4. Lo que escucha antes de la primera entrada.** Arrancan solo
+**cortafuegos** (abre solo el 22/tcp), **hora** (cliente de NTP: no escucha)
+y **sshd** (el 22). El Panel, su ayudante y cron tienen `arranque=no` hasta
+el paso 7 de la guía; nginx y php-fpm aún no están instalados (los pone el
+paso 6). En el ensayo anterior, «el Panel contesta por HTTPS» se miró
+**después** de la cuenta, la guía y el reinicio. La prueba nueva, antes de la
+guía: las líneas «servicios: «X» arranca» son exactamente cortafuegos, hora y
+sshd, el 22 da «SSH-2.0-Hispa64…», y el 80, el 443 y el 8443 (por `hostfwd`)
+no contestan nada.
+
+**V-1** `busca_moderno`: la capacidad tiene que caber, `p + largo_cap ≤
+0x100`. **V-2** `pon_trozo`: con las 32 ventanas puestas, falla (antes
+volvía a poner la BAR entera). **V-3** `pon_ctl` (vdisco64) y los fallos:
+`suelta_ctl` devuelve lo reservado (colas, páginas, la tabla) y
+`vt_abandona` pone FAILED, reinicia el aparato y le quita el bus master;
+la memoria de una cola solo se suelta si el reinicio se vio hecho (si no, el
+aparato aún podría escribir en ella: se queda sin soltar). **V-4** `scsi()`:
+un plazo **total** de 30 s por petición (los reintentos de UNIT ATTENTION y
+BUSY caben dentro: `x.plazo_fin`), no 20 × 30 s con el mutex tomado. **V-5**: la
+capacidad se lee una vez (20.4).
+
+**C-1. La casa que crece y los cortes de luz.** `gpt_creció` ya no lee otra
+vez la firma: usa lo que `lee_gpt` validó (los CRC de la cabecera y de las
+entradas): dónde estaba la cabecera buena (`dk_gpt_lba`) y dónde dice que
+está la otra (`dk_gpt_otra`). Crece solo si la buena es la de delante (LBA 1)
+y su copia está antes del último sector. `gpt_agranda` vuelve a comprobar los
+dos CRC de lo que lee antes de escribir. El orden de escritura:
+
+| Paso | Qué se escribe | Si la luz se va justo después |
+|---|---|---|
+| 1 | las entradas de la copia, al final del disco | la de delante, la de antes, vale; su copia, donde estaba: al arrancar, crece otra vez |
+| 2 | la cabecera de la copia (último sector) | igual: lee_tabla toma la de delante (vale) y se hace otra vez |
+| 3 | la cabecera y las entradas de delante, **en una sola escritura** (LBA 1 a 33) | la GPT nueva, entera; la partición ya es grande y el FAT32 no: Casa64.crece lo agranda al arrancar (no depende de `gpt_creció`). Si esta escritura quedara a medias, la de delante no valdría (su CRC) y se toma la copia, ya nueva |
+| (Casa64) antes del 4 | los libres del FSInfo, a «no se sabe» (0xFFFFFFFF) | siempre vale: Fat64 los cuenta al montar |
+| 4 | el sector de arranque del FAT32, con el tamaño nuevo | la copia (sector 6) dice el de antes: al arrancar, `repara_copia` la pone igual («la copia del arranque … puesta al día») |
+| 5 | la copia del arranque (sector 6) | todo nuevo; los libres los cuenta Fat64 |
+| 6 | los libres de verdad, en el FSInfo | — |
+
+Las entradas de la FAT de los cúmulos nuevos ya están a cero (se mira antes
+de tocar nada). La prueba (`pruebas_vps64.sh`, 6): para cada paso del 1 al 5,
+la opción `prueba=cortecasaN` (en `/boot/grub/local.cfg` del sistema) deja el
+núcleo parado en seco tras ese paso («prueba: corte de luz tras el paso N»),
+QEMU se mata con `kill -9` (lo escrito, escrito, como en el disco), y se
+arranca otra vez sin la opción: la GPT bien (`sgdisk -v`), la casa de 36 GB
+con su FAT32 igual de grande (el arranque y su copia iguales) y `fsck.fat`
+bien. *(Lo que no imita: una caché de escritura del disco que pierda lo ya
+confirmado; virtio-blk/scsi de QEMU con `cache=writeback` lo guarda en el
+anfitrión.)*
+
+**C-2** `gpt_agranda` ya no se fía de la firma: antes de tocar nada exige
+el tamaño de la cabecera entre 92 y 512 (el CRC no lee fuera del sector:
+antes, con un tamaño enorme en el disco, leía memoria del núcleo), los dos
+CRC buenos y que sea la de delante que validó `lee_gpt` (`dk_gpt_lba = 1`).
+Vale igual para la memoria USB (Casa64.crece llama a `gpt_agranda` sin
+`gpt_creció` en una USB: la guarda está en `gpt_agranda`). Prueba
+(`pruebas_vps64.sh`, 7): la cabecera de delante con tamaño 0x7FFFFFF0 y la
+copia buena al final: arranca con la copia, sin parada, y la GPT no se toca
+(sectores 0-33 y los 33 últimos, iguales byte a byte). **C-3** Y coherente:
+la cabecera en el LBA 1, su copia donde dijo al arrancar (`dk_gpt_otra`,
+antes del final), primer utilizable ≥ 34 y ≤ último, último + 33 ≤ la copia
+de antes; la entrada de la casa acaba donde la tiene Discos64 y está dentro
+de lo utilizable; ninguna empieza detrás. **C-4** El montaje (Fat64) ya
+rechaza fsz = 0 y nf = 0 (y nf > 4); como `crece` vuelve a leer el sector de
+arranque (y en un FAT16 el fsz de 32 bits no está), se guarda también ahí:
+sectores de 512, FAT32 (fsz16 = 0 y sin raíz fija), fsz ≥ 1, 1 ≤ nf ≤ 4,
+reservados ≥ 1, spc potencia de 2. Prueba (7): la casa con fsz = 0 en el
+arranque y su copia: no se monta, nada crece, sin parada. **C-5** Ahora se
+mira a cero lo nuevo de **todas** las FAT (Fat64 escribe en todas y lee la
+primera o la activa; fsck y otros sistemas miran también la segunda). Y
+**`gpt_creció` vale para cualquier disco** (NVMe, SATA, virtio) cuya casa
+sea la última partición de su GPT: es **querido** (un disco clonado a otro
+mayor, o un disco virtual agrandado, gana el sitio solo, como la memoria
+USB); solo la casa de Hispa (la partición que se monta como `/casa`), nunca
+otra, y nunca si la copia de la GPT ya está al final (quien la «arregla» con
+`sgdisk -e` decide no crecer).
+
+**N-1** `vi_recoge`: una tarjeta que devuelve más búferes de recibir de los
+que tiene ya no deja la red muda sin decirlo: `averiada()` (FAILED,
+reiniciada, sin bus master, fuera de uso) y «Red: virtio-net …: devuelve más
+búferes de recibir de los que tiene: reiniciada y fuera de uso (sin red hasta
+reiniciar el sistema)». **N-2** `vi_envía` lleva la cuenta **por búfer**
+(`tx_dado[k]`): toma de la cola de lo usado QUÉ búfer devuelve la tarjeta
+(uno no dado, descartado y contado; más de los dados, averiada) y envía por
+uno libre. **N-3** `pon_tarjeta` (y «no caben más interfaces»): `vt_abandona`
+antes de salir. Lo de la red (N-1 a N-3) es para una tarjeta que miente: no
+hay forma de hacer mentir a la virtio-net de QEMU, así que **no tiene prueba
+propia**; lo normal (enviar y recibir) sigue probado en todas las de
+`pruebas_virtio64.sh`.
+
+**D-1** Con la opción 121 sin ruta por omisión (0.0.0.0/0), no hay puerta
+(la 3 no se mira: RFC 3442) y lo dice: «puerta 0.0.0.0 (la opción 121, sin
+ruta por omisión: sin puerta, aunque venga la 3)»; con ella, «puerta X (de la
+opción 121)». Prueba: `red_hetzner.py … 121sin` (la 121 solo con
+172.31.1.1/32 y la 3 de verdad): la IP, sin puerta, y los pings de fuera sin
+respuesta. **D-2** La puerta fuera de la subred: `ip64.cas`, `ruta()` (si el
+destino no está en la subred de ninguna interfaz ni en un túnel, la primera
+interfaz con IP, enlace y puerta: `salto := x.puerta`, sin mirar la subred)
+y `ip_envía` → `sale_ip(i, salto, …)`, que pregunta la MAC del salto por ARP
+en el enlace. Probado con `red_hetzner.py` (modo normal: /32 y puerta
+172.31.1.1): 3 ecos a 1.1.1.1 por la MAC de la puerta tras 1 ARP.
+
+**La imagen**: de una ISO con `CLAVE_PQ_PENDIENTE=1`, `imagen_vps.sh` la
+llama `hispa-servidor-vps-ENSAYO.img(.xz)` y deja `LEEME-ENSAYO.TXT` («DE
+ENSAYO: NO PARA PRODUCCIÓN»), los tres en `SHA256SUMS`.
 

@@ -13215,7 +13215,7 @@ PCI, las colas partidas, virtio-net, virtio-blk y virtio-scsi) y de SCSI
 |---|---|
 | `vtrans64.cas` (Vtrans64) | **el transporte**: busca las capacidades de virtio en el espacio de configuración de PCI (común, avisos, ISR y la del aparato; cada trozo dentro de su BAR, mirado: el aparato puede mentir), y si no las hay, la forma de siempre (la BAR de puertos). Reiniciar (esperando el 0), ACK, DRIVER, las características (de 64 bits; en la de hoy, **VERSION_1 obligatoria**, ACCESS_PLATFORM y ORDER_PLATFORM aceptadas, FEATURES_OK comprobado), las colas partidas (en la de hoy, del tamaño que se quiera, potencia de 2; en la de siempre, la del aparato hasta 1024, seguidas como dice la norma), el aviso de cada cola (offset × multiplicador, dentro de su trozo), los vectores de MSI-X (leídos otra vez: si no los toma, se sabe), la configuración del aparato con `config_generation` (lo de 64 bits, sin leerlo a medias) |
 | `virtio64.cas` (Virtio64) | **virtio-net**, rehecho sobre Vtrans64: por las dos formas (la cabecera de 12 octetos en la de hoy, de 10 en la de siempre), solo MAC y STATUS de lo que ofrece (en Hetzner ofrece mucho más: lo demás, no); colas de hasta 256; lo que devuelve el aparato, mirado (más usados de los puestos, un índice fuera de la cola, largos imposibles: se tira y se cuenta, `vi_descartados`) |
-| `vdisco64.cas` (Vdisco64) | **virtio-blk y virtio-scsi**: un disco más de Discos64 (la clase nueva `D_VIRTIO = 7`, «virtio0», «virtio1»...), como NVMe y AHCI: leer, escribir, FLUSH (blk, si lo ofrece; scsi, SYNCHRONIZE CACHE), el tamaño, sectores de 512 a 4096. virtio-blk: SIZE_MAX, SEG_MAX, BLK_SIZE, RO, FLUSH y el número de serie (GET_ID). virtio-scsi: los destinos 0-15 y las LUN 0-7 con INQUIRY (solo los discos, el tipo 0), TEST UNIT READY, READ CAPACITY (10) y (16), READ/WRITE (10) o (16) según quepa; el «sense» (fijo y de descriptores): UNIT ATTENTION y NOT READY se repiten, ILLEGAL REQUEST no; BUSY, RESET y ABORTED se repiten (hasta 20 veces); el residuo, mirado. MSI-X en la forma de hoy; si no (o con `sinmsix`), la INTx del `_PRT` y el ISR; si no, mirar la cola. Ante un aparato que miente (una respuesta que no es la puesta, más de una, tiempo agotado: 30 s), el aparato se reinicia y se da por roto (sin tocar memoria que no es suya) |
+| `vdisco64.cas` (Vdisco64) | **virtio-blk y virtio-scsi**: un disco más de Discos64 (la clase nueva `D_VIRTIO = 7`, «virtio0», «virtio1»...), como NVMe y AHCI: leer, escribir, FLUSH (blk, si lo ofrece; scsi, SYNCHRONIZE CACHE), el tamaño, sectores de 512 a 4096. virtio-blk: SIZE_MAX, SEG_MAX, BLK_SIZE, RO, FLUSH y el número de serie (GET_ID). virtio-scsi: los destinos 0-15 y las LUN 0-7 con INQUIRY (solo los discos, el tipo 0), TEST UNIT READY, READ CAPACITY (10) y (16), READ/WRITE (10) o (16) según quepa; el «sense» (fijo y de descriptores): UNIT ATTENTION y NOT READY se repiten, ILLEGAL REQUEST no; BUSY, RESET y ABORTED se repiten (hasta 20 veces, todo dentro de un plazo total de 30 s por petición); el residuo, mirado. MSI-X en la forma de hoy; si no (o con `sinmsix`), la INTx del `_PRT` y el ISR; si no, mirar la cola. Ante un aparato que miente (una respuesta que no es la puesta, más de una, tiempo agotado: 30 s), el aparato se abandona (`vt_abandona`: FAILED, reiniciar, sin bus master) y se da por roto (sin soltar memoria que el aparato aún podría escribir); si falla al ponerlo en marcha, lo mismo, y se devuelve lo reservado |
 | `discos64.cas` | la clase `D_VIRTIO`; `gpt_creció` (abajo) |
 | `ip64.cas` | la **opción 121** de DHCP (rutas sin clase, RFC 3442: si viene, la ruta por omisión es la suya y no la opción 3, como dice la norma) y **`ip6=`** (abajo) |
 | `casa64.cas` | la casa crece también en un disco que ha crecido (abajo) |
@@ -13228,15 +13228,25 @@ La enumeración de PCI ya pasaba los puentes (los puertos raíz) y las BAR de
 ### La casa crece en un disco que ha crecido
 
 La imagen de un VPS se vuelca (dd) en un disco más grande que ella (4 GB en
-uno de 38 GB), y un disco virtual se agranda. `Discos64.gpt_creció(d)`: la GPT
-del disco dice que su copia está antes del último sector (el disco es mayor
-que cuando se hizo la tabla). Con eso, `Casa64.crece` hace lo que ya hacía
+uno de 38 GB), y un disco virtual se agranda. `Discos64.gpt_creció(d)`: la
+cabecera de delante de la GPT, la que `lee_gpt` validó (sus dos CRC), dice
+que su copia está antes del último sector (el disco es mayor que cuando se
+hizo la tabla). Con eso, `Casa64.crece` hace lo que ya hacía
 con las memorias USB (la GPT al final, la casa hasta el final y su FAT32 hasta
 llenarla, lo que quepa en sus FAT). Para que quepa mucho, **INSTALAR, en un
 disco virtio** (y de 512), deja la casa con cúmulos de hasta 16 KB y las FAT
 del tamaño de 256 GB (16 M de cúmulos como mucho, 2 × 64 MB): en un disco de
 4 GB, la casa (2,8 GB) crece hasta 256 GB. Si el usuario «arregla» la GPT
 antes de arrancar (`sgdisk -e`), no crece: se dice en el procedimiento.
+
+**Si se va la luz a medias** (SERVIDOR.md, 20.5, con la tabla): la copia de
+la GPT primero (entradas, cabecera), la de delante la última y de una vez
+(cabecera y entradas, 33 sectores); en el FAT32, los libres a «no se sabe»,
+el arranque y su copia (si la copia se queda atrás, `repara_copia` la iguala
+al arrancar). La prueba `prueba=cortecasaN` (N de 1 a 5) para el núcleo en
+seco tras el paso N; `pruebas_vps64.sh` corta en cada paso y arranca otra vez.
+La capacidad del disco virtio se lee una vez, al ponerlo en marcha (un disco
+agrandado en caliente se ve al reiniciar).
 
 ### `ip6=`: IPv6 fija
 
@@ -13252,7 +13262,10 @@ Por multiboot en QEMU, con el disco crudo de las pruebas (escribir y leer a
 pelo, entero y con hilos a la vez) y los discos de la etapa 5 (hazdiscos.sh:
 GPT y MBR con FAT32, FAT16, FAT12 y exFAT) con ARCHIVOS, y fsck.fat desde el
 anfitrión; la red con DHCP; y la red de Hetzner (`red_hetzner.py`: /32 y la
-puerta fuera de la subred, con y sin la 121, y la IPv6 fija). Las máquinas:
+puerta fuera de la subred, con y sin la 121, la 121 sin ruta por omisión, y
+la IPv6 fija). (La puerta fuera de la subred: `ip64.cas`, `ruta()` da la
+puerta de la interfaz sin mirar la subred, y `sale_ip` pregunta su MAC por
+ARP en el enlace.) Las máquinas:
 la de Hetzner imitada (q35, puertos raíz, solo virtio 1.x, con virtio-vga,
 xHCI, virtio-serial, el globo y virtio-rng; 1 procesador y 1 GB, y 2 y 4 GB);
 virtio-scsi de transición, de siempre y sin MSI-X; virtio-blk de hoy (detrás
