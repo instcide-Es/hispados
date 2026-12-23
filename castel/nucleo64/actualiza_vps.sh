@@ -20,7 +20,11 @@
 #       como uid 0 escribe la otra copia; y se reinicia para estrenarla
 #   actualiza_vps.sh local CUENTA@EQUIPO SISTEMA.H64
 #       los que ya lo tienen: ADMIN ACTUALIZAR local (el mismo trabajo, de
-#       ACTUALIZAR); y se reinicia para estrenarla
+#       ACTUALIZAR); y se reinicia para estrenarla. Si al lado del .H64 están
+#       CATALOGO.TXT y CATALOGO.FIR (su catálogo firmado: catalogo64.py
+#       catalogo y firma), suben con él, con su nombre, a la casa: un sistema
+#       de producción (con la clave de la familia) no acepta «local» sin ellos;
+#       uno de ensayo (CLAVE_PQ_PENDIENTE) lo escribe también sin firma
 # La contraseña de la cuenta, en HISPA_CLAVE (ADMIN la pide: se contesta por
 # una pseudoterminal; no va en la línea de órdenes). La llave y los conocidos
 # de SSH: LLAVE (si no, ~/.ssh/id_ed25519) y CONOCIDOS (si no,
@@ -89,14 +93,25 @@ sube() {   # ARCHIVO NOMBRE
   [ "$s" = "$(sha256sum < "$1" | cut -c1-64)" ] || mal "no se ha podido subir $1 a /casa/$CU/$2 (allí: «$s»)"
   echo "actualiza_vps: subido $1 a /casa/$CU/$2 (SHA-256 comprobada allí)"
 }
-sube "$H64" SISTEMA-NUEVO.H64
+DH=$(dirname "$H64")
+if [ "$QUE" = local ] && [ -f "$DH/CATALOGO.TXT" ] && [ -f "$DH/CATALOGO.FIR" ]; then
+  # (con su catálogo firmado: el .H64 con el nombre que dice el catálogo)
+  NH=$(basename "$H64")
+  case "$NH" in *[!A-Za-z0-9._-]*) mal "el nombre $NH no vale (solo letras, cifras, «.», «_» y «-»)" ;; esac
+  sube "$DH/CATALOGO.TXT" CATALOGO.TXT
+  sube "$DH/CATALOGO.FIR" CATALOGO.FIR
+else
+  NH=SISTEMA-NUEVO.H64
+  [ "$QUE" = local ] && echo "actualiza_vps: sin CATALOGO.TXT y CATALOGO.FIR al lado de $H64: «local» sin firma (solo lo acepta un sistema de ensayo)"
+fi
+sube "$H64" "$NH"
 [ "$QUE" = servidor ] && sube "$AQUI/programas/instalar/copia_nueva.sh" copia_nueva.sh
 if [ "$QUE" = servidor ]; then
   o=$(admin BUSYBOX sh "/casa/$CU/copia_nueva.sh" "/casa/$CU/SISTEMA-NUEVO.H64" 2>&1)
   echo "$o" | tr -d '\r' | grep "^copia_nueva: "
   grep -q "^copia_nueva: bien" <<< "$(tr -d '\r' <<< "$o")" || mal "copia_nueva.sh no ha acabado bien (la copia de ahora no se ha tocado)"
 else
-  o=$(admin ACTUALIZAR --si local "/casa/$CU/SISTEMA-NUEVO.H64" 2>&1)
+  o=$(admin ACTUALIZAR --si local "/casa/$CU/$NH" 2>&1)
   echo "$o" | tr -d '\r' | grep -E "^ACTUALIZAR: |Listo|MAL|SIN catálogo" | tail -n 12
   grep -q "Listo: Hispa-64 .* está en la copia" <<< "$o" || mal "ACTUALIZAR local no ha acabado bien (la copia de ahora no se ha tocado)"
 fi

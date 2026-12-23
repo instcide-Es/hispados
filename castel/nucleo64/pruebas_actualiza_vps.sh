@@ -21,6 +21,14 @@
 #   5. Un núcleo que no arranca (un triple fallo), con «local» a la copia B:
 #      al reiniciar QEMU se reinicia solo y GRUB vuelve sola a la A
 #      («vuelta=B»); ACTUALIZAR estado: en marcha la A.
+#   6. [Claude 1] «local» en producción: el sistema nuevo con un ACTUALIZAR
+#      con clave (una de prueba, hazinstalar.sh con CLAVE_PRUEBA y
+#      CLAVE_PRUEBA_PQ: como uno de producción), con «local» sin firma (el de
+#      ensayo de la A) a la copia B, y reiniciar. Su «local» rechaza: sin
+#      catálogo, sin CATALOGO.FIR, con la firma de otra clave, con una versión
+#      menor que la de ahora y con el catálogo caducado; y acepta el bueno
+#      (la misma versión), que escribe la copia A. Hace falta el árbol con lo
+#      de hazlos.sh (build/musl, build/ventanas-obj, curl y BearSSL).
 # Última línea: «actualiza: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -98,8 +106,8 @@ python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$P22" "$T/k" "$T/kh"
 u=$(tr -d '\r' < "$T/uso.txt")
 for _ in $(seq 1 20); do st=$(shq SERVICIO); falta=""; for x in $antes; do grep -q "^$x  *en marcha" <<< "$st" || falta="$falta $x"; done; [ -z "$falta" ] && break; sleep 6; done
 pa=$(curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$P84/")
-if grep -q "Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64" <<< "$u" && [ -z "$falta" ] && grep -q "^acme " <<< "$st" && { ! grep -qw nginx-panel <<< "$antes" || { [ -n "$pa" ] && [ "$pa" != 000 ]; }; }; then
-  ok "[sin rescate] en marcha el sistema nuevo (ACTUALIZAR ya tiene «local»: «Uso: ADMIN ACTUALIZAR local …»), con la cuenta y la llave de antes; en marcha lo de antes ($antes) y acme$(grep -qw nginx-panel <<< "$antes" && echo "; el Panel por HTTPS: $pa")"
+if grep -q "Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64" <<< "$u" && grep -q "Esta imagen es de ENSAYO (sin la clave de la familia): lo escribe SIN firma" <<< "$u" && [ -z "$falta" ] && grep -q "^acme " <<< "$st" && { ! grep -qw nginx-panel <<< "$antes" || { [ -n "$pa" ] && [ "$pa" != 000 ]; }; }; then
+  ok "[sin rescate] en marcha el sistema nuevo (ACTUALIZAR ya tiene «local»: «Uso: ADMIN ACTUALIZAR local …», y dice que es de ENSAYO: sin firma), con la cuenta y la llave de antes; en marcha lo de antes ($antes) y acme$(grep -qw nginx-panel <<< "$antes" && echo "; el Panel por HTTPS: $pa")"
 else ko "[sin rescate] tras actualizar: «$(grep -vE '^ *$' <<< "$u" | tail -n 4 | paste -sd '|' | cut -c1-300)»; faltan «$falta»; $(paste -sd '|' <<< "$st" | cut -c1-300); Panel «$pa»"; fi
 n1=$(cuentaq "$S" "$LIN")
 python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$P22" "$T/k" "$T/kh" anamaria@127.0.0.1 SERVICIO reiniciar-equipo > /dev/null 2>&1
@@ -156,6 +164,77 @@ a3=$(tr -d '\r' < "$T/act3.txt")
 if grep -q "Listo: Hispa-64 9.9.9 está en la copia B" <<< "$a3" && hayq "$S" "${LIN}[0-9A-F]+ ranura=A vuelta=B" && grep -q "En marcha: la copia A" <<< "$a3"; then
   ok "[vuelta sola] un núcleo que no arranca (un triple fallo), con «local» en la copia B: al reiniciar, QEMU se reinicia solo y GRUB vuelve sola a la A («ranura=A vuelta=B»); ACTUALIZAR estado: «$(grep -m1 'En marcha: la copia' <<< "$a3" | sed 's/.*En marcha: //' | cut -c1-100)» (código $r3)"
 else ko "[vuelta sola] código $r3: $(grep -E '^actualiza_vps|Listo|En marcha' <<< "$a3" | tail -4 | paste -sd '|' | cut -c1-500) | $(SQ "$S" | grep -aE "$LIN" | tail -2 | paste -sd '|')"; fi
+# 6. «local» en producción (con clave): sin catálogo firmado al lado, nada
+K=$T/clave; rm -rf "$K"; mkdir -p "$K/c"
+IN=$AQUI/programas/instalar
+PUBK=$(python3 -I "$IN/catalogo64.py" clave "$K/prueba.key" 2> "$K/err.txt")
+PUBKQ=$(python3 -I "$IN/catalogo64.py" publicapq "$K/prueba.key" 2>> "$K/err.txt")
+python3 -I "$IN/catalogo64.py" clave "$K/otra.key" > /dev/null 2>> "$K/err.txt"
+CLAVE_PRUEBA=$PUBK CLAVE_PRUEBA_PQ=$PUBKQ bash "$IN/hazinstalar.sh" "$K/ap" > "$K/ap.txt" 2>&1
+fk=""
+[ -s "$K/ap/ACTUALIZAR" ] && grep -qaF "$PUBKQ" "$K/ap/ACTUALIZAR" || fk="ACTUALIZAR con la clave de prueba no se ha hecho ($(tail -n 2 "$K/ap.txt" "$K/err.txt" | paste -sd '|' | cut -c1-200))"
+if [ -z "$fk" ]; then
+  rm -rf "$K/A"; cp -r "$T/A" "$K/A"
+  ls "$K/A/prog" | grep -qE '^ACTUALIZAR(\.xz)?$' || fk="ACTUALIZAR no va suelto en prog/ (¿en HISPA64.PAQ?)"
+  rm -f "$K/A/prog/ACTUALIZAR" "$K/A/prog/ACTUALIZAR.xz"; cp "$K/ap/ACTUALIZAR" "$K/A/prog/ACTUALIZAR"
+  VK=$(head -n 1 "$K/A/VERSION" | tr -d '\r')
+  python3 -I "$IN/catalogo64.py" sistema "$K/c/SISTEMA-PQ.H64" "$VK" "$K/A/HISPA64.BIN" "$K/A/HISPA64.SIM" "$K/A/prog" > /dev/null || fk="catalogo64.py sistema"
+fi
+if [ -n "$fk" ]; then ko "[local con clave] $fk"
+else
+  # a la copia B con el «local» de ensayo de la A (sin catálogo al lado: sin firma), y estrenarla
+  bash "$AV" local anamaria@127.0.0.1 "$K/c/SISTEMA-PQ.H64" > "$K/act-pq.txt" 2>&1; rk=$?
+  ak=$(tr -d '\r' < "$K/act-pq.txt")
+  if [ $rk = 0 ] && grep -q "Listo: Hispa-64 .* está en la copia B" <<< "$ak" && grep -q "En marcha: la copia B" <<< "$ak"; then
+    ok "[local con clave] el sistema nuevo con un ACTUALIZAR con clave (de prueba: $(cut -c1-16 <<< "$PUBK")…), escrito sin firma por el «local» de ensayo en la copia B y estrenado"
+  else ko "[local con clave] no se ha podido estrenar (código $rk): $(grep -E '^actualiza_vps|^ACTUALIZAR|Listo|En marcha' <<< "$ak" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+  sleep 25
+  ADM() { python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$P22" "$T/k" "$T/kh" anamaria@127.0.0.1 "$@" 2>&1 | tr -d '\r'; }
+  shq "BUSYBOX echo bb-si" | tr -d '\r' | grep -q "^bb-si$" || ko "[local con clave] sin BusyBox para preparar las carpetas"
+  # el .H64 una vez (ya está: /casa/anamaria/SISTEMA-NUEVO.H64); cada caso, en su carpeta con su catálogo
+  caso() {   # CARPETA [CATALOGO-LOCAL-DIR] [solo-txt]
+    shq "BUSYBOX rm -rf /casa/anamaria/$1" > /dev/null; shq "BUSYBOX mkdir -p /casa/anamaria/$1" > /dev/null
+    shq "BUSYBOX cp /casa/anamaria/SISTEMA-NUEVO.H64 /casa/anamaria/$1/SISTEMA-NUEVO.H64" > /dev/null
+    if [ -n "${2:-}" ]; then
+      timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/$1/CATALOGO.TXT" < "$2/CATALOGO.TXT" > /dev/null 2>&1
+      [ "${3:-}" = solo-txt ] || timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/$1/CATALOGO.FIR" < "$2/CATALOGO.FIR" > /dev/null 2>&1
+    fi
+    ADM ACTUALIZAR --si local "/casa/anamaria/$1/SISTEMA-NUEVO.H64"
+  }
+  # los catálogos, aquí (sobre el mismo archivo, con su nombre de allí)
+  hazcat() {   # DIR CLAVE [VERSION-FALSA] [caducado]
+    mkdir -p "$1"; ln -f "$K/c/SISTEMA-PQ.H64" "$1/SISTEMA-NUEVO.H64"
+    python3 -I "$IN/catalogo64.py" catalogo "$1" > /dev/null
+    [ -n "${3:-}" ] && sed -i "s/^sistema=[^ ]* /sistema=$3 /" "$1/CATALOGO.TXT"
+    if [ "${4:-}" = caducado ]; then
+      python3 -I -c "
+import sys, time, importlib.util
+e = importlib.util.spec_from_file_location('c', sys.argv[1]); c = importlib.util.module_from_spec(e); e.loader.exec_module(c)
+real = time.time; time.time = lambda: real() - 100 * 86400
+c.firma(sys.argv[2], sys.argv[3], None, 1)" "$IN/catalogo64.py" "$1" "$2" > /dev/null
+    else python3 -I "$IN/catalogo64.py" firma "$1" "$2" > /dev/null; fi
+  }
+  hazcat "$K/bueno" "$K/prueba.key"; hazcat "$K/otra" "$K/otra.key"; hazcat "$K/menor" "$K/prueba.key" 0.1.0; hazcat "$K/caducado" "$K/prueba.key" "" caducado
+  o1=$(ADM ACTUALIZAR --si local)
+  o0=$(caso k-sin)
+  o2=$(caso k-sinfir "$K/bueno" solo-txt)
+  o3=$(caso k-otra "$K/otra")
+  o4=$(caso k-menor "$K/menor")
+  o5=$(caso k-caducado "$K/caducado")
+  o6=$(caso k-bueno "$K/bueno")
+  printf '%s\n== sin ==\n%s\n== sinfir ==\n%s\n== otra ==\n%s\n== menor ==\n%s\n== caducado ==\n%s\n== bueno ==\n%s\n' "$o1" "$o0" "$o2" "$o3" "$o4" "$o5" "$o6" > "$K/casos.txt"
+  f6=""
+  grep -q "con su catálogo firmado al lado: CATALOGO.TXT y CATALOGO.FIR" <<< "$o1" && ! grep -q "ENSAYO" <<< "$o1" || f6="$f6; el «Uso:» de producción"
+  grep -q "MAL: local sin catálogo" <<< "$o0" && ! grep -q "Listo" <<< "$o0" || f6="$f6; sin catálogo"
+  grep -q "MAL: local sin la firma del catálogo" <<< "$o2" && ! grep -q "Listo" <<< "$o2" || f6="$f6; sin CATALOGO.FIR"
+  grep -q "MAL: local: el catálogo de .* no vale" <<< "$o3" && ! grep -q "Listo" <<< "$o3" || f6="$f6; firma de otra clave"
+  grep -q "MAL: local: la versión baja (0.1.0 < $VK)" <<< "$o4" && ! grep -q "Listo" <<< "$o4" || f6="$f6; versión menor"
+  grep -q "MAL: local: el catálogo de .* no vale" <<< "$o5" && grep -qiE "caduc" <<< "$o5" && ! grep -q "Listo" <<< "$o5" || f6="$f6; caducado"
+  grep -q "local: /casa/anamaria/k-bueno/SISTEMA-NUEVO.H64 (.* octetos, SHA-256 del catálogo firmado), Hispa-64 $VK, a la copia A" <<< "$o6" && grep -q "Listo: Hispa-64 $VK está en la copia A" <<< "$o6" || f6="$f6; el bueno"
+  if [ -z "$f6" ]; then
+    ok "[local con clave] su «Uso:» pide el catálogo firmado (sin ENSAYO); rechaza: sin catálogo, sin CATALOGO.FIR, con la firma de otra clave, con la versión menor (0.1.0 < $VK) y caducado; con el bueno (la misma versión, SHA-256 del catálogo firmado), «Listo» en la copia A"
+  else ko "[local con clave] ${f6#; } (en $K/casos.txt) | $(grep -E 'MAL|Listo|caduc|Uso' "$K/casos.txt" | cut -c1-120 | paste -sd '|' | cut -c1-700)"; fi
+fi
 para
 # la casa y el sistema, bien (fsck.fat)
 read -r ci cf <<< "$(parte "$D" 4)"; read -r si sf <<< "$(parte "$D" 3)"

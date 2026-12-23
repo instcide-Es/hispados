@@ -101,6 +101,16 @@ static uint8_t clave[32];
  * hay, y no vale ningún catálogo) */
 static uint8_t clave_pq[MLDSA65_PK];
 static int hay_clave_pq;
+/* [Hispa-Servidor] ¿una imagen de ENSAYO? (sin la clave ML-DSA-65 de la
+ * familia: firma/clave_mldsa65.h vacía, lo que imagen.sh solo deja con
+ * CLAVE_PQ_PENDIENTE=1; ningún catálogo vale). Solo entonces «local» escribe
+ * un .H64 sin firma; con la clave (la de la familia o la de las pruebas),
+ * «local» quiere su catálogo firmado al lado */
+#ifdef CLAVE_PRUEBA
+#define ENSAYO_SIN_CLAVE 0
+#else
+#define ENSAYO_SIN_CLAVE (sizeof CLAVE_PQ_FAMILIA_HEX != 2 * MLDSA65_PK + 1)
+#endif
 static const char *nombre_clave = "las de la familia Hispa-DOS";
 
 extern const unsigned char curl_ca_embed[];
@@ -452,25 +462,14 @@ static int baja_archivo(const char *archivo, uint64_t tam, const char *sha)
 }
 
 /* ---- el catálogo ---- */
-static int lee_catalogo(void)
+/* el catálogo (cat, n) y su firma (fir, nf), de la red o de un disco: las
+ * dos firmas, «caduca=», la cabecera, lo que trae y la serie (que no baja).
+ * Se queda con cat y fir (los suelta). 0 si vale */
+static int comprueba_catalogo(uint8_t *cat, size_t n, uint8_t *fir, size_t nf)
 {
-	size_t n, nf;
-	uint8_t *cat, *fir;
 	char *p, *q;
 	uint64_t vista = 0;
 
-	ui_progreso(0, "el catálogo de %s", base);
-	cat = baja_mem("CATALOGO.TXT", &n);
-	if (!cat) {
-		ui_aviso("No se puede bajar el catálogo de %s (¿la red?).", base);
-		return -1;
-	}
-	fir = baja_mem("CATALOGO.FIR", &nf);
-	if (!fir) {
-		ui_aviso("El catálogo no trae su firma (CATALOGO.FIR): no se usa.");
-		free(cat);
-		return -1;
-	}
 	/* [Hispa-Servidor] las dos firmas, Ed25519 y ML-DSA-65: si falta una o
 	 * una es mala, nada */
 	{
@@ -581,6 +580,43 @@ static int lee_catalogo(void)
 	}
 	ui_dice("el catálogo: serie %llu; el sistema %s; %d paquetes", (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
 	return 0;
+}
+
+static int lee_catalogo(void)
+{
+	size_t n, nf;
+	uint8_t *cat, *fir;
+
+	ui_progreso(0, "el catálogo de %s", base);
+	cat = baja_mem("CATALOGO.TXT", &n);
+	if (!cat) {
+		ui_aviso("No se puede bajar el catálogo de %s (¿la red?).", base);
+		return -1;
+	}
+	fir = baja_mem("CATALOGO.FIR", &nf);
+	if (!fir) {
+		ui_aviso("El catálogo no trae su firma (CATALOGO.FIR): no se usa.");
+		free(cat);
+		return -1;
+	}
+	return comprueba_catalogo(cat, n, fir, nf);
+}
+
+/* [Hispa-Servidor] un archivo de la carpeta del .H64 (el catálogo o su
+ * firma), a la memoria: como lo bajado, 4 MB como mucho; NULL si no está */
+static uint8_t *lee_de_disco(const char *dir, const char *nombre, size_t *n)
+{
+	char r[600];
+	struct stat st;
+
+	snprintf(r, sizeof r, "%s/%s", dir, nombre);
+	if (lstat(r, &st) || !S_ISREG(st.st_mode))
+		return NULL;
+	if ((uint64_t)st.st_size > MAX_MEM) {
+		ui_aviso("%s es demasiado grande (más de %u MB): no se usa.", r, MAX_MEM >> 20);
+		return NULL;
+	}
+	return lee_todo(r, n);
 }
 
 /* ---- sacar un tar (en un archivo) a una carpeta, con sus sumas ---- */
@@ -1182,31 +1218,105 @@ int ofi_principal(const char *args)
 		return r;
 	}
 	if (!strcmp(orden, "local")) {
-		/* [Hispa-Servidor] el sistema de un .H64 que ya está aquí */
-		char ruta[400] = "";
+		/* [Hispa-Servidor] el sistema de un .H64 que ya está aquí (subido
+		 * por SSH; para equipos sin Internet). Con la clave: su catálogo
+		 * firmado AL LADO (CATALOGO.TXT y CATALOGO.FIR, el mismo formato
+		 * que en la red, leídos del disco) y lo mismo que con el de la red
+		 * (las dos firmas, «caduca=», la serie que no baja), que hable de
+		 * ESTE archivo (nombre, tamaño, SHA-256) y una versión no menor que
+		 * la de ahora. Sin firma, solo en una imagen de ensayo */
+		char ruta[400] = "", dir[400], ahora[32] = "?", h[65];
 		const char *p = strstr(args, "local");
+		const char *nom;
 		struct stat st;
+		int sin_firma = ENSAYO_SIN_CLAVE;
 
 		if (p)
 			sscanf(p + 5, " %399s", ruta);
 		if (ruta[0] != '/' || lstat(ruta, &st) || !S_ISREG(st.st_mode)) {
-			ui_aviso("Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64 (la ruta entera de un archivo de verdad, no un enlace).");
+			if (sin_firma)
+				ui_aviso("Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64 (la ruta entera de un archivo de verdad, no un enlace). Esta imagen es de ENSAYO (sin la clave de la familia): lo escribe SIN firma; una de producción quiere al lado su CATALOGO.TXT y CATALOGO.FIR firmados.");
+			else
+				ui_aviso("Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64 (la ruta entera de un archivo de verdad, no un enlace), con su catálogo firmado al lado: CATALOGO.TXT y CATALOGO.FIR en la misma carpeta.");
 			r = 1;
-		} else {
-			ui_aviso("Se escribe en la copia %s el sistema de %s, SIN catálogo firmado: úselo solo con un archivo que sepa de dónde viene. La copia %s (la de ahora) no se toca; si la nueva no arranca bien, el equipo vuelve solo a ella.", otra, ruta, ranura);
-			ui_dice("local: %s (%lld octetos), sin catálogo, a la copia %s", ruta, (long long)st.st_size, otra);
-			if (!con_si) {
-				const char *op[] = { "Escribirlo en la otra copia", "Ahora no" };
-
-				if (ui_elige("¿Se escribe?", op, 2) != 0) {
-					ui_fin();
-					return 0;
-				}
-			}
-			r = escribe_copia(ruta, NULL) == 1 ? 0 : 1;
-			if (!r)
-				ui_texto("Reinicie para estrenarla: «ADMIN SERVICIO reiniciar-equipo».");
+			goto fin_local;
 		}
+		snprintf(dir, sizeof dir, "%s", ruta);
+		*strrchr(dir, '/') = 0;
+		if (!dir[0])
+			snprintf(dir, sizeof dir, "/");
+		nom = strrchr(ruta, '/') + 1;
+		{
+			size_t k;
+			uint8_t *v;
+
+			snprintf(t, sizeof t, SIS "/boot/%s/VERSION", ranura);
+			v = lee_todo(t, &k);
+			if (v) {
+				snprintf(ahora, sizeof ahora, "%s", (char *)v);
+				ahora[strcspn(ahora, "\r\n")] = 0;
+				free(v);
+			}
+		}
+		if (sin_firma) {
+			ui_aviso("Se escribe en la copia %s el sistema de %s, SIN catálogo firmado (imagen de ENSAYO, sin la clave de la familia): úselo solo con un archivo que sepa de dónde viene. La copia %s (la de ahora) no se toca; si la nueva no arranca bien, el equipo vuelve solo a ella.", otra, ruta, ranura);
+			ui_dice("local: %s (%lld octetos), sin catálogo (ensayo), a la copia %s", ruta, (long long)st.st_size, otra);
+		} else {
+			size_t n, nf;
+			uint8_t *cat = lee_de_disco(dir, "CATALOGO.TXT", &n), *fir;
+
+			if (!cat) {
+				ui_aviso("No está %s/CATALOGO.TXT: «local» quiere el catálogo firmado al lado del sistema. No se escribe nada.", dir);
+				ui_dice("MAL: local sin catálogo (%s/CATALOGO.TXT)", dir);
+				r = 1;
+				goto fin_local;
+			}
+			fir = lee_de_disco(dir, "CATALOGO.FIR", &nf);
+			if (!fir) {
+				ui_aviso("El catálogo no trae su firma (%s/CATALOGO.FIR): no se usa. No se escribe nada.", dir);
+				ui_dice("MAL: local sin la firma del catálogo");
+				free(cat);
+				r = 1;
+				goto fin_local;
+			}
+			if (comprueba_catalogo(cat, n, fir, nf)) {
+				ui_dice("MAL: local: el catálogo de %s no vale", dir);
+				r = 1;
+				goto fin_local;
+			}
+			if (!sis_ver[0] || strcmp(sis_arch, nom)) {
+				ui_aviso("El catálogo no trae este sistema (dice «%s»; el archivo es «%s»): no se usa.", sis_ver[0] ? sis_arch : "ninguno", nom);
+				ui_dice("MAL: local: el catálogo no es de %s", nom);
+				r = 1;
+				goto fin_local;
+			}
+			if ((uint64_t)st.st_size != sis_tam || sha256_archivo(ruta, h) || strcmp(h, sis_sha)) {
+				ui_aviso("%s no es el del catálogo firmado (su tamaño o su SHA-256): no se usa.", ruta);
+				ui_dice("MAL: local: %s no es el del catálogo (tamaño o SHA-256)", nom);
+				r = 1;
+				goto fin_local;
+			}
+			if (compara_versiones(sis_ver, ahora) < 0) {
+				ui_aviso("El sistema de %s (%s) es más viejo que el de ahora (%s): no se vuelve atrás.", ruta, sis_ver, ahora);
+				ui_dice("MAL: local: la versión baja (%s < %s)", sis_ver, ahora);
+				r = 1;
+				goto fin_local;
+			}
+			ui_texto("El sistema de %s: Hispa-64 %s (ahora, %s), del catálogo firmado de esa carpeta. Se escribe en la copia %s; la %s (la de ahora) no se toca.", ruta, sis_ver, ahora, otra, ranura);
+			ui_dice("local: %s (%lld octetos, SHA-256 del catálogo firmado), Hispa-64 %s, a la copia %s", ruta, (long long)st.st_size, sis_ver, otra);
+		}
+		if (!con_si) {
+			const char *op[] = { "Escribirlo en la otra copia", "Ahora no" };
+
+			if (ui_elige("¿Se escribe?", op, 2) != 0) {
+				ui_fin();
+				return 0;
+			}
+		}
+		r = escribe_copia(ruta, sin_firma ? NULL : sis_ver) == 1 ? 0 : 1;
+		if (!r)
+			ui_texto("Reinicie para estrenarla: «ADMIN SERVICIO reiniciar-equipo».");
+fin_local:
 		if (!con_si)
 			ui_espera("Pulse Intro para salir.");
 		ui_fin();
