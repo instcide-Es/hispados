@@ -2228,6 +2228,14 @@ hay una cuenta, acaba: «ENTRAR: la primera entrada está hecha. Vuelva a
 entrar con su cuenta y su llave: ssh NOMBRE@ESTE-EQUIPO», y la sesión se
 cierra. Prueba (`pruebas_vps64.sh`, 4 b): la guía por SSH sin nginx ni php;
 al acabar, la sesión se cierra sin «Hispa-64: entrar» ni «Usuario:».
+Y (punto 1 de Claude 1) la guía ya no deja creer que el 2FA protege SSH o
+la consola: el paso 2 se llama «el 2FA del PANEL (solo para entrar en el
+Panel web)» y dice «Ojo: este 2FA es SOLO PARA EL PANEL. SSH entra con su
+llave (paso 3) y la consola con la contraseña; ninguno de los dos pide este
+código.»; el resumen, «SSH: solo con llave (sin 2FA).» y «2FA: solo para el
+Panel (SSH y la consola no lo piden).»; y la línea de cambiarlo, «- el 2FA
+del Panel: ADMIN PANEL 2fa CUENTA (Panel: Seguridad; solo el Panel)». La
+prueba de la guía por SSH (`pruebas_vps64.sh`, 3) mira los cuatro textos.
 
 **«salir» por SSH.** No apaga: en ORDENES `salir` es `exit_group` del
 intérprete, así que por SSH cierra la sesión (solo el intérprete de la

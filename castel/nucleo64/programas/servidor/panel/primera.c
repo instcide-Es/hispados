@@ -588,7 +588,10 @@ int primera_main(int argc, char **argv)
 	printf("  Hecho: «%s» (%s). Es la cuenta para la consola, SSH y el Panel.\n", U[k].nombre, U[k].visible);
 
 	/* ---- 2. el 2FA ---- */
-	paso(2, "el segundo paso (2FA) para entrar en el Panel");
+	paso(2, "el 2FA del PANEL (solo para entrar en el Panel web)");
+	/* (H-3, Claude 1) que nadie crea que protege SSH o la consola */
+	printf("  Ojo: este 2FA es SOLO PARA EL PANEL. SSH entra con su llave (paso 3) y la\n"
+	       "  consola con la contraseña; ninguno de los dos pide este código.\n");
 	r = ayudante_2fa_primera(cuenta);
 	if (r < 0)
 		goto corta;
@@ -945,7 +948,8 @@ int primera_main(int argc, char **argv)
 
 	printf("\n===============================================================\n");
 	printf("Hecho. Hispa-Servidor está preparado.\n");
-	printf("  Cuenta: %s.  SSH: %s.\n", cuenta, solo_llave ? "solo con llave" : "con contraseña o llave");
+	printf("  Cuenta: %s.  SSH: %s (sin 2FA).\n", cuenta, solo_llave ? "solo con llave" : "con contraseña o llave");
+	printf("  2FA: solo para el Panel (SSH y la consola no lo piden).\n");
 	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_texto(desde));
 	if (con_nginx)
 		printf("  El Panel lleva un certificado propio: el navegador avisa la primera vez.\n"
@@ -955,7 +959,7 @@ int primera_main(int argc, char **argv)
 	if (dominio[0])
 		printf("  Web: http://%s/\n", dominio);
 	printf("\nTodo se puede cambiar después, en el Panel o con órdenes:\n");
-	printf("  - el 2FA:               ADMIN PANEL 2fa %s   (Panel: Seguridad)\n", cuenta);
+	printf("  - el 2FA del Panel:     ADMIN PANEL 2fa %s   (Panel: Seguridad; solo el Panel)\n", cuenta);
 	printf("  - las llaves SSH:       /casa/%s/.ssh/authorized_keys\n", cuenta);
 	printf("  - SSH solo con llave:   ADMIN SEGURIDAD pon sshd_contrasena=no   (o =si)\n");
 	printf("  - los paquetes:         ADMIN ACTUALIZAR instala-cd NOMBRE   (Panel: Actualizaciones)\n");

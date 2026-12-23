@@ -196,6 +196,13 @@ tecla "Pepe Consola" "Otra-clave-9" "Otra-clave-9"
 esperaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)" 30
 wait $GP
 g1=$(tr -d '\r' < "$T/guia1.txt")
+# (H-3, Claude 1) que la guía diga claro que el 2FA es del Panel: en el paso 2, en el resumen y en «ADMIN PANEL 2fa»
+p2fa=0
+grep -q "^Paso 2 de 7: el 2FA del PANEL (solo para entrar en el Panel web)" <<< "$g1" && grep -q "^  Ojo: este 2FA es SOLO PARA EL PANEL. SSH entra con su llave (paso 3) y la" <<< "$g1" \
+  && grep -q "^  2FA: solo para el Panel (SSH y la consola no lo piden)." <<< "$g1" && grep -q "^  - el 2FA del Panel: .*ADMIN PANEL 2fa anamaria .*solo el Panel" <<< "$g1" && p2fa=1
+if [ $p2fa = 1 ]; then
+  ok "[H-3] la guía dice que el 2FA es solo del Panel: «Paso 2 de 7: el 2FA del PANEL (solo para entrar en el Panel web)», «Ojo: este 2FA es SOLO PARA EL PANEL…», «2FA: solo para el Panel (SSH y la consola no lo piden).» y «- el 2FA del Panel: ADMIN PANEL 2fa …»"
+else ko "[H-3] el texto del 2FA: $(grep -aE 'Paso 2|2FA' <<< "$g1" | head -6 | paste -sd '|' | cut -c1-400)"; fi
 if grep -q "^guia_ssh: bien" <<< "$g1" && grep -q "ya tiene 1 llave" <<< "$g1" && grep -q "El código vale: 2FA dado de alta" <<< "$g1" \
    && [ "$(grep -cE "Instalando (nginx|php|acme)\.\.\. hecho" <<< "$g1")" = 3 ] && grep -q "El Panel: solo desde la red de casa" <<< "$g1" && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$g1"; then
   ok "[BIOS, virtio-scsi] la primera entrada guiada POR SSH, sin cuentas, con la llave dejada en /casa/.ssh/authorized_keys: SSHD da ENTRAR (no un intérprete de uid 0); la cuenta «anamaria», el 2FA (el código del secreto), «ya tiene 1 llave» (la del rescate), solo con llave, el equipo, nginx y php del CD (con acme), el Panel desde la red de casa, y reinicia"
