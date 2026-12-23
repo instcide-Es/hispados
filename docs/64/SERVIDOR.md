@@ -2452,3 +2452,85 @@ anterior a esta entrega (se da antes de la red) y queda por ver);
 `pruebas_servidor.sh` «qemu edicion» **52/0**; `pruebas_virtio64.sh`
 **19/0**; `pruebas_discos64.sh` **16/0**; `pruebas_actualiza_vps.sh` **8/0**.
 
+
+### 20.7 La cuarta revisión de Claude 1 y el cx23 actualizado (23/12/2026)
+
+El coordinador actualizó el cx23 real con `actualiza_vps.sh servidor`: a la
+primera, 1 min 41 s con dos reinicios; en marcha la copia B (4e7a7928). Lo
+que pidió Claude 1 después, cada cosa en su commit y con su prueba:
+
+**`ACTUALIZAR local` en producción: con el catálogo firmado al lado.** Un
+ACTUALIZAR con la clave de la familia (uno de producción) no escribe nada con
+`local` si al lado del .H64 no están `CATALOGO.TXT` y `CATALOGO.FIR`, el
+mismo catálogo de la red pero leído del disco (se hace igual:
+`catalogo64.py catalogo` y `firma`). Se le hacen las mismas comprobaciones
+que al de la red: las dos firmas (Ed25519 y ML-DSA-65), `caduca=` (con sus 7
+días de margen), la serie contra la vuelta atrás, que el catálogo traiga ese
+archivo, con su tamaño y su SHA-256; y además, que su versión no sea menor
+que la de la copia de ahora («no se vuelve atrás»). El `local` sin firma solo
+queda en las imágenes de ENSAYO (sin la clave ML-DSA-65 de la familia: las
+de `CLAVE_PQ_PENDIENTE=1`), y su «Uso:» lo dice. `actualiza_vps.sh local`
+sube `CATALOGO.TXT` y `CATALOGO.FIR` con el .H64 si están a su lado.
+Prueba: `pruebas_actualiza_vps.sh`, paso 6. Se hace un ACTUALIZAR con una
+clave de prueba (`hazinstalar.sh` con `CLAVE_PRUEBA` y `CLAVE_PRUEBA_PQ`, como
+uno de producción) y se estrena en la copia B. Su `local` rechaza sin
+catálogo, sin `.FIR`, con la firma de otra clave, con una versión menor y con
+el catálogo caducado; y escribe el bueno. El lado del ensayo (acepta sin
+firma, y su «Uso:» dice ENSAYO) está en los pasos 3 y 4.
+
+**Los nombres de `prog/` en `modulos.cfg`.** Cada nombre va tal cual a una
+línea de GRUB. Por eso `copia_nueva.sh` y `ACTUALIZAR` (`haz_modulos`) solo
+admiten `[A-Za-z0-9._-]` y fallan si uno no cumple, sin tocar la copia de
+ahora. `copia_nueva.sh` recorre `prog/*` (antes `$(ls)`, que partía los
+nombres). `ACTUALIZAR` tampoco acepta una copia sin programas. Las
+herramientas de ensayo (`copia_nueva.sh`, `actualiza_vps.sh` y
+`admin_ssh.py`) no van en la imagen: se suben por SSH desde fuera. Se
+comprobó dónde se empaquetan (en ningún sitio: `imagen.sh` solo copia los
+programas hechos por `hazlos.sh` de la lista de la unidad), y
+`pruebas_servidor.sh [edición]` ahora mira que no estén ni en la unidad ni en
+la ISO, y que SFTPD sí esté.
+
+**Veto por puerto y paquetes partidos** (comentario en `cortaf64.cas`). En un
+trozo que no sea el primero no hay cabecera TCP, y lo que se leería como
+puerto son datos. Hoy no llegan al cortafuegos: Ip64 tira los trozos
+(IPv4 con MF o desplazamiento; IPv6 con la cabecera 44) y no recompone. Y
+aunque pasaran, sin el primer trozo (que sí cae) no habría nada que
+recomponer. Si algún día se recomponen, el veto de un puerto tiene que
+mirarse con el paquete entero.
+
+**V-6: una petición de virtio sin respuesta.** Antes, 30 s y el disco quedaba
+«averiado» para siempre. Ahora, en `Vdisco64.ejecuta` (virtio-scsi y
+virtio-blk comparten el transporte, `Vtrans64`), al segundo sin respuesta se
+le avisa otra vez. Eso es inocuo: el aparato mira lo disponible y no hay nada
+que hacer dos veces. En la consola sale la línea «virtio (disco): BDF: una
+petición sin respuesta en 1 s: se le avisa otra vez (N.ª vez desde el
+arranque); cola Q: disponibles idx …, usados idx …; el aparato: estado …,
+ISR …, la cola habilitada: …, se avisa en +…» (`vt_dice_cola`). Si entonces
+contesta: «con el segundo aviso, contesta (el primero se había perdido; S de
+N desde el arranque)». Las dos cuentas salen también en la línea de
+interrupciones de los discos («segundos avisos», «salvadas por él»). Si a
+los 30 s sigue sin nada, antes de «averiado» se escribe el mismo estado. En
+virtio-net no hace falta: nadie espera a una trama, el siguiente envío vuelve
+a avisar, y los búferes de recibir avisan cada vez. Se explica en
+`virtio64.cas`. Prueba: con `prueba=sinaviso` en la línea del núcleo, la
+primera petición sale sin su primer aviso. `pruebas_virtio64.sh` (paso 4 b,
+con virtio-scsi y con virtio-blk) mira que el segundo aviso la salva, que se
+dice con el estado y se cuenta, y que los 3 discos siguen en uso.
+
+**H-4: SFTP con la ruta entera.** En el cx23, `scp p.bin claude@IP:p.bin`
+iba, pero `…:/casa/claude/p.bin` daba «No such file or directory». SFTPD
+toma «/» como la casa, así que esa ruta era `/casa/claude/casa/claude/p.bin`.
+Se ha hecho lo coherente con ORDENES: las rutas enteras son las de verdad.
+`/casa/CUENTA/…` vale, y `REALPATH` (el «pwd» de sftp) dice
+`/casa/CUENTA`. Una ruta entera que no empiece por la casa se toma, como
+antes, desde la casa (`/p.bin` es `/casa/CUENTA/p.bin`), así que no se sale
+nunca de ella: ni con «..» (se normaliza antes y no pasa de la casa) ni con
+enlaces (no se siguen). **Qué ve SFTP:** solo la casa de la cuenta, con sus
+permisos (SFTPD corre como ella). **Una cuenta administradora ve lo mismo:**
+su casa, `/casa/CUENTA`. Por SFTP no hay ADMIN ni uid 0. Para tocar
+`/sistema` o la casa de otro, `ADMIN` por SSH. Solo el uid 0 de un equipo sin
+cuentas (la llave de `/casa/.ssh`) tiene `/casa` entera como casa. Pruebas:
+`pruebas_servidor.sh [panel-sftp]` (rutas enteras de verdad y de antes; «..»
+no sale; «pwd»: `/casa`) y `pruebas_vps64.sh [H-4]` (scp a
+`/casa/anamaria/…`, sftp con mkdir, put y get en una carpeta, y
+`/casa/../sistema`, no).
