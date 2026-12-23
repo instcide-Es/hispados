@@ -343,8 +343,9 @@ if [ $hay_mirador = si ]; then
   miracap "(ND-9 (b)) y la de al lado, «Informe anual 2026.bmp»: el Mirador enseña la de 2026 (verde), no la primera que casa ni nada" vr2 \
     rgb 400 300 00C000 rgb 330 250 00C000
 fi
+# (del aviso «No se puede abrir: la ruta es demasiado larga» se ve el principio: el resto lo tapa el rótulo del panel de abajo)
 miracap "(ND-9 (a)) un archivo con una ruta de 253 letras, que no cabe en los argumentos de un programa: Mi equipo NO abre el Bloc de notas con media ruta (ni vacío): lo dice" lg1 \
-  texto 0 0 799 599 "No se puede abrir: la ruta es demasiado larga" notexto 0 0 799 599 "soy el de la ruta larga" notexto 0 0 799 599 "Bloc de notas"
+  texto 0 0 799 599 "No se puede abrir: la ruta" notexto 0 0 799 599 "soy el de la ruta larga" notexto 0 0 799 599 "Bloc de notas"
 miracap "(ND-9) Mi equipo abre «Informe anual 2025.txt» de E:\\AMBI (exFAT; su nombre corto, INFORM~1.TXT, es también el del de 2026): el Bloc de notas recibe la ruta entera (con espacios, entre comillas) y enseña el de 2025" am7 \
   texto 0 0 799 599 "soy el de 2025"
 miracap "(ND-9) y el de al lado, «Informe anual 2026.txt»: se abre el de 2026 (no el primero que casa, ni «E:\\AMBI\\Informe»)" am8 \
