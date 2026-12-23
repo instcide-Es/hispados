@@ -911,6 +911,21 @@ int smb_escribir(struct smb_conex *c, const u8 fid[16], u64 pos, const u8 *d, u3
 
 int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 cabe, u32 *n)
 {
+	static const u8 todo[2] = { '*', 0 };
+
+	return smb_listar_patron(c, fid, reiniciar, todo, 2, d, cabe, n);
+}
+
+/* (SM-21) la lista de lo que casa con un patrón (UTF-16LE, np octetos, hasta
+ * SMB_MAX_PATRON): el servidor filtra ([MS-SMB2] 2.2.33; los comodines, los
+ * de [MS-FSA] 2.1.4.4: «*» cero o más letras, «?» una). El patrón vale desde
+ * la primera lista de ese abierto ([MS-FSA] 2.1.5.6.3: Open.QueryPattern); se
+ * manda igual en las siguientes. Si nada casa, la primera vez el servidor
+ * dice STATUS_NO_SUCH_FILE y luego STATUS_NO_MORE_FILES: las dos son «no hay
+ * más» (1). OJO: un servidor puede casar también el nombre corto, o no
+ * filtrar: quien llama mira cada entrada. */
+int smb_listar_patron(struct smb_conex *c, const u8 fid[16], int reiniciar, const u8 *patron, u32 np, u8 *d, u32 cabe, u32 *n)
+{
 	u8 *b = M(c) + CAB;
 	const u8 *x, *p;
 	u32 desp, l;
@@ -919,6 +934,8 @@ int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 
 	*n = 0;
 	if (!c->listo)
 		return SMB_E_DESCONECTADO;
+	if (np < 2 || np > SMB_MAX_PATRON || (np & 1))
+		return SMB_E_PROTOCOLO;
 	if (cabe > c->max_trans)
 		cabe = c->max_trans;
 	memset(b, 0, 32);
@@ -927,10 +944,12 @@ int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 
 	b[3] = reiniciar ? 1 : 0;		/* RESTART_SCANS */
 	memcpy(b + 8, fid, 16);
 	p16(b + 24, CAB + 32);
-	p16(b + 26, 2);
+	p16(b + 26, (u16)np);
 	p32(b + 28, cabe);
-	b[32] = '*', b[33] = 0;
-	r = pide(c, O_QUERY_DIRECTORY, 34, (cabe + 65535) / 65536, ST_NO_MAS);
+	memcpy(b + 32, patron, np);
+	r = pide(c, O_QUERY_DIRECTORY, 32 + np, (cabe + 65535) / 65536, ST_NO_MAS);
+	if (r == SMB_E_ESTADO && c->estado == ST_NO_ARCHIVO)
+		return 1;
 	if (r)
 		return r;
 	if (c->estado == ST_NO_MAS)

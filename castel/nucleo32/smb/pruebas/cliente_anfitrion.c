@@ -243,6 +243,55 @@ int main(int argc, char **argv)
 		printf("== cliente: %d bien, %d mal ==\n", bien, mal);
 		return mal != 0;
 	}
+	if (!strcmp(modo, "muchos")) {
+		/* (SM-21) una carpeta grande («muchos»: miles de «foto_NNNN.jpg», de
+		 * nombre NORMAL, más «foto→0500.jpg» y «foto→9999.jpg»): borrar
+		 * muchos seguidos va, y deprisa (se pide al servidor solo lo que casa
+		 * con cada nombre). SMB_MUCHOS: cuántos se borran (500 si no se dice) */
+		int cuantos = getenv("SMB_MUCHOS") ? atoi(getenv("SMB_MUCHOS")) : 500, hechos = 0, k;
+		struct timespec t0, t1;
+		char nom[64];
+		u8 uno = 1;
+
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		for (k = 0; k < cuantos; k++) {
+			snprintf(nom, sizeof nom, "muchos\\foto_%04d.jpg", k);
+			r = smb_abre_modo(&C, nom, 0x10, &inf, fid);
+			if (r == 0) {
+				r = smb_poner(&C, fid, 13, &uno, 1);
+				smb_cerrar(&C, fid, 0);
+			}
+			if (r == 0)
+				hechos++;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		printf("muchos: %d borrados de %d en %ld ms\n", hechos, cuantos, (long)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000));
+		cierto("carpeta grande (SM-21): se borran todos los «foto_NNNN.jpg» pedidos (nombres normales con «_»)", hechos == cuantos);
+		r = smb_abre_modo(&C, "muchos\\foto_0500.jpg", 0x10, &inf, fid);
+		cierto("carpeta grande: «foto_0500.jpg», con «foto→0500.jpg» al lado: ambiguo, no se toca", r == SMB_E_AMBIGUO);
+		r = smb_abre_modo(&C, "muchos\\foto_9999.jpg", 0x10, &inf, fid);
+		if (r == 0) {
+			r = smb_poner(&C, fid, 13, &uno, 1);
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("carpeta grande: «foto_9999.jpg» (solo está «foto→9999.jpg»): se borra el de verdad", r == 0);
+		r = smb_abre_modo(&C, "muchos\\foto_0501.jpg", 1, &inf, fid);
+		if (r == 0) {
+			smb_escribir(&C, fid, 0, (const u8 *)"escrito", 7);
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("carpeta grande: abrir «foto_0501.jpg» para escribir", r == 0);
+		r = smb_abre_modo(&C, "muchos\\cara_.jpg", 0, &inf, fid);
+		memset(buf, 0, 16);
+		if (r == 0) {
+			smb_leer(&C, fid, 0, buf, 15);
+			smb_cerrar(&C, fid, 0);
+		}
+		cierto("carpeta grande: leer «cara_.jpg» (en el servidor, «cara😀.jpg»: una letra de fuera del plano básico, dos unidades de UTF-16)", r == 0 && !strcmp((char *)buf, "emoji"));
+		smb_sale(&C);
+		printf("== cliente: %d bien, %d mal ==\n", bien, mal);
+		return mal != 0;
+	}
 	if (!strcmp(modo, "corte")) {
 		/* el servidor corta: el pedido falla con «caída» y se vuelve a entrar */
 		int caidas = 0;

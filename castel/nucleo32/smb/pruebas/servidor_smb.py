@@ -36,6 +36,7 @@
 #                          comprobar ve que la lista firmada es otra y corta
 #     --solo-smb1          contesta como un servidor que solo sabe SMB1
 # En CARPETA/registro: una línea por pedido («orden estado ...»).
+import re
 import os, sys, socket, struct, threading, hmac, hashlib, time, argparse, uuid, errno
 from cryptography.hazmat.primitives import cmac
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
@@ -126,6 +127,43 @@ def spnego_token(b):
 
 # ---------------------------------------------------------------- NTSTATUS
 OK, PEND, MAS, NO_MAS, FIN = 0, 0x103, 0xC0000016, 0x80000006, 0xC0000011
+NO_ARCHIVO = 0xC000000F     # STATUS_NO_SUCH_FILE
+
+
+_PATRONES = {}
+
+
+def casa_fsa(nombre, patron):
+    """¿Casa el nombre con el patrón? [MS-FSA] 2.1.4.4, sin distinguir mayúsculas:
+    «*» cero o más letras; «?» una; «<» (DOS_STAR) cero o más hasta el último punto;
+    «>» (DOS_QM) una letra, o nada ante un punto o el final; «"» (DOS_DOT) un punto,
+    o nada al final. Por unidades de UTF-16, como un servidor de verdad."""
+    if not any(x in patron for x in '?<>"'):
+        # (solo «*»: lo mismo, deprisa; las carpetas de las pruebas tienen miles de nombres)
+        r = _PATRONES.get(patron)
+        if r is None:
+            r = _PATRONES[patron] = re.compile('.*'.join(re.escape(x) for x in patron.upper().split('*')), re.S)
+        return r.fullmatch(nombre.upper()) is not None
+    n = nombre.upper().encode('utf-16-le'); e = patron.upper().encode('utf-16-le')
+    n = [n[i:i + 2] for i in range(0, len(n), 2)]; e = [e[i:i + 2] for i in range(0, len(e), 2)]
+    c = lambda x: x.encode('utf-16-le')
+    if e in ([c('*')], [c('*'), c('.'), c('*')]): return True
+    ultimo = max([i for i, x in enumerate(n) if x == c('.')], default=-1)
+    visto = {}
+
+    def va(i, j):
+        k = (i, j)
+        if k in visto: return visto[k]
+        if j == len(e): r = i == len(n)
+        elif e[j] == c('*'): r = any(va(q, j + 1) for q in range(i, len(n) + 1))
+        elif e[j] == c('<'): r = any(va(q, j + 1) for q in range(i, (ultimo if ultimo >= i else len(n)) + 1))
+        elif e[j] == c('?'): r = i < len(n) and va(i + 1, j + 1)
+        elif e[j] == c('>'): r = (i < len(n) and n[i] != c('.') and va(i + 1, j + 1)) or ((i == len(n) or n[i] == c('.')) and va(i, j + 1))
+        elif e[j] == c('"'): r = (i < len(n) and n[i] == c('.') and va(i + 1, j + 1)) or (i == len(n) and va(i, j + 1))
+        else: r = i < len(n) and n[i] == e[j] and va(i + 1, j + 1)
+        visto[k] = r
+        return r
+    return va(0, 0)
 LOGON, DENEG, NO_HAY, SIN_CAMINO, YA, NO_VACIA = 0xC000006D, 0xC0000022, 0xC0000034, 0xC000003A, 0xC0000035, 0xC0000101
 ES_CARP, NO_CARP, MAL_RECURSO, MAL_PAR, NO_SOP, CERRADO = 0xC00000BA, 0xC0000103, 0xC00000CC, 0xC000000D, 0xC00000BB, 0xC0000128
 DESBORDA = 0x80000005
@@ -530,6 +568,9 @@ class Conexion:
             raise Fallo(NO_HAY)
         r = self.ruta(raiz, nombre)
         existe = os.path.exists(r)
+        # (SM-20) lo que se llama «prohibido...» no deja escribir ni borrar: un permiso, no un nombre ambiguo
+        if existe and os.path.basename(r).lower().startswith('prohibido') and acc & 0x00010002:
+            self.srv.apunta('prohibido: acceso denegado'); raise Fallo(DENEG)
         if disp == 1 and not existe: raise Fallo(NO_HAY if os.path.isdir(os.path.dirname(r)) else SIN_CAMINO)
         if disp == 2 and existe: raise Fallo(YA)
         if not os.path.isdir(os.path.dirname(r) or '/'): raise Fallo(SIN_CAMINO)
@@ -559,13 +600,22 @@ class Conexion:
         if 'lista' not in x: raise Fallo(NO_CARP)
         if clase != 1: raise Fallo(NO_SOP)
         if flags & 1 or x['lista'] is None:
-            x['lista'] = ['.', '..'] + sorted(os.listdir(x['ruta']))
+            # (SM-21) el patrón ([MS-SMB2] 2.2.33): vale desde la primera lista del abierto
+            # ([MS-FSA] 2.1.5.6.3, Open.QueryPattern); se casa como dice [MS-FSA] 2.1.4.4,
+            # sin distinguir mayúsculas. --sin-patron: un servidor que no filtra
+            poff, plen = struct.unpack('<HH', b[24:28])
+            pat = m[poff:poff + plen].decode('utf-16-le') or '*'
+            if self.srv.a.sin_patron: pat = '*'
+            x['primera'] = True
+            todos = sorted(os.listdir(x['ruta']))
+            x['lista'] = [n for n in ['.', '..'] + todos if casa_fsa(n, pat)]
+            self.srv.apunta('lista: patrón %s: %d de %d' % (pat, len(x['lista']), len(todos) + 2))
             # (SM-9) un servidor malo: en la carpeta que lleve «trampa.txt»,
             # entre las entradas de verdad, nombres que un disco no puede traer
             if self.srv.a.nombres_malos and os.path.exists(os.path.join(x['ruta'], 'trampa.txt')):
                 x['lista'] = x['lista'][:3] + MALOS + x['lista'][3:]
                 self.srv.apunta('lista con nombres malos: %d' % len(MALOS))
-        out = b''; prev = -1
+        out = b''; prev = -1; cuantas = 0
         while x['lista']:
             nom = x['lista'][0]
             r = os.path.join(x['ruta'], nom)
@@ -579,10 +629,14 @@ class Conexion:
             e = struct.pack('<IIQQQQQQII', 0, 0, ft(s.st_ctime), ft(s.st_atime), ft(s.st_mtime), ft(s.st_mtime), tam, (tam + 4095) & ~4095, at, len(u)) + u
             e += b'\0' * ((8 - len(e) % 8) % 8)
             if len(out) + len(e) > cabe: break
+            if self.srv.a.lista_corta and cuantas >= self.srv.a.lista_corta: break
+            cuantas += 1
             if prev >= 0: out = out[:prev] + struct.pack('<I', len(out) - prev) + out[prev + 4:]
             prev = len(out); out += e
             x['lista'].pop(0)
-        if not out: raise Fallo(NO_MAS)
+        # (si nada casa: la primera vez STATUS_NO_SUCH_FILE; luego, STATUS_NO_MORE_FILES)
+        primera = x.get('primera'); x['primera'] = False
+        if not out: raise Fallo(NO_ARCHIVO if primera else NO_MAS)
         return OK, struct.pack('<HHI', 9, 72, len(out)) + out
 
     def pon(self, b, m, raiz):
@@ -698,4 +752,6 @@ if __name__ == '__main__':
     p.add_argument('--rebaja', type=lambda x: int(x, 16), default=0)
     p.add_argument('--solo-smb1', action='store_true')
     p.add_argument('--nombres-malos', action='store_true')
+    p.add_argument('--sin-patron', action='store_true')        # (SM-21) no filtra las listas por el patrón: lo da todo
+    p.add_argument('--lista-corta', type=int, default=0)       # (SM-21) como mucho tantas entradas en cada lista
     Servidor(p.parse_args()).sirve()

@@ -101,6 +101,37 @@ if [ "$(cat $Y/per/rec/doble_.txt)" = literal ] && [ "$(cat "$Y/per/rec/doble→
    && [ "$(ls $Y/per/rec | wc -l)" = 7 ]; then
   ok "Linux (SM-17): en el servidor, después: los ambiguos, intactos (los cuatro); «nueva→.txt» sin pisar y «nueva_.txt» creada; «solo→.txt» borrado; lo creado y lo movido, dentro de «car→peta»; y nada más"
 else ko "Linux (SM-17): en el servidor: $(ls -R $Y/per/rec | tr '\n' ' ')"; fi
+# (SM-21) lo mismo contra un servidor que NO filtra las listas por el patrón
+# (lo da todo, y de tres en tres): el cliente filtra lo que llega
+mkdir -p "$Y/per2/rec/car→peta"
+printf uno > "$Y/per2/rec/solo→.txt"; printf literal > $Y/per2/rec/doble_.txt; printf flecha > "$Y/per2/rec/doble→.txt"; printf a > "$Y/per2/rec/par→.txt"; printf b > "$Y/per2/rec/par中.txt"
+printf vieja > "$Y/per2/rec/nueva→.txt"; printf dentro > "$Y/per2/rec/car→peta/dentro.txt"
+srv per2 --dialecto 302 --sin-patron --lista-corta 3; cli $PU carlos 'Contraseña1' intercambio 302 perdidos > $Y/per2.txt; para
+if grep -q "^== cliente: 18 bien, 0 mal ==" $Y/per2.txt && ! grep -q "Sanitizer\|runtime error" $Y/per2.txt && grep -q "lista: patrón \*: " $Y/per2/ctl/registro && grep -q "lista: patrón doble\*\.txt: 2 de " $Y/per/ctl/registro; then
+  ok "Linux (SM-21): al servidor se le pide solo lo que casa con el nombre («doble_.txt» -> el patrón «doble*.txt»: 2 entradas); y contra un servidor que no filtra (lo da todo, de tres en tres), las mismas 18 comprobaciones: el cliente mira lo que llega"
+else ko "Linux (SM-21): el patrón de las listas: $(grep -m 3 'FAIL\|mal ==\|Sanitizer' $Y/per2.txt | tr '\n' ' ') / $(grep -m 2 'lista: patrón' $Y/per/ctl/registro | tr '\n' ' ')"; fi
+# (SM-21) una carpeta grande: 4.000 «foto_NNNN.jpg» (nombres NORMALES con «_»),
+# más dos con una flecha y uno con un emoji. Borrar 500 seguidos va y es rápido:
+# cada lista que da el servidor trae una o dos entradas, no la carpeta
+mkdir -p $Y/mu/rec/muchos $Y/mu2/rec
+for r in $(seq 0 3999); do echo x > $Y/mu/rec/muchos/$(printf 'foto_%04d.jpg' $r); done
+echo f > "$Y/mu/rec/muchos/foto→0500.jpg"; echo g > "$Y/mu/rec/muchos/foto→9999.jpg"; printf emoji > "$Y/mu/rec/muchos/cara😀.jpg"
+cp -r $Y/mu/rec/muchos $Y/mu2/rec/muchos
+srv mu --dialecto 311 --exige-firma; cli $PU carlos 'Contraseña1' intercambio 311 muchos > $Y/mu.txt; para
+r=$(grep -o "en [0-9]* ms" $Y/mu.txt | grep -o "[0-9]*")
+if grep -q "^== cliente: 6 bien, 0 mal ==" $Y/mu.txt && ! grep -q "Sanitizer\|runtime error" $Y/mu.txt && grep -q "^muchos: 500 borrados de 500 " $Y/mu.txt && [ "${r:-99999}" -lt 60000 ] \
+   && [ "$(ls $Y/mu/rec/muchos | wc -l)" = 3502 ] && [ -e "$Y/mu/rec/muchos/foto→0500.jpg" ] && [ -e $Y/mu/rec/muchos/foto_0500.jpg ] && [ ! -e "$Y/mu/rec/muchos/foto→9999.jpg" ] \
+   && [ "$(cat $Y/mu/rec/muchos/foto_0501.jpg)" = escrito ] && [ "$(grep -c 'lista: patrón' $Y/mu/ctl/registro)" -ge 500 ] && ! grep "lista: patrón" $Y/mu/ctl/registro | grep -v -q ": [012] de "; then
+  ok "Linux (SM-21): en una carpeta de 4.003 archivos, borrar 500 «foto_NNNN.jpg» seguidos: los 500, en $r ms (con ASan y el servidor en Python); ninguna lista del servidor trae más de 2 entradas; el ambiguo no se toca, el de la flecha y el del emoji se encuentran, y se abre para escribir"
+else ko "Linux (SM-21): la carpeta grande: $(grep -m 4 'muchos:\|FAIL\|Sanitizer' $Y/mu.txt | tr '\n' ' ') quedan $(ls $Y/mu/rec/muchos | wc -l); listas: $(grep 'lista: patrón' $Y/mu/ctl/registro | sed 's/.*: //' | sort | uniq -c | sort -rn | head -n 3 | tr '\n' ' ')"; fi
+# y si el servidor no filtra y da las listas de cinco en cinco (más de 800 por
+# cada nombre: antes, con más de 512, «no mirada» y no se podía borrar): va igual
+srv mu2 --dialecto 302 --sin-patron --lista-corta 5; SMB_MUCHOS=3 cli $PU carlos 'Contraseña1' intercambio 302 muchos > $Y/mu2.txt; para
+r=$(grep -c "^14 " $Y/mu2/ctl/registro)
+if grep -q "^== cliente: 6 bien, 0 mal ==" $Y/mu2.txt && ! grep -q "Sanitizer\|runtime error" $Y/mu2.txt && [ "$r" -gt 3000 ] && [ "$(ls $Y/mu2/rec/muchos | wc -l)" = 3999 ]; then
+  ok "Linux (SM-21): la misma carpeta en un servidor que no filtra y da 5 entradas por lista (801 listas por nombre, más de las 512 de antes): se sigue hasta el final y se borra igual ($r listas pedidas en total)"
+else ko "Linux (SM-21): la carpeta grande sin filtro del servidor: $(grep -m 4 'muchos:\|FAIL\|Sanitizer' $Y/mu2.txt | tr '\n' ' ') listas: $r; quedan $(ls $Y/mu2/rec/muchos | wc -l)"; fi
+rm -rf $Y/mu/rec $Y/mu2/rec
 # lo que tiene que fallar (o entrar de otra manera): «entrar: CÓDIGO»
 caso() {      # qué, lo esperado (expresión), opciones del servidor (con «|»), usuario, clave, recurso, dialecto
   local que=$1 esp=$2 o=$3
@@ -202,6 +233,12 @@ printf 'La vieja.\r\n' > "$Y/q1/rec/perdidos/nueva→.txt"
 printf 'Texto nuevo.\r\n' > $Y/q1/rec/perdidos/texto.txt
 printf 'Para borrar.\r\n' > "$Y/q1/rec/perdidos/unico→.txt"
 printf 'Para cambiar de nombre.\r\n' > "$Y/q1/rec/perdidos/viejo→.txt"
+# (SM-20) uno que el servidor no deja borrar (un permiso: no es un nombre ambiguo)
+printf 'No se deja borrar.\r\n' > $Y/q1/rec/perdidos/prohibido.txt
+# (SM-21) una carpeta de 3.000 «foto_NNNN.jpg» y, con una flecha, «foto→0050.jpg»
+mkdir -p $Y/q1/rec/muchos
+for r in $(seq 0 2999); do echo x > $Y/q1/rec/muchos/$(printf 'foto_%04d.jpg' $r); done
+echo f > "$Y/q1/rec/muchos/foto→0050.jpg"
 srv q1 --dialecto 311 --exige-firma --nombres-malos; local P1=$PU PG1=$PG
 srv q2 --dialecto 302 --cifra-recurso; local P2=$PU PG2=$PG
 srv q3 --dialecto 311 --corta 14; local P3=$PU PG3=$PG
@@ -218,7 +255,7 @@ python3 -I $AQUI/ccastel.py $S/pruebas/usitio.cas -o $Y/usitio.asm -I $AQUI/nucl
   || ko "SITIO.BIN (smb/pruebas/usitio.cas) no se compila"
 mdir -/ -b -i $Y/q.img :: 2> /dev/null | sort > $Y/disco_antes.txt
 Q='\\10.0.2.2'
-ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 900 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" \
+ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 1000 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" \
   "red usar z: $Q:$P1\\intercambio prueba" ":pausa 1" "Clave-ñ1" ":pausa 8" "red lista" ":pausa 2" \
   "dir z:\\" ":pausa 3" "type z:\\leeme.txt" ":pausa 3" "dir \"z:\\documentos\"" ":pausa 3" "type \"z:\\documentos\\canción del año.txt\"" ":pausa 3" \
   "md \"z:\\Carpeta año\"" ":pausa 3" "copy grande.bin \"z:\\Carpeta año\\grande.bin\"" ":pausa 25" "copy \"z:\\Carpeta año\\grande.bin\" vuelta.bin" ":pausa 25" \
@@ -227,8 +264,9 @@ ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic us
   "echo ANTES-DE-LA-TRAMPA" "dir z:\\trampa" ":pausa 4" "echo DESPUES-DE-LA-TRAMPA" "md c:\\destino" ":pausa 1" "md c:\\destino\\dentro" ":pausa 1" \
   "copy z:\\trampa\\*.* c:\\destino\\dentro" ":pausa 8" "dir c:\\destino\\dentro" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
   "echo ANTES-DE-PERDIDOS" "dir z:\\perdidos" ":pausa 4" "type z:\\perdidos\\nota_.txt" ":pausa 3" "del z:\\perdidos\\doble_.txt" ":pausa 4" \
-  "ren z:\\perdidos\\doble_.txt otro.txt" ":pausa 4" "copy z:\\perdidos\\texto.txt z:\\perdidos\\nueva_.txt" ":pausa 5" "del z:\\perdidos\\unico_.txt" ":pausa 4" \
+  "ren z:\\perdidos\\doble_.txt otro.txt" ":pausa 4" "del z:\\perdidos\\prohibido.txt" ":pausa 4" "copy z:\\perdidos\\texto.txt z:\\perdidos\\nueva_.txt" ":pausa 5" "del z:\\perdidos\\unico_.txt" ":pausa 4" \
   "ren z:\\perdidos\\viejo_.txt cambiado.txt" ":pausa 4" "echo DESPUES-DE-PERDIDOS" \
+  "del z:\\muchos\\foto_00*.jpg" ":pausa 45" "echo DESPUES-DE-MUCHOS" \
   "sitio" ":pausa 30" "red lista" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
   "red usar y: $Q:$P1\\intercambio prueba" ":pausa 1" "Mala-1" ":pausa 8" \
   "red usar x: $Q:$P2\\fotos carlos" ":pausa 1" "Contraseña1" ":pausa 8" "type x:\\leeme.txt" ":pausa 3" "dir x:\\" ":pausa 3" \
@@ -245,13 +283,16 @@ mkdir -p $GS
 cp $Y/base.img $Y/v.img
 # (SM-9) ahora la trampa está en la raíz del recurso: es lo que enseña Mi equipo al abrir Z:
 printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa.txt
+# (SM-17) y dos que se ven igual, para cambiarle el nombre a uno desde Mi equipo
+printf 'El de verdad.\r\n' > $Y/q1/rec/igual_.txt; printf 'El de la flecha.\r\n' > "$Y/q1/rec/igual→.txt"
 mmd -i $Y/v.img ::SMB && mcopy -i $Y/v.img $Y/SMB.INI ::SMB/
 CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 600 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" \
   ":doble 60 40" ":pausa 5" ":clic 283 46" ":pausa 1" ":captura e1" ":busca CON 0 0 800 600 Conectar a unidad de red..." ":clic @CON" ":pausa 2" ":captura e2" \
   ":busca BUS 0 0 800 600 negrita Buscar equipos en la red" ":clic @BUS" ":pausa 8" ":captura e3" \
   ":clic @BUS-0-35" ":tecla end" ":tecla backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace" ":escribe $Q:$P1\\intercambio" \
   ":busca USU 0 0 800 600 negrita Usuario (vac" ":clic @USU+0+24" ":escribe prueba" ":busca CLA 0 0 800 600 negrita Contraseña" ":clic @CLA+0+24" ":escribe Clave-ñ1" ":pausa 1" ":captura e4" \
-  ":tecla ret" ":pausa 10" ":captura e5" ":busca UZ 0 0 800 600 (Z:)" ":doble @UZ" ":pausa 8" ":captura e6" > $Y/ventana.sal 2>&1
+  ":tecla ret" ":pausa 10" ":captura e5" ":busca UZ 0 0 800 600 (Z:)" ":doble @UZ" ":pausa 8" ":captura e6" \
+  ":busca AMB 0 0 800 600 igual_.txt" ":clic @AMB" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e7" > $Y/ventana.sal 2>&1
 tr -d '\r' < $Y/ventana.sal > $Y/ventana.txt
 kill -- -$PG1 -$PG2 -$PG3 -$PGL 2> /dev/null; wait $PG1 $PG2 $PG3 $PGL 2> /dev/null
 S=$Y/ventana.txt
@@ -265,6 +306,9 @@ miracap "la contraseña, con asteriscos (no se ve)" e4 notexto 0 0 800 600 "Clav
 mira "Mi equipo: conectar desde el cuadro (SMB 3.1.1, firmado), con la contraseña escrita en la ventana" "smb: Z: es .*10\.0\.2\.2:$P1.intercambio (SMB 3\.1\.1, firmado)"
 miracap "y la unidad nueva, en Mi equipo, con su nombre" e5 texto 0 0 800 600 "(Z:)"
 miracap "(SM-9) Mi equipo, dentro de Z: (la raíz, con la trampa): los archivos de verdad, y ninguno de los nombres que no valen" e6 texto 0 0 800 600 "trampa.txt" notexto 0 0 800 600 "MALO"
+miracap "(SM-17) Mi equipo: cambiar el nombre (F2) a «igual_.txt», que en Z: son dos: lo dice, «nombre ambiguo» (no «denegado»)" e7 texto 0 0 800 600 "nombre ambiguo"
+if [ "$(cat $Y/q1/rec/igual_.txt)" = "$(printf 'El de verdad.\r\n')" ] && [ -e "$Y/q1/rec/igual→.txt" ] && [ "$(ls $Y/q1/rec | grep -ci '^otro')" = 0 ]; then ok "(SM-17) y en el servidor los dos siguen, sin tocar"
+else ko "(SM-17) Mi equipo ha tocado un nombre ambiguo: $(ls $Y/q1/rec | tr '\n' ' ')"; fi
 miracap "(SM-10) la casilla «Recordar esta conexión» dice lo que es: «Recordar guarda la contraseña en este equipo; quien tenga el disco puede sacarla.»" e2 \
   texto 0 0 800 600 "Recordar guarda la contraseña en este equipo;" texto 0 0 800 600 "quien tenga el disco puede sacarla."
 if [ "$(mdir -/ -b -i $Y/v.img :: 2> /dev/null | grep -ci '/U[0-9]*\.INI$')" = 0 ]; then ok "(SM-10) «Recordar» va desmarcada por omisión: conectar desde el cuadro sin tocarla no guarda nada en el disco (ningún U<usuario>.INI)"
@@ -320,6 +364,16 @@ else ko "QEMU (SM-17): el nombre ambiguo: $(ls $PD | tr '\n' ' ') / $(grep -m 4 
 if grep -q "^La vieja\." "$PD/nueva→.txt" && grep -q "^Texto nuevo\." $PD/nueva_.txt 2> /dev/null; then
   ok "QEMU (SM-17): COPY a «nueva_.txt» habiendo «nueva→.txt» en el servidor: se crea «nueva_.txt» y la otra NO se pisa (al crear, el nombre va tal cual)"
 else ko "QEMU (SM-17): crear con «_»: $(ls $PD | tr '\n' ' '); nueva→.txt: $(head -c 40 "$PD/nueva→.txt" 2>&1)"; fi
+# (SM-20) tras un «nombre ambiguo», un DENEGADO por otra causa no hereda el motivo
+if grep -q "^No puedo borrar .*prohibido\.txt: acceso denegado" $Y/perdidos.txt && ! grep "prohibido\.txt" $Y/perdidos.txt | grep -q "ambiguo" && grep -q "prohibido: acceso denegado" $Y/q1/ctl/registro && [ -e $PD/prohibido.txt ]; then
+  ok "QEMU (SM-20): justo después de dos «nombre ambiguo», borrar uno que el servidor no deja (un permiso) dice «acceso denegado», no «nombre ambiguo»"
+else ko "QEMU (SM-20): el motivo del pedido anterior: $(grep -m 2 'prohibido' $Y/perdidos.txt | tr '\n' ' ' | cut -c1-300)"; fi
+# (SM-21) la carpeta grande: DEL de cien de una vez
+r=$(ls $Y/q1/rec/muchos | wc -l)
+if [ "$r" = 2902 ] && [ -e $Y/q1/rec/muchos/foto_0050.jpg ] && [ -e "$Y/q1/rec/muchos/foto→0050.jpg" ] && [ ! -e $Y/q1/rec/muchos/foto_0000.jpg ] && [ ! -e $Y/q1/rec/muchos/foto_0099.jpg ] && [ -e $Y/q1/rec/muchos/foto_0100.jpg ] \
+   && grep -q "^DESPUES-DE-MUCHOS" $S && grep -q "lista: patrón foto\*0001\.jpg: 1 de " $Y/q1/ctl/registro; then
+  ok "QEMU (SM-21): en una carpeta de 3.001 archivos, DEL Z:\\MUCHOS\\FOTO_00*.JPG borra los 99 (nombres normales con «_»; al servidor se le pide solo lo que casa con cada uno) y deja los dos que se ven «foto_0050.jpg» (ambiguo)"
+else ko "QEMU (SM-21): DEL en la carpeta grande: quedan $r (tenían que ser 2902); $(grep -c 'lista: patrón foto' $Y/q1/ctl/registro) listas con patrón; $(sed -n '/^DESPUES-DE-PERDIDOS/,$p' $S | grep -m 3 'No puedo' | tr '\n' ' ' | cut -c1-300)"; fi
 # (SM-13) SITIO.BIN
 if grep -q "^sitio: 75 pedidos con 0, 1 y 2 octetos de sitio; 0 han escrito de más$" $S && ! grep -q "no está SMB.BIN" $S \
    && [ "$(sed -n '/^sitio: 75 pedidos/,$p' $S | grep -c 'El archivo bueno de la trampa\.')" = 1 ] && sed -n '/^sitio: 75 pedidos/,$p' $S | grep -q "^Z:  *.*intercambio  *prueba  *conectada, firmada"; then

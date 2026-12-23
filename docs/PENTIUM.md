@@ -17826,6 +17826,19 @@ futura).
   para borrar: se arregla desde otro equipo). No se guarda nada entre
   pedidos: lo que piden los programas es un texto de la 437, y dos
   entradas que dan el mismo texto no se distinguen por él.
+  **No se pide la carpeta entera** (SM-21): se le pide al servidor solo lo
+  que casa con el nombre, con «*» donde va cada «_» («foto_0001.jpg» ->
+  el patrón «foto*0001.jpg» del QUERY_DIRECTORY; los comodines, los de
+  [MS-FSA] 2.1.4.4), y contesta una lista de una o dos entradas, mida lo
+  que mida la carpeta: borrar cientos de «foto_NNNN.jpg» seguidos de una
+  carpeta de miles es rápido. «*» y no «?», porque una letra de fuera del
+  plano básico son dos unidades de UTF-16 para el servidor y un solo «_»
+  aquí. Lo que llega se mira igual (un servidor puede casar también el
+  nombre corto, o no filtrar): entonces se sigue hasta el final de la
+  carpeta, sin más tope que dos minutos. El porqué es del pedido que se
+  atiende y de nadie más (SM-20): SMB.BIN lo pone a cero al empezar cada
+  pedido, y el núcleo olvida el de la tarea antes de cada pedido a la
+  unidad de red (Fat.olvida_motivo).
 - **Con usuario, firma obligatoria** (SM-16): el nombre de un equipo lo
   contesta el primero de la red local que quiera (NetBIOS, mDNS), como en
   cualquier cliente SMB; por eso, con usuario y contraseña el cliente
@@ -17917,26 +17930,31 @@ la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
 ningún Samba de verdad ni con cuentas reales.
 
 Resultado (23/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
-SM-19): la parte 95, **74 bien y 0 mal** (con su arranque, `SOLO=smb`: 132
-bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de SM-6, los
-nombres de SM-9, las letras sin sitio de SM-17, el registro con dos
-usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando (17
-comprobaciones cada uno), con el dialecto comprobado por debajo de 3.1.1;
-CCM y GCM, con el nonce de cada mensaje mirado por el servidor (un
+SM-21): la parte 95, **81 bien y 0 mal** (con su arranque, `SOLO=smb`:
+139 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
+SM-6, los nombres de SM-9, las letras sin sitio de SM-17, el registro con
+dos usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando
+(17 comprobaciones cada uno), con el dialecto comprobado por debajo de
+3.1.1; CCM y GCM, con el nonce de cada mensaje mirado por el servidor (un
 contador que solo sube); el azar con el núcleo «muerto»; las letras sin
 sitio en la 437 contra el servidor (18 comprobaciones y lo que queda en
-él); 19 casos de fallo (contraseña mala, firma mala, VALIDATE_NEGOTIATE
-en 2.0.2, 2.1 y 3.0.2, un intermediario que rebaja el dialecto, solo
-SMB1, invitado ofrecido a quien dio usuario, invitado con firma
-exigida...); la firma exigida con usuario; el corte en 2.0.2 y 3.1.1 (19
-cada uno); seis conversaciones grabadas (archivos e IPC$ en 3.1.1, 3.0.2
-y 2.0.2) y 400 000 entradas de fuzzing sin un fallo; y en QEMU la
-consola, la carpeta trampa de un servidor malo (DIR, COPY y Mi equipo),
-la carpeta de las letras sin sitio (TYPE, DEL, REN y COPY: lo ambiguo se
-niega con «nombre ambiguo» y lo creado no pisa nada), SITIO.BIN (75
-pedidos con 0, 1 y 2 octetos de sitio), la red de mentira y Mi equipo. Y
-siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook` 99
-y `usuarios` 209 (0 mal en todas).
+él), también contra un servidor que no filtra las listas; una carpeta de
+4.003 archivos (borrar 500 «foto_NNNN.jpg» seguidos, con listas de una o
+dos entradas; y lo mismo con un servidor que no filtra y da 801 listas
+por nombre); 19 casos de fallo (contraseña mala, firma mala,
+VALIDATE_NEGOTIATE en 2.0.2, 2.1 y 3.0.2, un intermediario que rebaja el
+dialecto, solo SMB1, invitado ofrecido a quien dio usuario, invitado con
+firma exigida...); la firma exigida con usuario; el corte en 2.0.2 y
+3.1.1 (19 cada uno); seis conversaciones grabadas (archivos e IPC$ en
+3.1.1, 3.0.2 y 2.0.2) y 400 000 entradas de fuzzing sin un fallo; y en
+QEMU la consola, la carpeta trampa de un servidor malo (DIR, COPY y Mi
+equipo), la carpeta de las letras sin sitio (TYPE, DEL, REN y COPY: lo
+ambiguo se niega con «nombre ambiguo», lo creado no pisa nada, y un
+«denegado» de después no hereda el motivo), DEL de cien de una vez en una
+carpeta de 3.001, SITIO.BIN (75 pedidos con 0, 1 y 2 octetos de sitio),
+la red de mentira y Mi equipo (con F2 sobre un nombre ambiguo: lo dice).
+Y siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook`
+99 y `usuarios` 209 (0 mal en todas).
 
 ### Lo que falta
 

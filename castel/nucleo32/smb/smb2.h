@@ -145,6 +145,9 @@ int smb_leer(struct smb_conex *c, const u8 fid[16], u64 pos, u8 *d, u32 n);			/*
 int smb_escribir(struct smb_conex *c, const u8 fid[16], u64 pos, const u8 *d, u32 n);	/* >= 0: los escritos */
 /* QUERY_DIRECTORY de FileDirectoryInformation: lo devuelto, en d (n octetos); 1 si ya no hay más */
 int smb_listar(struct smb_conex *c, const u8 fid[16], int reiniciar, u8 *d, u32 cabe, u32 *n);
+/* (SM-21) lo mismo, pero solo lo que casa con el patrón (UTF-16LE, con «*» y «?»): filtra el servidor */
+#define SMB_MAX_PATRON (2 * 255)
+int smb_listar_patron(struct smb_conex *c, const u8 fid[16], int reiniciar, const u8 *patron, u32 np, u8 *d, u32 cabe, u32 *n);
 int smb_poner(struct smb_conex *c, const u8 fid[16], u8 clase, const u8 *d, u32 n);
 int smb_info_fs(struct smb_conex *c, const u8 fid[16], u8 clase, u8 *d, u32 cabe, u32 *n);
 int smb_ioctl(struct smb_conex *c, const u8 fid[16], u32 ctl, const u8 *ent, u32 ne, u8 *sal, u32 cabe, u32 *ns);

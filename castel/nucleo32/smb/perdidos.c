@@ -20,7 +20,8 @@
  *  - las carpetas del camino: la que se llama así de verdad; si no la hay,
  *    la única que se enseña así (con dos: para leer, la primera; para lo
  *    demás, ambiguo).
- * No se guarda nada entre pedidos: se mira la carpeta cada vez (como los
+ * No se guarda nada entre pedidos: se mira cada vez qué hay en la carpeta
+ * con ese nombre (SM-21: se le pide al servidor solo lo que casa; como los
  * nombres cortos, del_corto en servicio.c); lo que los programas piden es un
  * texto de la 437, y dos entradas que dan el mismo texto no se distinguen
  * por él: guardar el UTF-16 de lo listado no quitaría la duda. Para leer y
@@ -34,7 +35,40 @@ void *memcpy(void *, const void *, size_t);
 void *memset(void *, int, size_t);
 
 #define TAM_LISTA_P 8192
-#define LISTAS_PERDIDOS 512	/* (512 listas de 8 K: decenas de miles de nombres) */
+/* (SM-21) No se pide la carpeta entera: se pide lo que casa con el nombre,
+ * con «*» donde va cada «_» («foto_0001.jpg» -> «foto*0001.jpg»), y es el
+ * servidor el que filtra ([MS-FSA] 2.1.4.4): contesta una lista corta, mida
+ * lo que mida la carpeta. «*» y no «?», porque una letra de fuera del plano
+ * básico son DOS unidades de UTF-16 para el servidor y aquí un solo «_».
+ * Lo que llega se mira igual (casa_lista): un servidor puede casar también
+ * el nombre corto, o no filtrar nada; entonces se sigue hasta el final de
+ * la carpeta, sin más tope que el tiempo (y una cuenta, por si el reloj no
+ * anduviera): pasado, no se sabe y no se toca (SMB_E_NO_MIRADA). */
+#define TIEMPO_MIRAR (120ull * 10000000ull)	/* dos minutos, en las unidades de hora() (100 ns) */
+#define LISTAS_TOPE 200000			/* (de 8 K: 1,6 GB de nombres) */
+
+/* el patrón de una parte de la ruta (437): 0 si lleva algún comodín (un
+ * nombre así no existe: no hay nada que mirar); si no, sus octetos */
+static u32 patron_de(const char *parte, u8 *d, u32 cabe)
+{
+	u32 k = 0;
+
+	for (; *parte; parte++) {
+		u16 l = de_437((u8)*parte);
+
+		if (*parte == '*' || *parte == '?' || *parte == '<' || *parte == '>' || *parte == '"')
+			return 0;
+		if (*parte == '_') {
+			if (k >= 2 && d[k - 2] == '*' && d[k - 1] == 0)
+				continue;		/* («__»: un solo «*») */
+			l = '*';
+		}
+		if (k + 2 > cabe)
+			return 0;
+		d[k++] = (u8)l, d[k++] = (u8)(l >> 8);
+	}
+	return k;
+}
 
 /* la ruta (437) en UTF-16 con cada parte por su nombre de verdad. 0: hecha
  * (*n_u octetos; *cambia: alguna parte no es la literal); si no, SMB_E_... */
@@ -45,10 +79,11 @@ static int ruta_de_verdad(struct smb_conex *c, const char *ruta, u32 modo, u8 *u
 
 	*cambia = 0;
 	for (;;) {
-		u32 ini, fin, j, ln = 0;
+		u32 ini, fin, j, ln = 0, np;
 		int raya = 0, ultimo, r;
 		struct casa ca;
 		char parte[256];
+		u8 patron[SMB_MAX_PATRON];
 
 		while (ruta[i] == '\\' || ruta[i] == '/')
 			i++;
@@ -65,22 +100,27 @@ static int ruta_de_verdad(struct smb_conex *c, const char *ruta, u32 modo, u8 *u
 			;
 		ultimo = !ruta[j];
 		memset(&ca, 0, sizeof ca);
+		np = 0;
 		if (raya && fin - ini < sizeof parte && !(ultimo && MODO_CREA(modo))) {
-			u8 fid[16];
-			int vueltas = 0;
-
 			memcpy(parte, ruta + ini, fin - ini);
 			parte[fin - ini] = 0;
+			np = patron_de(parte, patron, sizeof patron);
+		}
+		if (np) {
+			u8 fid[16];
+			u32 vueltas = 0;
+			u64 t0 = c->t->hora();
+
 			r = smb_crear(c, u, k, ACC_LISTAR, DISP_ABRIR, OPC_CARPETA, 0, fid);
 			if (r)
 				return r;
-			r = smb_listar(c, fid, 1, lista, sizeof lista, &ln);
+			r = smb_listar_patron(c, fid, 1, patron, np, lista, sizeof lista, &ln);
 			while (r == 0) {
-				if (casa_lista(lista, ln, parte, &ca) || ++vueltas >= LISTAS_PERDIDOS || ln < 64) {
+				if (casa_lista(lista, ln, parte, &ca) || ln < 64 || ++vueltas >= LISTAS_TOPE || c->t->hora() - t0 > TIEMPO_MIRAR) {
 					r = SMB_E_NO_MIRADA;
 					break;
 				}
-				r = smb_listar(c, fid, 0, lista, sizeof lista, &ln);
+				r = smb_listar_patron(c, fid, 0, patron, np, lista, sizeof lista, &ln);
 			}
 			if (r == 1)
 				r = 0;				/* (no hay más: la lista, entera) */
