@@ -42,7 +42,10 @@
  *   por no saber entrar (llave o contraseña que no valen, o el tiempo) se
  *   cuentan por IP; con 5 en 10 minutos, la IP se veta en el cortafuegos del
  *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
- *   a pasar, el doble (hasta 24 h). «--veta N/S» (N fallos, S segundos;
+ *   a pasar, el doble (hasta 24 h). [H-1] Las que se cierran sin haber pedido
+ *   entrar (un sondeo del puerto, «ssh-keyscan», el cliente que no se fía de
+ *   la llave del equipo) cuentan una cuarta parte: hacen falta 20. El veto se
+ *   dice también por la consola del equipo. «--veta N/S» (N fallos, S segundos;
  *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes. Y el tope de
  *   conexiones por minuto desde una IP (10): «--por-minuto N». En IPv6, con
  *   3 direcciones vetadas del mismo /64 en la ventana, el /64 entero
@@ -74,6 +77,7 @@
 #include <netinet/in.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -113,6 +117,11 @@ extern char **environ;
 static struct ssh S;
 static u8 m[SSH_CABE];
 static int fd_dentro = -1;	/* (auditoría 07/12/2026) al padre: «ya ha entrado» */
+/* [H-1] si la otra punta ha llegado a pedir entrar (un SSH_MSG_USERAUTH_REQUEST):
+ * las conexiones que se cierran antes (un sondeo del puerto, «ssh-keyscan», un
+ * cliente que no se fía de la llave del equipo porque ha cambiado) pesan menos
+ * en los vetos que un intento fallido de verdad */
+static int intento_entrar;
 static void avisa_dentro(void);
 /* (auditoría 07/12/2026, MEDIO) una contraseña de mentira, hecha una vez al
  * arrancar: con un usuario que no existe (o sin contraseña) se comprueba
@@ -193,7 +202,12 @@ static int encendido(void)
 
 /* ---- [servidor] los vetos ---- */
 static int veta_n = 5, veta_s = 600;
-static struct { dirip ip; u32 n, desde, nivel, ultimo; } malos[64];
+/* [H-1] n, los puntos en la ventana: un intento fallido de verdad, PESO_INTENTO;
+ * una conexión cerrada sin pedir entrar, 1 (con «--veta 5/600», 5 intentos
+ * vetan, o 20 sondeos, y no 4 sondeos y uno más, que dejaban un VPS recién
+ * instalado mudo 10 minutos por mirar si ya contestaba) */
+#define PESO_INTENTO 4
+static struct { dirip ip; u32 n, intentos, sondeos, desde, nivel, ultimo; } malos[64];
 
 static void lee_veta(const char *v)
 {
@@ -325,8 +339,11 @@ static void cuenta_64(const dirip *ip)
 	red64[i].n = 0;
 }
 
-/* una conexión de ip acabada sin entrar */
-static void fallo_de(const dirip *ip)
+static void a_consola(const char *fmt, ...);
+
+/* una conexión de ip acabada sin entrar (intento: había pedido entrar, o se le
+ * acabó el tiempo; si no, un sondeo) */
+static void fallo_de(const dirip *ip, int intento)
 {
 	u32 ahora = h_tics(), i, viejo = 0;
 	char t[64];
@@ -348,20 +365,33 @@ static void fallo_de(const dirip *ip)
 		malos[i].nivel = 0;
 	malos[i].ultimo = ahora;
 	if (!malos[i].n || ahora - malos[i].desde > (u32)veta_s * h_hz) {
-		malos[i].n = 0;
+		malos[i].n = malos[i].intentos = malos[i].sondeos = 0;
 		malos[i].desde = ahora;
 	}
-	if (++malos[i].n >= (u32)veta_n) {
+	malos[i].n += intento ? PESO_INTENTO : 1;
+	if (intento)
+		malos[i].intentos++;
+	else
+		malos[i].sondeos++;
+	if (malos[i].n >= (u32)veta_n * PESO_INTENTO) {
 		u32 s = veta_s, k;
+		char q[96];
 		for (k = 0; k < malos[i].nivel && s < 86400; k++)
 			s *= 2;
 		if (s > 86400)
 			s = 86400;
 		dir_a_texto(ip, t, sizeof t);
-		h_apunta("%s: %u intentos fallidos: vetada %u s en el cortafuegos (la %u.ª vez)", t, malos[i].n, s, malos[i].nivel + 1);
+		if (!malos[i].sondeos)
+			snprintf(q, sizeof q, "%u intentos fallidos", malos[i].intentos);
+		else
+			snprintf(q, sizeof q, "%u intentos fallidos y %u conexiones cerradas sin pedir entrar", malos[i].intentos, malos[i].sondeos);
+		h_apunta("%s: %s: vetada %u s en el cortafuegos (la %u.ª vez)", t, q, s, malos[i].nivel + 1);
+		/* [H-1] y por la consola: quien mira la del VPS sabe por qué no
+		 * contesta (ni al ping: el veto lo corta todo desde esa IP) */
+		a_consola("SSHD: %s, vetada %u s en el cortafuegos (%s en %u s); no le contesta nada hasta entonces (SERVICIO registro sshd)", t, s, q, (ahora - malos[i].desde) / h_hz);
 		veta(ip, s);
 		malos[i].nivel++;
-		malos[i].n = 0;
+		malos[i].n = malos[i].intentos = malos[i].sondeos = 0;
 		cuenta_64(ip);
 	}
 }
@@ -632,6 +662,12 @@ static int autentica(void)
 		}
 		if (r == 0 || *pl != SSH_USERAUTH_REQUEST)
 			continue;
+		if (!intento_entrar) {
+			/* [H-1] (con el monitor, se lo dice: él es quien lo cuenta) */
+			intento_entrar = 1;
+			if (mon_fd >= 0 && mp_envia(mon_fd, 'U', 0, 0, 0, 0))
+				return -1;
+		}
 		sl_inicia(&l, pl + 1, n - 1);
 		sl_texto(&l, usuario, sizeof usuario);
 		srv = sl_cad(&l, &ns);
@@ -1088,6 +1124,10 @@ static int lanza(int es_exec)
 			snprintf(e[k], 400, "TZ=%s", getenv("TZ")), env[k] = e[k], k++;
 		if (getenv("HISPA_EDICION"))
 			snprintf(e[k], 400, "HISPA_EDICION=%s", getenv("HISPA_EDICION")), env[k] = e[k], k++;
+		/* [H-3] ENTRAR por SSH (la primera cuenta): al acabar, se cierra la
+		 * sesión; nunca el «Usuario/Contraseña» de la consola por SSH */
+		if (sin_cuentas_servidor())
+			snprintf(e[k], 400, "HISPA_ENTRAR_SSH=1"), env[k] = e[k], k++;
 		env[k] = 0;
 		for (i = 3; i < 1024; i++)
 			close(i);
@@ -1124,10 +1164,6 @@ static int lanza(int es_exec)
 			a_hijo("\n", 1);
 			cierra_ent();
 		}
-		/* [H-3] ENTRAR por SSH (la primera cuenta): al acabar, se cierra la
-		 * sesión; nunca el «Usuario/Contraseña» de la consola por SSH */
-		if (sin_cuentas_servidor())
-			snprintf(e[k], 400, "HISPA_ENTRAR_SSH=1"), env[k] = e[k], k++;
 	}
 	h_apunta("%s (%s): %s%s%s", nombre_quien, ip_otro, es_exec ? "la orden «" : "el intérprete", es_exec ? orden_exec : "",
 		 es_exec ? "»" : (con_pty ? ", en una terminal" : ", por tuberías (sin terminales virtuales)"));
@@ -1445,6 +1481,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 	u8 t, sesion_id[32], hs[64], firma[64], r;
 	u32 n, limite = h_tics() + 125 * h_hz;
 	int hay_sesion = 0, entra = -2, malas = 0, firmas = 0, st;
+	int intento = 0;	/* [H-1] ha pedido entrar (o se le ha acabado el tiempo) */
 	char u[64];
 	pid_t ses;
 
@@ -1454,10 +1491,16 @@ static int monitor(int mfd, pid_t red, u32 s)
 			if (ms <= 0) {
 				h_apunta("%s: demasiado tiempo sin entrar", ip_otro);
 				hay_sesion = 1;
+				intento = 1;
 			}
 			break;
 		}
-		if (t == 'F') {
+		if (t == 'P' || t == 'K' || t == 'C' || t == 'U')
+			intento = 1;
+		if (t == 'U') {
+			/* [H-1] el hijo dice que la otra punta ha pedido entrar (sin respuesta) */
+			continue;
+		} else if (t == 'F') {
 			/* firmar el resumen del intercambio (el primero: el identificador de la sesión) */
 			if (n != 32 || ++firmas > 4)
 				break;
@@ -1541,7 +1584,9 @@ static int monitor(int mfd, pid_t red, u32 s)
 		 * así una IP ocupaba los huecos callada, gratis, cerrando antes de
 		 * cualquier plazo) */
 		(void)hay_sesion;
-		return 2;
+		/* [H-1] 2, un intento fallido de verdad; 3, cerrada antes de pedir
+		 * entrar (pesa menos: un sondeo, la llave del equipo cambiada) */
+		return intento ? 2 : 3;
 	}
 	waitpid(red, &st, 0);
 	quien = entra;
@@ -1622,13 +1667,14 @@ static int conexion(u32 s, const dirip *ip)
 		if (ssh_empieza(&S) < 0) {
 			h_apunta("%s: %s", ip_otro, S.error);
 			h_cerrar_red(s);
-			return 1;
+			return 3;	/* [H-1] (sin separar, como con el monitor: cuenta, poco) */
 		}
 		if (autentica() < 0) {
 			if (S.error[0])
 				h_apunta("%s: %s", ip_otro, S.error);
 			h_cerrar_red(s);
-			return 2;	/* [servidor] (no ha sabido entrar: cuenta para los vetos) */
+			/* [servidor] (no ha sabido entrar: cuenta para los vetos; [H-1] menos sin haberlo pedido) */
+			return intento_entrar ? 2 : 3;
 		}
 		avisa_dentro();
 		return dentro_sesion(s);
@@ -1682,6 +1728,31 @@ static int conexion(u32 s, const dirip *ip)
 static struct { dirip ip; u32 veces; u32 desde; } vistas[64];
 
 static u32 por_minuto = 10;	/* [servidor] --por-minuto N / sshd_por_minuto=N */
+
+/* [H-1] una línea por la consola del equipo (/dev/console: la pantalla del
+ * VPS, el puerto serie), además del registro. Solo SSHD de verdad (uid 0,
+ * separado): en las pruebas del anfitrión, no */
+static void a_consola(const char *fmt, ...)
+{
+	char t[400];
+	va_list a;
+	int n, f;
+	if (geteuid() != 0 || getenv("HISPA_SSHD_SIN_SEPARAR"))
+		return;
+	va_start(a, fmt);
+	n = vsnprintf(t, sizeof t - 1, fmt, a);
+	va_end(a);
+	if (n < 0)
+		return;
+	if (n > (int)sizeof t - 2)
+		n = sizeof t - 2;
+	t[n++] = '\n';
+	f = open("/dev/console", O_WRONLY | O_NOCTTY | O_CLOEXEC);
+	if (f < 0)
+		return;
+	if (write(f, t, n) < 0) {}
+	close(f);
+}
 
 static int demasiadas(const dirip *ip)
 {
@@ -1793,6 +1864,28 @@ static int cuantas(const struct hueco *q, unsigned n, const dirip *ip, int solo_
 	return c;
 }
 
+/* los hijos acabados: sus huecos, libres, y los que no entraron, a los vetos */
+static void recoge(struct hueco *q, unsigned n, int *hijos)
+{
+	int st;
+	pid_t p;
+	while (*hijos > 0 && (p = waitpid(-1, &st, WNOHANG)) > 0) {
+		unsigned k;
+		(*hijos)--;
+		for (k = 0; k < n; k++)
+			if (q[k].pid == p) {
+				if (WIFEXITED(st) && (WEXITSTATUS(st) == 2 || WEXITSTATUS(st) == 3))
+					fallo_de(&q[k].ip, WEXITSTATUS(st) == 2);
+				q[k].pid = 0;
+				if (q[k].fd >= 0)
+					close(q[k].fd);
+				q[k].fd = -1;
+				q[k].dentro = 0;
+				break;
+			}
+	}
+}
+
 /* un Argon2id, con el candado de todo el equipo */
 static int comprueba_en_fila(const char *clave, const char *hash)
 {
@@ -1843,25 +1936,9 @@ static int servicio(int una)
 	signal(SIGTERM, SIG_DFL);
 	signal(SIGINT, SIG_DFL);
 	if (!una && veta_n)
-		h_apunta("vetos: %d intentos fallidos en %d s desde la misma IP la vetan %d s (y el doble si vuelve)", veta_n, veta_s, veta_s);
+		h_apunta("vetos: %d intentos fallidos (o %d conexiones cerradas sin pedir entrar) en %d s desde la misma IP la vetan %d s (y el doble si vuelve)", veta_n, veta_n * PESO_INTENTO, veta_s, veta_s);
 	for (;;) {
-		int st;
-		pid_t q;
-		while (hijos > 0 && (q = waitpid(-1, &st, WNOHANG)) > 0) {
-			unsigned k;
-			hijos--;
-			for (k = 0; k < sizeof de_quien / sizeof *de_quien; k++)
-				if (de_quien[k].pid == q) {
-					if (WIFEXITED(st) && WEXITSTATUS(st) == 2)
-						fallo_de(&de_quien[k].ip);
-					de_quien[k].pid = 0;
-					if (de_quien[k].fd >= 0)
-						close(de_quien[k].fd);
-					de_quien[k].fd = -1;
-					de_quien[k].dentro = 0;
-					break;
-				}
-		}
+		recoge(de_quien, MAX_TOTAL, &hijos);
 		s = acepta(l, 1000, &ip);
 		if (s < 0)
 			continue;
@@ -1869,6 +1946,20 @@ static int servicio(int una)
 		if (una) {
 			close(l);
 			return conexion(s, &ip);
+		}
+		/* [H-1] las acabadas mientras se esperaba esta, recogidas ANTES de
+		 * mirar los huecos (si no, una conexión que llega justo tras otra que
+		 * acaba de cerrarse se encontraba su hueco aún ocupado: «ya tiene 2
+		 * sin entrar: no se atiende»); y si aun así está lleno, hasta 0,3 s a
+		 * que acaben las que ya se están cerrando */
+		recoge(de_quien, MAX_TOTAL, &hijos);
+		{
+			int e;
+			for (e = 0; e < 10 && (cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP || cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ); e++) {
+				struct timespec ts = { 0, 30000000 };
+				nanosleep(&ts, 0);
+				recoge(de_quien, MAX_TOTAL, &hijos);
+			}
 		}
 		/* (auditoría 07/12/2026) primero los huecos (si no, los reintentos
 		 * rechazados contaban para el límite por minuto de esa IP) */

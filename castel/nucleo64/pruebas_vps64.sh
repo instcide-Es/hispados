@@ -21,6 +21,10 @@
 #      cuenta (S-3); tras ella, la llave de antes no queda en /casa/.ssh y una
 #      cuenta no puede ponerla (S-2); con el archivo de cuentas roto o
 #      quitado, nadie entra por SSH, tampoco con una llave en /casa/.ssh (S-1).
+#      Mirar si ya contesta (sondeos, la llave del equipo cambiada) no veta la
+#      IP; 5 intentos de verdad, sí, y la consola lo dice (H-1). local.cfg con
+#      ip6= llega al núcleo e IFCONFIG enseña la IPv6 (H-2); «salir» por SSH
+#      cierra la sesión y no apaga.
 #   4. Otra copia, sin llave: la primera entrada guiada POR LA CONSOLA (el
 #      teclado de QEMU), pegando la llave; tras reiniciar, SSH.
 #   5. La misma imagen por UEFI (OVMF), y en virtio-blk (BIOS y UEFI): llega
@@ -166,6 +170,22 @@ c80=$(contesta $P80); c443=$(contesta $P443); c84=$(contesta $P84)
 if [ "$sv0" = "cortafuegos hora sshd" ] && [[ "$b22" == SSH-2.0-Hispa64* ]] && [ "$c80" = no ] && [ "$c443" = no ] && [ "$c84" = no ]; then
   ok "[BIOS, virtio-scsi] antes de la primera entrada solo arrancan cortafuegos, hora y sshd (el Panel, su ayudante, cron, nginx y php, no: aún no están o tienen arranque=no); desde fuera solo contesta el 22 («$b22»): el 80, el 443 y el 8443, nada"
 else ko "[BIOS, virtio-scsi] antes de la primera entrada: arrancan «$sv0»; 22 «$b22»; 80 $c80, 443 $c443, 8443 $c84"; fi
+# [H-1] mirar si ya contesta no deja el VPS mudo: 5 sondeos (abrir el 22, leer el saludo,
+# cerrar) y 2 «ssh» que no se fían de la llave del equipo (como tras volcar otra imagen en
+# la misma IP); antes, con 5 conexiones sin entrar, la IP quedaba vetada 10 minutos (ni ping).
+# (Pasado el minuto: con más de 10 conexiones en un minuto desde una IP, SSHD no la atiende
+# hasta el siguiente; eso es otro límite, de un minuto, y no es lo que se mira aquí)
+echo "[127.0.0.1]:$P22 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" > "$T/kh-otra"
+nb=0
+for _ in 1 2 3 4 5; do
+  [ "$(timeout 6 bash -c "exec 3<>/dev/tcp/127.0.0.1/$P22; head -c 8 <&3" 2> /dev/null)" = "SSH-2.0-" ] && nb=$((nb + 1)); sleep 0.3
+done
+for _ in 1 2; do timeout 20 ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$T/kh-otra" -o BatchMode=yes -o ConnectTimeout=10 -p $P22 -i "$T/k" admin@127.0.0.1 true > /dev/null 2>&1; done
+sleep 62
+b22b=$(timeout 6 bash -c "exec 3<>/dev/tcp/127.0.0.1/$P22; head -c 8 <&3" 2> /dev/null)
+if [ $nb = 5 ] && [ "$b22b" = "SSH-2.0-" ] && ! hayq "$T/s1.txt" "vetada"; then
+  ok "[H-1] 5 sondeos del 22 y 2 «ssh» con la llave del equipo cambiada (conexiones cerradas sin pedir entrar): el 22 sigue contestando, sin veto (antes, la 5.ª ya vetaba la IP 10 minutos)"
+else ko "[H-1] tras los sondeos: contestan $nb de 5; después «$b22b»; $(SQ "$T/s1.txt" | grep -a 'vetada' | tail -1 | cut -c1-200)"; fi
 CL='Cla\ve-ñ@9x'
 # [S-3] mientras la guía va por SSH, en la consola (su ENTRAR, en «Nombre») otra «primera» cuenta: no
 MQ=$T/mon.sock
@@ -202,6 +222,14 @@ sv=$(shq anamaria@127.0.0.1 ver | tr -d '\r' | head -1)
 if [ -n "$sv" ] && kill -0 "$QP" 2> /dev/null; then
   ok "[salir] «salir» por SSH (con terminal) cierra la sesión y el servidor sigue: otra sesión dice «$sv»; la ayuda de ORDENES ya no dice que apaga"
 else ko "[salir] tras «salir» por SSH: «$sv»; QEMU $(kill -0 "$QP" 2> /dev/null && echo vivo || echo apagado); $(tail -c 300 "$T/salir.txt" | tr -d '\r' | paste -sd ' ')"; fi
+# [H-1] los intentos de verdad sí vetan (5 con una llave que no vale), y se dice por la
+# consola del VPS (lo último de este arranque: luego 10.0.2.2 ya no llega)
+ssh-keygen -q -t ed25519 -N '' -f "$T/mala" -C mala
+sleep 62   # (pasado el minuto: con las de antes, más de 10 en un minuto no se atienden ni cuentan)
+for _ in 1 2 3 4 5; do timeout 30 ssh $SO -i "$T/mala" anamaria@127.0.0.1 true > /dev/null 2>&1; done
+if esperaq "$T/s1.txt" "^SSHD: 10\.0\.2\.2, vetada 600 s en el cortafuegos \(5 intentos fallidos en [0-9]+ s\); no le contesta nada hasta entonces" 20; then
+  ok "[H-1] 5 intentos con una llave que no vale sí vetan 10.0.2.2, y la consola lo dice: «$(SQ "$T/s1.txt" | grep -a '^SSHD: 10.0.2.2, vetada' | tail -1 | cut -c1-160)»"
+else ko "[H-1] el veto por la consola: $(SQ "$T/s1.txt" | grep -a 'veta' | tail -2 | paste -sd '|' | cut -c1-300)"; fi
 para
 if [ "$(cuentaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)")" -ge 1 ] && ! hayq "$T/s1.txt" "ENTRAR: la primera cuenta, «pepeconsola»" \
    && [ "$(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | grep -cv '^#')" = 1 ] && mtype -i "$(casa_de "$D1")" ::.hispa/usuarios | grep -q '^anamaria:'; then
