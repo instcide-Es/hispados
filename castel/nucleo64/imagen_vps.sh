@@ -20,6 +20,10 @@
 #   hispa-servidor-vps.img.xz    el mismo, con xz (lo que se baja en el rescate)
 #   SHA256SUMS                   las sumas de los dos
 #   instalar.txt                 lo que dijo la máquina al instalar (el puerto serie)
+# Si la ISO es solo de pruebas (imagen.sh con CLAVE_PQ_PENDIENTE=1: deja
+# SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT a su lado), los nombres llevan «-ENSAYO»
+# (hispa-servidor-vps-ENSAYO.img...) y va un LEEME-ENSAYO.TXT: de ensayo, no
+# para producción.
 # Necesita qemu-system-x86_64 (mejor con KVM), python3 y xz. Nada como root.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +32,10 @@ S=${2:?uso: imagen_vps.sh ISO SALIDA [TAMAÑO]}
 TAM=${3:-4G}
 [ -s "$ISO" ] || { echo "imagen_vps: no está la ISO «$ISO»" >&2; exit 2; }
 mkdir -p "$S"; S=$(cd "$S" && pwd)
-IMG=$S/hispa-servidor-vps.img
+ENSAYO=""
+[ -f "$(dirname "$ISO")/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && ENSAYO=-ENSAYO
+IMG=$S/hispa-servidor-vps$ENSAYO.img
+rm -f "$S"/hispa-servidor-vps*.img "$S"/hispa-servidor-vps*.img.xz "$S/LEEME-ENSAYO.TXT"
 MQ=$S/.mon.sock; SER=$S/instalar.txt
 rm -f "$IMG" "$IMG.xz" "$S/SHA256SUMS" "$MQ" "$SER"
 truncate -s "$TAM" "$IMG"
@@ -67,6 +74,21 @@ fi
 SQ | grep -a "^INSTALAR: instalado en virtio0"
 echo "imagen_vps: comprimiendo (xz)..."
 xz -T0 -6 -k -c "$IMG" > "$IMG.xz" || { echo "imagen_vps: MAL: xz" >&2; exit 1; }
-( cd "$S" && sha256sum "$(basename "$IMG")" "$(basename "$IMG").xz" > SHA256SUMS )
+if [ -n "$ENSAYO" ]; then
+  cat > "$S/LEEME-ENSAYO.TXT" << 'FIN'
+Hispa-Servidor: imagen de disco ya instalada, para un VPS (volcarla con dd
+desde el sistema de rescate: docs/64/SERVIDOR.md, apartado 20.2).
+
+  DE ENSAYO: NO PARA PRODUCCIÓN.
+
+Se hizo con una ISO solo de pruebas (imagen.sh con CLAVE_PQ_PENDIENTE=1): sin
+la clave ML-DSA-65 de las actualizaciones: su ACTUALIZAR no acepta ningún
+catálogo (no se actualiza). Sirve para ensayar el volcado, el arranque y la
+primera entrada guiada; no para un servidor de verdad ni para darla a nadie.
+La de producción sale de la ISO firmada, sin «-ENSAYO» en el nombre.
+FIN
+fi
+( cd "$S" && sha256sum "$(basename "$IMG")" "$(basename "$IMG").xz" $( [ -n "$ENSAYO" ] && echo LEEME-ENSAYO.TXT) > SHA256SUMS )
+[ -n "$ENSAYO" ] && echo "imagen_vps: DE ENSAYO (la ISO es solo de pruebas, CLAVE_PQ_PENDIENTE=1): NO PARA PRODUCCIÓN; ver LEEME-ENSAYO.TXT"
 echo "imagen_vps: hecho: $IMG ($TAM; $(du -m "$IMG" | cut -f1) MB ocupados) y $(basename "$IMG").xz ($(( $(stat -c %s "$IMG.xz") / 1048576 )) MB)"
 cat "$S/SHA256SUMS"

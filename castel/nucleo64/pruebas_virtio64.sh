@@ -17,7 +17,8 @@
 #     programa ARCHIVOS, y luego fsck.fat desde el anfitrión;
 #   - la red: virtio-net por las tres formas, DHCP de la red de usuario de
 #     QEMU; y la de Hetzner (red_hetzner.py: la IP en /32 y la puerta
-#     172.31.1.1 fuera de la subred, con y sin la opción 121; y la IPv6 fija,
+#     172.31.1.1 fuera de la subred, con y sin la opción 121, y la 121 sin
+#     ruta por omisión (sin puerta: lo dice); y la IPv6 fija,
 #     «ip6=», con la puerta fe80::1).
 # T: la carpeta de trabajo; con HISPA64.BIN y HISPA64.SIM ya hechos se usan
 # (si no, se compila el núcleo). Última línea: «virtio: N bien, M mal».
@@ -154,7 +155,7 @@ for f in "" ",disable-modern=on"; do
 done
 # 6. la red de Hetzner: /32 y la puerta fuera de la subred (con y sin la 121)
 RH=$AQUI/programas/servidor/pruebas/red_hetzner.py
-for modo in normal 121 6; do
+for modo in normal 121 121sin 6; do
   L6=""; [ $modo = 6 ] && L6=" ip6=2a01:4f8:1c1e:8f2a::1/64"
   rm -f "$T/q.sock" "$T/py.sock"
   PLAZO=90 python3 -I "$RH" "$T/py.sock" "$T/q.sock" $modo > "$T/rh-$modo.txt" 2>&1 &
@@ -165,7 +166,11 @@ for modo in normal 121 6; do
     -netdev dgram,id=n0,local.type=unix,local.path="$T/q.sock",remote.type=unix,remote.path="$T/py.sock" > /dev/null 2>&1 &
   QP=$!
   wait $PY; kill -- -$QP 2> /dev/null; wait $QP 2> /dev/null
-  if grep -q "^red_hetzner: bien" "$T/rh-$modo.txt" && { [ $modo != 6 ] || hay "$T/rh-q-$modo.txt" "eth0: IPv6 2a01:4f8:1c1e:8f2a::1/64 (fija, ip6=); puerta fe80::1"; } && hay "$T/rh-q-$modo.txt" "Red: eth0: IP 178.105.79.33/32 (DHCP de 172.31.1.1, 86400 s); puerta 172.31.1.1; DNS 185.12.64.1"; then
+  if grep -q "^red_hetzner: bien" "$T/rh-$modo.txt" && { [ $modo != 6 ] || hay "$T/rh-q-$modo.txt" "eth0: IPv6 2a01:4f8:1c1e:8f2a::1/64 (fija, ip6=); puerta fe80::1"; } && case $modo in
+       121) hay "$T/rh-q-$modo.txt" "Red: eth0: IP 178.105.79.33/32 (DHCP de 172.31.1.1, 86400 s); puerta 172.31.1.1 (de la opción 121); DNS 185.12.64.1" ;;
+       121sin) hay "$T/rh-q-$modo.txt" "Red: eth0: IP 178.105.79.33/32 (DHCP de 172.31.1.1, 86400 s); puerta 0.0.0.0 (la opción 121, sin ruta por omisión: sin puerta, aunque venga la 3); DNS 185.12.64.1" ;;
+       *) hay "$T/rh-q-$modo.txt" "Red: eth0: IP 178.105.79.33/32 (DHCP de 172.31.1.1, 86400 s); puerta 172.31.1.1; DNS 185.12.64.1" ;;
+     esac; then
     ok "la red de Hetzner${modo/normal/}$( [ $modo = 6 ] && echo ' (y IPv6 fija, ip6=)'): $(grep '^red_hetzner' "$T/rh-$modo.txt" | sed 's/^red_hetzner: bien (//; s/)$//')"
   else ko "la red de Hetzner ($modo): $(tail -1 "$T/rh-$modo.txt") | $(serie "$T/rh-q-$modo.txt" | grep -a 'eth0: IP' | head -1)"; fi
 done

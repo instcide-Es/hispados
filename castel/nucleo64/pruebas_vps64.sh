@@ -15,11 +15,21 @@
 #      entrada guiada POR SSH (guia_ssh.py: SSHD sin cuentas da ENTRAR);
 #      tras reiniciar, SSH con la llave como la cuenta nueva, los servicios
 #      en marcha, el Panel por HTTPS; y fsck.fat de la casa, ya crecida.
+#      La seguridad de la primera entrada (la revisión de Claude 1): antes de
+#      ella solo arrancan cortafuegos, hora y sshd, y desde fuera solo
+#      contesta el 22 (S-4); dos ENTRAR a la vez, SSH y la consola: una sola
+#      cuenta (S-3); tras ella, la llave de antes no queda en /casa/.ssh y una
+#      cuenta no puede ponerla (S-2); con el archivo de cuentas roto o
+#      quitado, nadie entra por SSH, tampoco con una llave en /casa/.ssh (S-1).
 #   4. Otra copia, sin llave: la primera entrada guiada POR LA CONSOLA (el
 #      teclado de QEMU), pegando la llave; tras reiniciar, SSH.
 #   5. La misma imagen por UEFI (OVMF), y en virtio-blk (BIOS y UEFI): llega
 #      a la primera entrada.
-# Última línea: «vps: N bien, M mal». Pesa: unos 20 minutos con KVM.
+#   6. Cortes de luz al agrandar la casa (C-1): tras cada uno de los 5 pasos,
+#      parada en seco y kill -9; al arrancar otra vez, la GPT y la casa bien.
+#   7. Discos preparados (C-2, C-4): la cabecera de la GPT con un tamaño
+#      enorme, y la casa con fsz = 0: ni parada ni escritura.
+# Última línea: «vps: N bien, M mal». Pesa: unos 30 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
 T=${1:?uso: pruebas_vps64.sh T ISO}; ISO=${2:?uso: pruebas_vps64.sh T ISO}
@@ -45,7 +55,13 @@ t0=$(date +%s)
 if bash "$AQUI/imagen_vps.sh" "$ISO" "$T/img" 4G > "$T/img.txt" 2>&1; then
   ok "imagen_vps.sh (en $(( $(date +%s) - t0 )) s): $(grep -a '^INSTALAR: instalado en' "$T/img.txt" | cut -c1-160); $(grep -a '^imagen_vps: hecho' "$T/img.txt" | sed 's/^imagen_vps: hecho: //; s|[^ ]*/||' | cut -c1-120)"
 else ko "imagen_vps.sh: $(tail -6 "$T/img.txt" | paste -sd '|' | cut -c1-600)"; echo "vps: $BIEN bien, $MAL mal"; exit 1; fi
-IMG=$T/img/hispa-servidor-vps.img
+IMG=$(ls "$T"/img/hispa-servidor-vps*.img 2> /dev/null | head -1)
+# (de una ISO solo de pruebas: «-ENSAYO» en el nombre y su LEEME)
+if [ -f "$(dirname "$ISO")/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ]; then
+  if [ "$(basename "$IMG")" = hispa-servidor-vps-ENSAYO.img ] && grep -q "DE ENSAYO: NO PARA PRODUCCIÓN" "$T/img/LEEME-ENSAYO.TXT" 2> /dev/null && (cd "$T/img" && sha256sum -c --quiet SHA256SUMS); then
+    ok "la imagen de una ISO solo de pruebas se llama hispa-servidor-vps-ENSAYO.img y lleva LEEME-ENSAYO.TXT («DE ENSAYO: NO PARA PRODUCCIÓN»); SHA256SUMS, bien"
+  else ko "la imagen de ensayo: «$(basename "$IMG")», $(ls "$T/img" | paste -sd ' ')"; fi
+fi
 # las particiones: la de BIOS, la EFI, la del sistema y la casa (GPT)
 parte() { sgdisk -i "$2" "$1" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}'; }
 tabla=$(sgdisk -p "$IMG" 2> /dev/null | awk '/^ +[0-9]+ / {print $1":"$6"-"$7}' | paste -sd ' ')
@@ -75,10 +91,23 @@ vuelca() {   # DISCO [llave]
 RP="-device pcie-root-port,id=rp1,bus=pcie.0,chassis=1,addr=2.0,multifunction=on"
 for k in 2 3 4 5 6 7 8; do RP="$RP -device pcie-root-port,id=rp$k,bus=pcie.0,chassis=$k,addr=2.$((k - 1))"; done
 EXTRA="-device virtio-vga -device qemu-xhci,bus=rp2 -device virtio-serial-pci,disable-legacy=on,bus=rp3 -device virtio-balloon-pci,disable-legacy=on,bus=rp4 -device virtio-rng-pci,disable-legacy=on,bus=rp5"
-P22=$((20000 + RANDOM % 20000)); P84=$((P22 + 1))
-RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
+P22=$((20000 + RANDOM % 20000)); P84=$((P22 + 1)); P80=$((P22 + 2)); P443=$((P22 + 3))
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P443-:443"
+# ¿contesta algo en el puerto (por el hostfwd)? lo que diga en 6 s
+contesta() { python3 -I -c "
+import socket, sys
+s = socket.create_connection(('127.0.0.1', int(sys.argv[1])), 6); s.settimeout(6)
+try:
+    s.sendall(b'GET / HTTP/1.0\\r\\n\\r\\n')
+    d = s.recv(64)
+except Exception:
+    d = b''
+print('si' if d else 'no')" "$1" 2> /dev/null || echo no; }
+# mtools sobre la casa (la partición 4) del disco, sin sacarla: «archivo@@desplazamiento»
+casa_de() { echo "$1@@$(( $(parte "$1" 4 | cut -d' ' -f1) * 512 ))"; }
 SCSI() { echo "-device virtio-scsi-pci,disable-legacy=on,id=vs,bus=rp6 -drive file=$1,if=none,id=d0,format=raw -device scsi-hd,drive=d0,bus=vs.0"; }
 BLK() { echo "-drive file=$1,if=none,id=d0,format=raw -device virtio-blk-pci,disable-legacy=on,drive=d0,bus=rp6"; }
+AP=()   # (la línea de órdenes del núcleo por multiboot, con sus espacios: -append "...")
 maquina() {   # SALIDA FIRMWARE(bios|uefi) DISCO...
   local s=$1 fw=$2; shift 2
   local f=""
@@ -86,7 +115,7 @@ maquina() {   # SALIDA FIRMWARE(bios|uefi) DISCO...
   MQ=$T/mon.sock; rm -f "$s" "$MQ"
   # shellcheck disable=SC2086,SC2068
   setsid timeout 2400 qemu-system-x86_64 $KV -machine q35 -cpu max -smp 2 -m 4096 $f -display none -serial file:"$s" -monitor unix:"$MQ",server,nowait \
-    -rtc base=utc $RP $EXTRA $@ > "$s.qemu" 2>&1 &
+    -rtc base=utc $RP $EXTRA $@ "${AP[@]}" > "$s.qemu" 2>&1 &
   QP=$!
 }
 SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
@@ -123,21 +152,68 @@ for _ in $(seq 1 30); do o=$(timeout 120 ssh $SO -i "$T/k" admin@127.0.0.1 "most
 if grep -q "aún no hay ninguna cuenta. Entre sin orden" <<< "$o" && ! grep -q "hispa-64" <<< "$o"; then
   ok "[BIOS, virtio-scsi] sin cuentas, con la llave del rescate, una orden suelta por SSH no se ejecuta: «$(grep -m1 SSHD <<< "$o" | tr -d '\r')»"
 else ko "[BIOS, virtio-scsi] sin cuentas, una orden suelta por SSH: «$(paste -sd '|' <<< "$o" | cut -c1-200)» | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+# [S-4] antes de la primera entrada: qué arranca y qué contesta desde fuera (solo el 22)
+sv0=$(SQ "$T/s1.txt" | grep -ao "^servicios: «[a-z-]*» arranca" | sed 's/^servicios: «//; s/» arranca//' | sort -u | paste -sd ' ')
+b22=$(timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$P22; head -c 20 <&3" 2> /dev/null | tr -d '\r\n')
+c80=$(contesta $P80); c443=$(contesta $P443); c84=$(contesta $P84)
+if [ "$sv0" = "cortafuegos hora sshd" ] && [[ "$b22" == SSH-2.0-Hispa64* ]] && [ "$c80" = no ] && [ "$c443" = no ] && [ "$c84" = no ]; then
+  ok "[BIOS, virtio-scsi] antes de la primera entrada solo arrancan cortafuegos, hora y sshd (el Panel, su ayudante, cron, nginx y php, no: aún no están o tienen arranque=no); desde fuera solo contesta el 22 («$b22»): el 80, el 443 y el 8443, nada"
+else ko "[BIOS, virtio-scsi] antes de la primera entrada: arrancan «$sv0»; 22 «$b22»; 80 $c80, 443 $c443, 8443 $c84"; fi
 CL='Cla\ve-ñ@9x'
-python3 -I "$AQUI/programas/servidor/pruebas/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Ana María" "$CL" "vps-prueba" > "$T/guia1.txt" 2>&1
+# [S-3] mientras la guía va por SSH, en la consola (su ENTRAR, en «Nombre») otra «primera» cuenta: no
+MQ=$T/mon.sock
+python3 -I "$AQUI/programas/servidor/pruebas/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Ana María" "$CL" "vps-prueba" > "$T/guia1.txt" 2>&1 &
+GP=$!
+for _ in $(seq 1 120); do grep -q "Paso 2 de 7" "$T/guia1.txt" 2> /dev/null && break; sleep 0.5; done
+tecla "Pepe Consola" "Otra-clave-9" "Otra-clave-9"
+esperaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)" 30
+wait $GP
 g1=$(tr -d '\r' < "$T/guia1.txt")
 if grep -q "^guia_ssh: bien" <<< "$g1" && grep -q "ya tiene 1 llave" <<< "$g1" && grep -q "El código vale: 2FA dado de alta" <<< "$g1" \
    && [ "$(grep -cE "Instalando (nginx|php|acme)\.\.\. hecho" <<< "$g1")" = 3 ] && grep -q "El Panel: solo desde la red de casa" <<< "$g1" && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$g1"; then
   ok "[BIOS, virtio-scsi] la primera entrada guiada POR SSH, sin cuentas, con la llave dejada en /casa/.ssh/authorized_keys: SSHD da ENTRAR (no un intérprete de uid 0); la cuenta «anamaria», el 2FA (el código del secreto), «ya tiene 1 llave» (la del rescate), solo con llave, el equipo, nginx y php del CD (con acme), el Panel desde la red de casa, y reinicia"
 else ko "[BIOS, virtio-scsi] la primera entrada por SSH: $(grep -aE 'guia_ssh|Paso|llave|Instalando|vale|MAL|SSHD' <<< "$g1" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
 tras_reiniciar "$T/s1.txt" anamaria "BIOS, virtio-scsi, por SSH"
+# [S-2] la llave de antes de las cuentas ya no está en /casa/.ssh (ha pasado a la casa de
+# la cuenta); y una cuenta (uid 1000, sin ADMIN) no puede crear /casa/.ssh ni ponerla
+k0=$(shq anamaria@127.0.0.1 "mostrar /casa/.ssh/authorized_keys" | tr -d '\r')
+k1=$(shq anamaria@127.0.0.1 "mostrar /casa/anamaria/.ssh/authorized_keys" | tr -d '\r')
+shq anamaria@127.0.0.1 "creardir /casa/.ssh" > "$T/s2-cd.txt"
+shq anamaria@127.0.0.1 "mostrar /casa/anamaria/.ssh/authorized_keys > /casa/.ssh/authorized_keys" > "$T/s2-es.txt"
 para
+if [ "$(cuentaq "$T/s1.txt" "La primera cuenta ya se ha creado \(en otra sesión\)")" -ge 1 ] && ! hayq "$T/s1.txt" "ENTRAR: la primera cuenta, «pepeconsola»" \
+   && [ "$(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | grep -cv '^#')" = 1 ] && mtype -i "$(casa_de "$D1")" ::.hispa/usuarios | grep -q '^anamaria:'; then
+  ok "[S-3] dos ENTRAR a la vez: con la guía ya en marcha por SSH, la consola intenta otra primera cuenta («Pepe Consola»): «La primera cuenta ya se ha creado (en otra sesión): entre con ella.»; en la base, solo «anamaria»"
+else ko "[S-3] dos ENTRAR: $(SQ "$T/s1.txt" | grep -aE 'primera cuenta|ENTRAR' | tail -3 | paste -sd '|' | cut -c1-300) | base: $(mtype -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null | cut -d: -f1 | paste -sd ' ')"; fi
+if ! grep -q "ssh-ed25519" <<< "$k0" && grep -q "ssh-ed25519" <<< "$k1" && ! mtype -i "$(casa_de "$D1")" ::.ssh/authorized_keys > /dev/null 2>&1; then
+  ok "[S-2] tras la primera cuenta, /casa/.ssh/authorized_keys ya no está (la llave pasó con la casa a /casa/anamaria/.ssh); «anamaria» (uid 1000, sin ADMIN) no puede volver a ponerla: creardir /casa/.ssh y escribir /casa/.ssh/authorized_keys, negados (en el disco, después, no está)"
+else ko "[S-2] la llave de antes: en /casa/.ssh «${k0:0:40}»; en la cuenta «${k1:0:40}»; en el disco: $(mdir -i "$(casa_de "$D1")" ::.ssh 2>&1 | head -5 | paste -sd ' ') | $(cat "$T/s2-cd.txt" "$T/s2-es.txt" | paste -sd ' ' | cut -c1-200)"; fi
 read -r ci2 cf2 <<< "$(parte "$D1" 4)"
 dd if="$D1" of="$T/casa1.part" bs=4M iflag=skip_bytes,count_bytes skip=$((ci2 * 512)) count=$(((cf2 - ci2 + 1) * 512)) conv=sparse status=none
 if [ $((cf2 - ci2 + 1)) -gt $((60000000)) ] && fsck.fat -n "$T/casa1.part" > "$T/fsck1.txt" 2>&1 && ! grep -qiE 'wrong|differ|dirty|lost|invalid' "$T/fsck1.txt"; then
   ok "[BIOS, virtio-scsi] tras apagar: la casa, de $(( (cf2 - ci2 + 1) / 2097152 )) GB (la GPT, al día hasta el final del disco); fsck.fat, bien ($(tail -1 "$T/fsck1.txt" | cut -c1-80))"
 else ko "[BIOS, virtio-scsi] la casa tras apagar: $(( (cf2 - ci2 + 1) / 2048 )) MB; $(tail -3 "$T/fsck1.txt" | paste -sd ' ' | cut -c1-300)"; fi
 rm -f "$T/casa1.part" "$T/casa.part"
+# [S-1] en lo instalado, con la primera entrada hecha: si el archivo de cuentas no se puede
+# leer, o no está, nadie entra por SSH (tampoco una llave puesta en /casa/.ssh: uid 0, nunca)
+mmd -i "$(casa_de "$D1")" ::.ssh 2> /dev/null
+mcopy -o -i "$(casa_de "$D1")" "$T/k.pub" ::.ssh/authorized_keys
+mcopy -o -i "$(casa_de "$D1")" ::.hispa/usuarios "$T/usuarios.bak"
+for caso in rota falta; do
+  mdel -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null; mrd -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null
+  [ $caso = rota ] && mmd -i "$(casa_de "$D1")" ::.hispa/usuarios     # (una carpeta donde va el archivo: no se puede leer)
+  # shellcheck disable=SC2046
+  maquina "$T/s1-$caso.txt" bios $RED $(SCSI "$D1")
+  esperaq "$T/s1-$caso.txt" "servicios: «sshd» arranca" 300; sleep 5
+  o1=""; o2=""
+  for _ in 1 2 3; do o1=$(timeout 60 ssh $SO -i "$T/k" admin@127.0.0.1 "mostrar /etc/hostname" < /dev/null 2>&1); grep -q "hostname\|vps-prueba\|SSHD\|closed\|reset\|denied" <<< "$o1" && break; sleep 5; done
+  o2=$(timeout 60 ssh $SO -i "$T/k" anamaria@127.0.0.1 "mostrar /etc/hostname" < /dev/null 2>&1)
+  para
+  if ! grep -q "vps-prueba" <<< "$o1$o2"; then
+    ok "[S-1] con el archivo de cuentas $( [ $caso = rota ] && echo 'que no se puede leer (una carpeta en su sitio)' || echo 'quitado (y la primera entrada ya hecha)'), y una llave puesta en /casa/.ssh/authorized_keys: nadie entra por SSH (ni «admin» con esa llave, ni «anamaria»): «$(grep -v Warning <<< "$o1" | head -1 | tr -d '\r' | cut -c1-80)»"
+  else ko "[S-1] ($caso) entra: «$(paste -sd '|' <<< "$o1" | cut -c1-200)» «$(paste -sd '|' <<< "$o2" | cut -c1-100)»"; fi
+done
+mrd -i "$(casa_de "$D1")" ::.hispa/usuarios 2> /dev/null; mcopy -o -i "$(casa_de "$D1")" "$T/usuarios.bak" ::.hispa/usuarios
 # 4. otra copia, sin llave: la primera entrada por la consola
 D2=$T/vps2.img; vuelca "$D2"
 rm -f "$T/kh"
@@ -189,5 +265,67 @@ for v in "uefi scsi" "bios blk" "uefi blk"; do
   QP_=$QP; kill -- -"$QP_" 2> /dev/null; wait "$QP_" 2> /dev/null; QP=""
   rm -f "$D"
 done
+# 6. [C-1] la luz se va a medias de agrandar la casa: tras cada paso (1, las entradas de la
+# copia de la GPT al final; 2, su cabecera; 3, la cabecera y las entradas de delante; 4, el
+# arranque del FAT32; 5, su copia), «prueba=cortecasaN» para en seco, se mata QEMU (kill -9:
+# lo escrito, escrito), y se arranca otra vez, ya como lo instalado, del disco: la GPT bien,
+# la casa entera (fsck.fat), y crecida hasta el final. (Lo instalado no atiende «prueba=»:
+# el primer arranque es el núcleo de la propia imagen, /boot/A/HISPA64.BIN, por multiboot,
+# con la casa del disco: «casa=virtio0p4»)
+read -r si sf <<< "$(parte "$IMG" 3)"
+mcopy -o -i "$IMG@@$((si * 512))" ::boot/A/HISPA64.BIN "$T/HISPA64.BIN" && mcopy -o -i "$IMG@@$((si * 512))" ::boot/A/HISPA64.SIM "$T/HISPA64.SIM"
+for n in 1 2 3 4 5; do
+  D=$T/vps-corte.img; vuelca "$D"
+  # shellcheck disable=SC2046
+  AP=(-append "sinmusl sinpruebas casa=virtio0p4 prueba=cortecasa$n")
+  maquina "$T/sc$n.txt" bios -nic none $(BLK "$D") -kernel "$T/HISPA64.BIN" -initrd "$T/HISPA64.SIM"
+  AP=()
+  c1=no; esperaq "$T/sc$n.txt" "^prueba: corte de luz tras el paso $n de agrandar la casa" 300 && c1=si
+  kill -9 -- -"$QP" 2> /dev/null; wait "$QP" 2> /dev/null; QP=""
+  # shellcheck disable=SC2046
+  maquina "$T/sd$n.txt" bios -nic none $(BLK "$D")
+  esperaq "$T/sd$n.txt" "Bienvenido a Hispa-Servidor" 300; b=$?
+  para
+  read -r ci3 cf3 <<< "$(parte "$D" 4)"
+  dd if="$D" of="$T/casa3.part" bs=4M iflag=skip_bytes,count_bytes skip=$((ci3 * 512)) count=$(((cf3 - ci3 + 1) * 512)) conv=sparse status=none
+  g=$(sgdisk -v "$D" 2>&1 | tr '\n' ' ')
+  fk=no; fsck.fat -n "$T/casa3.part" > "$T/fsckc$n.txt" 2>&1 && ! grep -qiE 'wrong|differ|dirty|lost|invalid' "$T/fsckc$n.txt" && fk=si
+  tot=$(python3 -I -c 'import struct,sys; b=open(sys.argv[1],"rb"); x=b.read(512); b.seek(6*512); y=b.read(512); print(struct.unpack_from("<I",x,32)[0], struct.unpack_from("<I",y,32)[0])' "$T/casa3.part")
+  read -r t0 t6 <<< "$tot"
+  dice=$(SQ "$T/sd$n.txt" | grep -a '^Casa: ' | grep -aE 'crece|copia del arranque|no crece|no se ha' | sed 's/^Casa: //' | paste -sd '|' | cut -c1-300)
+  if [ $c1 = si ] && [ $b = 0 ] && grep -q "No problems found" <<< "$g" && [ $fk = si ] && [ "$t0" = "$t6" ] && [ $((cf3 - ci3 + 1)) -gt 70000000 ] && [ "$t0" -gt 70000000 ]; then
+    ok "[C-1, corte $n] la luz se va tras el paso $n de agrandar la casa; al arrancar otra vez: la GPT, bien (sgdisk -v), la casa de $(( (cf3 - ci3 + 1) / 2097152 )) GB y su FAT32 de $((t0 / 2097152)) GB (el arranque y su copia, iguales), fsck.fat bien; dijo: «$dice»"
+  else ko "[C-1, corte $n] cortado: $c1; arranca: $b; GPT: ${g:0:200}; casa $((cf3 - ci3 + 1)) sectores; FAT $t0/$t6; fsck $fk ($(tail -2 "$T/fsckc$n.txt" | paste -sd ' ' | cut -c1-200)); «$dice»"; fi
+  rm -f "$D" "$T/casa3.part"
+done
+# 7. [C-2] una GPT con la cabecera de delante de un tamaño enorme (0x7FFFFFF0: su CRC no
+# se puede ni calcular) y la copia buena al final: arranca con la copia, no se toca nada
+# (ni parada ni escritura); [C-4] un FAT32 con fsz = 0 en la casa: no se monta, no crece
+D=$T/vps-c2.img; vuelca "$D"
+TOT=$(( $(stat -c %s "$D") / 512 )); IMS=$(( $(stat -c %s "$IMG") / 512 ))
+dd if="$IMG" of="$D" bs=512 skip=$((IMS - 33)) seek=$((TOT - 33)) count=33 conv=notrunc status=none
+printf '\xf0\xff\xff\x7f' | dd of="$D" bs=1 seek=$((512 + 12)) conv=notrunc status=none
+dd if="$D" of="$T/c2-antes" bs=512 count=34 status=none; dd if="$D" of="$T/c2-antes-fin" bs=512 skip=$((TOT - 33)) status=none
+# shellcheck disable=SC2046
+maquina "$T/s-c2.txt" bios -nic none $(BLK "$D")
+esperaq "$T/s-c2.txt" "Bienvenido a Hispa-Servidor" 300; b=$?
+para
+dd if="$D" of="$T/c2-despues" bs=512 count=34 status=none; dd if="$D" of="$T/c2-despues-fin" bs=512 skip=$((TOT - 33)) status=none
+if [ $b = 0 ] && ! hayq "$T/s-c2.txt" "^Casa: la partición .* crece" && cmp -s "$T/c2-antes" "$T/c2-despues" && cmp -s "$T/c2-antes-fin" "$T/c2-despues-fin" && hayq "$T/s-c2.txt" "^Casa: /casa es virtio0p4"; then
+  ok "[C-2] la cabecera de delante con un tamaño de 0x7FFFFFF0 (la copia, buena, al final): arranca con la copia y la casa, sin parada; la casa no crece y la GPT no se toca (los 34 primeros sectores y los 33 últimos, iguales)"
+else ko "[C-2] arranca: $b; $(SQ "$T/s-c2.txt" | grep -aE '^Casa|^Discos|GPT|parado|Excep' | tail -4 | paste -sd '|' | cut -c1-400); delante igual: $(cmp -s "$T/c2-antes" "$T/c2-despues" && echo si || echo no); final igual: $(cmp -s "$T/c2-antes-fin" "$T/c2-despues-fin" && echo si || echo no)"; fi
+rm -f "$D" "$T"/c2-*
+D=$T/vps-c4.img; vuelca "$D"
+read -r ci4 cf4 <<< "$(parte "$D" 4)"
+for sec in 0 6; do printf '\0\0\0\0' | dd of="$D" bs=1 seek=$(( (ci4 + sec) * 512 + 36 )) conv=notrunc status=none; done
+# shellcheck disable=SC2046
+maquina "$T/s-c4.txt" bios -nic none $(BLK "$D")
+esperaq "$T/s-c4.txt" "no hay casa en el disco" 300; b=$?
+para
+read -r ci5 cf5 <<< "$(parte "$D" 4)"
+if [ $b = 0 ] && ! hayq "$T/s-c4.txt" "^Casa: /casa es" && ! hayq "$T/s-c4.txt" "^Casa: .*crece" && [ "$cf5" = "$cf4" ]; then
+  ok "[C-4] la casa con fsz = 0 (el arranque y su copia): el montaje la rechaza, no crece nada (la partición, igual), sin parada; ENTRAR: «no hay casa en el disco»"
+else ko "[C-4] $b; $(SQ "$T/s-c4.txt" | grep -aE '^Casa|crece|casa en el disco|parado|Excep' | tail -4 | paste -sd '|' | cut -c1-400); p4 $cf4 → $cf5"; fi
+rm -f "$D"
 rm -f "$D1" "$T/casa0.part" "$T/vars.fd"
 echo "vps: $BIEN bien, $MAL mal"

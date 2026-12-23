@@ -24,6 +24,9 @@ import time
 
 MIO, QEMU = sys.argv[1], sys.argv[2]
 CON121 = '121' in sys.argv[3:]
+# «121sin»: la 121 solo con 172.31.1.1/32 (SIN ruta por omisión) y la 3 de verdad: el
+# invitado no debe tener puerta (RFC 3442: con la 121, la 3 no se mira) ni contestar fuera
+SIN121 = '121sin' in sys.argv[3:]
 CON6 = '6' in sys.argv[3:]
 IP6 = socket.inet_pton(socket.AF_INET6, '2a01:4f8:1c1e:8f2a::1')
 FUERA6 = socket.inet_pton(socket.AF_INET6, '2a00:1450:4001::1')
@@ -88,7 +91,11 @@ def dhcp_resp(peticion, clase, mac):
     b += b'\0' * 4 + IP + GW + b'\0' * 4 + peticion[28:44] + b'\0' * 192 + b'\x63\x82\x53\x63'
     op = bytes([53, 1, clase]) + bytes([54, 4]) + GW + bytes([51, 4]) + struct.pack('!I', 86400)
     op += bytes([1, 4]) + b'\xff\xff\xff\xff'
-    if CON121:
+    if SIN121:
+        op += bytes([3, 4]) + GW
+        r = bytes([32]) + GW + b'\0\0\0\0'
+        op += bytes([121, len(r)]) + r
+    elif CON121:
         op += bytes([3, 4]) + socket.inet_aton('10.9.9.9')
         r = bytes([32]) + GW + b'\0\0\0\0' + bytes([0]) + GW
         op += bytes([121, len(r)]) + r
@@ -144,6 +151,8 @@ while time.time() - t0 < PLAZO:
         icmp = struct.pack('!BBHHH', 128, 0, 0, 0x4836, pings6) + b'Hetzner6' * 8
         manda(guest_mac + GW_MAC + b'\x86\xdd' + ip6(FUERA6, IP6, icmp))
     if ecos_bien >= 3 and (not CON6 or ecos6_bien >= 3):
+        break
+    if SIN121 and pings >= 5 and ahora > prox_ping + 3:
         break
     if not t or len(t) < 14:
         continue
@@ -204,6 +213,12 @@ while time.time() - t0 < PLAZO:
             print('  eco a donde no es: ' + ecos_mal[-1], flush=True)
 
 pide121 = 121 in pedidas
+if SIN121:
+    if con_ip and pings >= 5 and ecos_bien == 0 and not ecos_mal:
+        print('red_hetzner: bien (la 121 sin ruta por omisión, con la 3: IP dada, sin puerta; %d pings de fuera sin respuesta)' % pings, flush=True)
+        sys.exit(0)
+    print('red_hetzner: MAL (121 sin ruta por omisión: DHCP %s, pings %d, ecos %d, mal %s)' % ('dado' if con_ip else 'sin acabar', pings, ecos_bien, ecos_mal[:3]), flush=True)
+    sys.exit(1)
 bien6 = not CON6 or (ecos6_bien >= 3 and not ecos6_mal and ns_puerta >= 1)
 if ecos_bien >= 3 and not ecos_mal and arp_puerta >= 1 and bien6:
     print('red_hetzner: bien (IP en /32 y la puerta 172.31.1.1 fuera de la subred%s: %d ecos a 1.1.1.1 por la MAC de la puerta, %d ARP a la puerta; pide la 121: %s%s)'
