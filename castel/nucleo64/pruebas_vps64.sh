@@ -226,6 +226,9 @@ if [ $ra = 0 ] && grep -q "scp-entera" <<< "$k4" && grep -q "Remote working dire
   ok "[H-4] SFTP con la ruta entera de verdad: scp a /casa/anamaria/scp-entera.bin (ORDENES lo ve ahí); sftp: «pwd» /casa/anamaria, mkdir y put/get en /casa/anamaria/Documentos-h4, iguales; /casa/../sistema, no"
 else ko "[H-4] scp/sftp con ruta entera: scp $ra; «$(paste -sd '|' <<< "$k4" | cut -c1-120)»; $(grep -vE '^sftp>' "$T/sftp-h4.out" | head -4 | paste -sd '|' | cut -c1-300)"; fi
 rm -f "$T/scp.bin" "$T/scp.vuelta" "$T/scp.abs" "$T/scp.robado"
+# (SSHD deja 10 conexiones por minuto desde una IP —«--por-minuto»—: con las de [H-4] se
+# pasaba, y las siguientes salían «Connection closed». Un minuto, y sigue)
+sleep 61
 # [S-2] la llave de antes de las cuentas ya no está en /casa/.ssh (ha pasado a la casa de
 # la cuenta); y una cuenta (uid 1000, sin ADMIN) no puede crear /casa/.ssh ni ponerla
 k0=$(shq anamaria@127.0.0.1 "mostrar /casa/.ssh/authorized_keys" | tr -d '\r')
