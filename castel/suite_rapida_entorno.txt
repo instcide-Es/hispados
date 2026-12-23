@@ -5,3 +5,4 @@
 # como «NO SE PUDO (entorno)» (ni verde ni roja). Una por línea, con tabuladores:
 #   parte	expresión (Python, se busca en la línea FAIL sin «  FAIL »)	motivo
 # «*» en parte: vale para todas. Ponga aquí solo lo comprobado, con su porqué.
+*	asm/(errno|types)\.h: No such file or directory	el PC no tiene gcc-multilib (falta /usr/include/asm): gcc -m32 compila lo sencillo, pero no lo que incluye las cabeceras de Linux (asm/errno.h); comprobado el 23/12/2026 (dpkg: gcc-multilib sin instalar). No se instala nada desde la suite

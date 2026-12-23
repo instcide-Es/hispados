@@ -25,6 +25,7 @@ import sys
 
 RESUMEN = re.compile(r'^== (\d+) bien, (\d+) mal ==$')
 FALLO = re.compile(r'^  FAIL (.*)$')
+SALTO = re.compile(r'(se salta|se saltan|\bSALTA\b)')
 
 
 def lee_tiempos(ruta):
@@ -67,7 +68,7 @@ def mira(res, parte, intento, entorno):
         return None
     c = open(rc_f).read().split()
     rc, seg = int(c[0]), int(c[1]) if len(c) > 1 else 0
-    resumen, fallos = None, []
+    resumen, fallos, saltos = None, [], []
     if os.path.exists(log_f):
         for l in open(log_f, encoding='utf-8', errors='replace'):
             l = l.rstrip('\n')
@@ -77,6 +78,8 @@ def mira(res, parte, intento, entorno):
             m = FALLO.match(l)
             if m:
                 fallos.append(m.group(1))
+            elif SALTO.search(l) and not l.startswith('  OK') and l.strip() not in saltos:
+                saltos.append(l.strip())
     bien, mal = resumen if resumen else (0, len(fallos))
     motivos = []
     if rc in (124, 137):
@@ -98,7 +101,7 @@ def mira(res, parte, intento, entorno):
         estado = 'MAL'
         fallos = ['(acabó sin su resumen «== N bien, M mal ==», con el código %d: mire el registro)' % rc
                   if not resumen else '(acabó con el código %d sin ninguna línea FAIL)' % rc]
-    return dict(estado=estado, seg=seg, bien=bien, mal=mal, fallos=fallos, motivos=motivos, rc=rc, log=log_f)
+    return dict(estado=estado, seg=seg, bien=bien, mal=mal, fallos=fallos, motivos=motivos, rc=rc, log=log_f, saltos=saltos)
 
 
 def orden_plan(partes, tiempos, alfabetico):
@@ -237,6 +240,13 @@ def main():
                 o.append('      FAIL ' + f)
             if len(r['fallos']) > 12:
                 o.append('      … y %d más (res/%s)' % (len(r['fallos']) - 12, os.path.basename(r['log'])))
+        o.append('')
+    saltan = [(f[0], f[3]['saltos']) for f in filas if f[3] and f[3]['saltos']]
+    if saltan:
+        o.append('== Lo que se saltan las partes por dentro (lo dicen ellas; ni bien ni mal)')
+        for p, ls in saltan:
+            for l in ls[:6]:
+                o.append('  %s: %s' % (p, l[:200]))
         o.append('')
     o.append('== Tiempo de cada parte (de más a menos; la 1.ª tanda, y la 2.ª si se repitió)')
     o.append('  %-14s %-8s %7s %7s %7s  %s' % ('parte', 'estado', '1.ª s', '2.ª s', 'plazo', 'bien/mal'))
