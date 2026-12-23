@@ -288,6 +288,16 @@ módulo Cortaf64
         ; [servidor] lo vetado, fuera (con el cortafuegos encendido o no)
         si n_vetos > 0 entonces
             ; (el puerto de destino, si es TCP: para los vetos de un puerto)
+            ; (Claude 1) Ojo con los paquetes partidos (IP fragmentado): en
+            ; un trozo que no sea el primero no hay cabecera TCP, y lo que se
+            ; leería como puerto son datos, así que pasaría el veto de un
+            ; puerto. Hoy no llegan aquí: Ip64 tira todos los trozos antes del
+            ; cortafuegos (IPv4: MF o desplazamiento; IPv6: la cabecera 44;
+            ; cuenta ip_trozos), y no recompone nada. Y aunque pasara, sin el
+            ; primer trozo (el del puerto de verdad, que sí cae) no se
+            ; recompondría nada: sin efecto. Si algún día se recomponen, el
+            ; veto de un puerto tiene que mirarse después, con el paquete
+            ; entero. El veto de la IP entera (puerto 0) los para todos
             a_p := 0
             si proto = 6 y l >= 4 entonces a_p := be16(d + 2) fin
             si vetada(de, src, a_p) entonces
