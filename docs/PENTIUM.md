@@ -18680,7 +18680,8 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
   equipo (ND-9 (a)): se dice, y no se abre.
 - En una unidad de red no hay «sitio» de la entrada (ND-4): dos archivos
   del servidor que se ven con el mismo nombre se niegan con «nombre
-  ambiguo» (SM-17), no se distinguen como en un disco.
+  ambiguo» (SM-17), no se distinguen como en un disco (pendiente para la
+  0.8.32: el «sitio» de red, sección 14 septemquinquagies, «Lo que falta»).
 
 **La memoria de prueba del Chromebook («todo junto»)** se hace con
 `PRUEBA_CHROMEBOOK=1 NAVEGADOR=1 PAQUETES_MAS=... FIRMWARE_DIR=...` (el
@@ -18979,6 +18980,11 @@ QEMU (consola y Mi equipo). Lo visto:
   carpeta que acaba de crear ella misma (de «nobody», 755) no puede
   escribir, salvo que el recurso lleve «directory mask = 0777» o parecido.
   Es cosa del servidor: aquí se ve «el servidor no le deja».
+  **Para un recurso público de verdad en Samba** (que la sesión sin
+  usuario, que atiende «nobody», pueda escribir también en las carpetas
+  que crean otros): en el recurso de `smb.conf`, `guest ok = yes`,
+  `read only = no`, `directory mask = 0777` y `create mask = 0666` (y la
+  carpeta compartida, con permiso de escritura para todos).
 - El cifrado que no se puede: con «server smb encrypt = required», Samba
   contesta STATUS_ACCESS_DENIED al final del SESSION_SETUP (con la
   contraseña buena) si la sesión no va a poder cifrar: en 2.0.2 y 2.1, o
@@ -19049,6 +19055,16 @@ Y siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook`
   exfat.cas, ntfs.cas e iso.cas tampoco filtran al LEER los nombres de un
   disco hecho a mano (sí al crear). Mejor en un solo sitio, en
   usuario.cas (las llamadas de las entradas de carpeta).
+- **Pendiente para la 0.8.32, SM-22**: una opción del cliente «solo
+  cifrado» (`RED USAR ... /CIFRADO`): si no se acuerda SMB 3.x con cifrado,
+  no se entra (hoy el cifrado se usa si el servidor lo pide o lo ofrece,
+  pero el cliente no puede exigirlo).
+- **Pendiente para la 0.8.32, el «sitio» de red**: que SMB.BIN dé, de cada
+  entrada listada, su número en su tabla de entradas (el «sitio» de la
+  llamada 266 para las unidades de red; hoy no lo hay, ND-4), para que Mi
+  equipo borre o cambie de nombre el marcado entre dos que se ven igual
+  (hoy los dos se niegan con «nombre ambiguo... cámbiele el nombre a uno
+  desde otro equipo»).
 - Kerberos (dominios de Active Directory): solo NTLMv2.
 - Lanzar programas desde una unidad de red.
 - Los archivos de más de 4 GB se leen hasta 4 GB (las llamadas son de 32

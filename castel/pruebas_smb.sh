@@ -410,6 +410,10 @@ local PD=$Y/q1/rec/perdidos
 if grep -q "^La nota de la flecha\.$" $Y/perdidos.txt && [ ! -e "$PD/unico→.txt" ] && [ ! -e "$PD/viejo→.txt" ] && grep -q "^Para cambiar de nombre\." $PD/cambiado.txt 2> /dev/null; then
   ok "QEMU (SM-17): un archivo del servidor con una letra que no está en la 437 («nota→.txt», que se ve «nota_.txt»): TYPE lo lee, y DEL y REN del ÚNICO que se ve así llegan al de verdad (borrado; con el nombre nuevo)"
 else ko "QEMU (SM-17): leer, borrar o cambiar de nombre el único que se ve así: $(ls $PD | tr '\n' ' ') / $(grep -v '^ *$' $Y/perdidos.txt | tail -n 12 | tr '\n' ' ' | cut -c1-400)"; fi
+# (retoque de Claude 1, 23/12) el texto dice cómo salir: «cámbiele el nombre a uno desde otro equipo»
+if [ "$(grep -c "nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre (llevan letras que aquí no se pueden escribir); no se toca ninguno: cámbiele el nombre a uno desde otro equipo" $Y/perdidos.txt)" -ge 2 ]; then
+  ok "QEMU (SM-17): el «nombre ambiguo» de la red dice cómo salir: «...no se toca ninguno: cámbiele el nombre a uno desde otro equipo» (en DEL y en REN)"
+else ko "QEMU (SM-17): el texto del nombre ambiguo de la red no dice cómo salir: $(grep -m 2 'ambiguo' $Y/perdidos.txt | tr '\n' ' ' | cut -c1-400)"; fi
 if grep -q "^No puedo borrar .*doble_\.txt: nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre" $Y/perdidos.txt && grep -q "^No puedo llamar .*: nombre ambiguo: en la unidad de red" $Y/perdidos.txt \
    && grep -q "^El doble de verdad\." $PD/doble_.txt && grep -q "^El doble de la flecha\." "$PD/doble→.txt" && [ ! -e $PD/otro.txt ] && grep -q "smb: .*doble_\.txt» es un nombre ambiguo" $S; then
   ok "QEMU (SM-17): con «doble_.txt» y «doble→.txt» en la carpeta, DEL y REN de «doble_.txt» se NIEGAN con «nombre ambiguo» (y queda en RED REGISTRO): los dos siguen en el servidor, sin tocar"
