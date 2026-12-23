@@ -19534,10 +19534,21 @@ de ensamblador; NASM tarda de 5 a 10 minutos con el PC cargado).
 ensamblado por la suma SHA-256 de la entrada (solo la forma `nasm -f F ENTRADA
 -o SALIDA`, solo si la entrada no tiene `%include` ni `incbin`, y solo lo que
 sale bien): el núcleo se ensambla una vez al empezar y las demás partes lo cogen
-hecho (las que llegan antes esperan a esa, no lo ensamblan otra vez).
+hecho (las que llegan antes esperan a esa, no lo ensamblan otra vez). Esa
+memoria (unos 5 MB) se trae al acabar a `build/suite-rapida/memoria-nasm/` y se
+lleva otra vez la próxima: si el núcleo no ha cambiado, ni siquiera se espera
+al principio.
 
-Las que fallan (o no acaban) **se repiten una vez** al final, con pocos carriles;
-las que pasan a la segunda son **FRÁGILES** (salen aparte, no se esconden).
+Las carpetas de cada parte en el PC tienen la ruta corta a propósito
+(`/mnt/castelpc/suite-rapida-<hora>/<número>/t`): hay pruebas que no aguantan
+rutas largas (el `ControlPath` de OpenSSH en `remota`, y CASTEL64, que no
+escribe su salida si la ruta pasa de 79 letras).
+
+Las que fallan (o no acaban) **se repiten una vez**, en cuanto la primera vuelta
+deja sitio (menos de la mitad de los carriles ocupados) y de 4 en 4 como mucho:
+así la repetición de una parte larga no espera a que acabe la 16. Las que pasan a
+la segunda son **FRÁGILES** (salen aparte, no se esconden).
+
 Al final, **una línea**:
 
 ```
@@ -19552,7 +19563,7 @@ mal ni sin acabar; **ROJO** (1): alguna falla también a la segunda;
 **INCOMPLETA** (2): ninguna mal, pero alguna no acabó; 3: no se pudo ni empezar.
 El informe (cada parte con su estado y su tiempo, las líneas FAIL de las que
 fallan, lo que se saltan por dentro y, en las 10 más lentas, sus apartados más
-largos) queda en `build/suite-rapida/<commit>/informe.txt`, con los registros
+largos) queda en `build/suite-rapida/<commit>-<fecha>/informe.txt`, con los registros
 (`res/PARTE.1.log`, y `.tlog` con el segundo de cada línea).
 La carpeta del PC se borra siempre al acabar (también con Ctrl+C o si se corta
 la conexión), y solo se paran los procesos que usan esa carpeta.

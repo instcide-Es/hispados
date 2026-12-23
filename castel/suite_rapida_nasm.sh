@@ -16,7 +16,8 @@
 #   - la clave es la suma SHA-256 de la versión de NASM, el formato y el
 #     contenido entero de la entrada: si cambia un octeto, otra clave;
 #   - solo se guarda lo que sale bien (código 0), con lo que NASM dice por la
-#     salida de errores (que se repite tal cual al cogerlo hecho);
+#     salida de errores (los avisos), que se repite al cogerlo hecho con el
+#     nombre de la entrada de esa vez (no el de la primera);
 #   - dos partes que piden lo mismo a la vez: la segunda espera a la primera
 #     (flock) y lo coge hecho, en vez de ensamblarlo también;
 #   - las entradas pequeñas (menos de NASM_MINIMO octetos, 100000 si no se
@@ -63,7 +64,7 @@ ver=${NASM_VERSION_MEMORIA:-$("$REAL" -v 2>&1)}
 k=$( { printf '%s\n%s\n' "$ver" "$f"; cat "$ent"; } | sha256sum | cut -c1-64)
 coge() {    # lo guardado, a la salida (y lo que dijo NASM, a la salida de errores)
   cp "$C/$k.bin" "$sal.suite$$" && mv -f "$sal.suite$$" "$sal" || return 1
-  [ -s "$C/$k.err" ] && cat "$C/$k.err" >&2
+  if [ -s "$C/$k.err" ]; then local e; e=$(cat "$C/$k.err"); printf '%s\n' "${e//@@ENTRADA@@/"$ent"}" >&2; fi
   return 0
 }
 if [ -f "$C/$k.bin" ] && coge; then traza hecho "$ent"; exit 0; fi
@@ -75,6 +76,8 @@ traza nuevo "$ent"
 r=$?
 cat "$C/$k.err.$$" >&2
 if [ $r = 0 ] && [ -f "$sal" ]; then
+  e=$(cat "$C/$k.err.$$"); rm -f "$C/$k.err.$$"
+  if [ -n "$e" ]; then printf '%s\n' "${e//"$ent"/"@@ENTRADA@@"}" > "$C/$k.err.$$"; else : > "$C/$k.err.$$"; fi
   mv -f "$C/$k.err.$$" "$C/$k.err"
   cp "$sal" "$C/$k.bin.$$" && mv -f "$C/$k.bin.$$" "$C/$k.bin"
 else

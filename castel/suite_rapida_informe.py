@@ -154,7 +154,10 @@ def main():
     entorno = lee_entorno(opcion(args, '--entorno'))
     plan = lee_plan(opcion(args, '--plan'))
     if orden == 'repetir':
+        solo = opcion(args, '--parte')
         for p, _, _ in plan:
+            if solo and p != solo:
+                continue
             r = mira(res, p, 1, entorno)
             if r is None or r['estado'] in ('MAL', 'PLAZO'):
                 print(p)
@@ -166,7 +169,7 @@ def main():
     commit = opcion(args, '--commit', '?')
     carriles = opcion(args, '--carriles', '?')
     minutos = int(opcion(args, '--minutos', '0'))
-    minutos1 = opcion(args, '--minutos1')
+    minutos1 = opcion(args, '--minutos1')    # (ya no la da el lanzador; se deja por las corridas de antes)
     salida = opcion(args, '--salida')
     fallidas = opcion(args, '--fallidas')
     carpeta_pc = opcion(args, '--carpeta-pc')

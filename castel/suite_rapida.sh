@@ -20,8 +20,8 @@
 #                EXACTO de ese commit (git archive): lo que no esté en él
 #                (cambios sin guardar) no cuenta.
 #   --sin-repetir  no repite las que fallan (por omisión, se repiten una vez,
-#                al final, con pocos carriles: las que pasan a la segunda son
-#                FRÁGILES y salen aparte).
+#                en cuanto la primera vuelta deja sitio y de 4 en 4 como mucho:
+#                las que pasan a la segunda son FRÁGILES y salen aparte).
 #   --solo-fallidas  repite solo las que fallaron en la última corrida de este
 #                mismo commit (build/suite-rapida/<commit>/), sin las demás.
 #   --sin-memoria  sin la memoria de NASM (suite_rapida_nasm.sh): como lo
@@ -59,8 +59,16 @@
 # que usan ESA carpeta (su directorio o su línea de órdenes), nunca los
 # antepasados de quien para ni el 1; no se instala nada.
 set -u
-YO=$(readlink -f "$0")
+# bash lee el guion a trozos mientras corre: si alguien lo cambia (git checkout,
+# un arreglo) a mitad de una corrida de horas, la corrida se tuerce. El
+# lanzador corre una copia y deja libre el de verdad
+if [ -z "${SUITE_RAPIDA_YO:-}" ] && [ "${1:-}" != parte ] && [ "${1:-}" != corre ]; then
+  copia=$(mktemp "${TMPDIR:-/tmp}/suite_rapida.XXXXXX") && cp "$0" "$copia" || exit 3
+  SUITE_RAPIDA_YO=$(readlink -f "$0") SUITE_RAPIDA_COPIA=$copia exec bash "$copia" "$@"
+fi
+YO=${SUITE_RAPIDA_YO:-$(readlink -f "$0")}
 AQUI=$(dirname "$YO")
+[ -n "${SUITE_RAPIDA_COPIA:-}" ] && trap 'rm -f "$SUITE_RAPIDA_COPIA"' EXIT
 
 # ----------------------------------------------------------------- en el PC
 # (lo que sigue corre en el PC: el lanzador se copia a la carpeta como
@@ -84,7 +92,7 @@ mata() {
         c=$(readlink $d/cwd 2> /dev/null)
         l=$(tr "\0" " " 2> /dev/null < $d/cmdline)
         case "$c/" in "$R"/*) v="$v $n"; continue ;; esac
-        case "$l" in *"$R"*) v="$v $n" ;; esac
+        case "$l " in *"$R/"*|*"$R "*) v="$v $n" ;; esac    # (con «/» o espacio detrás: $R/1 no es $R/12)
       done
       [ -n "$v" ] || break
       if [ $vuelta -lt 3 ]; then kill -TERM $v 2> /dev/null; sleep 2; else kill -KILL $v 2> /dev/null; sleep 1; fi
@@ -122,16 +130,19 @@ viejas() {
   done
 }
 
-# una parte: en su copia del árbol y con su TMPDIR (no se pisan), con su plazo
+# una parte: en su copia del árbol y con su TMPDIR (no se pisan), con su plazo.
+# Las rutas, cortas a propósito ($R/<número>/t): hay pruebas que no aguantan
+# rutas largas (los enchufes de OpenSSH, ControlPath, tienen un tope de ~104
+# letras; y CASTEL64 no escribe su salida si la ruta pasa de 79, 23/12/2026)
 parte() {
-  local R=$1 I=$2 P=$3 PLAZO=$4 PES=$5 d ini fin rc res
-  d=$R/c-$P-$I
-  cp -a $R/base $d && mkdir -p $d/tmp || { echo "1 0 0 0 copia" > $R/res/$P.$I.rc; return; }
+  local R=$1 I=$2 P=$3 PLAZO=$4 PES=$5 K=$6 d ini fin rc res
+  d=$R/$K
+  cp -a $R/base $d && mkdir -p $d/t && echo $P > $d/.parte || { echo "1 0 0 0 copia" > $R/res/$P.$I.rc; return; }
   if [ "$PES" = 1 ]; then exec 8> $R/pesada.lock; flock 8; fi    # las pesadas, de una en una
   ini=$(date +%s)
   # lo que escribe, tal cual (.log) y con el segundo en que lo escribe (.tlog:
   # para ver dónde se va el tiempo dentro de cada parte)
-  ( cd $d/castel && exec sudo -n env $MEMORIA_NASM TMPDIR=$d/tmp TZ=UTC PATH=$R/bin:$PATH:/usr/sbin:/sbin \
+  ( cd $d/castel && exec sudo -n env $MEMORIA_NASM TMPDIR=$d/t TZ=UTC PATH=$R/bin:$PATH:/usr/sbin:/sbin \
       SOLO=$P timeout -k 30 $PLAZO ./pruebas.sh ) 2>&1 < /dev/null | {
     SECONDS=0
     while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> $R/res/$P.$I.log > $R/res/$P.$I.tlog; }
@@ -145,11 +156,51 @@ parte() {
   sudo -n rm -rf $d
   res=$(grep -a -E '^== [0-9]+ bien, [0-9]+ mal ==$' $R/res/$P.$I.log | tail -1)
   case $rc in 124|137) res="NO ACABÓ (plazo de $PLAZO s)" ;; esac
-  printf '  %s  %-14s %5d s  %s\n' "$(date +%H:%M)" "$P" $((fin - ini)) "${res:-sin resumen (código $rc)}"
+  printf '  %s  %-14s %5d s  %s%s\n' "$(date +%H:%M)" "$P" $((fin - ini)) "${res:-sin resumen (código $rc)}" "$( [ "$I" = 2 ] && echo '  (2.ª vez)')"
+}
+
+# (REPETIR) las que fallan (o no acaban) se repiten una vez, en cuanto hay
+# sitio: con la primera vuelta ya en sus últimas (menos de la mitad de los
+# carriles ocupados, que es cuando la máquina está más tranquila) y de 4 en 4
+# como mucho. Las que pasan a la segunda son FRÁGILES. Así la repetición de
+# una parte larga no espera a que acabe la más larga de todas (la 16).
+repetidor() {
+  local R=$1 N=$2 xa=$3 vistas=" " cola=() hijos=() k=1000 p f linea primeros vivos h
+  while :; do
+    for f in $R/res/*.1.rc; do
+      [ -f "$f" ] || continue
+      p=$(basename "$f" .1.rc)
+      case "$vistas" in *" $p "*) continue ;; esac
+      vistas="$vistas$p "
+      if [ -n "$(python3 -I $R/informe.py repetir --res $R/res --entorno $R/entorno.txt --plan $R/plan.1 --parte "$p")" ]; then
+        cola+=("$p")
+      fi
+    done
+    vivos=0
+    for h in "${hijos[@]}"; do kill -0 $h 2> /dev/null && vivos=$((vivos + 1)); done
+    primeros=$(ls -d $R/[0-9] $R/[0-9][0-9] $R/[0-9][0-9][0-9] 2> /dev/null | wc -l)
+    if [ ${#cola[@]} -gt 0 ] && [ $vivos -lt 4 ] && { ! kill -0 $xa 2> /dev/null || [ $primeros -lt $(( (N + 1) / 2 )) ]; }; then
+      p=${cola[0]}; cola=("${cola[@]:1}")
+      linea=$(grep -m 1 "^$p " $R/plan.1)
+      k=$((k + 1))
+      echo "  (repito $p, que ha fallado o no ha acabado)"
+      bash $R/corredor.sh parte $R 2 $linea $k &
+      hijos+=($!)
+      sleep 2
+      continue
+    fi
+    if ! kill -0 $xa 2> /dev/null && [ ${#cola[@]} = 0 ] && [ $vivos = 0 ]; then
+      # ¿queda alguna de la primera vuelta sin mirar? (la última acaba a la vez que xargs)
+      local quedan=0
+      for f in $R/res/*.1.rc; do [ -f "$f" ] || continue; case "$vistas" in *" $(basename "$f" .1.rc) "*) ;; *) quedan=1 ;; esac; done
+      [ $quedan = 0 ] && break
+    fi
+    sleep 10
+  done
 }
 
 # las partes del plan $R/plan.$I («parte plazo pesada» por línea, las largas
-# primero), de N en N
+# primero), de N en N; cada una en $R/<número> (las repetidas, 1001, 1002...)
 corre() {
   local R=$1 N=$2 I=$3 yo=$$ pico=0 vigia
   case $R in /mnt/castelpc/suite-rapida-?*) ;; *) echo "corre: carpeta rara «$R»" >&2; exit 3 ;; esac
@@ -168,7 +219,7 @@ corre() {
       u=$(df -Pm $R | awk 'NR==2 {print $3}')
       [ "$u" -gt "$(cat $R/res/pico 2> /dev/null || echo 0)" ] && echo $u > $R/res/pico
       [ $(( $(date +%s) % 300 )) -lt 60 ] || continue
-      echo "  · $(date +%H:%M) en marcha: $(ls -d $R/c-* 2> /dev/null | sed "s|$R/c-||; s|-$I\$||" | tr '\n' ' ')(carga $(cut -d' ' -f1 /proc/loadavg))" || { kill -HUP $yo; exit; }
+      echo "  · $(date +%H:%M) en marcha: $(cat $R/[0-9]*/.parte 2> /dev/null | tr '\n' ' ')(carga $(cut -d' ' -f1 /proc/loadavg))" || { kill -HUP $yo; exit; }
     done ) &
   vigia=$!
   # compilar una vez: el núcleo (6,5 MB de ensamblador; NASM tarda minutos)
@@ -184,7 +235,10 @@ corre() {
       echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)"' &
     pre=$!
   fi
-  xargs -a $R/plan.$I -P $N -L 1 bash $R/corredor.sh parte $R $I
+  awk '{ print $0, NR }' $R/plan.$I | xargs -P $N -L 1 bash $R/corredor.sh parte $R $I &
+  local xa=$!
+  [ -f $R/.repetir ] && repetidor $R $N $xa
+  wait $xa
   # si ninguna parte lo necesitaba, el núcleo de antes aún puede estar ensamblándose: su grupo, fuera
   # (solo si es de verdad un grupo propio: ni el de este proceso ni el 1)
   if [ -n "$pre" ] && kill -0 $pre 2> /dev/null; then
@@ -195,7 +249,7 @@ corre() {
   kill $vigia $hs 2> /dev/null
   wait 2> /dev/null
   trap - PIPE HUP INT TERM
-  echo "  (fin de la tanda $I)"
+  echo "  (fin)"
 }
 
 # ------------------------------------------------------------ en el lanzador
@@ -219,16 +273,18 @@ lanzador() {
   local RAIZ_GIT; RAIZ_GIT=$(git -C "$AQUI" rev-parse --show-toplevel) || { echo "No estoy en el repositorio"; exit 3; }
   cd "$RAIZ_GIT"
   local SHA; SHA=$(git rev-parse --short=8 "$REF^{commit}") || { echo "No conozco el commit «$REF»"; exit 3; }
-  [ -n "$(git status --porcelain --untracked-files=no 2> /dev/null)" ] && [ "$REF" = HEAD ] && \
+  # (los tiempos guardados los cambia la propia suite: esos no cuentan)
+  [ -n "$(git status --porcelain --untracked-files=no 2> /dev/null | grep -v 'castel/suite_rapida_tiempos\.txt$')" ] && [ "$REF" = HEAD ] && \
     echo "Ojo: hay cambios sin guardar en commit; se prueba $SHA tal cual (sin ellos)."
   local DONDE=${DONDE:-}
   if [ -z "$DONDE" ]; then if mountpoint -q /mnt/castelpc 2> /dev/null; then DONDE=aqui; else DONDE=pc; fi; fi
   local DEST=${DEST:-carlos@100.112.44.3}
   local SSHC=(ssh -p "${PORT:-2222}" -i "${KEY:-/root/.ssh/id_ed25519_pc_albinyana}" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$DEST")
   remoto() { if [ $DONDE = aqui ]; then bash -c "$1"; else "${SSHC[@]}" "$1"; fi; }
-  local SAL=$RAIZ_GIT/build/suite-rapida/$SHA
+  # cada corrida, su carpeta (dos a la vez del mismo commit no se pisan)
+  local SAL=$RAIZ_GIT/build/suite-rapida/$SHA-$(date +%Y%m%d-%H%M%S) ANT
   local TIEMPOS=$AQUI/suite_rapida_tiempos.txt ENTORNO=$AQUI/suite_rapida_entorno.txt
-  local INFORME=$AQUI/suite_rapida_informe.py
+  local INFORME=$AQUI/suite_rapida_informe.py MEMORIA_LOCAL=$RAIZ_GIT/build/suite-rapida/memoria-nasm
   local PESADAS=${PESADAS:-pae memoria grandes ntfsexfat ntfsescritura}
   local PLAZO_MAX=${PLAZO_MAX:-7200} PLAZO_MIN=${PLAZO_MIN:-1200}
 
@@ -238,8 +294,10 @@ lanzador() {
   [ -n "$TODAS" ] || { echo "No encuentro la lista de partes en castel/pruebas.sh ($SHA)"; exit 3; }
   TODAS="16 8 06 07 castel32 castel64 $TODAS"
   if [ -n "$SOLO_FALLIDAS" ]; then
-    [ -f "$SAL/fallidas.txt" ] || { echo "No hay corrida anterior de $SHA con fallidas ($SAL/fallidas.txt)"; exit 3; }
-    PARTES=($(cat "$SAL/fallidas.txt"))
+    ANT=$(ls -d "$RAIZ_GIT"/build/suite-rapida/$SHA-*/fallidas.txt 2> /dev/null | sort | tail -1)
+    [ -n "$ANT" ] || { echo "No hay corrida anterior de $SHA con su lista de fallidas (build/suite-rapida/$SHA-*/fallidas.txt)"; exit 3; }
+    echo "Repito las fallidas de $(dirname "$ANT")"
+    PARTES=($(cat "$ANT"))
     [ ${#PARTES[@]} -gt 0 ] || { echo "La última corrida de $SHA no tuvo fallidas."; exit 0; }
   fi
   [ ${#PARTES[@]} -gt 0 ] || PARTES=($TODAS)
@@ -289,7 +347,8 @@ lanzador() {
   echo "$PLAN" > "$SAL/plan.1"
 
   # 4) la carpeta propia en el PC, con el árbol EXACTO del commit
-  local R=/mnt/castelpc/suite-rapida-$SHA-$(date +%Y%m%d%H%M%S)
+  # (corta a propósito: mire «parte»; el commit va dentro, en .suite-rapida)
+  local R=/mnt/castelpc/suite-rapida-$(date +%H%M%S)
   local INICIO; INICIO=$(date +%s)
   limpia() {
     if [ -n "$CONSERVA" ]; then echo "(--conserva: la carpeta del PC se queda: $R; bórrela a mano)"; return; fi
@@ -306,7 +365,7 @@ lanzador() {
   }
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   remoto "$(declare -f viejas); viejas"
-  remoto "mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/res/nasm.traza && chmod 666 $R/res/nasm.traza && touch $R/.suite-rapida ${CONSERVA:+$R/.conserva}" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
+  remoto "mkdir $R && mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/res/nasm.traza && chmod 666 $R/res/nasm.traza && echo '$SHA' > $R/.suite-rapida && touch ${CONSERVA:+$R/.conserva} $R/.suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
   if [ $DONDE = aqui ]; then git archive "$SHA" | tar -xf - -C $R/base; else git archive "$SHA" | "${SSHC[@]}" "tar -xf - -C $R/base"; fi || { echo "PARO: no se ha podido llevar el árbol"; limpia; exit 3; }
   # el corredor y la memoria de NASM son los de este lanzador (no los del commit probado)
@@ -315,41 +374,42 @@ lanzador() {
   if [ -z "$SIN_MEMORIA" ]; then
     SUBE="cat > $R/bin/nasm && chmod +x $R/bin/nasm"
     if [ $DONDE = aqui ]; then bash -c "$SUBE" < "$AQUI/suite_rapida_nasm.sh"; else "${SSHC[@]}" "$SUBE" < "$AQUI/suite_rapida_nasm.sh"; fi
+    # lo ensamblado otras veces (por su suma: vale para cualquier commit; unos
+    # 5 MB) se guarda AQUÍ, en el lanzador, y se lleva al PC: si el núcleo no ha
+    # cambiado, nadie espera los 7-8 minutos de NASM del principio
+    if [ -n "$(ls "$MEMORIA_LOCAL" 2> /dev/null | head -1)" ]; then
+      SUBE="tar -xf - -C $R/nasm"
+      if [ $DONDE = aqui ]; then tar -C "$MEMORIA_LOCAL" -cf - . | bash -c "$SUBE"; else tar -C "$MEMORIA_LOCAL" -cf - . | "${SSHC[@]}" "$SUBE"; fi
+    fi
   fi
-  local sube_plan="cat > $R/plan.1"
-  if [ $DONDE = aqui ]; then bash -c "$sube_plan" < "$SAL/plan.1"; else "${SSHC[@]}" "$sube_plan" < "$SAL/plan.1"; fi
+  local f sube
+  for f in "$SAL/plan.1:plan.1" "$INFORME:informe.py" "$ENTORNO:entorno.txt"; do
+    sube="cat > $R/${f##*:}"
+    if [ $DONDE = aqui ]; then bash -c "$sube" < "${f%:*}"; else "${SSHC[@]}" "$sube" < "${f%:*}"; fi
+  done
+  [ -n "$REPETIR" ] && remoto "touch $R/.repetir"
   echo "${#PARTES[@]} partes en $N carriles$( [ -n "$SIN_MEMORIA" ] && echo ', sin la memoria de NASM')$( [ -n "$ALFA" ] && echo ', en orden alfabético'); las largas primero: $(head -5 "$SAL/plan.1" | cut -d' ' -f1 | tr '\n' ' ')..."
 
-  # 5) la primera tanda: todas
+  # 5) todas, de N en N (y las que fallan, otra vez en cuanto hay sitio)
   tanda $N 1
   traer() {
     rm -rf "$SAL/res"; mkdir -p "$SAL/res"
     if [ $DONDE = aqui ]; then tar -C $R -cf - res; else "${SSHC[@]}" "tar -C $R -cf - res"; fi | tar -xmf - -C "$SAL"
   }
   traer
-  local MIN1=$(( ($(date +%s) - INICIO + 59) / 60 ))
-
-  # 6) la segunda: las que fallaron (o no acabaron), con pocos carriles
-  local REP=
-  if [ -n "$REPETIR" ]; then
-    REP=$(python3 -I "$INFORME" repetir --res "$SAL/res" --entorno "$ENTORNO" --plan "$SAL/plan.1")
-    if [ -n "$REP" ]; then
-      local N2=$(( N < 4 ? N : 4 ))
-      echo "Repito las que han fallado o no han acabado, con $N2 carriles (si pasan, son FRÁGILES): $(echo $REP | tr '\n' ' ')"
-      python3 -I "$INFORME" plan --tiempos "$TIEMPOS" --pesadas "$PESADAS" --plazo-max $PLAZO_MAX --plazo-min $PLAZO_MIN $REP > "$SAL/plan.2"
-      sube_plan="cat > $R/plan.2"
-      if [ $DONDE = aqui ]; then bash -c "$sube_plan" < "$SAL/plan.2"; else "${SSHC[@]}" "$sube_plan" < "$SAL/plan.2"; fi
-      tanda $N2 2
-      traer
-    fi
-  fi
   trap - INT TERM HUP
+  # la memoria de NASM, de vuelta al lanzador (lo hecho hace más de 30 días, fuera: se hará otra vez si hace falta)
+  if [ -z "$SIN_MEMORIA" ]; then
+    mkdir -p "$MEMORIA_LOCAL"
+    if [ $DONDE = aqui ]; then tar -C $R/nasm -cf - --exclude='*.lock' --exclude='*.[0-9]*' . ; else "${SSHC[@]}" "tar -C $R/nasm -cf - --exclude='*.lock' --exclude='*.[0-9]*' ."; fi 2> /dev/null | tar --warning=no-timestamp -xf - -C "$MEMORIA_LOCAL" 2> /dev/null
+    find "$MEMORIA_LOCAL" -type f -mtime +30 -delete 2> /dev/null
+  fi
   limpia
 
   # 7) el informe y la línea
   local MIN=$(( ($(date +%s) - INICIO + 59) / 60 ))
   python3 -I "$INFORME" informe --res "$SAL/res" --entorno "$ENTORNO" --plan "$SAL/plan.1" --tiempos "$TIEMPOS" \
-    --commit "$SHA" --carriles "$N" --minutos "$MIN" --minutos1 "$MIN1" --salida "$SAL/informe.txt" --fallidas "$SAL/fallidas.txt" \
+    --commit "$SHA" --carriles "$N" --minutos "$MIN" --salida "$SAL/informe.txt" --fallidas "$SAL/fallidas.txt" \
     $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
 }
 
