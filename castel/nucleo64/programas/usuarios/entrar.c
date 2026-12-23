@@ -253,6 +253,15 @@ int main(void)
 		instalador();
 	for (;;) {
 		n = cu_lee(U, CU_MAX);
+		/* [H-3] por SSH, ENTRAR solo crea la primera cuenta: con cuentas (la
+		 * acaba de crear, o la creó otra sesión), se acaba la sesión. Antes
+		 * seguía con «Hispa-64: entrar. Usuario/Contraseña», la entrada de la
+		 * consola, por SSH y sin la llave que pide el «solo con llave» */
+		if (n >= 1 && getenv("HISPA_ENTRAR_SSH")) {
+			printf("\nENTRAR: la primera entrada está hecha. Vuelva a entrar con su cuenta y su llave: ssh %s@ESTE-EQUIPO\n", U[0].nombre);
+			fflush(stdout);
+			return 0;
+		}
 		if (n < 1 && es_servidor()) {
 			/* [servidor] sin cuentas: crear la primera; sin casa, nada */
 			if (cu_nucleo(3, NULL) < 0) {

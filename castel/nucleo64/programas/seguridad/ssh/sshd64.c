@@ -1042,8 +1042,8 @@ static int lanza(int es_exec)
 	if (pid_hijo < 0)
 		return -1;
 	if (pid_hijo == 0) {
-		char e[12][400];
-		char *env[14], *argv_sh[4];
+		char e[14][400];
+		char *env[16], *argv_sh[4];
 		int k = 0, i;
 		signal(SIGPIPE, SIG_DFL);
 		signal(SIGCHLD, SIG_DFL);
@@ -1124,6 +1124,10 @@ static int lanza(int es_exec)
 			a_hijo("\n", 1);
 			cierra_ent();
 		}
+		/* [H-3] ENTRAR por SSH (la primera cuenta): al acabar, se cierra la
+		 * sesión; nunca el «Usuario/Contraseña» de la consola por SSH */
+		if (sin_cuentas_servidor())
+			snprintf(e[k], 400, "HISPA_ENTRAR_SSH=1"), env[k] = e[k], k++;
 	}
 	h_apunta("%s (%s): %s%s%s", nombre_quien, ip_otro, es_exec ? "la orden «" : "el intérprete", es_exec ? orden_exec : "",
 		 es_exec ? "»" : (con_pty ? ", en una terminal" : ", por tuberías (sin terminales virtuales)"));

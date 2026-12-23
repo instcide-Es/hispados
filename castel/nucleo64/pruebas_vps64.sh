@@ -265,6 +265,20 @@ else ko "[BIOS, virtio-scsi] la primera entrada por la consola: $(grep -aE 'Paso
 tras_reiniciar "$T/s2.txt" luispena "BIOS, virtio-scsi, por la consola"
 para
 rm -f "$D2"
+# 4 b. [H-3] la primera entrada por SSH sin paquetes (no se reinicia): al acabar, ENTRAR cierra
+# la sesión; nunca «Hispa-64: entrar. Usuario/Contraseña» (la entrada de la consola) por SSH
+D3=$T/vps-h3.img; vuelca "$D3" llave
+rm -f "$T/kh"
+# shellcheck disable=SC2046
+maquina "$T/s-h3.txt" bios $RED $(SCSI "$D3")
+esperaq "$T/s-h3.txt" "servicios: «sshd» arranca" 300; sleep 3
+SIN_PAQ=1 python3 -I "$AQUI/programas/servidor/pruebas/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Eva Sin" "$CL" "vps-h3" > "$T/guia-h3.txt" 2>&1
+g3=$(tr -d '\r' < "$T/guia-h3.txt")
+para
+if grep -q "^guia_ssh: bien (sin paquetes: la sesión se cierra)" <<< "$g3" && grep -q "^ENTRAR: la primera entrada está hecha. Vuelva a entrar con su cuenta y su llave: ssh evasin@" <<< "$g3"; then
+  ok "[H-3] la primera entrada por SSH sin paquetes (sin reinicio): «ENTRAR: la primera entrada está hecha. Vuelva a entrar con su cuenta y su llave: ssh evasin@ESTE-EQUIPO», y la sesión se cierra; ni «Hispa-64: entrar» ni «Usuario:» por SSH"
+else ko "[H-3] $(grep -aE 'guia_ssh|ENTRAR|entrar|Usuario|Paso' <<< "$g3" | tail -6 | paste -sd '|' | cut -c1-500)"; fi
+rm -f "$D3"
 # 5. la misma imagen por UEFI, y en virtio-blk (BIOS y UEFI): hasta la primera entrada
 for v in "uefi scsi" "bios blk" "uefi blk"; do
   read -r fw bus <<< "$v"

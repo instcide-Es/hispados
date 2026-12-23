@@ -11,11 +11,14 @@
 # guía: el 2FA (el código, calculado aquí del secreto que enseña), la llave
 # (la de antes, que ya tiene: «3»), solo con llave, el equipo EQUIPO, sin
 # dominio, nginx y php del CD, el Panel desde la red de casa («2»), «¿Lo
-# hago?» y reiniciar. Todo lo que llega, a la salida; la última línea:
+# hago?» y reiniciar. [H-3] Con SIN_PAQ=1, nginx y php no: no se reinicia, y
+# ENTRAR tiene que cerrar la sesión (sin «Hispa-64: entrar» ni «Usuario:»).
+# Todo lo que llega, a la salida; la última línea:
 # «guia_ssh: bien» o «guia_ssh: MAL (en qué paso)».
 import os, pty, re, select, sys, time, base64, hmac, hashlib, struct
 
 PUERTO, LLAVE, CONOCIDOS, NOMBRE, CLAVE, EQUIPO = sys.argv[1:7]
+SIN_PAQ = os.environ.get("SIN_PAQ") == "1"   # [H-3] sin paquetes: no se reinicia
 
 
 def totp(sec):
@@ -112,8 +115,8 @@ PASOS = [
     (r'¿Solo con llave\?', '', 10),
     (r'Nombre del equipo', EQUIPO, 20),
     (r'Dominio de la web', '', 10),
-    (r'  nginx [^,]*, el servidor web', '', 30),
-    (r'  php [^,]*, PHP para las webs', '', 10),
+    (r'  nginx [^,]*, el servidor web', 'n' if SIN_PAQ else '', 30),
+    (r'  php [^,]*, PHP para las webs', 'n' if SIN_PAQ else '', 10),
 ]
 for p, r, t in PASOS:
     if not espera(p, t):
@@ -131,6 +134,31 @@ if b'mariadb' in m.group(1):
 PASOS = [
     (r'Escriba 1, 2 o 3 \[1\]', '2', 10),
     (r'¿Lo hago\?', '', 20),
+]
+for p, r, t in PASOS:
+    if not espera(p, t):
+        mal('no sale «%s»' % p)
+    if r is not None:
+        di(r)
+if SIN_PAQ:
+    # [H-3] sin paquetes no se reinicia: ENTRAR acaba la sesión (nunca el
+    # «Usuario/Contraseña» de la consola por SSH)
+    if not espera(r'ENTRAR: la primera entrada está hecha', 180):
+        mal('sin paquetes: no acaba la sesión')
+    fin = time.time() + 30
+    cerrada = False
+    while time.time() < fin:
+        r = lee(1.0)
+        if r is None:
+            cerrada = True
+            break
+    if b'Hispa-64: entrar' in todo or b'Usuario:' in todo:
+        mal('sin paquetes: sale la entrada de la consola por SSH')
+    if not cerrada:
+        mal('sin paquetes: la sesión no se cierra')
+    print('\nguia_ssh: bien (sin paquetes: la sesión se cierra)', flush=True)
+    sys.exit(0)
+PASOS = [
     (r'Todo se puede cambiar después', None, 120),
     (r'Pulse Intro para reiniciar', '', 60),
 ]
