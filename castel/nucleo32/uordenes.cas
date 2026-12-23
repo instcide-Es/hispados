@@ -63,7 +63,7 @@ módulo UOrdenes
 
     modelo usuario
 
-    importar Llamadas, Textos32, Formato, Completa
+    importar Llamadas, Textos32, Formato, Completa, Nombres
 
     constante LÍNEA = 260                     ; (VFAT) 128 hasta la 0.8.17; las rutas con nombres largos, hasta 259
     constante TROZO = 32768                    ; (RÁPIDO) COPY, de 32 K en 32 K (antes 4 K: una orden al disco por cluster)
@@ -814,7 +814,11 @@ módulo UOrdenes
         variable i: nat32
         i := 0
         mientras i < fuera_usado hacer
-            si iguales_sin_caja(dirección(fuera_nombres[i + 1]), nombre) entonces devolver i fin
+            ; (ND-8a) como compara el disco (iguales_437 de nombres.cas: «á» y
+            ; «Á» son la misma letra; iguales_sin_caja solo sabe de ñ, é, ü y
+            ; ç): si no, «日á.txt» y «日Á.txt» pasaban por distintos y, en el
+            ; destino, el segundo pisaba al primero
+            si iguales_437(dirección(fuera_nombres[i + 1]), nombre) entonces devolver i fin
             i := i + 2 + longitud(dirección(fuera_nombres[i + 1]))
         fin
         devolver NO_ESTÁ

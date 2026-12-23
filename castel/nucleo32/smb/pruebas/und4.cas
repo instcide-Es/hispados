@@ -78,6 +78,31 @@ módulo Und4
         imprimir1("nd4: borrar la carpeta con sitio: %08X\n", borrar_carpeta_en(r1, 2))
         ruta(r1, "no está.txt")
         imprimir1("nd4: abrir con sitio uno que no existe: %08X\n", abrir_en(r1, PARA_LEER, 5))
+        ; y las llamadas de siempre (7, 21 a 24 y 170), que pasan por las
+        ; mismas tres funciones (atender_abrir, atender_carpetas y
+        ; atender_atributos, con SIN_SITIO): el reparto a la red va antes de
+        ; la guarda de «es de disco» en las tres (si no: SIN_DISCO, FFFFFFFE)
+        ruta(r1, "tres.txt")
+        m := abrir(r1)
+        si es_error(m) entonces
+            imprimir1("nd4: la 7: %08X\n", m)
+        sino
+            n := leer(m, buf, 63)
+            si es_error(n) entonces n := 0 fin
+            buf[n] := 0
+            cerrar(m)
+            escribir("nd4: la 7: se lee: ", buf, "\n")
+        fin
+        r := atributos_de(r1)
+        si es_error(r) entonces imprimir1("nd4: la 170: %08X\n", r) sino escribir("nd4: la 170: se leen\n") fin
+        ruta(r2, "nueva")
+        imprimir1("nd4: crear una carpeta: %08X\n", crear_carpeta(r2))
+        ruta(r2, "tres cambiado.txt")
+        imprimir1("nd4: cambiar de nombre: %08X\n", renombrar(r1, r2))
+        ruta(r1, "quitame.txt")
+        imprimir1("nd4: borrar: %08X\n", borrar(r1))
+        ruta(r1, "vacia2")
+        imprimir1("nd4: borrar una carpeta: %08X\n", borrar_carpeta(r1))
         escribir("nd4: fin\n")
         devolver 0
     fin

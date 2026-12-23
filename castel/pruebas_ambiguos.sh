@@ -29,7 +29,7 @@ rm -rf $X; mkdir -p $X/fs $G
 export MTOOLS_SKIP_CHECK=1
 # ---- los discos ----
 if ! python3 -I $F/nombresmalos.py fatamb $X/fat32.img > $X/haz.txt 2>&1; then ko "nombresmalos.py no hace la FAT32: $(tail -1 $X/haz.txt)"; return; fi
-python3 -I $F/nombresmalos.py arbolamb $X/arbol >> $X/haz.txt 2>&1 && python3 -I $F/exfat.py haz $X/exfat.img 16 $X/arbol >> $X/haz.txt 2>&1 || { ko "no se hace el exFAT: $(tail -1 $X/haz.txt)"; return; }
+python3 -I $F/nombresmalos.py arbolamb $X/arbol >> $X/haz.txt 2>&1 && python3 -I $F/nombresmalos.py arbolabrir $X/arbol >> $X/haz.txt 2>&1 && python3 -I $F/exfat.py haz $X/exfat.img 16 $X/arbol >> $X/haz.txt 2>&1 || { ko "no se hace el exFAT: $(tail -1 $X/haz.txt)"; return; }
 if command -v mkntfs > /dev/null && command -v ntfs-3g > /dev/null && command -v fusermount > /dev/null; then
   truncate -s 16M $X/ntfs.img && mkntfs -F -Q -q -c 4096 -L AMBIGUOS $X/ntfs.img > $X/mkntfs.txt 2>&1 && mkdir -p $X/mnt && ntfs-3g $X/ntfs.img $X/mnt >> $X/mkntfs.txt 2>&1 \
     && cp -r $X/arbol/. $X/mnt/ && fusermount -u $X/mnt && hay_ntfs=si
@@ -173,7 +173,7 @@ parte_ambiguos_qemu
 
 # (usa las variables de parte_ambiguos: X, F, S, hay_ntfs, hay_iso...)
 parte_ambiguos_qemu() {
-local ini uw ucd todas cd1 cd2 k i n mal esp crc nom quedan papelera eq_ntfs eq_cd
+local hay_mirador ini uw ucd todas cd1 cd2 k i n mal esp crc nom quedan papelera eq_ntfs eq_cd
 # ---- 2. dentro del sistema, sin escritorio: COPY, TYPE, DEL y REN ----
 if ! (python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > $X/c.txt 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN); then ko "no se compila el núcleo: $(tail -3 $X/c.txt)"; return; fi
 if ! $AQUI/nucleo32/disco.sh $X/c.img 16 > $X/disco.txt 2>&1; then ko "no se puede hacer el disco C:: $(tail -1 $X/disco.txt)"; return; fi
@@ -201,7 +201,10 @@ for k in $todas; do
 done
 # y más nombres con letras de fuera de los que caben en la lista (del exFAT)
 # (es largo, y lo tecleado mientras tanto no cabe en la cola del teclado: se espera a que acabe)
-ORD+=("md C:\\LL" "copy E:\\LLENA\\*.* C:\\LL" ":hasta 240 $((3 * $(echo $todas | wc -w) + 1)) archivo(s) copiado(s).")
+# (ND-8a) en la FAT (D:), dos nombres con una letra de fuera que solo se distinguen por la caja de una letra
+# con acento («_á.txt» y «_Á.txt»): para el disco de destino son el mismo
+ORD+=("md C:\\AC" "echo ANTES-DE-ACENTO" "copy D:\\ACENTO\\*.* C:\\AC" "echo DESPUES-DE-ACENTO")
+ORD+=("md C:\\LL" "copy E:\\LLENA\\*.* C:\\LL" ":hasta 240 $((3 * $(echo $todas | wc -w) + 2)) archivo(s) copiado(s).")
 for k in $uw; do
   ORD+=("del $k:\\AMBI\\__.txt" "del $k:\\AMBI\\Informe*2025.txt" "ren $k:\\AMBI\\solo_.txt unico.txt" "copy C:\\NUEVO.TXT $k:\\AMBI\\foto_1.jpg" "del $k:\\DOS\\*.txt" "type $k:\\AMBI\\foto_1.jpg" "type $k:\\AMBI\\unico.txt")
 done
@@ -244,6 +247,12 @@ done
 if [ $mal = 0 ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, _x\.txt' $S)" = $n ] && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, _y\.txt' $S)" = $n ]; then
   ok "(ND-8) COPY \\RAYAS\\*.* de las $n unidades: «_x.txt» de verdad y «日x.txt» (se ve igual), y «№y.txt» y «_y.txt» (en la FAT32, este orden): de cada pareja se copia el primero y del otro se dice; «a_b.txt», solo, se copia"
 else ko "(ND-8) COPY \\RAYAS\\*.*: $mal cosas mal; «no se copia» _x $(grep -c 'se llama igual, _x\.txt' $S), _y $(grep -c 'se llama igual, _y\.txt' $S) de $n"; fi
+# (ND-8a) \ACENTO: de los dos que solo se distinguen por la caja de la «á», uno; y del otro se dice
+sed -n '/^ANTES-DE-ACENTO/,/^DESPUES-DE-ACENTO/p' $S > $X/acento.txt
+if [ "$(mdir -b -i $X/c.img ::AC 2> /dev/null | grep -c .)" = 1 ] && mtype -i $X/c.img "::AC/$(mdir -b -i $X/c.img ::AC 2> /dev/null | sed 's|.*/||' | head -1)" 2> /dev/null | grep -q '^soy el de la a minuscula' \
+   && [ "$(grep -c '^  no se copia: en esta carpeta hay otro que aquí se llama igual, _' $X/acento.txt)" = 1 ] && grep -q '^ *1 archivo(s) copiado(s)\.$' $X/acento.txt; then
+  ok "(ND-8a) COPY D:\\ACENTO\\*.* (FAT: «日á.txt» y «日Á.txt», que se ven «_á.txt» y «_Á.txt» y para el disco de destino son el mismo nombre): se copia el primero y del otro se dice (los nombres se comparan como los compara el disco, iguales_437; antes, el segundo pisaba al primero callando)"
+else ko "(ND-8a) COPY D:\\ACENTO\\*.*: en C:\\AC: $(mdir -b -i $X/c.img ::AC 2>&1 | tr '\n' ' ') «$(mtype -i $X/c.img "::AC/$(mdir -b -i $X/c.img ::AC 2> /dev/null | sed 's|.*/||' | head -1)" 2>&1 | tr -d '\r' | head -1)»; $(grep -v '^ *$' $X/acento.txt | tr '\n' ' ' | cut -c1-300)"; fi
 # \LLENA: 330 nombres con letras de fuera, todos distintos; en la lista caben 321: esos se copian; de los otros 9 se dice
 k=$(mdir -b -i $X/c.img ::LL 2> /dev/null | grep -c .)
 if [ "$k" = 321 ] && [ "$(grep -c '^  no se copia: hay demasiados archivos con letras que aquí no se pueden escribir' $S)" = 9 ] && grep -q '^ *321 archivo(s) copiado(s)\.$' $S \
@@ -292,6 +301,18 @@ ORD+=(":tecla f4" ":escribe E:\\DOS" ":tecla ret" ":pausa 3" ":tecla end" ":paus
 # lleva el nombre largo, con espacios, y va entre comillas al Bloc de notas: se abre EL SUYO
 ORD+=(":tecla f4" ":escribe E:\\AMBI" ":tecla ret" ":pausa 3" ":tecla i" ":pausa 1" ":tecla ret" ":pausa 6" ":captura am7" ":tecla alt-f4" ":pausa 3"
   ":tecla right" ":pausa 1" ":tecla ret" ":pausa 6" ":captura am8" ":tecla alt-f4" ":pausa 3")
+# (ND-9 (b)) lo mismo con un programa en C: el Mirador (MIRADOR.BIN, en C:\HISPA) abre cada una de las dos
+# «Informe anual» de E:\VER (exFAT), que son imágenes: la de 2025, roja; la de 2026, verde
+if bash $AQUI/nucleo32/mirador/hacer.sh $X/mir/BIN > $X/mirador.txt 2>&1 && { mmd -i $X/c2.img ::HISPA 2> /dev/null; mcopy -o -i $X/c2.img $X/mir/BIN/MIRADOR.BIN ::HISPA/MIRADOR.BIN; }; then hay_mirador=si
+else hay_mirador=no; ko "(ND-9 (b)) no se puede hacer MIRADOR.BIN (¿gcc con -m32?): $(tail -n 2 $X/mirador.txt | tr '\n' ' ')"; fi
+ORD+=(":tecla f4" ":escribe E:\\VER" ":tecla ret" ":pausa 3" ":tecla home" ":pausa 1" ":tecla ret" ":pausa 8" ":captura vr1" ":tecla alt-f4" ":pausa 3"
+  ":tecla right" ":pausa 1" ":tecla ret" ":pausa 8" ":captura vr2" ":tecla alt-f4" ":pausa 3")
+# (la primera, con Inicio: con «i» se iría a la siguiente que empieza por i)
+# (ND-9 (a)) un archivo cuya ruta (253 letras) no cabe en los argumentos de un programa: no se abre el Bloc de
+# notas sin él o con media ruta; se dice. (Cada carpeta tiene una hermana con su mismo nombre corto: si no, Mi
+# equipo da la ruta con los cortos, que es corta)
+ORD+=(":tecla f4" ":escribe E:\\LARGA" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3"
+  ":tecla z" ":pausa 1" ":captura lg0" ":tecla ret" ":pausa 5" ":captura lg1" ":tecla esc" ":pausa 1")
 # (ND-5) (ND-10) los dos «__.txt» de \LEE, de solo lectura (se ponen aquí, por su sitio). En Mi equipo: al
 # último se le quita en Propiedades (Archivo > Propiedades, Espacio en «De solo lectura», Aceptar); y el
 # primero, que lo sigue siendo, se borra del todo (Mayús+Supr, Tabulador a «Sí», Intro)
@@ -316,6 +337,14 @@ for k in "DEST:E (exFAT)" ${eq_ntfs:+"DEST2:$eq_ntfs (NTFS)"} ${eq_cd:+"DEST3:$e
     ok "Mi equipo copia \\CORTOS de $que a C:\\$k (Control+A, Control+C, Control+V): los cuatro archivos, cada uno con lo suyo (antes, por el nombre corto INFORM~1.TXT o IMG_20~1.JPG: el primero dos veces, o «¿Reemplazar?»; y de un CD, carpetas vacías)"
   else ko "Mi equipo, al copiar \\CORTOS de $que a C:\\$k: $(mdir -b -i $X/c2.img ::$k 2> /dev/null | tr '\n' ' ') $(mtype -i $X/c2.img "::$k/Informe anual 2026.txt" 2>&1 | tr -d '\r' | head -1)"; fi
 done
+if [ $hay_mirador = si ]; then
+  miracap "(ND-9 (b)) un programa en C con la ruta entre comillas: Mi equipo abre «Informe anual 2025.bmp» de E:\\VER (exFAT; su nombre corto es también el de la de 2026) y el Mirador enseña la de 2025 (roja)" vr1 \
+    rgb 400 300 FF0000 rgb 330 250 FF0000
+  miracap "(ND-9 (b)) y la de al lado, «Informe anual 2026.bmp»: el Mirador enseña la de 2026 (verde), no la primera que casa ni nada" vr2 \
+    rgb 400 300 00C000 rgb 330 250 00C000
+fi
+miracap "(ND-9 (a)) un archivo con una ruta de 253 letras, que no cabe en los argumentos de un programa: Mi equipo NO abre el Bloc de notas con media ruta (ni vacío): lo dice" lg1 \
+  texto 0 0 799 599 "No se puede abrir: la ruta es demasiado larga" notexto 0 0 799 599 "soy el de la ruta larga" notexto 0 0 799 599 "Bloc de notas"
 miracap "(ND-9) Mi equipo abre «Informe anual 2025.txt» de E:\\AMBI (exFAT; su nombre corto, INFORM~1.TXT, es también el del de 2026): el Bloc de notas recibe la ruta entera (con espacios, entre comillas) y enseña el de 2025" am7 \
   texto 0 0 799 599 "soy el de 2025"
 miracap "(ND-9) y el de al lado, «Informe anual 2026.txt»: se abre el de 2026 (no el primero que casa, ni «E:\\AMBI\\Informe»)" am8 \

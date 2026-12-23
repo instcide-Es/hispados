@@ -1397,7 +1397,7 @@ módulo UEquipo
         t := abre_con(prog, plantilla, r)
         si es_error(t) entonces
             copiar(aviso, "No se puede abrir: ")
-            concatenar(aviso, texto_error(t))
+            concatenar(aviso, texto_de_abrir(t))
             devolver falso
         fin
         devolver cierto
@@ -3401,7 +3401,7 @@ módulo UEquipo
         e := abre_con(prog, plantilla, dirección(item(de_quién).ruta[0]))
         si es_error(e) entonces
             copiar(aviso, "No se puede abrir: ")
-            concatenar(aviso, texto_error(e))
+            concatenar(aviso, texto_de_abrir(e))
         fin
     fin
 
@@ -5991,14 +5991,18 @@ módulo UEquipo
         k := primero_marcado()
         si k < 0 entonces devolver fin
         si hay_programa("\\PINTURA.BIN") entonces
-            ruta_para_args(args, dirección(item(k).ruta[0]), MAX_RUTA + 16)      ; (ND-9) con espacios, entre comillas
-            t := lanzar(del_sistema_("\\PINTURA.BIN"), args)
+            ; (ND-9) con espacios, entre comillas; (ND-9 (a)) si no cabe, no se abre con media ruta
+            si ruta_para_args(args, dirección(item(k).ruta[0]), MAX_RUTA + 16) entonces
+                t := lanzar(del_sistema_("\\PINTURA.BIN"), args)
+            sino
+                t := NOMBRE_MALO
+            fin
         sino
             t := abre_con("\\HVPRUN.BIN", "\\OFICINA\\PINTURA.HVP %1", dirección(item(k).ruta[0]))
         fin
         si es_error(t) entonces
             copiar(aviso, "No se ha podido abrir Pintura: ")
-            concatenar(aviso, texto_error(t))
+            concatenar(aviso, texto_de_abrir(t))
         fin
     fin
 
@@ -6024,7 +6028,11 @@ módulo UEquipo
         k := primero_marcado()
         si k < 0 entonces devolver fin
         copiar(args, "/EXTRAER ")
-        ruta_para_args(dirección(args[9]), dirección(item(k).ruta[0]), MAX_RUTA + 7)      ; (ND-9) con espacios, entre comillas
+        ; (ND-9) con espacios, entre comillas; (ND-9 (a)) si no cabe, se dice
+        si no ruta_para_args(dirección(args[9]), dirección(item(k).ruta[0]), MAX_RUTA + 7) entonces
+            copiar(aviso, "No se puede extraer: la ruta de ese archivo es demasiado larga.")
+            devolver
+        fin
         zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0

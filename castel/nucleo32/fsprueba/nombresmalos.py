@@ -351,6 +351,15 @@ RAYAS = [
     ('a_b.txt', 'soy a raya b'),                        # y uno con raya, solo
 ]
 
+# (ND-8a) \ACENTO (solo en la FAT, hecha a mano: los otros sistemas no dejan
+# tener los dos): dos nombres con una letra de fuera que solo se distinguen
+# por la caja de una letra con acento («_á.txt» y «_Á.txt»): para el disco de
+# destino son el mismo nombre
+ACENTO = [
+    ('\u65e5\u00e1.txt', 'soy el de la a minuscula'),
+    ('\u65e5\u00c1.txt', 'soy el de la A mayuscula'),
+]
+
 
 def dice(t):
     return (t + '\r\n').encode('ascii')
@@ -370,9 +379,10 @@ def haz_fat_amb(imagen):
     dos = [(None, n, A, dice(t)) for n, t in DOS]
     camara = [(None, n, A, dice(t)) for n, t in CAMARA]
     rayas = [(None, n, A, dice(t)) for n, t in RAYAS]
+    acento = [(None, n, A, dice(t)) for n, t in ACENTO]
     raiz = [(b'AMBI       ', None, 0, ambi), (b'CORTOS     ', None, 0, cortos), (b'DOS        ', None, 0, dos),
             (b'CAMARA     ', None, 0, camara), (b'RAYAS      ', None, 0, rayas), (b'LEE        ', None, 0, [(None, n, A, dice(t)) for n, t in DOS]),
-            (b'RAIZ    TXT', None, A, dice('soy el de la raiz'))]
+            (b'RAIZ    TXT', None, A, dice('soy el de la raiz')), (b'ACENTO     ', None, 0, acento)]
     assert v.carpeta(raiz, 0, raiz=True) == 2
     v.escribe(imagen)
 
@@ -415,12 +425,44 @@ def haz_arbol_amb(c):
     pon(c + '/RAIZ.TXT', dice('soy el de la raiz'))
 
 
+def bmp(ancho, alto, r, g, b):
+    """una imagen BMP de 24 bits de un solo color"""
+    fila = bytes((b, g, r)) * ancho
+    fila += b'\0' * (-len(fila) % 4)
+    datos = fila * alto
+    return (b'BM' + struct.pack('<IHHI', 54 + len(datos), 0, 0, 54)
+            + struct.pack('<IiiHHIIiiII', 40, ancho, alto, 1, 24, 0, len(datos), 2835, 2835, 0, 0) + datos)
+
+
+def haz_arbol_abrir(c):
+    """(ND-9) lo que abre Mi equipo con otros programas: \\VER, dos imágenes
+    «Informe anual» (el mismo nombre corto), una roja y otra verde; y
+    \\LARGA, un archivo con una ruta de 253 letras (E:\\LARGA\\ y cuatro
+    carpetas de 58), que no cabe en los argumentos de un programa"""
+    os.makedirs(c + '/VER')
+    pon(c + '/VER/Informe anual 2025.bmp', bmp(160, 120, 0xFF, 0x00, 0x00))
+    pon(c + '/VER/Informe anual 2026.bmp', bmp(160, 120, 0x00, 0xC0, 0x00))
+    # cada carpeta, con una hermana que tiene su mismo nombre corto
+    # (ABBBBB~1): Mi equipo, entonces, da la ruta con los nombres largos
+    def baja(d, nivel):
+        if nivel == 4:
+            pon(d + '/zeta.txt', dice('soy el de la ruta larga'))
+            return
+        for ultima in 'bc':
+            os.makedirs(d + '/a' + 'b' * 56 + ultima)
+            baja(d + '/a' + 'b' * 56 + ultima, nivel + 1)
+    os.makedirs(c + '/LARGA')
+    baja(c + '/LARGA', 0)
+
+
 def main():
     a = sys.argv[1:]
     if len(a) == 3 and a[0] == 'fatmuchos':
         return haz_fat_muchos(a[1], int(a[2]))
     if len(a) == 2 and a[0] == 'fatamb':
         return haz_fat_amb(a[1])
+    if len(a) == 2 and a[0] == 'arbolabrir':
+        return haz_arbol_abrir(a[1])
     if len(a) == 2 and a[0] == 'arbolamb':
         return haz_arbol_amb(a[1])
     if len(a) == 2 and a[0] == 'fat':

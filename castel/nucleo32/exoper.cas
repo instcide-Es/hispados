@@ -1276,16 +1276,31 @@ módulo Exoper
     ; de su archivo, con su letra (F1). Lo de quien llama (Mi equipo) se le
     ; deja como estaba
     ; (ND-9) esa ruta, para la línea de argumentos de un programa: entre
-    ; comillas si lleva espacios (caben «cabe» con el 0)
-    público función ruta_para_args(destino: puntero a byte, ruta: puntero a byte, cabe: nat32)
+    ; comillas si lleva espacios (caben «cabe» con el 0). (ND-9 (a)) Falso,
+    ; y nada en «destino», si no cabe entera (con sus comillas, si las
+    ; lleva): antes se daba sin comillas y cortada, y el programa abría otra
+    ; cosa (o nada) sin que se dijera
+    público función ruta_para_args(destino: puntero a byte, ruta: puntero a byte, cabe: nat32): bool
+        variable con_espacios: bool
         destino[0] := 0
-        si buscar_car(ruta, ' ') <> nulo y longitud(ruta) + 3 <= cabe entonces
+        con_espacios := buscar_car(ruta, ' ') <> nulo
+        si con_espacios entonces
+            si longitud(ruta) + 3 > cabe entonces devolver falso fin
             copiar(destino, "\"")
             concatenar(destino, ruta)
             concatenar(destino, "\"")
         sino
-            copiar_hasta(destino, ruta, cabe)
+            si longitud(ruta) + 1 > cabe entonces devolver falso fin
+            copiar(destino, ruta)
         fin
+        devolver cierto
+    fin
+
+    ; (ND-9 (a)) lo que se dice de un error de abre_con: NOMBRE_MALO es que la
+    ; ruta del documento no cabe en los argumentos del programa
+    público función texto_de_abrir(e: nat32): puntero a byte
+        si e = NOMBRE_MALO entonces devolver "la ruta es demasiado larga" fin
+        devolver texto_error(e)
     fin
 
     público función abre_con(programa: puntero a byte, plantilla: puntero a byte, ruta: puntero a byte): nat32
@@ -1310,6 +1325,10 @@ módulo Exoper
                     si comillas entonces añadir_car(args, '"') fin
                     concatenar(args, ruta)
                     si comillas entonces añadir_car(args, '"') fin
+                sino
+                    ; (ND-9 (a)) no cabe en los argumentos: no se abre el
+                    ; programa sin el documento (o con medio nombre); se dice
+                    devolver NOMBRE_MALO
                 fin
                 i := i + 2
             sino

@@ -242,7 +242,8 @@ echo f > "$Y/q1/rec/muchos/foto→0050.jpg"
 # (ND-4, al juntar con nombres-disco) la llamada 266 (el sitio de la entrada, de los volúmenes de disco) sobre
 # la unidad de red: una carpeta para ND4.BIN (smb/pruebas/und4.cas) y otra para Mi equipo
 # (los nombres de Mi equipo, cortos: en la vista de iconos los de más de diez letras van en dos renglones y «:busca» no los halla)
-mkdir -p $Y/q1/rec/nd4/vacia $Y/q1/rec/eq
+mkdir -p $Y/q1/rec/nd4/vacia $Y/q1/rec/nd4/vacia2 $Y/q1/rec/eq
+printf 'El tres de la red.\r\n' > $Y/q1/rec/nd4/tres.txt; printf 'Para quitar.\r\n' > $Y/q1/rec/nd4/quitame.txt
 printf 'El uno de la red.\r\n' > $Y/q1/rec/nd4/uno.txt; printf 'El dos.\r\n' > $Y/q1/rec/nd4/dos.txt; printf 'Para borrar.\r\n' > $Y/q1/rec/nd4/borrame.txt
 printf 'Para copiar a C:.\r\n' > $Y/q1/rec/eq/copia.txt; printf 'Con el nombre viejo.\r\n' > "$Y/q1/rec/eq/viejo.txt"; printf 'Este sobra.\r\n' > $Y/q1/rec/eq/sobra.txt
 srv q1 --dialecto 311 --exige-firma --nombres-malos; local P1=$PU PG1=$PG
@@ -412,11 +413,15 @@ if [ "$r" = 2902 ] && [ -e $Y/q1/rec/muchos/foto_0050.jpg ] && [ -e "$Y/q1/rec/m
 else ko "QEMU (SM-21): DEL en la carpeta grande: quedan $r (tenían que ser 2902); $(grep -c 'lista: patrón foto' $Y/q1/ctl/registro) listas con patrón; $(sed -n '/^DESPUES-DE-PERDIDOS/,$p' $S | grep -m 3 'No puedo' | tr '\n' ' ' | cut -c1-300)"; fi
 # (ND-4) la llamada 266 sobre la unidad de red
 mira "QEMU (ND-4): la 266 sobre una unidad de red: un manejador de red no tiene sitio (266/0 da NO_VALE; 5 y 7, 0); con un sitio cualquiera y una ruta de red, abrir, los atributos, cambiar de nombre, borrar y borrar una carpeta hacen lo de la llamada normal; y lo que no existe, «no existe»" \
-  "^nd4: la carpeta de red da [4-9] entradas$" "^nd4: 266/0 FFFFFFF9, 266/5 0, 266/7 0$" "^nd4: sitio_entrada: SIN_SITIO$" "^nd4: abrir con sitio: se lee: El uno de la red\.$" \
+  "^nd4: la carpeta de red da [4-9][0-9]* entradas$" "^nd4: 266/0 FFFFFFF9, 266/5 0, 266/7 0$" "^nd4: sitio_entrada: SIN_SITIO$" "^nd4: abrir con sitio: se lee: El uno de la red\.$" \
   "^nd4: los atributos con sitio: se leen$" "^nd4: cambiar de nombre con sitio: 00000000$" "^nd4: borrar con sitio: 00000000$" "^nd4: borrar la carpeta con sitio: 00000000$" \
   "^nd4: abrir con sitio uno que no existe: FFFFFFFF$" "^nd4: fin$"
-if [ -f "$Y/q1/rec/nd4/dos cambiado.txt" ] && [ ! -e $Y/q1/rec/nd4/dos.txt ] && [ ! -e $Y/q1/rec/nd4/borrame.txt ] && [ ! -e $Y/q1/rec/nd4/vacia ] && [ -f $Y/q1/rec/nd4/uno.txt ]; then
-  ok "QEMU (ND-4): y en el servidor: «dos cambiado.txt», sin borrame.txt ni la carpeta vacía, y uno.txt sin tocar"
+mira "QEMU (ND-4): y las llamadas de siempre sobre Z: (la 7, la 170, la 23, la 22, la 21 y la 24), que pasan por las mismas tres funciones que la 266: van a la red antes de la guarda «es de disco» (ninguna da SIN_DISCO)" \
+  "^nd4: la 7: se lee: El tres de la red\.$" "^nd4: la 170: se leen$" "^nd4: crear una carpeta: 00000000$" "^nd4: cambiar de nombre: 00000000$" "^nd4: borrar: 00000000$" "^nd4: borrar una carpeta: 00000000$"
+if grep -q "^nd4: .*FFFFFFFE" $S; then ko "QEMU (ND-4): una llamada sobre Z: da SIN_DISCO: $(grep -m1 '^nd4: .*FFFFFFFE' $S)"; else ok "QEMU (ND-4): ninguna de las llamadas de ND4.BIN sobre Z: da SIN_DISCO"; fi
+if [ -f "$Y/q1/rec/nd4/dos cambiado.txt" ] && [ ! -e $Y/q1/rec/nd4/dos.txt ] && [ ! -e $Y/q1/rec/nd4/borrame.txt ] && [ ! -e $Y/q1/rec/nd4/vacia ] && [ -f $Y/q1/rec/nd4/uno.txt ] \
+   && [ -f "$Y/q1/rec/nd4/tres cambiado.txt" ] && [ ! -e $Y/q1/rec/nd4/tres.txt ] && [ ! -e $Y/q1/rec/nd4/quitame.txt ] && [ ! -e $Y/q1/rec/nd4/vacia2 ] && [ -d $Y/q1/rec/nd4/nueva ]; then
+  ok "QEMU (ND-4): y en el servidor: «dos cambiado.txt» y «tres cambiado.txt», la carpeta nueva, sin borrame.txt, quitame.txt ni las dos carpetas vacías, y uno.txt sin tocar"
 else ko "QEMU (ND-4): en el servidor, la carpeta nd4: $(ls $Y/q1/rec/nd4 | tr '\n' ' ')"; fi
 # (SM-13) SITIO.BIN
 if grep -q "^sitio: 75 pedidos con 0, 1 y 2 octetos de sitio; 0 han escrito de más$" $S && ! grep -q "no está SMB.BIN" $S \

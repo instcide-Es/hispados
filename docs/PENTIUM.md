@@ -18650,8 +18650,29 @@ en la memoria, en `\NAVEGA`, como `disco.sh navegador`, y con él Descargas,
 | (motivos viejos) | la llamada 252: al entrar en cada llamada de archivos (7, 21 a 24, 170) se olvida el motivo que tuviera la tarea; uno no preguntado (un PROTEGIDO de NTFS) ya no lo hereda el error siguiente de otra unidad | `fat.cas` (`olvida_motivo`), `usuario.cas`; `pruebas_admsis.sh` |
 | (junta 23/12) | se juntan `pentium-smb` (las unidades de red; su parte de pruebas, la 95) y `pentium-nombres-disco` (los nombres de disco y el sitio de la entrada, la llamada 266; sus partes pasan a ser la 96 y la 97). Un solo `olvida_motivo` (al entrar en las llamadas 7, 21 a 25, 170 y 266); el de `unired.cas` se quita | `usuario.cas`, `fat.cas`, `unired.cas`, `pruebas.sh` |
 | ND-4 | la llamada 266 sobre una unidad de red: con EBX = 0 un manejador de red da NO_VALE (`sitio_entrada`: SIN_SITIO); con 5 y 7, 0; con 1, 2, 3, 4 y 6 sobre una ruta de red se hace lo de la 7, la 21, la 24, la 22 y la 170, sin sitio (el reparto a `Unired`, antes de la guarda `de_disco`). A `fat.cas` no llega una unidad que no es de disco. Mi equipo y la Consola, que van «por sitio», siguen copiando, borrando y cambiando nombres en Z: | `usuario.cas`; `smb/pruebas/und4.cas`, `pruebas_smb.sh` |
+| ND-4 (precisión) | las llamadas de siempre (7, 21 a 24, 170) pasan por las mismas tres funciones que la 266 (`atender_abrir`, `atender_carpetas`, `atender_atributos`): en las TRES el reparto a `Unired` va antes de la guarda `de_disco` (si no, las unidades de red darían SIN_DISCO). La prueba: ND4.BIN hace sobre Z: las de siempre y las de la 266, y se mira el servidor | `usuario.cas`; `smb/pruebas/und4.cas`, `pruebas_smb.sh` |
+| ND-8a | COPY: los nombres «de fuera» se comparan como los compara el disco (`iguales_437` de `nombres.cas`: «á» y «Á» son la misma letra; `iguales_sin_caja` solo igualaba ñ, é, ü y ç). Antes, «日á.txt» y «日Á.txt» de una FAT pasaban por distintos y en el destino el segundo pisaba al primero | `uordenes.cas`; `nombresmalos.py` (`\ACENTO`), `pruebas_ambiguos.sh` |
+| ND-9 (a) | una ruta que no cabe en los argumentos de un programa (`abre_con`: más de 247 letras; `ruta_para_args`) ya no se da cortada, sin comillas o vacía: no se abre, y se dice («No se puede abrir: la ruta es demasiado larga») | `exoper.cas`, `uequipo.cas`; `pruebas_ambiguos.sh` (`\LARGA`) |
+| ND-9 (b) | la prueba que faltaba de un programa en C con la ruta entre comillas: Mi equipo abre con el Mirador cada una de las dos «Informe anual» de `E:\VER` (exFAT, el mismo nombre corto): la de 2025, roja; la de 2026, verde | `pruebas_ambiguos.sh`, `nombresmalos.py` |
 | (añadidos) | el cartel de «aprendido» dice qué ha pasado y qué hacer («Primera vez en este equipo: ya he aprendido sus aparatos. Apague con el botón de encendido y encienda. Solo hay que hacerlo esta vez.») y en un portátil con ACPI en marcha, donde no hace falta apagar, no sale | `acpi/pentium/servicio.c`, `usuario.cas`, `pruebas_tactil.sh` |
 | (añadidos) | sin el firmware SOF se dice qué falta, dónde ponerlo y que es software libre; el Administrador de tareas (Memoria), si el equipo tiene más memoria de la que se usa: «N instalados; en uso, M» y por qué (el resto, por encima de los 4 GB, solo con PAE) | `sonido/lpe.c`, `admtareas.cas` |
+
+**Límites conocidos de esta versión**:
+
+- (ND-9 (c)) **Los programas de la oficina de Hispa-386 que corren con
+  HVPRUN** (los `.HVP` de `\OFICINA`; solo se usan si no está instalada la
+  oficina de Pentium) **no abren un documento cuya ruta lleve espacios**:
+  reciben la línea de argumentos como venga, no entienden las comillas y
+  tienen sus topes de 100 y 120 letras. Con ellos, un «Informe anual
+  2026.doc» abierto con un doble clic no se abre (ni antes ni ahora); se
+  abre desde el programa, o con la oficina de Pentium (Pluma, Cuentas...),
+  que sí entiende las comillas. Un programa puesto a mano en ASOCIA.TXT ha
+  de entenderlas también.
+- Una ruta de más de 247 letras no se puede dar a un programa desde Mi
+  equipo (ND-9 (a)): se dice, y no se abre.
+- En una unidad de red no hay «sitio» de la entrada (ND-4): dos archivos
+  del servidor que se ven con el mismo nombre se niegan con «nombre
+  ambiguo» (SM-17), no se distinguen como en un disco.
 
 **La memoria de prueba del Chromebook («todo junto»)** se hace con
 `PRUEBA_CHROMEBOOK=1 NAVEGADOR=1 PAQUETES_MAS=... FIRMWARE_DIR=...` (el
@@ -19297,8 +19318,13 @@ tienen sus topes de 100 y 120 letras: una ruta con espacios no la abren (ni
 antes ni ahora); y un programa puesto a mano en ASOCIA.TXT ha de entender
 las comillas. La prueba (parte 97): Intro sobre cada uno de los dos «Informe
 anual» de `E:\AMBI` (exFAT, los dos INFORM~1.TXT): el Bloc de notas abre el
-de 2025 y el de 2026, cada uno el suyo. Los programas en C no se han probado
-en QEMU con una ruta así: se ha leído en cada uno cómo trocea la línea.
+de 2025 y el de 2026, cada uno el suyo. Y un programa en C ((ND-9 (b)), al
+juntar): el Mirador abre cada una de las dos «Informe anual» de `E:\VER`
+(imágenes: la de 2025, roja; la de 2026, verde). De los demás programas en
+C se ha leído cómo trocean la línea. (ND-9 (a)) Si la ruta no cabe en los
+argumentos (más de 247 letras), no se abre el programa con media ruta: se
+dice. El límite de HVPRUN está en «Límites conocidos» de la sección 14
+sexquinquagies.
 
 **(ND-7) El texto dice qué hacer.** «nombre ambiguo: casa con varios de su
 carpeta (un nombre corto, o «_» por letras que aquí no se escriben); use el
