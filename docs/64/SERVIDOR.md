@@ -255,15 +255,24 @@ que quedaba) y `ADJ_OFFSET_SS_READ`; el hilo «desliz» la aplica.
   hasta 7 días), `perdona=IP`, `perdona=todos` en `/dev/cortafuegos` (solo uid
   0). Lo vetado no pasa en nada; caducan solos; hasta 256 (lleno: se sustituye
   el que antes caduca); nunca lo de «lo». `SEGURIDAD cortafuegos` enseña
-  `vetos=` y las vetadas.
+  `vetos=` y las vetadas. **Un veto de un solo puerto**: `veta=IP:SEGUNDOS:PUERTO/tcp`
+  (y `veta=[IPv6]/64:SEGUNDOS:PUERTO/tcp`) cierra a esa IP solo ese puerto TCP;
+  el ping y lo demás le siguen contestando (se lee «vetada=IP S 22/tcp»;
+  `perdona=IP` quita todos los de esa IP). Lo usa SSHD (solo su puerto); el
+  Panel (5 entradas malas) y el veto a mano del Panel siguen vetando la IP
+  entera.
 - **SSHD veta solo**: las conexiones que acaban sin entrar (llave o
   contraseña que no valen, o el tiempo) cuentan por IP; con **5 en 10
   minutos**, la IP queda vetada 10 minutos, y cada vez que vuelve a pasar, el
   doble (hasta 24 h; la reincidencia se olvida tras un día sin fallos).
   Las que se cierran **sin haber pedido entrar** (un sondeo del puerto,
   `ssh-keyscan`, un cliente que no se fía de la llave del equipo) cuentan
-  una cuarta parte: hacen falta 20 (H-1, §20.5). El veto se dice también por
-  la consola del equipo: «SSHD: IP, vetada 600 s en el cortafuegos (…)».
+  una cuarta parte: hacen falta 20 (H-1, §20.5); las que no se atienden porque
+  esa IP ya tiene 2 sin entrar, también (§20.6). **El veto de SSHD cierra solo
+  el puerto de SSH** (22/tcp, o el de `--puerto`): el ping, el Panel y las
+  webs le siguen contestando (§20.6). Se dice también por la consola del
+  equipo: «SSHD: IP, vetada 600 s en el cortafuegos (…); no le contesta el
+  SSH hasta entonces (el ping y lo demás, sí; …)».
   `SSHD --veta N/S` o `sshd_veta=N/S` en seguridad.txt; `--veta no`, sin
   vetos. Siguen los límites de antes: 4 conexiones a la vez, 10 por minuto
   desde la misma IP, 2 minutos para entrar, y la espera tras una contraseña
@@ -2280,4 +2289,166 @@ en el enlace. Probado con `red_hetzner.py` (modo normal: /32 y puerta
 **La imagen**: de una ISO con `CLAVE_PQ_PENDIENTE=1`, `imagen_vps.sh` la
 llama `hispa-servidor-vps-ENSAYO.img(.xz)` y deja `LEEME-ENSAYO.TXT` («DE
 ENSAYO: NO PARA PRODUCCIÓN»), los tres en `SHA256SUMS`.
+
+### 20.6 La tercera revisión de Claude 1 (23/12/2026), y actualizar sin rescate
+
+**Q-1 (la espera de 0,3 s con los huecos de una IP llenos).** La hacía el
+único hilo que acepta, y antes del límite por minuto: una IP podía
+entretenerlo. Ahora, tras `accept`, primero se recogen los hijos acabados y
+se mira el límite por minuto (`demasiadas`); solo si la IP **no** pasa de él
+y tiene sus 2 huecos llenos se espera, **como mucho 2 vueltas de 30 ms**
+(recogiendo cada vez). Y la conexión que aun así no se atiende («ya tiene 2
+sin entrar») **cuenta como un sondeo** (peso 1): una IP que abre conexiones
+sin pedir entrar acaba vetada igual (20 de peso). Prueba (anfitrión,
+`pruebas_servidor.sh`): con 2 conexiones mudas abiertas, 24 sondeos desde la
+misma IP tardan menos de 6 s en total, la IP queda vetada («20 conexiones
+cerradas sin pedir entrar: vetada 60 s», `veta=127.0.0.1:60:2222/tcp`) y otra
+IP sigue recibiendo el saludo.
+
+**SSHD saluda primero.** Ya lo hacía: `ssh_empieza` (nucleo32/ssh/ssh.c)
+envía «SSH-2.0-Hispa64_1.0» nada más aceptar, antes de leer la línea del
+otro (RFC 4253, 4.2: las dos puntas pueden enviarla sin esperar). Lo
+prueban las de H-1 (`pruebas_vps64.sh`, 3: 5 conexiones que no escriben nada
+y leen «SSH-2.0-») y la de Q-1 (24 conexiones mudas, cada una con el saludo).
+No había nada que cambiar.
+
+**El veto de SSHD, solo para el SSH.** El cortafuegos del núcleo
+(`cortaf64.cas`) tiene ahora vetos de un puerto: `veta=IP:S:PUERTO/tcp` (cada
+veto lleva `puerto`; 0 es todo, como antes); en la entrada, un veto con
+puerto solo para el TCP a ese puerto. SSHD veta así su puerto (22, o el de
+`--puerto`), también el /64 de IPv6: el ping, el Panel (8443) y las webs le
+siguen contestando a esa IP, y la consola lo dice («no le contesta el SSH
+hasta entonces (el ping y lo demás, sí; …)»). **Los demás que vetan, sin
+cambiar** (vetan la IP entera, como antes): el ayudante del Panel tras 5
+entradas malas al Panel (`ayudante.c`, también su /64) y el veto a mano desde
+el Panel (`ayu_sis.c`); ESCUDO no veta. (El Panel lee «vetada=» con
+`sscanf("%63s %ld")`: el puerto de detrás no le estorba.) Pruebas: en QEMU
+(`pruebas_servidor.sh`), `veta=1.2.3.5:300:22/tcp`, uno sin puerto y uno de
+IPv6 con el 2222 se leen bien; `:0/tcp`, `:22/udp`, `:70000/tcp` y `:22` dan
+EINVAL; `perdona` los quita todos. Y en el VPS (`pruebas_vps64.sh`, 3), con
+la IP vetada por SSHD (5 intentos con una llave mala), el 22 no contesta y
+el Panel por HTTPS sí. El ping no se ha podido mirar (la red de QEMU sin
+privilegios no lleva ICMP, y el cortafuegos de serie no contesta al ping).
+
+**SSH con contraseña NO lleva segundo factor.** El 2FA es del Panel. Si en
+la edición servidor se deja entrar por SSH con contraseña y alguna cuenta
+tiene 2FA, se avisa claro: en la guía, al contestar «n» a «¿Solo con
+llave?» («AVISO: SSH con contraseña NO lleva segundo factor: el 2FA del
+paso 2 es solo para el Panel, y por SSH se entrará con la contraseña sola…»)
+y en su resumen; y en `ADMIN SEGURIDAD pon sshd_contrasena=si` («SEGURIDAD:
+AVISO: SSH con contraseña NO lleva segundo factor. El 2FA de «CUENTA» es
+solo para el Panel…», mirando `/casa/.hispa/panel/2fa.txt`). En el Panel no
+hay interruptor de la contraseña de SSH, así que no hay dónde avisar.
+Pruebas: la guía por SSH sin paquetes contesta «n» y sale el aviso
+(`pruebas_vps64.sh`, 4 b); `SEGURIDAD pon` con una cuenta con 2FA avisa, con
+`=no` no, y sin 2FA tampoco (`pruebas_servidor.sh`, QEMU).
+
+**El registro con la hora.** Ya la lleva: SERVICIO (`servicio.c`,
+`escribe_reg`) pone delante de cada línea de cada servicio `AAAA-MM-DD
+HH:MM:SS` (la hora local; p. ej. «2026-12-23 09:13:24 sshd: …»), y es lo que
+hay en `/casa/.hispa/registro/`. El núcleo no escribe ahí un registro del
+arranque aparte (lo suyo va por la consola, el puerto serie).
+
+**La línea de la IPv6 cortada por la del DHCP** (lo que quedaba de H-2):
+las dos líneas «Red: eth0: …» de `ip64.cas` (la del DHCP, del hilo de la
+red, y la de `ip6=`) se escriben ahora enteras con el cerrojo de la consola
+(`cerrojo_consola`, como las trazas de Procesos): ya no sale «puerta
+fe8Red: eth0: IP …». Lo vio fallar una vez `pruebas_virtio64.sh` («la red de
+Hetzner (6)», que mira la línea entera).
+
+**SFTP en la edición servidor.** SFTPD (el subsistema «sftp» de SSHD: scp y
+sftp) no estaba en la lista de programas de la unidad de la edición
+servidor (`imagen.sh`): scp contra un Hispa-Servidor daba «Connection
+closed» (SSHD: «No hay ninguna orden ni ningún programa que se llame
+«SFTPD»»). Salió al preparar la actualización sin rescate. Ahora va; prueba
+(`pruebas_vps64.sh`, 3): scp de 300.000 octetos a la casa de la cuenta y de
+vuelta, iguales.
+
+**Actualizar el servidor sin rescate (`actualiza_vps.sh`).** El cx23 lleva
+la imagen de ensayo de 47b10aa5: su ACTUALIZAR no acepta ningún catálogo
+(sin la clave ML-DSA-65) y **no tiene un modo local**. Lo que sí trae ese
+sistema y hace falta: ADMIN (uid 0, solo programas de la unidad), los
+paquetes del CD en `/sistema/paquetes-cd` (y `ACTUALIZAR instala-cd`, sin
+red ni catálogo: los mira contra la lista de la unidad). No trae SFTPD (ver
+arriba: scp no va), ORDENES no sirve por ADMIN (como uid 0, en la edición
+servidor, salta a ENTRAR) y lo que entra como la cuenta no escribe
+`/sistema`. El camino: el paquete
+**acme** del CD trae **BusyBox** (ash, tar, sha256sum, dd…); instalado y
+tras un reinicio está en la unidad: `BUSYBOX dd` (como la cuenta) sube los
+archivos a su casa por la entrada de una orden SSH, y `ADMIN BUSYBOX sh
+guion` corre como uid 0. El guion, `programas/instalar/copia_nueva.sh`, hace lo mismo que
+ACTUALIZAR al escribir un sistema: la otra copia (`/sistema/boot/B`), borrada
+y escrita con el `.H64`, SUMAS.TXT comprobado leyendo otra vez del disco, su
+`modulos.cfg` y `version.cfg`, la marca `/sistema/ACTUALIZANDO` mientras, y
+el grubenv en su sitio (1024 octetos) con `actual=A nueva=B probar=1`; la
+copia A no se toca. Al reiniciar, GRUB arranca una vez la B
+(«ranura=B probando»); a los 15 s en marcha el núcleo la deja como la de cada
+día (`actual=B`); si no llega (un fallo que reinicia), GRUB vuelve sola a la
+A. Para los que vienen después, ACTUALIZAR tiene ya **`local`**: `ADMIN
+ACTUALIZAR local /RUTA/SISTEMA.H64` escribe la otra copia con un `.H64` de
+este equipo, sin catálogo (avisa de que es sin firma; sin `--si`, pregunta),
+con el mismo código que con el catálogo (`escribe_copia`). Solo uid 0, que
+ya podía escribir `/sistema`: no abre nada nuevo.
+
+El procedimiento exacto, desde un equipo con la llave de la cuenta
+(«anamaria» en el ejemplo; `HISPA_CLAVE` es su contraseña, la que pide ADMIN:
+la escribe `admin_ssh.py` por una pseudoterminal):
+
+1. El sistema nuevo, de la imagen nueva (la misma que se volcaría):
+
+        castel/nucleo64/actualiza_vps.sh sistema hispa-servidor-vps-ENSAYO.img SISTEMA.H64
+
+2. Al servidor:
+
+        HISPA_CLAVE='…' LLAVE=~/.ssh/id_ed25519 CONOCIDOS=~/.ssh/known_hosts \
+          castel/nucleo64/actualiza_vps.sh servidor anamaria@IPV4 SISTEMA.H64
+
+   Por dentro: (a) si no hay `/BUSYBOX`, `ADMIN ACTUALIZAR instala-cd acme
+   --si` y `ADMIN SERVICIO reiniciar-equipo` (espera a que SSH vuelva);
+   (b) `SISTEMA.H64` y `copia_nueva.sh` a la casa de la cuenta con
+   `ssh anamaria@IPV4 "BUSYBOX dd of=/casa/anamaria/SISTEMA-NUEVO.H64 bs=65536" < SISTEMA.H64`
+   (sin BusyBox, con scp), y su SHA-256 mirada allí (`BUSYBOX sha256sum`);
+   (c) `ADMIN BUSYBOX sh /casa/anamaria/copia_nueva.sh
+   /casa/anamaria/SISTEMA-NUEVO.H64` («copia_nueva: bien (la copia B …)»);
+   (d) `ADMIN SERVICIO reiniciar-equipo`; (e) a los 20 s, `ADMIN ACTUALIZAR
+   estado`: «En marcha: la copia B …». Lo mismo se puede hacer a mano, paso
+   a paso, con `ssh -t`.
+3. Si la copia nueva se queda colgada sin reiniciar (no ha pasado en las
+   pruebas), «Reset» en la consola de Hetzner: GRUB ve `probar=2` y vuelve
+   sola a la A. Si la nueva arranca pero algo no gusta: en el menú de GRUB
+   (consola web) «la otra copia del sistema», o actualizar otra vez.
+4. Las siguientes, ya con `local`: `actualiza_vps.sh local anamaria@IPV4
+   SISTEMA.H64` (sin BusyBox: `ADMIN ACTUALIZAR --si local …`).
+
+La prueba, `pruebas_actualiza_vps.sh T VIEJA.img NUEVA.img` (en QEMU, una
+máquina como el cx23): la imagen instalada de la ISO de ensayo de 47b10aa5,
+volcada en 38 GB con la llave, primera entrada con la guía de ese sistema
+(nginx y php) y reiniciar; `actualiza_vps.sh servidor` (acme del CD,
+reinicio, copia B, reinicio: «ranura=B probando», actual=B, el sistema nuevo
+con la cuenta, la llave, nginx, php-fpm, acme y el Panel de antes); otro
+reinicio (la B sin «probando»); `actualiza_vps.sh local` (la copia A); y un
+núcleo que no arranca (un triple fallo) con `local`: QEMU se reinicia y GRUB
+vuelve sola a la A («ranura=A vuelta=B»). Al acabar, fsck.fat del sistema y
+de la casa. Resultado: **8 bien, 0 mal** (en el PC, 23/12/2026). (En una
+tanda anterior, igual de bien salvo una comprobación —que tras actualizar
+`ADMIN ACTUALIZAR --si local` sin ruta diga su «Uso:»— que falló una vez sin
+que la prueba guardara la salida para saber por qué; ahora la guarda, y en
+la tanda de la punta salió bien.)
+
+**Lo no probado de esto.** No se ha ejecutado en el cx23 (como se pidió): el
+procedimiento está probado en QEMU con la misma imagen de 47b10aa5, no en
+Hetzner. Un cuelgue de la copia nueva sin reinicio no se ha provocado (el
+núcleo roto de la prueba hace un triple fallo, que reinicia): ahí haría
+falta el «Reset» de la consola.
+
+Con todo esto (la punta de esta entrega), en el PC, 23/12/2026, con el mismo
+núcleo: `pruebas_vps64.sh` **43 bien, 0 mal** (en la tanda junto a las otras
+tres baterías dio 42/1: «[uefi, virtio-scsi]», la primera petición de
+virtio-scsi por UEFI sin respuesta en 30 s; repetida sola, 43/0, y 75
+arranques más por UEFI con virtio-scsi, con el PC cargado, sin ninguna. No
+he encontrado la causa: el bucle de `ejecuta` mira la cola usada en cada
+vuelta, así que no es una interrupción perdida; el aparato no contestó. Es
+anterior a esta entrega (se da antes de la red) y queda por ver);
+`pruebas_servidor.sh` «qemu edicion» **52/0**; `pruebas_virtio64.sh`
+**19/0**; `pruebas_discos64.sh` **16/0**; `pruebas_actualiza_vps.sh` **8/0**.
 
