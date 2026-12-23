@@ -16,6 +16,17 @@ int correo_principal(void)
 	static char args[1200];
 
 	so_argumentos(args, sizeof args);
+	{
+		/* (ND-9) una ruta entre comillas (Mi equipo las pone si lleva espacios): sin ellas */
+		size_t n = strlen(args);
+
+		while (n > 0 && args[n - 1] == ' ')
+			args[--n] = 0;
+		if (n >= 2 && args[0] == '"' && args[n - 1] == '"') {
+			args[n - 1] = 0;
+			memmove(args, args + 1, n - 1);
+		}
+	}
 	if (so_carpeta_datos(dir_datos, sizeof dir_datos)) {
 		so_apunta("no se puede usar la carpeta del correo (%s)", dir_datos);
 		so_dice("Correo: no se puede usar la carpeta del correo.\n");

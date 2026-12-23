@@ -3232,9 +3232,10 @@ módulo UEquipo
         si at_oculto entonces nuevos := nuevos ob OCULTO fin
         si at_archivo entonces nuevos := nuevos ob ARCHIVADO fin
         si nuevos = at_antes yb 0x27 entonces devolver fin
-        e := poner_atributos(dirección(item(de_quién).ruta[0]), nuevos)
+        ; (ND-5) los de esta entrada, por su sitio (de dos «__.txt», el que se eligió)
+        e := poner_atributos_en(dirección(item(de_quién).ruta[0]), nuevos, item(de_quién).sitio)
         si es_error(e) entonces
-            copiar(aviso, "No se pueden cambiar los atributos: ")
+            copiar(aviso, "No se ha cambiado nada: ")
             concatenar(aviso, texto_error(e))
             devolver
         fin
@@ -5616,13 +5617,15 @@ módulo UEquipo
     fin
 
     función edita_con_pintura()
+        variable args: arreglo [MAX_RUTA + 16] de byte
         variable k: ent32
         variable t: nat32
         menú_con_editar := falso
         k := primero_marcado()
         si k < 0 entonces devolver fin
         si hay_programa("\\PINTURA.BIN") entonces
-            t := lanzar(del_sistema_("\\PINTURA.BIN"), dirección(item(k).ruta[0]))
+            ruta_para_args(args, dirección(item(k).ruta[0]), MAX_RUTA + 16)      ; (ND-9) con espacios, entre comillas
+            t := lanzar(del_sistema_("\\PINTURA.BIN"), args)
         sino
             t := abre_con("\\HVPRUN.BIN", "\\OFICINA\\PINTURA.HVP %1", dirección(item(k).ruta[0]))
         fin
@@ -5654,7 +5657,7 @@ módulo UEquipo
         k := primero_marcado()
         si k < 0 entonces devolver fin
         copiar(args, "/EXTRAER ")
-        concatenar(args, dirección(item(k).ruta[0]))
+        ruta_para_args(dirección(args[9]), dirección(item(k).ruta[0]), MAX_RUTA + 7)      ; (ND-9) con espacios, entre comillas
         zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0

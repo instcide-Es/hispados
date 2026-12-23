@@ -798,7 +798,7 @@ módulo Exoper
                 e := borrar_en(dirección(p.origen[0]), p.sitio)
                 si es_error(e) entonces
                     ; uno de solo lectura: se le quita y se vuelve a probar
-                    si e = PROTEGIDO y no es_error(poner_atributos(dirección(p.origen[0]), 0)) entonces e := borrar_en(dirección(p.origen[0]), p.sitio) fin
+                    si e = PROTEGIDO y no es_error(poner_atributos_en(dirección(p.origen[0]), 0, p.sitio)) entonces e := borrar_en(dirección(p.origen[0]), p.sitio) fin
                     si es_error(e) entonces falla("No se puede borrar", dirección(p.origen[0]), e) fin
                 fin
             caso P_BORRAR_CARPETA:
@@ -1275,19 +1275,42 @@ módulo Exoper
     ; (BIN=%1, EXE=%1: un juego de la memoria) nace, como siempre, en la unidad
     ; de su archivo, con su letra (F1). Lo de quien llama (Mi equipo) se le
     ; deja como estaba
+    ; (ND-9) esa ruta, para la línea de argumentos de un programa: entre
+    ; comillas si lleva espacios (caben «cabe» con el 0)
+    público función ruta_para_args(destino: puntero a byte, ruta: puntero a byte, cabe: nat32)
+        destino[0] := 0
+        si buscar_car(ruta, ' ') <> nulo y longitud(ruta) + 3 <= cabe entonces
+            copiar(destino, "\"")
+            concatenar(destino, ruta)
+            concatenar(destino, "\"")
+        sino
+            copiar_hasta(destino, ruta, cabe)
+        fin
+    fin
+
     público función abre_con(programa: puntero a byte, plantilla: puntero a byte, ruta: puntero a byte): nat32
         variable args: arreglo [260] de byte
         variable prog: arreglo [MAX_RUTA] de byte
         variable aquí: arreglo [MAX_RUTA] de byte
         variable i, antes, r: nat32
-        variable el_mismo: bool
+        variable el_mismo, comillas: bool
         el_mismo := iguales(programa, "%1")
         si el_mismo entonces copiar_hasta(prog, ruta, MAX_RUTA) sino copiar_hasta(prog, programa, MAX_RUTA) fin
         args[0] := 0
         i := 0
         mientras plantilla[i] <> 0 hacer
             si plantilla[i] = '%' y plantilla[i + 1] = '1' entonces
-                si longitud(args) + longitud(ruta) < 250 entonces concatenar(args, ruta) fin
+                ; (ND-9) una ruta con espacios (el nombre largo, donde el corto
+                ; se repite en su carpeta: rutas_seguras de Mi equipo) va entre
+                ; comillas, que es como la entienden entera los programas (sin
+                ; ellas, Pluma, Cuentas, el Mirador, el Lector... se quedaban
+                ; con «D:\Informe»); si la plantilla ya las pone, no
+                si longitud(args) + longitud(ruta) + 2 < 250 entonces
+                    comillas := buscar_car(ruta, ' ') <> nulo y (i = 0 o plantilla[i - 1] <> '"')
+                    si comillas entonces añadir_car(args, '"') fin
+                    concatenar(args, ruta)
+                    si comillas entonces añadir_car(args, '"') fin
+                fin
                 i := i + 2
             sino
                 añadir_car(args, plantilla[i])

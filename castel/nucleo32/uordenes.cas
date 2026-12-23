@@ -790,47 +790,80 @@ módulo UOrdenes
         cerrar(m)
     fin
 
-    ; (NOMBRES-DISCO 2) dos archivos de una carpeta cuyos nombres solo se
-    ; distinguen por letras que no están en la 437 se ven con el mismo nombre
-    ; («__.txt»): COPY *.* dejaba en el destino uno solo, con lo del último
-    ; y sin decir nada. Se apuntan los nombres con «_» ya copiados en esta
-    ; orden: el segundo no se copia, y se dice
-    constante MAX_YA = 64
-    variable ya_copiados: arreglo [MAX_YA] de nat32
-    variable n_ya: nat32
-    función huella(nombre: puntero a byte, ref con_raya: bool): nat32
-        variable h, i, c: nat32
-        h := 2166136261
+    ; (NOMBRES-DISCO 2) (ND-8) dos archivos de una carpeta cuyos nombres solo
+    ; se distinguen por letras que no están en la 437 se ven con el mismo
+    ; nombre («__.txt»): COPY *.* dejaba en el destino uno solo, con lo del
+    ; último y sin decir nada. El núcleo dice de cada entrada si su nombre
+    ; lleva letras de esas (entrada_de_fuera): antes de copiar se lee la
+    ; carpeta una vez y se apuntan SOLO esos nombres, enteros (no los de
+    ; todos los archivos con «_»: IMG_0001.JPG... de una cámara, que llenaban
+    ; la lista). Al copiar, de los que se ven con uno de esos nombres (lleven
+    ; las letras o sea su nombre de verdad) se copia el primero; de los demás
+    ; se dice que no se copian. Si no caben todos los nombres en la lista,
+    ; los que no caben no se copian, y se dice: nunca se pisa uno callando.
+    constante FUERA_CABE = 32768
+    constante NO_ESTÁ = 0xFFFFFFFF
+    ; cada uno: un octeto (1 si ya se ha copiado uno con ese nombre), el
+    ; nombre y su 0
+    variable fuera_nombres: arreglo [FUERA_CABE] de byte
+    variable fuera_usado: nat32
+    ; dónde está ese nombre en la lista (su octeto de «ya copiado»), o NO_ESTÁ
+    función busca_fuera(nombre: puntero a byte): nat32
+        variable i: nat32
         i := 0
-        con_raya := falso
-        mientras nombre[i] <> 0 hacer
-            c := nat32(nombre[i])
-            si c >= 'a' y c <= 'z' entonces c := c - 32 fin
-            si c = '_' entonces con_raya := cierto fin
-            h := h * 31 + c
-            i := i + 1
+        mientras i < fuera_usado hacer
+            si iguales_sin_caja(dirección(fuera_nombres[i + 1]), nombre) entonces devolver i fin
+            i := i + 2 + longitud(dirección(fuera_nombres[i + 1]))
         fin
-        devolver h
+        devolver NO_ESTÁ
     fin
-    función ya_copiado(nombre: puntero a byte): bool
-        variable h, i: nat32
-        variable con_raya: bool
-        h := huella(nombre, con_raya)
-        si no con_raya entonces devolver falso fin
+    ; lo apunta (sin copiar todavía); NO_ESTÁ si no cabe
+    función apunta_fuera(nombre: puntero a byte): nat32
+        variable i, n: nat32
+        n := longitud(nombre)
+        si fuera_usado + n + 2 > FUERA_CABE entonces devolver NO_ESTÁ fin
+        i := fuera_usado
+        fuera_nombres[i] := 0
+        copiar(dirección(fuera_nombres[i + 1]), nombre)
+        fuera_usado := i + n + 2
+        devolver i
+    fin
+    función con_raya(nombre: puntero a byte): bool
+        variable i: nat32
         i := 0
-        mientras i < n_ya hacer
-            si ya_copiados[i] = h entonces devolver cierto fin
+        mientras nombre[i] <> 0 hacer
+            si nombre[i] = '_' entonces devolver cierto fin
             i := i + 1
-        fin
-        si n_ya < MAX_YA entonces
-            ya_copiados[n_ya] := h
-            n_ya := n_ya + 1
         fin
         devolver falso
     fin
+    ; ¿se copia el archivo que acaba de dar la carpeta m (en «largo»)? Si
+    ; no, lo dice. «cuál» queda con su sitio en la lista (NO_ESTÁ si su
+    ; nombre no se ve como el de ningún otro): para marcarlo al copiarlo
+    función se_copia(m: nat32, ref cuál: nat32): bool
+        variable de_fuera: bool
+        cuál := NO_ESTÁ
+        de_fuera := entrada_de_fuera(m)
+        si no de_fuera y no con_raya(largo) entonces devolver cierto fin
+        cuál := busca_fuera(largo)
+        si cuál = NO_ESTÁ y de_fuera entonces cuál := apunta_fuera(largo) fin
+        si cuál = NO_ESTÁ entonces
+            si no de_fuera entonces devolver cierto fin      ; (su nombre de verdad, y ninguno de letras de fuera se ve así)
+            ; (el nombre ya se ha dicho en el renglón de antes; el texto, con escribir: imprimir1 corta los renglones largos)
+            escribir("  no se copia: hay demasiados archivos con letras que aquí no se pueden escribir para copiarlos de una vez sin riesgo de pisar uno con otro. Copie esta carpeta desde Mi equipo.\n")
+            devolver falso
+        fin
+        si fuera_nombres[cuál] <> 0 entonces
+            escribir("  no se copia: en esta carpeta hay otro que aquí se llama igual, ")
+            escribir(dirección(largo[0]))
+            escribir(" (sus letras no se pueden escribir), y ya se ha copiado. Copie este desde Mi equipo, o a otra carpeta.\n")
+            devolver falso
+        fin
+        devolver cierto
+    fin
 
     función orden_copy(args: puntero a byte)
-        variable m, hechos: nat32
+        variable m, hechos, cuál: nat32
         variable origen, destino, nombre: arreglo [LÍNEA] de byte
         variable a_carpeta: bool
         si no palabra_c(args, 0, origen, LÍNEA) entonces
@@ -854,7 +887,19 @@ módulo UOrdenes
                 no_puedo("abrir", carpeta, m)
                 devolver
             fin
-            n_ya := 0
+            ; (ND-8) primero, los nombres con letras de fuera de los que casan
+            fuera_usado := 0
+            mientras entrada_larga(m, e, largo) hacer
+                si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) y entrada_de_fuera(m) entonces
+                    si busca_fuera(largo) = NO_ESTÁ entonces cuál := apunta_fuera(largo) fin     ; (si no cabe, se dirá al ir a copiarlo)
+                fin
+            fin
+            cerrar(m)
+            si carpeta[0] = 0 entonces m := abrir(".") sino m := abrir(carpeta) fin
+            si es_error(m) entonces
+                no_puedo("abrir", carpeta, m)
+                devolver
+            fin
             ; (NOMBRES-LARGOS) por su nombre largo: la copia lo lleva también
             mientras entrada_larga(m, e, largo) hacer
                 si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) y longitud(carpeta) + longitud(largo) + 1 < LÍNEA y longitud(destino) + longitud(largo) + 2 < LÍNEA entonces
@@ -865,10 +910,11 @@ módulo UOrdenes
                     ; (VFAT) (NTFS-ESCRITURA) con su nombre largo (si cabe la ruta)
                     si largo[0] <> 0 y longitud(ruta2) + longitud(largo) < LÍNEA + 15 entonces concatenar(ruta2, largo) sino concatenar(ruta2, dirección(e.nombre[0])) fin
                     imprimir1("%s\n", nat32(dirección(ruta[0])))
-                    si ya_copiado(largo) entonces
-                        imprimir1("  no se copia: en esta carpeta hay otro que aquí se llama igual, %s (sus letras no se pueden escribir), y ya se ha copiado. Copie este desde Mi equipo, o a otra carpeta.\n", nat32(dirección(largo[0])))
-                    sino si copia_en(ruta, sitio_entrada(m), ruta2) entonces
-                        hechos := hechos + 1
+                    si se_copia(m, cuál) entonces
+                        si copia_en(ruta, sitio_entrada(m), ruta2) entonces
+                            hechos := hechos + 1
+                            si cuál <> NO_ESTÁ entonces fuera_nombres[cuál] := 1 fin
+                        fin
                     fin
                     si corte() entonces romper fin
                 fin

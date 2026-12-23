@@ -4028,6 +4028,12 @@ módulo UBloc
             args[n] := 0
         fin
         p := saltar_espacios(args)
+        ; (ND-9) una ruta entre comillas (Mi equipo las pone si lleva espacios): sin ellas
+        n := longitud(p)
+        si p[0] = '"' y n >= 2 y p[n - 1] = '"' entonces
+            p[n - 1] := 0
+            p := p + 1
+        fin
         letra_sistema := letra_del_sistema()          ; (AUDITORÍA 0.8.28, barrido de clase) la 43, no la unidad de trabajo
         prepara_ini(letra_sistema)
         carga_lenguajes()
