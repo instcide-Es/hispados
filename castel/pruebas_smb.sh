@@ -239,6 +239,12 @@ printf 'No se deja borrar.\r\n' > $Y/q1/rec/perdidos/prohibido.txt
 mkdir -p $Y/q1/rec/muchos
 for r in $(seq 0 2999); do echo x > $Y/q1/rec/muchos/$(printf 'foto_%04d.jpg' $r); done
 echo f > "$Y/q1/rec/muchos/foto→0050.jpg"
+# (ND-4, al juntar con nombres-disco) la llamada 266 (el sitio de la entrada, de los volúmenes de disco) sobre
+# la unidad de red: una carpeta para ND4.BIN (smb/pruebas/und4.cas) y otra para Mi equipo
+# (los nombres de Mi equipo, cortos: en la vista de iconos los de más de diez letras van en dos renglones y «:busca» no los halla)
+mkdir -p $Y/q1/rec/nd4/vacia $Y/q1/rec/eq
+printf 'El uno de la red.\r\n' > $Y/q1/rec/nd4/uno.txt; printf 'El dos.\r\n' > $Y/q1/rec/nd4/dos.txt; printf 'Para borrar.\r\n' > $Y/q1/rec/nd4/borrame.txt
+printf 'Para copiar a C:.\r\n' > $Y/q1/rec/eq/copia.txt; printf 'Con el nombre viejo.\r\n' > "$Y/q1/rec/eq/viejo.txt"; printf 'Este sobra.\r\n' > $Y/q1/rec/eq/sobra.txt
 srv q1 --dialecto 311 --exige-firma --nombres-malos; local P1=$PU PG1=$PG
 srv q2 --dialecto 302 --cifra-recurso; local P2=$PU PG2=$PG
 srv q3 --dialecto 311 --corta 14; local P3=$PU PG3=$PG
@@ -253,6 +259,8 @@ mmd -i $Y/q.img ::SMB && mcopy -i $Y/q.img $Y/SMB.INI ::SMB/ && mcopy -i $Y/q.im
 # (SM-13) SITIO.BIN: un programa cualquiera que pide todas las órdenes de SMB.BIN con 0, 1 y 2 octetos de sitio
 python3 -I $AQUI/ccastel.py $S/pruebas/usitio.cas -o $Y/usitio.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Y/usitio.asm -o $Y/SITIO.BIN && mcopy -i $Y/q.img $Y/SITIO.BIN :: \
   || ko "SITIO.BIN (smb/pruebas/usitio.cas) no se compila"
+python3 -I $AQUI/ccastel.py $S/pruebas/und4.cas -o $Y/und4.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Y/und4.asm -o $Y/ND4.BIN && mcopy -i $Y/q.img $Y/ND4.BIN :: \
+  || ko "ND4.BIN (smb/pruebas/und4.cas) no se compila"
 mdir -/ -b -i $Y/q.img :: 2> /dev/null | sort > $Y/disco_antes.txt
 Q='\\10.0.2.2'
 ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 1000 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" \
@@ -267,6 +275,7 @@ ESCRIBE=1 DISCO=$Y/q.img ARRANQUE=ordenes MODULOS= MEMORIA=256 QEMU_MAS="-nic us
   "ren z:\\perdidos\\doble_.txt otro.txt" ":pausa 4" "del z:\\perdidos\\prohibido.txt" ":pausa 4" "copy z:\\perdidos\\texto.txt z:\\perdidos\\nueva_.txt" ":pausa 5" "del z:\\perdidos\\unico_.txt" ":pausa 4" \
   "ren z:\\perdidos\\viejo_.txt cambiado.txt" ":pausa 4" "echo DESPUES-DE-PERDIDOS" \
   "del z:\\muchos\\foto_00*.jpg" ":pausa 45" "echo DESPUES-DE-MUCHOS" \
+  "nd4 z:\\nd4" ":hasta 90 1 nd4: fin" ":pausa 2" "dir z:\\nd4" ":pausa 4" "echo DESPUES-DE-ND4" \
   "sitio" ":pausa 30" "red lista" ":pausa 2" "type z:\\trampa\\bueno.txt" ":pausa 3" \
   "red usar y: $Q:$P1\\intercambio prueba" ":pausa 1" "Mala-1" ":pausa 8" \
   "red usar x: $Q:$P2\\fotos carlos" ":pausa 1" "Contraseña1" ":pausa 8" "type x:\\leeme.txt" ":pausa 3" "dir x:\\" ":pausa 3" \
@@ -287,6 +296,9 @@ printf 'La marca de la trampa.\r\n' > $Y/q1/rec/trampa.txt
 printf 'No se deja tocar.\r\n' > $Y/q1/rec/prohibido     # (y uno que el servidor no deja cambiar: un permiso de allí)
 printf 'El de verdad.\r\n' > $Y/q1/rec/igual_.txt; printf 'El de la flecha.\r\n' > "$Y/q1/rec/igual→.txt"
 mmd -i $Y/v.img ::SMB && mcopy -i $Y/v.img $Y/SMB.INI ::SMB/
+# (ND-4) Mi equipo, que ahora va «por sitio» (nombres-disco), en Z:: copiar de Z: a C:, de C: a Z:, cambiar un nombre y borrar
+printf 'De C: a la red.\r\n' > $Y/local.txt
+mmd -i $Y/v.img ::DESTZ ::ORIGZ && mcopy -i $Y/v.img $Y/local.txt ::ORIGZ/LOCAL.TXT
 CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" timeout 600 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" \
   ":doble 60 40" ":pausa 5" ":clic 283 46" ":pausa 1" ":captura e1" ":busca CON 0 0 800 600 Conectar a unidad de red..." ":clic @CON" ":pausa 2" ":captura e2" \
   ":busca BUS 0 0 800 600 negrita Buscar equipos en la red" ":clic @BUS" ":pausa 8" ":captura e3" \
@@ -294,7 +306,13 @@ CAPTURAS=$GS ESCRIBE=1 DISCO=$Y/v.img ARRANQUE=escritorio MODULOS= MEMORIA=256 Q
   ":busca USU 0 0 800 600 negrita Usuario (vac" ":clic @USU+0+24" ":escribe prueba" ":busca CLA 0 0 800 600 negrita Contraseña" ":clic @CLA+0+24" ":escribe Clave-ñ1" ":pausa 1" ":captura e4" \
   ":tecla ret" ":pausa 10" ":captura e5" ":busca UZ 0 0 800 600 (Z:)" ":doble @UZ" ":pausa 8" ":captura e6" \
   ":busca AMB 0 0 800 600 igual_.txt" ":clic @AMB" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e7" \
-  ":tecla esc" ":pausa 1" ":busca PRO 0 0 800 600 prohibido" ":clic @PRO" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e8" > $Y/ventana.sal 2>&1
+  ":tecla esc" ":pausa 1" ":busca PRO 0 0 800 600 prohibido" ":clic @PRO" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe otro" ":tecla ret" ":pausa 5" ":captura e8" \
+  ":tecla esc" ":pausa 1" ":tecla f4" ":escribe Z:\\eq" ":tecla ret" ":pausa 6" ":captura z1" ":tecla ctrl-a" ":pausa 1" ":tecla ctrl-c" ":pausa 1" \
+  ":tecla f4" ":escribe C:\\DESTZ" ":tecla ret" ":pausa 4" ":tecla ctrl-v" ":pausa 10" ":captura z2" \
+  ":tecla f4" ":escribe C:\\ORIGZ" ":tecla ret" ":pausa 4" ":tecla ctrl-a" ":pausa 1" ":tecla ctrl-c" ":pausa 1" \
+  ":tecla f4" ":escribe Z:\\eq" ":tecla ret" ":pausa 6" ":tecla ctrl-v" ":pausa 10" ":captura z3" \
+  ":busca VIE 0 0 800 600 viejo.txt" ":clic @VIE" ":pausa 1" ":tecla f2" ":pausa 1" ":escribe nuevo" ":tecla ret" ":pausa 6" ":captura z4" \
+  ":busca SOB 0 0 800 600 sobra.txt" ":clic @SOB" ":pausa 1" ":tecla shift-delete" ":pausa 2" ":tecla tab" ":pausa 1" ":tecla ret" ":pausa 6" ":captura z5" > $Y/ventana.sal 2>&1
 tr -d '\r' < $Y/ventana.sal > $Y/ventana.txt
 kill -- -$PG1 -$PG2 -$PG3 -$PGL 2> /dev/null; wait $PG1 $PG2 $PG3 $PGL 2> /dev/null
 S=$Y/ventana.txt
@@ -313,6 +331,20 @@ if [ "$(cat $Y/q1/rec/igual_.txt)" = "$(printf 'El de verdad.\r\n')" ] && [ -e "
 else ko "(SM-17) Mi equipo ha tocado un nombre ambiguo: $(ls $Y/q1/rec | tr '\n' ' ')"; fi
 miracap "Mi equipo: cambiar el nombre a uno que el servidor no deja (un permiso de allí): «No se puede: el servidor no le deja...», no «es del sistema»" e8 texto 0 0 800 600 "el servidor no le deja" notexto 0 0 800 600 "es del sistema"
 if [ -e $Y/q1/rec/prohibido ] && [ "$(ls $Y/q1/rec | grep -ci '^otro')" = 0 ]; then ok "y sigue en el servidor con su nombre"; else ko "el prohibido se ha tocado: $(ls $Y/q1/rec | tr '\n' ' ')"; fi
+# (ND-4) Mi equipo en Z:, por la vía de siempre (en una unidad de red no hay sitio)
+miracap "(ND-4) Mi equipo, dentro de Z:\\eq: sus tres archivos" z1 texto 0 0 800 600 "copia.txt" texto 0 0 800 600 "viejo.txt" texto 0 0 800 600 "sobra.txt"
+rm -rf $Y/destz; mkdir -p $Y/destz; mcopy -n -s -i $Y/v.img ::DESTZ $Y/destz/ > /dev/null 2>&1
+if [ "$(find $Y/destz -type f | wc -l)" = 3 ] && grep -rqx "Para copiar a C:\.$(printf '\r')" $Y/destz && grep -rqx "Con el nombre viejo\.$(printf '\r')" $Y/destz && grep -rqx "Este sobra\.$(printf '\r')" $Y/destz; then
+  ok "(ND-4) Mi equipo copia de Z: a C: (Ctrl+A, Ctrl+C, Ctrl+V): los tres archivos de Z:\\eq, enteros, en C:\\DESTZ"
+else ko "(ND-4) Mi equipo, copiar de Z: a C:: en C:\\DESTZ hay: $(find $Y/destz -type f | sed 's|.*/||' | tr '\n' ' ')"; fi
+r=$(ls $Y/q1/rec/eq | grep -i '^local\.txt$' | head -1)
+if [ -n "$r" ] && [ "$(cat "$Y/q1/rec/eq/$r")" = "$(printf 'De C: a la red.\r\n')" ]; then ok "(ND-4) Mi equipo copia de C: a Z:: el archivo llega entero al servidor"
+else ko "(ND-4) Mi equipo, copiar de C: a Z:: en el servidor hay: $(ls $Y/q1/rec/eq | tr '\n' ' ')"; fi
+r=$(ls $Y/q1/rec/eq | grep -i '^nuevo' | head -1)
+if [ -n "$r" ] && [ ! -e "$Y/q1/rec/eq/viejo.txt" ] && [ "$(cat "$Y/q1/rec/eq/$r")" = "$(printf 'Con el nombre viejo.\r\n')" ]; then ok "(ND-4) Mi equipo cambia un nombre en Z: (F2): en el servidor, «$r», con lo suyo"
+else ko "(ND-4) Mi equipo, cambiar un nombre en Z:: en el servidor hay: $(ls $Y/q1/rec/eq | tr '\n' ' ')"; fi
+if [ ! -e $Y/q1/rec/eq/sobra.txt ] && [ -e $Y/q1/rec/eq/copia.txt ]; then ok "(ND-4) Mi equipo borra en Z: (Mayús+Supr, «Sí»): el elegido ya no está en el servidor, y los demás siguen"
+else ko "(ND-4) Mi equipo, borrar en Z:: en el servidor hay: $(ls $Y/q1/rec/eq | tr '\n' ' ')"; fi
 miracap "(SM-10) la casilla «Recordar esta conexión» dice lo que es: «Recordar guarda la contraseña en este equipo; quien tenga el disco puede sacarla.»" e2 \
   texto 0 0 800 600 "Recordar guarda la contraseña en este equipo;" texto 0 0 800 600 "quien tenga el disco puede sacarla."
 if [ "$(mdir -/ -b -i $Y/v.img :: 2> /dev/null | grep -ci '/U[0-9]*\.INI$')" = 0 ]; then ok "(SM-10) «Recordar» va desmarcada por omisión: conectar desde el cuadro sin tocarla no guarda nada en el disco (ningún U<usuario>.INI)"
@@ -378,6 +410,14 @@ if [ "$r" = 2902 ] && [ -e $Y/q1/rec/muchos/foto_0050.jpg ] && [ -e "$Y/q1/rec/m
    && grep -q "^DESPUES-DE-MUCHOS" $S && grep -q "lista: patrón foto\*0001\.jpg: 1 de " $Y/q1/ctl/registro; then
   ok "QEMU (SM-21): en una carpeta de 3.001 archivos, DEL Z:\\MUCHOS\\FOTO_00*.JPG borra los 99 (nombres normales con «_»; al servidor se le pide solo lo que casa con cada uno) y deja los dos que se ven «foto_0050.jpg» (ambiguo)"
 else ko "QEMU (SM-21): DEL en la carpeta grande: quedan $r (tenían que ser 2902); $(grep -c 'lista: patrón foto' $Y/q1/ctl/registro) listas con patrón; $(sed -n '/^DESPUES-DE-PERDIDOS/,$p' $S | grep -m 3 'No puedo' | tr '\n' ' ' | cut -c1-300)"; fi
+# (ND-4) la llamada 266 sobre la unidad de red
+mira "QEMU (ND-4): la 266 sobre una unidad de red: un manejador de red no tiene sitio (266/0 da NO_VALE; 5 y 7, 0); con un sitio cualquiera y una ruta de red, abrir, los atributos, cambiar de nombre, borrar y borrar una carpeta hacen lo de la llamada normal; y lo que no existe, «no existe»" \
+  "^nd4: la carpeta de red da [4-9] entradas$" "^nd4: 266/0 FFFFFFF9, 266/5 0, 266/7 0$" "^nd4: sitio_entrada: SIN_SITIO$" "^nd4: abrir con sitio: se lee: El uno de la red\.$" \
+  "^nd4: los atributos con sitio: se leen$" "^nd4: cambiar de nombre con sitio: 00000000$" "^nd4: borrar con sitio: 00000000$" "^nd4: borrar la carpeta con sitio: 00000000$" \
+  "^nd4: abrir con sitio uno que no existe: FFFFFFFF$" "^nd4: fin$"
+if [ -f "$Y/q1/rec/nd4/dos cambiado.txt" ] && [ ! -e $Y/q1/rec/nd4/dos.txt ] && [ ! -e $Y/q1/rec/nd4/borrame.txt ] && [ ! -e $Y/q1/rec/nd4/vacia ] && [ -f $Y/q1/rec/nd4/uno.txt ]; then
+  ok "QEMU (ND-4): y en el servidor: «dos cambiado.txt», sin borrame.txt ni la carpeta vacía, y uno.txt sin tocar"
+else ko "QEMU (ND-4): en el servidor, la carpeta nd4: $(ls $Y/q1/rec/nd4 | tr '\n' ' ')"; fi
 # (SM-13) SITIO.BIN
 if grep -q "^sitio: 75 pedidos con 0, 1 y 2 octetos de sitio; 0 han escrito de más$" $S && ! grep -q "no está SMB.BIN" $S \
    && [ "$(sed -n '/^sitio: 75 pedidos/,$p' $S | grep -c 'El archivo bueno de la trampa\.')" = 1 ] && sed -n '/^sitio: 75 pedidos/,$p' $S | grep -q "^Z:  *.*intercambio  *prueba  *conectada, firmada"; then

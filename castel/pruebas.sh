@@ -2798,7 +2798,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     # (LETRAS-FUERA) 50, con LETRAS.HLS (las letras del modo tableta, fuera del núcleo);
     # (JUNTA-0831) 51, con FWINTEL.BIN («Descargar el firmware de la Wi-Fi», rama wifi-firmware-descarga: disco.sh
     # lo pone desde entonces y aquí seguía el 50: esta comprobación fallaba, 193 bien y 1 mal, desde ese commit)
-    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 51 archivos que ha traído el cargador hacen de unidad M:" $S \
+    # (junta del 23/12) 53, con UNIRED.BIN y SMB.BIN (las unidades de red, rama pentium-smb: sistema.sh)
+    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 53 archivos que ha traído el cargador hacen de unidad M:" $S \
       && grep -q "escritorio: lanzo .BLOC.BIN" $S; then
       ok "la entrada «sin tocar el USB, los discos ni la red»: ni una línea de USB ni de discos, la unidad del sistema es M: (en memoria) y de ella se lanza el Bloc de notas"
     else ko "la entrada «sin tocar el USB ni los discos» no arranca como la 0.5:"; sed 's/^/        /' $S | head -10; fi

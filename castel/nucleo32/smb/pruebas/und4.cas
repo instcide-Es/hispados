@@ -1,0 +1,85 @@
+; =============================================================================
+;  und4.cas - (SMB + NOMBRES-DISCO, pruebas; ND-4) ND4.BIN: la llamada 266 (el
+;  sitio de la entrada de una carpeta, de los volúmenes de disco) sobre una
+;  unidad de red. Con un manejador de red, la 266 con EBX = 0 da NO_VALE
+;  (sitio_entrada: SIN_SITIO) y con 5 y 7 da 0; con 1, 2, 3, 4 y 6 sobre una
+;  ruta de red, aunque se le pase un sitio cualquiera, se hace lo de la
+;  llamada normal (abrir, borrar, borrar una carpeta, cambiar de nombre, los
+;  atributos), sin sitio. Nunca llega a fat.cas una unidad que no es de disco.
+;     ND4 Z:\nd4      (la carpeta, con uno.txt, dos.txt, borrame.txt y vacia\)
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Und4
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Formato
+
+    variable args: arreglo [512] de byte
+    variable base: arreglo [200] de byte
+    variable r1, r2: arreglo [260] de byte
+    variable largo: arreglo [256] de byte
+    variable buf: arreglo [64] de byte
+
+    función sc(n: nat32, a1: nat32, a2: nat32, a3: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a1}
+            mov ecx, {a2}
+            mov edx, {a3}
+            int 0x80
+        fin
+    fin
+
+    función ruta(destino: puntero a byte, nombre: puntero a byte)
+        copiar(destino, base)
+        concatenar(destino, "\\")
+        concatenar(destino, nombre)
+    fin
+
+    función principal(): byte
+        variable e: Entrada
+        variable m, n, r, vistas: nat32
+        argumentos(args, 512)
+        base[0] := 0
+        palabra(args, 0, dirección(base[0]), 200)
+        ; la carpeta de red, abierta: el sitio de sus entradas
+        m := abrir(base)
+        si es_error(m) entonces
+            imprimir1("nd4: no se abre la carpeta: %08X\n", m)
+            devolver 1
+        fin
+        vistas := 0
+        mientras entrada_larga(m, e, largo) hacer vistas := vistas + 1 fin
+        imprimir1("nd4: la carpeta de red da %u entradas\n", vistas)
+        imprimir3("nd4: 266/0 %08X, 266/5 %u, 266/7 %u\n", sc(266, 0, m, 0), sc(266, 5, m, 0), sc(266, 7, m, 0))
+        si sitio_entrada(m) = SIN_SITIO entonces escribir("nd4: sitio_entrada: SIN_SITIO\n") sino escribir("nd4: sitio_entrada: DA UN SITIO\n") fin
+        cerrar(m)
+        ; con un sitio cualquiera (5, 7, 3, 2, 9) y una ruta de red: lo de siempre
+        ruta(r1, "uno.txt")
+        m := abrir_en(r1, PARA_LEER, 5)
+        si es_error(m) entonces
+            imprimir1("nd4: abrir con sitio: %08X\n", m)
+        sino
+            n := leer(m, buf, 63)
+            si es_error(n) entonces n := 0 fin
+            buf[n] := 0
+            cerrar(m)
+            escribir("nd4: abrir con sitio: se lee: ", buf, "\n")
+        fin
+        r := poner_atributos_en(r1, 0xFFFFFFFF, 9)
+        si es_error(r) entonces imprimir1("nd4: los atributos con sitio: %08X\n", r) sino escribir("nd4: los atributos con sitio: se leen\n") fin
+        ruta(r1, "dos.txt")
+        ruta(r2, "dos cambiado.txt")
+        imprimir1("nd4: cambiar de nombre con sitio: %08X\n", renombrar_en(r1, r2, 7))
+        ruta(r1, "borrame.txt")
+        imprimir1("nd4: borrar con sitio: %08X\n", borrar_en(r1, 3))
+        ruta(r1, "vacia")
+        imprimir1("nd4: borrar la carpeta con sitio: %08X\n", borrar_carpeta_en(r1, 2))
+        ruta(r1, "no está.txt")
+        imprimir1("nd4: abrir con sitio uno que no existe: %08X\n", abrir_en(r1, PARA_LEER, 5))
+        escribir("nd4: fin\n")
+        devolver 0
+    fin
+
+fin Und4.
