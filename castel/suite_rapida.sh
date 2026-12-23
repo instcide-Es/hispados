@@ -171,8 +171,9 @@ corre() {
   # que acabe esperan a este (flock) y luego lo cogen hecho
   local pre=
   if [ "$I" = 1 ] && [ -n "$MEMORIA_NASM" ]; then
-    # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo y nada más)
-    R=$R setsid bash -c 'cd $R/base/castel && mkdir -p $R/pre && t0=$(date +%s) &&
+    # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo
+    # y nada más; como root, igual que las partes: la memoria de NASM, de un solo dueño)
+    setsid sudo -n env R=$R MEMORIA_NASM="$MEMORIA_NASM" PATH=$PATH bash -c 'cd $R/base/castel && mkdir -p $R/pre && t0=$(date +%s) &&
       python3 -I ccastel.py nucleo32/semilla.cas -o $R/pre/semilla.asm > /dev/null &&
       env $MEMORIA_NASM PATH=$R/bin:$PATH nasm -f bin $R/pre/semilla.asm -o $R/pre/SEMILLA.BIN &&
       echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)"' &
@@ -183,7 +184,7 @@ corre() {
   # (solo si es de verdad un grupo propio: ni el de este proceso ni el 1)
   if [ -n "$pre" ] && kill -0 $pre 2> /dev/null; then
     local g; g=$(ps -o pgid= -p $pre | tr -d ' ')
-    [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && kill -- -$g 2> /dev/null
+    [ -n "$g" ] && [ "$g" -gt 1 ] && [ "$g" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && sudo -n kill -- -$g 2> /dev/null
   fi
   local hs; hs=$(pgrep -P $vigia)    # (y su «sleep», que si no tiene la conexión abierta hasta un minuto)
   kill $vigia $hs 2> /dev/null
@@ -293,7 +294,7 @@ lanzador() {
   tanda() { remoto "bash $R/corredor.sh corre $R $1 $2" < /dev/null & HIJO=$!; wait $HIJO; HIJO=; }
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   remoto "$(declare -f viejas); viejas"
-  remoto "mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/.suite-rapida ${CONSERVA:+$R/.conserva}" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
+  remoto "mkdir -p $R/base $R/bin $R/res $R/nasm && chmod 1777 $R/nasm $R/res && touch $R/res/nasm.traza && chmod 666 $R/res/nasm.traza && touch $R/.suite-rapida ${CONSERVA:+$R/.conserva}" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
   if [ $DONDE = aqui ]; then git archive "$SHA" | tar -xf - -C $R/base; else git archive "$SHA" | "${SSHC[@]}" "tar -xf - -C $R/base"; fi || { echo "PARO: no se ha podido llevar el árbol"; limpia; exit 3; }
   # el corredor y la memoria de NASM son los de este lanzador (no los del commit probado)
