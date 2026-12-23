@@ -1893,6 +1893,7 @@ static void atiende(struct pedido *p, u8 *d)
 	int del_nucleo = p->relleno[1] == 1, i;
 
 	uid_atendido = uid;		/* (SM-15: de quién es lo que se apunte mientras) */
+	motivo_dicho = 0;		/* (SM-20: el porqué es de ESTE pedido; nunca el del anterior) */
 
 	if (p->largo > MAX_DATOS)
 		p->largo = MAX_DATOS;

@@ -286,7 +286,9 @@ int casa_lista(const u8 *b, u32 n, const char *comp, struct casa *k)
 		u32 ln = b[p + 60] | b[p + 61] << 8 | b[p + 62] << 16 | (u32)b[p + 63] << 24;
 		if (ln > n - p - 64 || (sig && (sig < 64 + ln || sig > n - p || (sig & 7))))
 			return -1;
-		if (nombre_vale(b + p + 64, ln)) {	/* (255 letras como mucho: cabe en t) */
+		/* (nombre_vale no deja pasar más de 255 letras: caben en t y en
+		 * k->real; y se dice aquí también, por si nombre_vale cambiara) */
+		if (ln <= sizeof k->real && ln / 2 < sizeof t && nombre_vale(b + p + 64, ln)) {
 			utf16_a_437(b + p + 64, (int)ln, t, sizeof t);
 			if (iguales_437(t, comp)) {
 				if (!nombre_perdido(b + p + 64, ln))

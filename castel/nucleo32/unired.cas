@@ -200,6 +200,7 @@ módulo Unired
         variable c: arreglo [8] de nat32
         variable d: arreglo [300] de byte
         variable i, r, n, cuántos: nat32
+        Fat.olvida_motivo()                     ; (SM-20) el porqué de un error de antes no es el de este
         si no es_red(u) entonces devolver SIN_DISCO fin
         si no suya(u) entonces devolver DENEGADO fin
         si modo > PARA_NUEVO entonces devolver MAL fin
@@ -483,6 +484,7 @@ módulo Unired
         variable c: arreglo [8] de nat32
         variable d: arreglo [600] de byte
         variable n, k, r: nat32
+        Fat.olvida_motivo()                     ; (SM-20)
         si no es_red(u) entonces devolver SIN_DISCO fin
         si no suya(u) entonces devolver DENEGADO fin
         si unis[u].solo_leer y (qué <> 2 o nuevos <> 0xFFFFFFFF) entonces devolver PROTEGIDO fin

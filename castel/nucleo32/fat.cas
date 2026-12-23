@@ -3068,6 +3068,18 @@ módulo Fat
         si actual <> nulo entonces motivo_de := actual.id fin
     fin
 
+    ; (SM-20) lo que la tarea tuviera apuntado de un error de antes ya no
+    ; vale: va a pedir otra cosa (unired.cas, antes de cada pedido). Sin
+    ; esto, un DENEGADO «nombre ambiguo» que el programa no llegó a preguntar
+    ; se quedaba apuntado, y el DENEGADO siguiente (un permiso) lo heredaba
+    público función olvida_motivo()
+        si actual = nulo entonces devolver fin
+        si motivo_de = actual.id entonces
+            motivo := 0
+            motivo_de := 0
+        fin
+    fin
+
     ; (la llamada 252) el motivo del error e, si es de la tarea que pregunta
     ; y es el último que ha tenido (0: no hay nada que decir). Se olvida.
     público función motivo_para(e: nat32): nat32

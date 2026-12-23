@@ -4307,6 +4307,12 @@ módulo Usuario
 
     ; por qué no se ha podido (para decirlo)
     público función texto_error(e: nat32): puntero a byte
+        ; (SM-17) lo que dijo la unidad de red, si dijo por qué (unired.cas)
+        si e = DENEGADO entonces
+            si motivo_para(e) = MOTIVO_RED_AMBIGUO entonces
+                devolver "nombre ambiguo: en la unidad de red hay varios que se ven con ese nombre (llevan letras que aquí no se pueden escribir); no se toca ninguno"
+            fin
+        fin
         según e
             caso NO_HAY: devolver "no existe"
             caso SIN_DISCO: devolver "no hay disco (o no es FAT)"
