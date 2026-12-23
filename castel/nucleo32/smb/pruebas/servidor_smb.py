@@ -19,7 +19,17 @@
 #     --usuario U:CLAVE    (los que hagan falta)
 #     --dialecto 202|210|300|302|311   el más alto que acepta
 #     --exige-firma        SecurityMode con SIGNING_REQUIRED
-#     --cifra              exige cifrado (SessionFlags ENCRYPT_DATA)
+#     --cifra              exige cifrado (SessionFlags ENCRYPT_DATA). Como
+#                          Samba 4.23 con «server smb encrypt = required»: a
+#                          la sesión que no va a poder cifrar (2.0.2, 2.1, sin
+#                          algoritmo en común, o sin usuario) le contesta
+#                          STATUS_ACCESS_DENIED al final del SESSION_SETUP
+#     --cifra-deseada      cifra «si se puede» (Samba, «server smb encrypt =
+#                          desired»): pone ENCRYPT_DATA en todas las sesiones
+#                          (también en 2.x y a los invitados) y atiende igual
+#                          lo que llegue sin cifrar
+#     --cifra-recurso      el recurso exige cifrado (ShareFlags ENCRYPT_DATA);
+#                          a la sesión que no puede cifrar, ACCESS_DENIED
 #     --invitado           los usuarios que no existen entran como invitado
 #     --todos-invitados    (pruebas) a todos, con usuario bueno o no, se les
 #                          contesta con una sesión de invitado (lo que haría
@@ -337,6 +347,8 @@ class Conexion:
             t = len(self.arboles) + 1 + int(time.time()) % 1000 * 16
             self.arboles[t] = (tipo, d, nom)
             fl = 0x8000 if (a.cifra_recurso and tipo == 1) else 0
+            if fl and 'c2s' not in ses:
+                self.srv.apunta('recurso cifrado y la sesión no puede cifrar: denegado'); raise Fallo(DENEG)
             return OK, struct.pack('<HBBIII', 16, tipo, 0, fl, 0, 0x1f01ff), t, sid
         if tid not in self.arboles: raise Fallo(0xC00000C9)
         tipo, raiz, nomr = self.arboles[tid]
@@ -510,6 +522,8 @@ class Conexion:
                 self.srv.apunta('spnego: el mechListMIC del cliente no vale'); raise Fallo(LOGON)
             self.srv.apunta('ntlm: %s entra (mechListMIC %s, MIC %s)' % (usuario, 'sí' if mic else 'no', 'sí' if con_mic else 'no'))
             sflags = 0
+        if a.cifra and (not clave or self.dialecto < 0x300 or not self.cifra):
+            self.srv.apunta('se exige cifrado y esta sesión no puede cifrar (dialecto %x): denegada' % self.dialecto); raise Fallo(DENEG)
         ses['hecha'] = True; ses['invitado'] = invitado
         resp_extra = b''
         if clave:
@@ -526,6 +540,7 @@ class Conexion:
                 ses['firma'] = clave
             if a.cifra: sflags |= 4; ses['cifrar_luego'] = True
             resp_extra = der(0xa3, der(0x04, mac(False, MECHS)))
+        if a.cifra_deseada: sflags |= 4
         r = der(0xa1, der(0x30, der(0xa0, der(0x0a, b'\x00')) + resp_extra))
         if ses.pop('cifrar_luego', False): ses['cifrar'] = True
         return OK, struct.pack('<HHHH', 9, sflags, 72, len(r)) + r, 0, sid
@@ -741,6 +756,7 @@ if __name__ == '__main__':
     p.add_argument('--exige-firma', action='store_true')
     p.add_argument('--cifra', action='store_true')
     p.add_argument('--cifra-recurso', action='store_true')
+    p.add_argument('--cifra-deseada', action='store_true')
     p.add_argument('--invitado', action='store_true')
     p.add_argument('--todos-invitados', action='store_true')
     p.add_argument('--cifrado', default='gcm')

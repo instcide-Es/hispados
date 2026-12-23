@@ -2,7 +2,10 @@
  * de SMB.BIN, con los enchufes de Linux por transporte, contra
  * servidor_smb.py. Uso:
  *   cliente_anfitrion PUERTO USUARIO CLAVE RECURSO [dialecto_max] [modo]
- * modo: todo (por omisión), entrar (solo entrar y salir), corte
+ * modo: todo (por omisión), entrar (solo entrar y salir), corte, perdidos,
+ * muchos, recursos, graba, y ordenes (a mano, contra un servidor de verdad:
+ * ver ordenes()). CLAVE «@archivo»: la contraseña, de ese archivo.
+ * SMB_DOMINIO=...: el dominio.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,8 +42,10 @@ static int t_conectar(void *ctx, u32 ip, u32 puerto, u32 espera)
 	return s;
 }
 
+static unsigned long enviados;
 static int t_enviar(void *ctx, int h, const u8 *d, u32 n)
 {
+	enviados++;
 	(void)ctx;
 	while (n) {
 		ssize_t r = send(h, d, n, MSG_NOSIGNAL);
@@ -109,6 +114,254 @@ static int abre(const char *nombre, u32 acc, u32 disp, u32 opc, struct smb_info 
 	return smb_crear(&C, u, (u32)n, acc, disp, opc, i, fid);
 }
 
+/* --- el modo «ordenes»: para probar a mano contra un servidor de verdad ---
+ * Lee órdenes de la entrada, una por línea, con las partes separadas por
+ * TABULADORES (los nombres llevan espacios); los nombres, en UTF-8:
+ *   lista <carpeta> [patrón]	la lista tal cual la da el servidor (el patrón, tal cual, sin pasar por la 437)
+ *   m <modo hex> <ruta>	smb_abre_modo (la ruta pasa por la 437, como en Hispa) y cierra
+ *   info <ruta>		tamaño, fechas y atributos
+ *   sube <local> <ruta>	/ baja <ruta> <local>
+ *   borra <ruta> / quita <carpeta> / carpeta <ruta> / cambia <de> <a>
+ *   crudo <ruta>		crea el archivo con ese nombre TAL CUAL (UTF-16 de verdad, sin la 437)
+ * Cada orden dice su resultado (r, el NTSTATUS si lo hay), los paquetes y los ms. */
+static u32 a16(const char *t, u8 *d, u32 cabe)
+{
+	const u8 *s = (const u8 *)t;
+	u32 n = 0;
+	while (*s && n + 4 <= cabe) {
+		u32 c = *s++;
+		int mas = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+		if (mas)
+			c &= 0x3F >> mas;
+		while (mas-- && (*s & 0xC0) == 0x80)
+			c = c << 6 | (*s++ & 0x3F);
+		if (c == '/')
+			c = '\\';
+		if (c >= 0x10000) {
+			c -= 0x10000;
+			d[n++] = (u8)(0xD800 + (c >> 10)), d[n++] = (u8)((0xD800 + (c >> 10)) >> 8);
+			c = 0xDC00 + (c & 0x3FF);
+		}
+		d[n++] = (u8)c, d[n++] = (u8)(c >> 8);
+	}
+	return n;
+}
+static void di16(const u8 *u, u32 n)
+{
+	u32 i;
+	for (i = 0; i + 1 < n; i += 2) {
+		u32 c = u[i] | u[i + 1] << 8;
+		if (c >= 0xD800 && c < 0xDC00 && i + 3 < n) {
+			u32 b = u[i + 2] | u[i + 3] << 8;
+			if (b >= 0xDC00 && b < 0xE000)
+				c = 0x10000 + ((c - 0xD800) << 10) + (b - 0xDC00), i += 2;
+		}
+		if (c < 0x20 || c == 0x7F || (c >= 0xD800 && c < 0xE000))
+			printf("\\u%04X", c);
+		else if (c < 0x80)
+			putchar((int)c);
+		else if (c < 0x800)
+			printf("%c%c", 0xC0 | c >> 6, 0x80 | (c & 0x3F));
+		else if (c < 0x10000)
+			printf("%c%c%c", 0xE0 | c >> 12, 0x80 | (c >> 6 & 0x3F), 0x80 | (c & 0x3F));
+		else
+			printf("%c%c%c%c", 0xF0 | c >> 18, 0x80 | (c >> 12 & 0x3F), 0x80 | (c >> 6 & 0x3F), 0x80 | (c & 0x3F));
+	}
+}
+static long ahora_ms(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (long)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+static void a437(const char *t, char *h, int cabe)
+{
+	char *p;
+	utf8_a_437((const u8 *)t, (int)strlen(t), h, cabe);
+	for (p = h; *p; p++)
+		if (*p == '/')
+			*p = '\\';
+}
+static int ordenes(void)
+{
+	static char lin[4096];
+	static u8 buf[1 << 16], trozo[1 << 20];
+	struct smb_info inf;
+	u8 fid[16], uno = 1;
+	u32 est = 0;
+	int r = 0;
+
+	while (fgets(lin, sizeof lin, stdin)) {
+		char *v[4] = { 0, 0, 0, 0 }, *p = lin, h[1024], h2[1024];
+		int nv = 0;
+		long t0 = ahora_ms();
+		unsigned long e0 = enviados;
+
+		lin[strcspn(lin, "\r\n")] = 0;
+		if (!lin[0] || lin[0] == '#')
+			continue;
+		while (nv < 4) {
+			v[nv++] = p;
+			p = strchr(p, '\t');
+			if (!p)
+				break;
+			*p++ = 0;
+		}
+		C.estado = 0;
+		memset(&inf, 0, sizeof inf);
+		if (!strcmp(v[0], "lista") && v[1]) {
+			u8 pat[SMB_MAX_PATRON];
+			u32 np = a16(v[2] ? v[2] : "*", pat, sizeof pat), n, listas = 0, cuantos = 0;
+			u8 u[1024];
+			u32 nu = !strcmp(v[1], ".") ? 0 : a16(v[1], u, sizeof u);
+			int callado = getenv("SMB_CALLADO") != 0;
+			r = smb_crear(&C, u, nu, ACC_LISTAR, DISP_ABRIR, OPC_CARPETA, 0, fid);
+			if (r == 0) {
+				r = smb_listar_patron(&C, fid, 1, pat, np, buf, sizeof buf, &n);
+				while (r == 0) {
+					u32 q = 0;
+					listas++;
+					for (;;) {
+						u32 sig, ln;
+						if (q + 64 > n)
+							break;
+						sig = buf[q] | buf[q + 1] << 8 | buf[q + 2] << 16 | (u32)buf[q + 3] << 24;
+						ln = buf[q + 60] | buf[q + 61] << 8;
+						if (ln > n - q - 64)
+							break;
+						cuantos++;
+						if (!callado) {
+							u64 tam = 0, esc = 0;
+							char nom[300];
+							int k;
+							for (k = 7; k >= 0; k--)
+								tam = tam << 8 | buf[q + 40 + k], esc = esc << 8 | buf[q + 24 + k];
+							utf16_a_437(buf + q + 64, (int)ln, nom, sizeof nom);
+							printf("  «");
+							di16(buf + q + 64, ln);
+							printf("» tam %llu atr %x escrito %llu vale %d perdido %d\n", (unsigned long long)tam,
+							       buf[q + 56] | buf[q + 57] << 8, (unsigned long long)((esc - 116444736000000000ull) / 10000000ull),
+							       nombre_vale(buf + q + 64, ln), nombre_perdido(buf + q + 64, ln));
+						}
+						if (!sig)
+							break;
+						q += sig;
+					}
+					r = smb_listar_patron(&C, fid, 0, pat, np, buf, sizeof buf, &n);
+				}
+				est = C.estado;
+				smb_cerrar(&C, fid, 0);
+			} else
+				est = C.estado;
+			printf("lista «%s» «%s»: %u nombres en %u listas; acaba r=%d estado=%08x", v[1], v[2] ? v[2] : "*", cuantos, listas, r, est);
+		} else if (!strcmp(v[0], "m") && v[2]) {
+			a437(v[2], h, sizeof h);
+			r = smb_abre_modo(&C, h, (u32)strtoul(v[1], 0, 16), &inf, fid);
+			if (r == 0)
+				smb_cerrar(&C, fid, 0);
+			printf("m %s «%s»: r=%d estado=%08x tam=%llu", v[1], v[2], r, C.estado, (unsigned long long)inf.tam);
+		} else if (!strcmp(v[0], "info") && v[1]) {
+			a437(v[1], h, sizeof h);
+			r = smb_abre_modo(&C, h, 0x15, &inf, fid);
+			if (r == 0)
+				smb_cerrar(&C, fid, 0);
+			printf("info «%s»: r=%d estado=%08x tam=%llu atr=%x escrito=%llu creado=%llu", v[1], r, C.estado, (unsigned long long)inf.tam, inf.atributos,
+			       (unsigned long long)(inf.escrito ? (inf.escrito - 116444736000000000ull) / 10000000ull : 0),
+			       (unsigned long long)(inf.creado ? (inf.creado - 116444736000000000ull) / 10000000ull : 0));
+		} else if (!strcmp(v[0], "sube") && v[2]) {
+			FILE *f = fopen(v[1], "rb");
+			u64 pos = 0;
+			a437(v[2], h, sizeof h);
+			r = f ? smb_abre_modo(&C, h, 2, &inf, fid) : -1;
+			if (r == 0) {
+				size_t k;
+				while (r == 0 && (k = fread(trozo, 1, sizeof trozo, f)) > 0) {
+					size_t e = 0;
+					while (e < k) {
+						int w = smb_escribir(&C, fid, pos, trozo + e, (u32)(k - e));
+						if (w <= 0) { r = w ? w : -1; break; }
+						e += (size_t)w, pos += (u64)w;
+					}
+				}
+				smb_cerrar(&C, fid, &inf);
+			}
+			if (f)
+				fclose(f);
+			printf("sube «%s»: r=%d estado=%08x enviados=%llu tam=%llu", v[2], r, C.estado, (unsigned long long)pos, (unsigned long long)inf.tam);
+		} else if (!strcmp(v[0], "baja") && v[2]) {
+			FILE *f = fopen(v[2], "wb");
+			u64 pos = 0;
+			a437(v[1], h, sizeof h);
+			r = f ? smb_abre_modo(&C, h, 0, &inf, fid) : -1;
+			if (r == 0) {
+				for (;;) {
+					int k = smb_leer(&C, fid, pos, trozo, sizeof trozo);
+					if (k <= 0) { r = k; break; }
+					fwrite(trozo, 1, (size_t)k, f);
+					pos += (u64)k;
+				}
+				smb_cerrar(&C, fid, 0);
+			}
+			if (f)
+				fclose(f);
+			printf("baja «%s»: r=%d estado=%08x leidos=%llu tam=%llu", v[1], r, C.estado, (unsigned long long)pos, (unsigned long long)inf.tam);
+		} else if ((!strcmp(v[0], "borra") || !strcmp(v[0], "quita")) && v[1]) {
+			a437(v[1], h, sizeof h);
+			r = smb_abre_modo(&C, h, v[0][0] == 'b' ? 0x10 : 0x11, &inf, fid);
+			if (r == 0) {
+				int r2;
+				r = smb_poner(&C, fid, 13, &uno, 1);
+				est = C.estado;
+				r2 = smb_cerrar(&C, fid, 0);
+				if (r == 0)
+					r = r2, est = C.estado;
+			} else
+				est = C.estado;
+			printf("%s «%s»: r=%d estado=%08x", v[0], v[1], r, est);
+		} else if (!strcmp(v[0], "carpeta") && v[1]) {
+			a437(v[1], h, sizeof h);
+			r = smb_abre_modo(&C, h, 0x14, &inf, fid);
+			if (r == 0)
+				smb_cerrar(&C, fid, 0);
+			printf("carpeta «%s»: r=%d estado=%08x", v[1], r, C.estado);
+		} else if (!strcmp(v[0], "cambia") && v[2]) {
+			u8 dest[1200];
+			u32 nd = 0;
+			a437(v[1], h, sizeof h);
+			a437(v[2], h2, sizeof h2);
+			r = smb_abre_modo(&C, h, 0x12, &inf, fid);
+			if (r == 0) {
+				memset(dest, 0, 20);
+				r = smb_destino_437(&C, h2, dest + 20, sizeof dest - 20, &nd);
+				if (r == 0) {
+					dest[16] = (u8)nd, dest[17] = (u8)(nd >> 8);
+					r = smb_poner(&C, fid, 10, dest, 20 + nd);
+				}
+				est = C.estado;
+				smb_cerrar(&C, fid, 0);
+			} else
+				est = C.estado;
+			printf("cambia «%s» a «%s»: r=%d estado=%08x", v[1], v[2], r, est);
+		} else if (!strcmp(v[0], "crudo") && v[1]) {
+			u8 u[1024];
+			u32 nu = a16(v[1], u, sizeof u);
+			r = smb_crear(&C, u, nu, ACC_ESCRIBIR, DISP_SOBRESCRIBIR_O_CREAR, OPC_NO_CARPETA, &inf, fid);
+			if (r == 0) {
+				smb_escribir(&C, fid, 0, (const u8 *)v[1], (u32)strlen(v[1]));
+				smb_cerrar(&C, fid, 0);
+			}
+			printf("crudo «%s»: r=%d estado=%08x", v[1], r, C.estado);
+		} else {
+			printf("?? %s\n", v[0]);
+			continue;
+		}
+		printf(" [%lu paquetes, %ld ms]\n", enviados - e0, ahora_ms() - t0);
+		fflush(stdout);
+	}
+	smb_sale(&C);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	u8 fid[16], f2[16], buf[70000];
@@ -130,16 +383,34 @@ int main(int argc, char **argv)
 	strcpy(C.estacion, "HISPA");
 	C.anonimo = !argv[2][0];
 	C.dialecto_max = argc > 5 ? (u32)strtoul(argv[5], 0, 16) : 0x311;
+	if (getenv("SMB_DOMINIO"))
+		snprintf(C.dominio, sizeof C.dominio, "%s", getenv("SMB_DOMINIO"));
 	{
-		char clave[128];
-		utf8_a_437((const u8 *)argv[3], (int)strlen(argv[3]), clave, sizeof clave);
+		char clave[128], leida[128];
+		const char *cl = argv[3];
+		if (cl[0] == '@') {
+			/* «@archivo»: la contraseña, de un archivo (para no ponerla en la línea de órdenes) */
+			FILE *f = fopen(cl + 1, "r");
+			size_t k = f ? fread(leida, 1, sizeof leida - 1, f) : 0;
+			if (f)
+				fclose(f);
+			while (k && (leida[k - 1] == '\n' || leida[k - 1] == '\r'))
+				k--;
+			leida[k] = 0;
+			cl = leida;
+		}
+		utf8_a_437((const u8 *)cl, (int)strlen(cl), clave, sizeof clave);
+		memset(leida, 0, sizeof leida);
 		if (ntlm_hash_nt(clave, (u32)strlen(clave), C.hash_nt))
 			return 2;
 		memset(clave, 0, sizeof clave);
 	}
 	smb_prepara(&C, &TR);
 	r = smb_entra(&C);
-	printf("entrar: %d (%s) dialecto %x firma %d cifra %d/%d invitado %d validado %d\n", r, C.texto, C.dialecto, C.firmar, C.cifrar, C.cifra, C.invitado, C.validado);
+	printf("entrar: %d (%s) dialecto %x firma %d cifra %d/%d invitado %d validado %d", r, C.texto, C.dialecto, C.firmar, C.cifrar, C.cifra, C.invitado, C.validado);
+	if (r == SMB_E_ESTADO)
+		printf(" estado %08x", C.estado);
+	printf("\n");
 	if (!strcmp(modo, "recursos")) {
 		static struct recurso rr[RPC_MAX];
 		int k;
@@ -160,6 +431,8 @@ int main(int argc, char **argv)
 		printf("graba: %d\n", r);
 		return r != 0;
 	}
+	if (!strcmp(modo, "ordenes"))
+		return r ? -r : ordenes();
 	if (!strcmp(modo, "entrar")) {
 		if (!r)
 			smb_sale(&C);
@@ -317,7 +590,7 @@ int main(int argc, char **argv)
 	r = smb_cerrar(&C, fid, &inf);
 	cierto("cierra y da el tamaño 18", r == 0 && inf.tam == 18);
 	r = abre("CARPETA AÑO\\canción ñandú.txt", ACC_LEER, DISP_ABRIR, OPC_NO_CARPETA, &inf, fid);
-	/* (el servidor de pruebas distingue mayúsculas, como Samba en ext4 con «case sensitive»: no se exige) */
+	/* (con otra caja: Samba y el servidor de pruebas lo abren igual; no se exige) */
 	if (!r)
 		smb_cerrar(&C, fid, 0);
 	r = abre("Carpeta año\\canción ñandú.txt", ACC_LEER, DISP_ABRIR, OPC_NO_CARPETA, &inf, fid);
