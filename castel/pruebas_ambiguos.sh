@@ -305,14 +305,14 @@ ORD+=(":tecla f4" ":escribe E:\\AMBI" ":tecla ret" ":pausa 3" ":tecla i" ":pausa
 # «Informe anual» de E:\VER (exFAT), que son imágenes: la de 2025, roja; la de 2026, verde
 if bash $AQUI/nucleo32/mirador/hacer.sh $X/mir/BIN > $X/mirador.txt 2>&1 && { mmd -i $X/c2.img ::HISPA 2> /dev/null; mcopy -o -i $X/c2.img $X/mir/BIN/MIRADOR.BIN ::HISPA/MIRADOR.BIN; }; then hay_mirador=si
 else hay_mirador=no; ko "(ND-9 (b)) no se puede hacer MIRADOR.BIN (¿gcc con -m32?): $(tail -n 2 $X/mirador.txt | tr '\n' ' ')"; fi
-ORD+=(":tecla f4" ":escribe E:\\VER" ":tecla ret" ":pausa 3" ":tecla home" ":pausa 1" ":tecla ret" ":pausa 8" ":captura vr1" ":tecla alt-f4" ":pausa 3"
-  ":tecla right" ":pausa 1" ":tecla ret" ":pausa 8" ":captura vr2" ":tecla alt-f4" ":pausa 3")
+ORD+=(":tecla f4" ":escribe E:\\VER" ":tecla ret" ":pausa 3" ":tecla home" ":pausa 1" ":tecla ret" ":pausa 12" ":captura vr1" ":tecla alt-f4" ":pausa 3"
+  ":tecla right" ":pausa 1" ":tecla ret" ":pausa 12" ":captura vr2" ":tecla alt-f4" ":pausa 3")
 # (la primera, con Inicio: con «i» se iría a la siguiente que empieza por i)
 # (ND-9 (a)) un archivo cuya ruta (253 letras) no cabe en los argumentos de un programa: no se abre el Bloc de
 # notas sin él o con media ruta; se dice. (Cada carpeta tiene una hermana con su mismo nombre corto: si no, Mi
 # equipo da la ruta con los cortos, que es corta)
 ORD+=(":tecla f4" ":escribe E:\\LARGA" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3" ":tecla a" ":tecla ret" ":pausa 3"
-  ":tecla z" ":pausa 1" ":captura lg0" ":tecla ret" ":pausa 5" ":captura lg1" ":tecla esc" ":pausa 1")
+  ":raton 520 330" ":pausa 2" ":tecla z" ":pausa 1" ":captura lg0" ":tecla ret" ":pausa 5" ":busca AVI 0 470 799 510 No se puede abrir" ":pausa 1" ":captura lg1" ":tecla esc" ":pausa 1")
 # (ND-5) (ND-10) los dos «__.txt» de \LEE, de solo lectura (se ponen aquí, por su sitio). En Mi equipo: al
 # último se le quita en Propiedades (Archivo > Propiedades, Espacio en «De solo lectura», Aceptar); y el
 # primero, que lo sigue siendo, se borra del todo (Mayús+Supr, Tabulador a «Sí», Intro)
@@ -343,9 +343,11 @@ if [ $hay_mirador = si ]; then
   miracap "(ND-9 (b)) y la de al lado, «Informe anual 2026.bmp»: el Mirador enseña la de 2026 (verde), no la primera que casa ni nada" vr2 \
     rgb 400 300 00C000 rgb 330 250 00C000
 fi
-# (del aviso «No se puede abrir: la ruta es demasiado larga» se ve el principio: el resto lo tapa el rótulo del panel de abajo)
+# (antes de abrirlo, la flecha se lleva al centro de la lista: si se queda sobre el panel de abajo, su rótulo tapa
+# media barra de estado, que es donde sale el aviso; y no se captura a un tiempo fijo: «:busca» espera a que el
+# aviso esté en la pantalla, hasta tres veces)
 miracap "(ND-9 (a)) un archivo con una ruta de 253 letras, que no cabe en los argumentos de un programa: Mi equipo NO abre el Bloc de notas con media ruta (ni vacío): lo dice" lg1 \
-  texto 0 0 799 599 "No se puede abrir: la" notexto 0 0 799 599 "soy el de la ruta larga" notexto 0 0 799 599 "Bloc de notas"
+  texto 0 470 799 510 "No se puede abrir: la ruta es demasiado larga" notexto 0 0 799 599 "soy el de la ruta larga" notexto 0 0 799 599 "Bloc de notas"
 miracap "(ND-9) Mi equipo abre «Informe anual 2025.txt» de E:\\AMBI (exFAT; su nombre corto, INFORM~1.TXT, es también el del de 2026): el Bloc de notas recibe la ruta entera (con espacios, entre comillas) y enseña el de 2025" am7 \
   texto 0 0 799 599 "soy el de 2025"
 miracap "(ND-9) y el de al lado, «Informe anual 2026.txt»: se abre el de 2026 (no el primero que casa, ni «E:\\AMBI\\Informe»)" am8 \
