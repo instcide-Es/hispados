@@ -161,16 +161,14 @@ módulo Exfat
     ; cual; si no lo hay, el que casa con «_» por una letra que no está en la
     ; 437 o por su nombre corto (que aquí se calcula del largo y no es único),
     ; si es UNO SOLO; si son varios, nada, y «ambiguo» (NOMBRE_MALO con el
-    ; motivo MOTIVO_AMBIGUO). q_sitio y q_crear valen para UNA búsqueda (la
-    ; siguiente): con q_sitio, solo el conjunto que empieza ahí; con q_crear
-    ; (un nombre que se va a hacer), el «_» no casa con nada.
+    ; motivo MOTIVO_AMBIGUO). Con un «sitio» (busca_con), solo el conjunto
+    ; que empieza ahí; con «crear» (un nombre que se va a hacer), el «_» no
+    ; casa con nada. El sitio va de parámetro desde fat.cas (abre_en,
+    ; borra_por, borra_carpeta_por, renombra_por, atributos_por) hasta la
+    ; búsqueda del último trozo: no hay variables que puedan quedar puestas
+    ; por un camino de error.
     constante MOTIVO_AMBIGUO = 11
-    variable q_sitio: nat32 = 0xFFFFFFFF
-    variable q_crear: bool
     variable ambiguo: bool
-    ; el sitio que pide fat.cas para el último trozo de la ruta de lo que se
-    ; abre, se borra o se cambia de nombre (NINGUNO: por el nombre)
-    público variable pide_sitio: nat32 = 0xFFFFFFFF
 
     ; -------------------------------------------------------------------------
     ;  Lo de siempre
@@ -670,6 +668,12 @@ módulo Exfat
 
     ; (fat.cas) dónde empieza, en su carpeta, el último conjunto visto: el
     ; sitio de la entrada que acaba de dar «entrada»
+    ; (ND-8, fat.cas) ¿lleva letras que no están en la 437 el nombre de la
+    ; entrada que acaba de dar «entrada»?
+    público función fuera_visto(): bool
+        devolver utf16_fuera(dirección(h_nombre[0]), h_largo)
+    fin
+
     público función sitio_visto(): nat32
         devolver h_pos
     fin
@@ -677,17 +681,12 @@ módulo Exfat
     ; busca el nombre (t, n octetos) en la carpeta d. Si está, cierto (y lo
     ; suyo en h_). Si no, deja en h_hueco dónde caben «necesita» entradas
     ; seguidas (NINGUNO: no caben; h_fin, dónde empieza el hueco del final)
-    función busca_en(v: nat32, ref d: Dir, t: puntero a byte, n: nat32, necesita: nat32): bool
-        variable pos, hueco_ini, hueco_n, tipo_, sitio, clase, casan, cuál: nat32
+    función busca_con(v: nat32, ref d: Dir, t: puntero a byte, n: nat32, necesita: nat32, sitio: nat32, crear: bool): bool
+        variable pos, hueco_ini, hueco_n, tipo_, clase, casan, cuál: nat32
         variable e: arreglo [32] de byte
-        variable crear, acabada: bool
+        variable acabada: bool
         h_hueco := NINGUNO
         h_fin := NINGUNO
-        ; (NOMBRES-DISCO 2) el sitio y el «crear» pedidos, para esta búsqueda y ninguna más
-        sitio := q_sitio
-        crear := q_crear
-        q_sitio := NINGUNO
-        q_crear := falso
         ambiguo := falso
         casan := 0
         cuál := NINGUNO
@@ -747,6 +746,11 @@ módulo Exfat
         fin
         ; uno solo: otra vez a él
         devolver lee_set(v, d, cuál)
+    fin
+
+    ; por el nombre, sin sitio (un trozo de en medio de la ruta, o lo que se busca sin más)
+    función busca_en(v: nat32, ref d: Dir, t: puntero a byte, n: nat32, necesita: nat32): bool
+        devolver busca_con(v, d, t, n, necesita, NINGUNO, falso)
     fin
 
     ; lo que dice el conjunto de h_set de su cadena
@@ -1493,9 +1497,16 @@ módulo Exfat
     ; abre (o crea) lo de la ruta, en la ficha i. Da 0 (y su tamaño, si es
     ; una carpeta y sus atributos) o un error.
     público función abre(v: nat32, ruta: puntero a byte, modo: nat32, i: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32): nat32
+        devolver abre_en(v, ruta, modo, i, tam, carpeta, atr, NINGUNO)
+    fin
+
+    ; (NOMBRES-DISCO 2) lo mismo, de la entrada que está en ese sitio de su
+    ; carpeta (NINGUNO: por el nombre)
+    público función abre_en(v: nat32, ruta: puntero a byte, modo: nat32, i: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32, sitio: nat32): nat32
         variable d: Dir
         variable nombre: puntero a byte
         variable n, r, total: nat32
+        variable crea: bool
         si v >= VOLS o i >= FICHAS entonces devolver MAL fin
         si no vols[v].hay entonces devolver MAL fin
         si modo <> PARA_LEER y vols[v].ro entonces devolver PROTEGIDO fin
@@ -1522,12 +1533,8 @@ módulo Exfat
         ; (NOMBRES-DISCO 2) lo que ya está (leer, escribir), o por su sitio;
         ; lo que se crea si no está: solo el que se llama así tal cual (o
         ; por su nombre corto, si es de uno solo)
-        si modo = PARA_LEER o modo = PARA_ESCRIBIR o pide_sitio <> NINGUNO entonces
-            q_sitio := pide_sitio
-        sino
-            q_crear := cierto
-        fin
-        si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces
+        crea := modo <> PARA_LEER y modo <> PARA_ESCRIBIR y sitio = NINGUNO
+        si busca_con(v, d, nombre, n, 2 + (n + 14) div 15, sitio, crea) entonces
             si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo = PARA_LEER entonces
                 si abierto_en(v, d, h_pos, cierto) entonces devolver EN_USO fin
@@ -1579,7 +1586,7 @@ módulo Exfat
             si fallo entonces devolver MAL fin
             ; (un nombre corto que es de varios: al leer, ambiguo; al crear,
             ; se hace uno nuevo con ese nombre tal cual, como en NTFS)
-            si modo = PARA_LEER o modo = PARA_ESCRIBIR o pide_sitio <> NINGUNO entonces devolver falta() fin
+            si no crea entonces devolver falta() fin
             si n = 1 y nombre[0] = '.' entonces devolver NOMBRE_MALO fin
             si n = 2 y nombre[0] = '.' y nombre[1] = '.' entonces devolver NOMBRE_MALO fin
             si no nombre_vale(nombre, n) entonces devolver NOMBRE_MALO fin
@@ -1876,7 +1883,7 @@ módulo Exfat
     ;  Cambiar las carpetas
     ; -------------------------------------------------------------------------
     ; borra un archivo (carpeta = falso) o una carpeta vacía. Da 0, o por qué no.
-    función borra_en(v: nat32, ruta: puntero a byte, es_carpeta: bool): nat32
+    función borra_en(v: nat32, ruta: puntero a byte, es_carpeta: bool, sitio: nat32): nat32
         variable d, hijo: Dir
         variable nombre: puntero a byte
         variable n, r, pos, total: nat32
@@ -1893,8 +1900,7 @@ módulo Exfat
             si es_carpeta entonces devolver PROTEGIDO fin
             devolver ES_CARPETA
         fin
-        q_sitio := pide_sitio
-        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
+        si no busca_con(v, d, nombre, n, 1, sitio, falso) entonces devolver falta() fin
         si es_carpeta y set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
         si no es_carpeta y set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
         si set_atr() yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
@@ -1928,11 +1934,20 @@ módulo Exfat
     fin
 
     público función borra(v: nat32, ruta: puntero a byte): nat32
-        devolver borra_en(v, ruta, falso)
+        devolver borra_en(v, ruta, falso, NINGUNO)
     fin
 
     público función borra_carpeta(v: nat32, ruta: puntero a byte): nat32
-        devolver borra_en(v, ruta, cierto)
+        devolver borra_en(v, ruta, cierto, NINGUNO)
+    fin
+
+    ; (NOMBRES-DISCO 2) los de ese sitio de su carpeta
+    público función borra_por(v: nat32, ruta: puntero a byte, sitio: nat32): nat32
+        devolver borra_en(v, ruta, falso, sitio)
+    fin
+
+    público función borra_carpeta_por(v: nat32, ruta: puntero a byte, sitio: nat32): nat32
+        devolver borra_en(v, ruta, cierto, sitio)
     fin
 
     ; hace una carpeta nueva (vacía). Da 0, o por qué no.
@@ -1949,8 +1964,7 @@ módulo Exfat
         r := camina(v, ruta, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver YA_EXISTE fin
-        q_crear := cierto
-        si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces devolver YA_EXISTE fin
+        si busca_con(v, d, nombre, n, 2 + (n + 14) div 15, NINGUNO, cierto) entonces devolver YA_EXISTE fin
         si fallo entonces devolver MAL fin
         si n <= 2 y nombre[0] = '.' y (n = 1 o nombre[1] = '.') entonces devolver NOMBRE_MALO fin
         si no nombre_vale(nombre, n) entonces devolver NOMBRE_MALO fin
@@ -1980,6 +1994,10 @@ módulo Exfat
     ; los atributos (nuevos = 0xFFFFFFFF: solo se leen; si no, los de solo
     ; lectura, oculto, sistema y archivo). Da los que quedan, o un error.
     público función atributos(v: nat32, ruta: puntero a byte, nuevos: nat32): nat32
+        devolver atributos_por(v, ruta, nuevos, NINGUNO)
+    fin
+
+    público función atributos_por(v: nat32, ruta: puntero a byte, nuevos: nat32, sitio: nat32): nat32
         variable d: Dir
         variable nombre: puntero a byte
         variable n, r, a: nat32
@@ -1991,7 +2009,7 @@ módulo Exfat
         r := camina(v, ruta, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver PROTEGIDO fin
-        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
+        si no busca_con(v, d, nombre, n, 1, sitio, falso) entonces devolver falta() fin
         a := set_atr()
         si nuevos = 0xFFFFFFFF entonces devolver a yb 0x37 fin
         ensucia(v)
@@ -2007,6 +2025,10 @@ módulo Exfat
     ; cambia de nombre un archivo o una carpeta (también a otra carpeta). Da
     ; 0, o por qué no.
     público función renombra(v: nat32, vieja: puntero a byte, nueva: puntero a byte): nat32
+        devolver renombra_por(v, vieja, nueva, NINGUNO)
+    fin
+
+    público función renombra_por(v: nat32, vieja: puntero a byte, nueva: puntero a byte, sitio: nat32): nat32
         variable d, d2: Dir
         variable nombre, nombre2: puntero a byte
         variable n, n2, r, pos, k, nn, viejo_n, i: nat32
@@ -2021,8 +2043,7 @@ módulo Exfat
         r := camina(v, vieja, d, nombre, n)
         si r <> 0 entonces devolver r fin
         si n = 0 entonces devolver PROTEGIDO fin
-        q_sitio := pide_sitio
-        si no busca_en(v, d, nombre, n, 1) entonces devolver falta() fin
+        si no busca_con(v, d, nombre, n, 1, sitio, falso) entonces devolver falta() fin
         si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
         viejo_n := h_n
         pos := h_pos
@@ -2040,8 +2061,7 @@ módulo Exfat
         ; una carpeta, no dentro de sí misma
         si viejo[4] yb CARPETA <> 0 y (d2.primero = p32(dirección(viejo[32 + 20])) o vigila_visto o dentro_de(nueva, vieja)) entonces devolver NOMBRE_MALO fin
         misma := d.primero = d2.primero
-        q_crear := cierto
-        si busca_en(v, d2, nombre2, n2, 2 + (n2 + 14) div 15) entonces
+        si busca_con(v, d2, nombre2, n2, 2 + (n2 + 14) div 15, NINGUNO, cierto) entonces
             ; ya hay algo con ese nombre: vale solo si es el mismo (cambiarle las mayúsculas)
             si no misma o h_pos <> pos entonces devolver YA_EXISTE fin
             ; (buscar de nuevo el hueco, sin encontrarlo a él)

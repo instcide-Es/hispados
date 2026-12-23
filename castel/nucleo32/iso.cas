@@ -587,6 +587,12 @@ módulo Iso
 
     ; (NOMBRES-DISCO 2, para fat.cas) el sitio de la entrada que acaba de
     ; dar entrada_iso: dónde empieza en su carpeta
+    ; (ND-8, para fat.cas) ¿lleva letras que no están en la 437 el nombre de
+    ; la entrada que acaba de dar entrada_iso?
+    público función fuera_iso(): bool
+        devolver largo_fuera
+    fin
+
     público función sitio_iso(): nat32
         devolver hallado_pos
     fin

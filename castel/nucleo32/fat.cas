@@ -245,11 +245,16 @@ módulo Fat
     ; sitio_dado), solo vale la entrada que está ahí (y que casa): es como
     ; Mi equipo, COPY, DEL y REN tocan EXACTAMENTE la que enseñaron.
     variable b_ambiguo: bool                    ; la última búsqueda no dio nada porque casaban varias
-    variable b_sitio: nat32 = 0xFFFFFFFF        ; el sitio pedido para el último trozo de la ruta (NINGUNO: por el nombre)
+    ; (el sitio pedido va de parámetro, de la llamada a la búsqueda del
+    ; último trozo: no hay ninguna variable que pueda quedar puesta por un
+    ; camino de error)
     ; el sitio de la última entrada dada de cada carpeta abierta (y de qué
     ; serie de abierto es)
     variable dada_sitio: arreglo [MAX_ABIERTOS] de nat32
     variable dada_serie: arreglo [MAX_ABIERTOS] de nat32
+    ; (ND-8) y si su nombre lleva letras que no están en la 437 (se han dado
+    ; como «_»: otro de la carpeta puede verse igual), para fuera_dado
+    variable dada_fuera: arreglo [MAX_ABIERTOS] de bool
 
     ; -------------------------------------------------------------------------
     ;  Los sectores y la FAT
@@ -1189,9 +1194,9 @@ módulo Fat
     fin
 
     ; el último trozo de lo que se abre, se borra o se cambia de nombre: por
-    ; su nombre y, si se ha pedido un sitio (b_sitio), el de ese sitio
-    función busca_fin(ref d: Abierto, t: puntero a byte, n: nat32, ref h: Hallazgo): bool
-        devolver busca_con(d, t, n, h, b_sitio, falso)
+    ; su nombre y, si se ha pedido un sitio, el de ese sitio
+    función busca_fin(ref d: Abierto, t: puntero a byte, n: nat32, ref h: Hallazgo, sitio: nat32): bool
+        devolver busca_con(d, t, n, h, sitio, falso)
     fin
 
     ; un nombre que se va a crear: ¿hay ya uno que se llame así, tal cual?
@@ -1725,7 +1730,7 @@ módulo Fat
     fin
 
     ; abre (o crea) en a lo que dice la ruta, de ese modo. Da 0, o por qué no.
-    función abre(ruta: puntero a byte, modo: nat32, ref a: Abierto): nat32
+    función abre(ruta: puntero a byte, modo: nat32, ref a: Abierto, sitio: nat32): nat32
         variable d: Abierto
         variable h: Hallazgo
         variable nombre: puntero a byte
@@ -1744,8 +1749,8 @@ módulo Fat
         ; (NOMBRES-DISCO 2) lo que ya está (leer, escribir) o lo que se pide
         ; por su sitio: por el nombre y el sitio; lo que se crea si no está
         ; (crear, añadir, nuevo): solo el que se llama así tal cual
-        si modo = PARA_LEER o modo = PARA_ESCRIBIR o b_sitio <> NINGUNO entonces
-            hay := busca_fin(d, nombre, n, h)
+        si modo = PARA_LEER o modo = PARA_ESCRIBIR o sitio <> NINGUNO entonces
+            hay := busca_fin(d, nombre, n, h, sitio)
         sino
             hay := busca_crear(d, nombre, n, h)
         fin
@@ -1771,7 +1776,7 @@ módulo Fat
             devolver 0
         fin
         si fallo o b_ambiguo entonces devolver falta() fin
-        si modo = PARA_LEER o modo = PARA_ESCRIBIR o b_sitio <> NINGUNO entonces devolver NO_HAY fin
+        si modo = PARA_LEER o modo = PARA_ESCRIBIR o sitio <> NINGUNO entonces devolver NO_HAY fin
         r := prepara(nombre, n)                         ; (VFAT) con su nombre largo si hace falta
         si r <> 0 entonces devolver r fin
         entrada_nueva(h, ARCHIVAR, 0)
@@ -1823,6 +1828,15 @@ módulo Fat
     ; al leerla; NINGUNO: por el nombre, como siempre): la que se enseñó, y
     ; no otra que se llame parecido. Si ahí no hay una entrada con ese
     ; nombre (la carpeta ha cambiado), NO_HAY: con un sitio no se crea nada.
+    ; (ND-4) abrir_archivo_en, borrar_archivo_en, borrar_carpeta_en,
+    ; renombrar_en, poner_atributos_en, sitio_dado y saltadas_de son de los
+    ; volúmenes de disco (FAT, exFAT, NTFS, CD), y «v» es un número de
+    ; volumen de fat.cas. Una unidad de red (cuando las haya: pentium-smb,
+    ; unired.cas) NO pasa por aquí: usuario.cas la reparte antes a Unired,
+    ; sin sitio (la 266 con 1, 2, 3, 4 o 6 hace entonces lo de la 7, 21, 24,
+    ; 22 o 170), y la 266 con 0, 5 o 7 sobre un manejador de red da NO_VALE. La
+    ; guarda de_disco() de usuario.cas hace que el número de una unidad que
+    ; no es de disco no llegue nunca a estas funciones (SIN_DISCO).
     público función abrir_archivo_en(v: nat32, ruta: puntero a byte, modo: nat32, sitio: nat32): nat32
         variable i, r: nat32
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
@@ -1838,9 +1852,7 @@ módulo Fat
         si i = MAX_ABIERTOS entonces
             r := LLENO
         sino
-            b_sitio := sitio
-            r := abre(ruta, modo, abiertos[i])
-            b_sitio := NINGUNO
+            r := abre(ruta, modo, abiertos[i], sitio)
             si r = 0 entonces
                 serie := serie + 1
                 abiertos[i].serie := serie
@@ -2070,20 +2082,30 @@ módulo Fat
         nombre_dado[0] := 0
         ; (NOMBRES-DISCO 2) y su sitio en la carpeta, para sitio_dado
         dada_sitio[m] := NINGUNO
+        dada_fuera[m] := falso
         dada_serie[m] := abiertos[m].serie
         si abiertos[m].iso entonces
             i := entrada_iso(abiertos[m].vol, abiertos[m].primero, abiertos[m].índice, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)  ; (CD)
-            si i = 1 entonces dada_sitio[m] := sitio_iso() fin
+            si i = 1 entonces
+                dada_sitio[m] := sitio_iso()
+                dada_fuera[m] := fuera_iso()
+            fin
             devolver i
         fin
         si abiertos[m].ext = EXT_EXFAT entonces
             i := Exfat.entrada(m, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)     ; (NTFS-EXFAT)
-            si i = 1 entonces dada_sitio[m] := Exfat.sitio_visto() fin
+            si i = 1 entonces
+                dada_sitio[m] := Exfat.sitio_visto()
+                dada_fuera[m] := Exfat.fuera_visto()
+            fin
             devolver i
         fin
         si abiertos[m].ext = EXT_NTFS entonces
             i := Ntfs.entrada(m, abiertos[m].posición, puntero(nat32(e)), dirección(nombre_dado[0]), MAX_LARGO)
-            si i = 1 entonces dada_sitio[m] := Ntfs.sitio_visto() fin
+            si i = 1 entonces
+                dada_sitio[m] := Ntfs.sitio_visto()
+                dada_fuera[m] := Ntfs.fuera_visto()
+            fin
             devolver i
         fin
         elige(abiertos[m].vol)
@@ -2106,6 +2128,7 @@ módulo Fat
         e.libre := nat32(h.c.fecha_alta) ob (nat32(h.c.hora_alta) << 16)
         i := 0
         si largo_hay entonces
+            dada_fuera[m] := largo_fuera
             mientras i + 1 < MAX_LARGO y largo[i] <> 0 hacer
                 nombre_dado[i] := largo[i]
                 i := i + 1
@@ -2234,6 +2257,23 @@ módulo Fat
         devolver r
     fin
 
+    ; (ND-8) ¿lleva letras que no están en la 437 el nombre de la última
+    ; entrada que ha dado la carpeta abierta m? (1 sí, 0 no, o no ha dado
+    ; ninguna.) Esas letras se dan como «_»: el nombre que se ha dado no es
+    ; el suyo entero, y otra entrada de la carpeta puede verse igual. Quien
+    ; copia la carpeta entera (COPY *.*) lo pregunta para no dejar en el
+    ; destino una sola con lo de la última.
+    público función fuera_dado(m: nat32): nat32
+        variable r: nat32
+        tomar(cerrojo)
+        r := 0
+        si vale(m) entonces
+            si abiertos[m].carpeta y dada_serie[m] = abiertos[m].serie y dada_fuera[m] entonces r := 1 fin
+        fin
+        soltar(cerrojo)
+        devolver r
+    fin
+
     ; lo que mide un archivo abierto (0 una carpeta), o MAL
     público función tamaño_archivo(m: nat32): nat32
         si no vale(m) entonces devolver MAL fin
@@ -2343,12 +2383,11 @@ módulo Fat
         si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
-        b_sitio := sitio
         r := camina(ruta, d, nombre, n)
         si r = ES_RAÍZ entonces
             r := ES_CARPETA
         sino si r = 0 entonces
-            si no busca_fin(d, nombre, n, h) entonces
+            si no busca_fin(d, nombre, n, h, sitio) entonces
                 r := falta()
             sino si h.c.atributos yb CARPETA <> 0 entonces
                 r := ES_CARPETA
@@ -2363,7 +2402,6 @@ módulo Fat
                 si fallo entonces r := MAL fin
             fin
         fin
-        b_sitio := NINGUNO
         soltar(cerrojo)
         devolver r
     fin
@@ -2460,9 +2498,7 @@ módulo Fat
         elige(v)
         r := camina(vieja, d, nombre, n)
         si r = ES_RAÍZ entonces r := PROTEGIDO fin
-        b_sitio := sitio
-        si r = 0 y no busca_fin(d, nombre, n, h) entonces r := falta() fin
-        b_sitio := NINGUNO
+        si r = 0 y no busca_fin(d, nombre, n, h, sitio) entonces r := falta() fin
         si r = 0 y h.c.nombre[0] = '.' entonces r := NOMBRE_MALO fin
         si r = 0 y está_abierto(h.sector, h.despl, falso) entonces r := EN_USO fin
         si r = 0 entonces
@@ -2535,6 +2571,13 @@ módulo Fat
     ; de sistema y archivo (0x27: los de carpeta y volumen no se tocan). Da
     ; los que quedan, o un error.
     público función poner_atributos(v: nat32, ruta: puntero a byte, nuevos: nat32): nat32
+        devolver poner_atributos_en(v, ruta, nuevos, NINGUNO)
+    fin
+
+    ; (ND-5) lo mismo, de la entrada que está en ese sitio de su carpeta
+    ; (abrir_archivo_en): las Propiedades de uno de dos «__.txt» leen y
+    ; cambian los atributos de ese, y no «nombre ambiguo»
+    público función poner_atributos_en(v: nat32, ruta: puntero a byte, nuevos: nat32, sitio: nat32): nat32
         variable d: Abierto
         variable h: Hallazgo
         variable nombre: puntero a byte
@@ -2544,7 +2587,7 @@ módulo Fat
         variable carpeta: bool
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
-        si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 2, ruta, nulo, nuevos, NINGUNO) fin     ; (NTFS-EXFAT)
+        si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 2, ruta, nulo, nuevos, sitio) fin     ; (NTFS-EXFAT)
         ; (NOMBRES-DISCO 2) un CD: de solo lectura, y carpeta si lo es. Antes
         ; se buscaba como en una FAT (no se encontraba nada), y Mi equipo,
         ; que al no haber atributos lo toma por la raíz de una unidad, copiaba
@@ -2552,7 +2595,7 @@ módulo Fat
         si volúmenes[v].iso entonces
             si nuevos <> 0xFFFFFFFF entonces devolver PROTEGIDO fin
             tomar(cerrojo)
-            r := abre_iso(v, ruta, inicio, tam, carpeta, NINGUNO)
+            r := abre_iso(v, ruta, inicio, tam, carpeta, sitio)
             si r = NOMBRE_MALO entonces apunta_motivo(r, MOTIVO_AMBIGUO) fin
             si r = 0 entonces
                 r := SOLO_LECTURA
@@ -2566,7 +2609,7 @@ módulo Fat
         elige(v)
         r := camina(ruta, d, nombre, n)
         si r = ES_RAÍZ entonces r := PROTEGIDO fin
-        si r = 0 y no busca_en(d, nombre, n, h) entonces r := falta() fin
+        si r = 0 y no busca_fin(d, nombre, n, h, sitio) entonces r := falta() fin
         si r = 0 entonces
             r := h.c.atributos
             si nuevos <> 0xFFFFFFFF y trae(h.sector) entonces
@@ -2666,12 +2709,11 @@ módulo Fat
         si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
-        b_sitio := sitio
         r := camina(ruta, d, nombre, n)
         si r = ES_RAÍZ entonces
             r := PROTEGIDO
         sino si r = 0 entonces
-            si no busca_fin(d, nombre, n, h) entonces
+            si no busca_fin(d, nombre, n, h, sitio) entonces
                 r := falta()
             sino si h.c.atributos yb CARPETA = 0 entonces
                 r := NO_CARPETA
@@ -2694,7 +2736,6 @@ módulo Fat
                 si r = 0 y fallo entonces r := MAL fin
             fin
         fin
-        b_sitio := NINGUNO
         soltar(cerrojo)
         devolver r
     fin
@@ -3374,14 +3415,10 @@ módulo Fat
             atr := 0
             tam := 0
             si volúmenes[v].ext = EXT_EXFAT entonces
-                Exfat.pide_sitio := sitio
-                r := Exfat.abre(v, ruta, modo, i, tam, carpeta, atr)
-                Exfat.pide_sitio := NINGUNO
+                r := Exfat.abre_en(v, ruta, modo, i, tam, carpeta, atr, sitio)
                 apunta_motivo(r, Exfat.motivo)
             sino
-                NtfsEsc.pide_sitio := sitio
-                r := NtfsEsc.abre(v, ruta, modo, i, tam, carpeta, atr)          ; (NTFS-ESCRITURA)
-                NtfsEsc.pide_sitio := NINGUNO
+                r := NtfsEsc.abre_en(v, ruta, modo, i, tam, carpeta, atr, sitio)          ; (NTFS-ESCRITURA)
                 apunta_motivo(r, NtfsEsc.motivo)
             fin
             si r = 0 entonces
@@ -3459,7 +3496,7 @@ módulo Fat
             si qué = 2 y nuevos = 0xFFFFFFFF entonces
                 ; (leer los atributos: se abre y se cierra)
                 tomar(cerrojo)
-                r := Ntfs.abre(v, ruta, PARA_LEER, MAX_ABIERTOS, tam, carpeta, atr)
+                r := Ntfs.abre_en(v, ruta, PARA_LEER, MAX_ABIERTOS, tam, carpeta, atr, sitio)
                 Ntfs.cierra(MAX_ABIERTOS)
                 apunta_motivo(r, Ntfs.motivo)
                 soltar(cerrojo)
@@ -3473,30 +3510,26 @@ módulo Fat
             fin
             si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
             tomar(cerrojo)
-            NtfsEsc.pide_sitio := sitio
             según nat16(qué)
-                caso 0: r := NtfsEsc.borra(v, ruta)
-                caso 1: r := NtfsEsc.renombra(v, ruta, ruta2)
-                caso 2: r := NtfsEsc.atributos(v, ruta, nuevos)
+                caso 0: r := NtfsEsc.borra_por(v, ruta, sitio)
+                caso 1: r := NtfsEsc.renombra_por(v, ruta, ruta2, sitio)
+                caso 2: r := NtfsEsc.atributos_por(v, ruta, nuevos, sitio)
                 caso 3: r := NtfsEsc.crea_carpeta(v, ruta)
-                si no: r := NtfsEsc.borra_carpeta(v, ruta)
+                si no: r := NtfsEsc.borra_carpeta_por(v, ruta, sitio)
             fin
-            NtfsEsc.pide_sitio := NINGUNO
             apunta_motivo(r, NtfsEsc.motivo)
             soltar(cerrojo)
             devolver r
         fin
         si (qué <> 2 o nuevos <> 0xFFFFFFFF) y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
-        Exfat.pide_sitio := sitio
         según nat16(qué)
-            caso 0: r := Exfat.borra(v, ruta)
-            caso 1: r := Exfat.renombra(v, ruta, ruta2)
-            caso 2: r := Exfat.atributos(v, ruta, nuevos)
+            caso 0: r := Exfat.borra_por(v, ruta, sitio)
+            caso 1: r := Exfat.renombra_por(v, ruta, ruta2, sitio)
+            caso 2: r := Exfat.atributos_por(v, ruta, nuevos, sitio)
             caso 3: r := Exfat.crea_carpeta(v, ruta)
-            si no: r := Exfat.borra_carpeta(v, ruta)
+            si no: r := Exfat.borra_carpeta_por(v, ruta, sitio)
         fin
-        Exfat.pide_sitio := NINGUNO
         apunta_motivo(r, Exfat.motivo)
         soltar(cerrojo)
         m := 0

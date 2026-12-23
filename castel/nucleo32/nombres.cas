@@ -63,6 +63,19 @@ módulo Nombres
         devolver u <> '_' y a_437(u) = '_'
     fin
 
+    ; (ND-8) ¿lleva ese nombre en UTF-16 (u, n letras) alguna letra que no
+    ; está en la 437 (se da como «_»)? Entonces el nombre que se da no es el
+    ; suyo entero: otro de su carpeta puede verse igual
+    público función utf16_fuera(u: puntero a nat16, n: nat32): bool
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            si sin_437(u[i]) entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
     ; mayúscula de la 437 (de las letras que la tienen en ella)
     público función mayús_437(c: nat32): nat32
         si c >= 'a' y c <= 'z' entonces devolver c - 32 fin

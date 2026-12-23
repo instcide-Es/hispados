@@ -249,7 +249,12 @@ módulo FatPrueba
             fin
             si ent.atributos yb 0x10 <> 0 entonces escribir("|D|") sino escribir("|A|") fin
             si con_sitio entonces
-                imprimir2("%u|%u\n", ent.tamaño, Fat.sitio_dado(m))
+                ; (ND-8) con «|fuera» si su nombre lleva letras que no están en la 437
+                si Fat.fuera_dado(m) = 1 entonces
+                    imprimir2("%u|%u|fuera\n", ent.tamaño, Fat.sitio_dado(m))
+                sino
+                    imprimir2("%u|%u\n", ent.tamaño, Fat.sitio_dado(m))
+                fin
             sino
                 imprimir1("%u\n", ent.tamaño)
             fin
@@ -321,6 +326,18 @@ módulo FatPrueba
             parte_igual(q + 4)
             c := Fat.renombrar_en(0, ruta, ruta2, toma_sitio())
             imprimir2("ren %s: %X\n", nat32(dirección(ruta[0])), c)
+            di_motivo(c)
+        sino si empieza_por(q, "atr:") entonces
+            ; (ND-5) atr:ruta=N: pone esos atributos (con sitio:N delante, a la entrada de ese sitio); atrs:ruta los lee
+            parte_igual(q + 4)
+            l := 0
+            texto_a_natural(dirección(ruta2[0]), l)
+            c := Fat.poner_atributos_en(0, ruta, l, toma_sitio())
+            imprimir2("atr %s: %X\n", nat32(dirección(ruta[0])), c)
+            di_motivo(c)
+        sino si empieza_por(q, "atrs:") entonces
+            c := Fat.poner_atributos_en(0, q + 5, 0xFFFFFFFF, toma_sitio())
+            imprimir2("atrs %s: %X\n", nat32(q + 5), c)
             di_motivo(c)
         sino si empieza_por(q, "muchos:") entonces
             ; muchos:carpeta=N: N archivos de nombre largo en esa carpeta (y la crea)

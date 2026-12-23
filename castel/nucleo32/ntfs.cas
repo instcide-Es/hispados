@@ -184,12 +184,12 @@ módulo Ntfs
     ; está en la 437 o por su nombre corto calculado (los de DOS de verdad,
     ; los del espacio 2, son nombres tal cual), si es UNO SOLO (un archivo:
     ; un registro); si son varios, nada, y «ambiguo» (NOMBRE_MALO con el
-    ; motivo MOTIVO_AMBIGUO). q_sitio y q_crear valen para el ÚLTIMO trozo
-    ; de la ruta del camina() siguiente, y para ninguno más: con q_sitio,
-    ; solo el archivo de ese número de registro (el sitio que da «entrada»);
-    ; con q_crear (un nombre que se va a hacer), el «_» no casa con nada.
-    público variable q_sitio: nat32 = 0xFFFFFFFF
-    público variable q_crear: bool
+    ; motivo MOTIVO_AMBIGUO). El «sitio» y el «crear» de camina_con valen
+    ; para el ÚLTIMO trozo de la ruta, y para ninguno más: con el sitio,
+    ; solo el archivo de ese número de registro (el que da «entrada»); con
+    ; «crear» (un nombre que se va a hacer), el «_» no casa con nada. Van de
+    ; parámetro (abre_en, camina_con): no hay variables que puedan quedar
+    ; puestas por un camino de error.
     público variable ambiguo: bool
 
     ; lo que se sabe de un atributo (info_atr)
@@ -983,6 +983,12 @@ módulo Ntfs
 
     ; (fat.cas) el sitio de la entrada que acaba de dar «entrada»: el número
     ; de su registro (NINGUNO si no cabe en 32 bits: no se abre)
+    ; (ND-8, fat.cas) ¿lleva letras que no están en la 437 el nombre de la
+    ; entrada que acaba de dar «entrada»?
+    público función fuera_visto(): bool
+        devolver utf16_fuera(dirección(h_nombre[0]), h_largo)
+    fin
+
     público función sitio_visto(): nat32
         si h_mft_alto <> 0 entonces devolver NINGUNO fin
         devolver h_mft
@@ -1051,7 +1057,7 @@ módulo Ntfs
     ; busca el nombre que hay en q_ en la carpeta f, bajando por el árbol;
     ; si así no está, de entrada en entrada. Deja lo hallado en h_.
     ; (NOMBRES-DISCO 2) con «sitio», solo el archivo de ese registro; con
-    ; «crear», el «_» no casa (arriba, en q_sitio)
+    ; «crear», el «_» no casa
     función busca_en(v: nat32, f: nat32, sitio: nat32, crear: bool): bool
         variable b, hondo, l, oc, fin_, k, n, clase, casan, c_mft, c_alto, c_b, c_oc: nat32
         variable p: puntero a byte
@@ -1155,14 +1161,14 @@ módulo Ntfs
     ; el registro (el archivo) de la ruta: deja en f su número y dice si es
     ; una carpeta. Da 0, o un error.
     público función camina(v: nat32, ruta: puntero a byte, ref f: nat32, ref carpeta: bool): nat32
+        devolver camina_con(v, ruta, f, carpeta, NINGUNO, falso)
+    fin
+
+    ; (NOMBRES-DISCO 2) lo mismo, con el sitio y el «crear» del último trozo de la ruta
+    público función camina_con(v: nat32, ruta: puntero a byte, ref f: nat32, ref carpeta: bool, sitio: nat32, crear: bool): nat32
         variable p: puntero a byte
-        variable k, j, vueltas, sitio, sit: nat32
-        variable crear, cre: bool
-        ; (NOMBRES-DISCO 2) el sitio y el «crear» pedidos: para el último trozo de esta ruta
-        sitio := q_sitio
-        crear := q_crear
-        q_sitio := NINGUNO
-        q_crear := falso
+        variable k, j, vueltas, sit: nat32
+        variable cre: bool
         ambiguo := falso
         f := 5                                  ; (la raíz)
         carpeta := cierto
@@ -1619,6 +1625,11 @@ módulo Ntfs
     ; abre lo de la ruta (solo para leer) en la ficha i. Da 0 (y su tamaño,
     ; si es carpeta y sus atributos) o un error.
     público función abre(v: nat32, ruta: puntero a byte, modo: nat32, i: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32): nat32
+        devolver abre_en(v, ruta, modo, i, tam, carpeta, atr, NINGUNO)
+    fin
+
+    ; (NOMBRES-DISCO 2) lo mismo, del archivo de ese sitio (su número de registro; NINGUNO: por el nombre)
+    público función abre_en(v: nat32, ruta: puntero a byte, modo: nat32, i: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32, sitio: nat32): nat32
         variable f, r, off, fl: nat32
         variable b: puntero a byte
         si v >= VOLS o i >= FICHAS entonces devolver MAL fin
@@ -1629,7 +1640,7 @@ módulo Ntfs
             devolver PROTEGIDO
         fin
         fallo := falso
-        r := camina(v, ruta, f, carpeta)
+        r := camina_con(v, ruta, f, carpeta, sitio, falso)
         si r <> 0 entonces devolver r fin
         si no trae_a(v, f) entonces devolver MAL fin
         si p16(dirección(ra[22])) yb 1 = 0 entonces devolver NO_HAY fin          ; (un registro que no está en uso)
