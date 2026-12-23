@@ -63,6 +63,19 @@ módulo Nombres
         devolver u <> '_' y a_437(u) = '_'
     fin
 
+    ; (ND-8) ¿lleva ese nombre en UTF-16 (u, n letras) alguna letra que no
+    ; está en la 437 (se da como «_»)? Entonces el nombre que se da no es el
+    ; suyo entero: otro de su carpeta puede verse igual
+    público función utf16_fuera(u: puntero a nat16, n: nat32): bool
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            si sin_437(u[i]) entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
     ; mayúscula de la 437 (de las letras que la tienen en ella)
     público función mayús_437(c: nat32): nat32
         si c >= 'a' y c <= 'z' entonces devolver c - 32 fin
@@ -75,6 +88,28 @@ módulo Nombres
             caso 0x94: devolver 0x99               ; ö
             caso 0x86: devolver 0x8F               ; å
             caso 0x91: devolver 0x92               ; æ
+            ; (NOMBRES-DISCO 2) las que la 437 de Hispa tiene en los códigos
+            ; de los recuadros (tools/hispa437.py): antes «último» y «ÚLTIMO»
+            ; no eran el mismo nombre, y el corto salía «úLTIMO~1.TXT»
+            caso 0xA0: devolver 0xB6               ; á
+            caso 0xA1: devolver 0xCF               ; í
+            caso 0xA2: devolver 0xD3               ; ó
+            caso 0xA3: devolver 0xD7               ; ú
+            caso 0x85: devolver 0xB5               ; à
+            caso 0x83: devolver 0xB7               ; â
+            caso 0xDD: devolver 0xB8               ; ã
+            caso 0x8A: devolver 0xBD               ; è
+            caso 0x88: devolver 0xBE               ; ê
+            caso 0x89: devolver 0xC6               ; ë
+            caso 0x8D: devolver 0xC7               ; ì
+            caso 0x8C: devolver 0xD0               ; î
+            caso 0x8B: devolver 0xD1               ; ï
+            caso 0x95: devolver 0xD2               ; ò
+            caso 0x93: devolver 0xD4               ; ô
+            caso 0xDE: devolver 0xD5               ; õ
+            caso 0x97: devolver 0xD6               ; ù
+            caso 0x96: devolver 0xD8               ; û
+            caso 0xE5: devolver 0xE2               ; œ
         fin
         devolver c
     fin
@@ -166,6 +201,66 @@ módulo Nombres
             k := k + 1
         fin
         destino[k] := 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (NOMBRES-DISCO) Los nombres que vienen de un disco, antes de darlos
+    ; -------------------------------------------------------------------------
+    ; Un disco preparado a mano (una FAT con nombres largos, exFAT, NTFS, un
+    ; CD con Joliet o Rock Ridge) puede traer una entrada que se llame
+    ; «..\..\HISPA\X.BIN», «A\B», «c:d»... Quien copia la carpeta pega ese
+    ; nombre detrás de la de destino: escribiría FUERA de ella. Esos nombres
+    ; no se dan (fat.cas, leer_entrada_larga: por ahí pasan los cuatro
+    ; sistemas de archivos, las llamadas 12 y 28 y lo que lee el propio
+    ; núcleo); la regla, la misma del cliente SMB (smb/nombres.c).
+
+    ; la marca de «aquí había una letra de control» en un nombre que viene
+    ; de un disco: con ella el nombre no vale (nombre_de_disco_vale)
+    público constante DE_CONTROL = 0x7F
+
+    ; una letra de Unicode de un nombre que viene de un disco, en la 437:
+    ; como a_437, pero las de control no se cambian por «_»: quedan marcadas
+    público función a_437_de_disco(u: nat32): byte
+        si u < 0x20 o u = 0x7F entonces devolver DE_CONTROL fin
+        devolver a_437(u)
+    fin
+
+    ; de_utf16 para un nombre que se va a dar a un programa (lo mismo, con
+    ; las letras de control marcadas)
+    público función de_utf16_de_disco(u: puntero a nat16, n: nat32, destino: puntero a byte, cabe: nat32)
+        variable i, k: nat32
+        si cabe = 0 entonces devolver fin
+        de_utf16(u, n, destino, cabe)
+        k := 0
+        i := 0
+        mientras i < n y k + 1 < cabe hacer
+            si u[i] >= 0xD800 y u[i] < 0xDC00 y i + 1 < n entonces
+                i := i + 2
+            sino
+                si u[i] < 0x20 o u[i] = 0x7F entonces destino[k] := DE_CONTROL fin
+                i := i + 1
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; ¿se puede dar a un programa ese nombre (de la 437, acabado en 0) que
+    ; viene de un disco? No: el vacío; el que lleva \ / : * ? " < > | o
+    ; letras de control (de 0x01 a 0x1F y 0x7F); y el que acaba en espacio o
+    ; en punto (también «.» y «..»: las de verdad de la FAT las deja pasar
+    ; fat.cas, que sabe cuáles son).
+    público función nombre_de_disco_vale(t: puntero a byte): bool
+        variable i: nat32
+        variable c: byte
+        si t[0] = 0 entonces devolver falso fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            c := t[i]
+            si c < 0x20 o c = 0x7F entonces devolver falso fin
+            si c = '\\' o c = '/' o c = ':' o c = '*' o c = '?' o c = '"' o c = '<' o c = '>' o c = '|' entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver c <> ' ' y c <> '.'
     fin
 
     ; -------------------------------------------------------------------------

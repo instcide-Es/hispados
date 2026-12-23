@@ -361,7 +361,11 @@ static const char *texto_error(u32 m)
 	case 0xFFFFFFF8u: return "el disco está lleno";
 	case 0xFFFFFFF6u: return "está en uso";
 	case 0xFFFFFFF5u: return "es de solo lectura";
-	case 0xFFFFFFF3u: return "el nombre no vale (no valen \\ / : * ? \" < > |, ni CON, NUL...)";
+	case 0xFFFFFFF3u:
+		/* (ND-7) el motivo 11 (llamada 252): el nombre casa con varios de su carpeta */
+		if (llamada(252, 0, m, 0) == 11)
+			return "nombre ambiguo: en esa carpeta hay varios que se llaman así (un nombre corto, o «_» por letras que aquí no se escriben). Use el nombre largo o, si se ven iguales, cámbiele el nombre a uno desde Mi equipo";
+		return "el nombre no vale (no valen \\ / : * ? \" < > |, ni CON, NUL...)";
 	case 0xFFFFFFF2u: return "es una carpeta";
 	case 0xFFFFFFF0u: return "acceso denegado: es del sistema";
 	}

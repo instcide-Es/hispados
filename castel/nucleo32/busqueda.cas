@@ -258,8 +258,10 @@ módulo Busqueda
         variable e: Entrada
         variable carpeta: arreglo [MAX_RUTA] de byte
         variable hijo: arreglo [MAX_RUTA] de byte
-        variable largo: arreglo [64] de byte
+        variable largo: arreglo [MAX_LARGO] de byte     ; (NOMBRES-DISCO 2) entero (antes, 64: cortado)
         variable hondo, vistas: nat32
+        variable nombre: puntero a byte
+        variable calculados: bool
         si no haciendo entonces devolver fin
         si n_pend = 0 o unidad >= MAX_UNIDADES o no unidades[unidad].hay entonces
             haciendo := falso
@@ -273,14 +275,21 @@ módulo Busqueda
         m := abrir_archivo(unidad, carpeta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver fin
         vistas := 0
-        r := leer_entrada_larga(m, dirección(e), largo, 64)
+        ; (NOMBRES-DISCO 2) la ruta de cada uno va con su nombre corto (cabe
+        ; siempre); pero donde el corto se calcula del largo (exFAT, NTFS,
+        ; los CD) no es único en su carpeta, y por él se abría otro archivo
+        ; (ahora el núcleo dice «nombre ambiguo»): ahí, con el largo, si cabe
+        calculados := cortos_calculados(unidad)
+        r := leer_entrada_larga(m, dirección(e), largo, MAX_LARGO)
         mientras r = 1 y vistas < 400 hacer
             vistas := vistas + 1
             si e.nombre[0] <> '.' y e.atributos yb 0x0E = 0 entonces       ; (sin «.», «..», ocultos, del sistema ni etiquetas)
                 copiar_hasta(hijo, carpeta, MAX_RUTA)
                 si longitud(hijo) > 1 entonces concatenar(hijo, "\\") fin
-                si longitud(hijo) + longitud(dirección(e.nombre[0])) + 3 < MAX_RUTA entonces
-                    concatenar(hijo, dirección(e.nombre[0]))
+                nombre := dirección(e.nombre[0])
+                si calculados y largo[0] <> 0 y longitud(hijo) + longitud(largo) + 3 < MAX_RUTA entonces nombre := largo fin
+                si longitud(hijo) + longitud(nombre) + 3 < MAX_RUTA entonces
+                    concatenar(hijo, nombre)
                     si e.atributos yb CARPETA <> 0 entonces
                         si hondo < 3 entonces pendiente(hijo, hondo + 1) fin
                     sino
@@ -300,7 +309,7 @@ módulo Busqueda
                 fin
             fin
             largo[0] := 0
-            r := leer_entrada_larga(m, dirección(e), largo, 64)
+            r := leer_entrada_larga(m, dirección(e), largo, MAX_LARGO)
         fin
         cerrar_archivo(m)
     fin

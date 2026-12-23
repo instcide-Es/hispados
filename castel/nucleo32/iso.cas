@@ -63,6 +63,12 @@ módulo Iso
     variable corto: arreglo [13] de byte
     variable hallado_inicio, hallado_tamaño: nat32
     variable hallado_carpeta: bool
+    ; (NOMBRES-DISCO 2) dónde empieza en su carpeta el último registro visto
+    ; (su sitio), y si su nombre largo lleva letras que no están en la 437
+    ; (van como «_»: por el nombre no se sabe cuál es)
+    variable hallado_pos: nat32
+    variable largo_fuera: bool
+    constante NOMBRE_MALO = 0xFFFFFFF3
     variable trozo: arreglo [MAX_LARGO] de byte
 
     ; las letras de fuera del ASCII de la página 437: su número de Unicode
@@ -123,6 +129,11 @@ módulo Iso
             caso 0x82: devolver 0x90               ; é
             caso 0x84: devolver 0x8E               ; ä
             caso 0x94: devolver 0x99               ; ö
+            ; (NOMBRES-DISCO 2) como en nombres.cas: las de la 437 de Hispa
+            caso 0xA0: devolver 0xB6               ; á
+            caso 0xA1: devolver 0xCF               ; í
+            caso 0xA2: devolver 0xD3               ; ó
+            caso 0xA3: devolver 0xD7               ; ú
         fin
         devolver c
     fin
@@ -214,6 +225,7 @@ módulo Iso
                         mientras j < i + reg[i + 2] y reg[j] >= 0x80 y reg[j] < 0xC0 hacer j := j + 1 fin
                     fin
                     largo[k] := a_437(u)
+                    si largo[k] = '_' y u <> '_' entonces largo_fuera := cierto fin
                     k := k + 1
                 fin
                 hay := cierto
@@ -232,12 +244,14 @@ módulo Iso
         ; de 34 o más: siguiente_registro): antes, hasta 33 + 255
         si 33 + n > reg[0] entonces n := reg[0] - 33 fin
         k := 0
+        largo_fuera := falso
         si vols[v].joliet entonces
             i := 0
             mientras i + 1 < n y k + 1 < MAX_LARGO hacer
                 u := (nat32(reg[33 + i]) << 8) ob reg[34 + i]
                 si u = ';' entonces romper fin
                 largo[k] := a_437(u)
+                si largo[k] = '_' y u <> '_' entonces largo_fuera := cierto fin
                 k := k + 1
                 i := i + 2
             fin
@@ -294,6 +308,7 @@ módulo Iso
                 devolver falso
             sino
                 copiar_memoria(reg, dirección(blq[de]), n)
+                hallado_pos := pos
                 pos := pos + n
                 devolver cierto
             fin
@@ -310,6 +325,7 @@ módulo Iso
                 largo[1] := '.'
                 largo[2] := 0
                 copiar_hasta(corto, "..", 13)
+                largo_fuera := falso
                 hallado_inicio := p32(dirección(reg[2]))
                 hallado_tamaño := p32(dirección(reg[10]))
                 hallado_carpeta := cierto
@@ -432,10 +448,16 @@ módulo Iso
     ; busca la ruta («\CARPETA\archivo largo.txt», «» o «\» la raíz) en el
     ; volumen v: deja en inicio y tamaño los suyos y dice si es una carpeta.
     ; Da 0, NO_HAY, NO_CARPETA o MAL.
-    público función abre_iso(v: nat32, ruta: puntero a byte, ref inicio: nat32, ref tam: nat32, ref carpeta: bool): nat32
-        variable p: puntero a byte
-        variable n, pos, hondo: nat32
-        variable visto: bool
+    ; (NOMBRES-DISCO 2, como en fat.cas) En cada trozo: primero, la que se
+    ; llama así tal cual; si no la hay, la que casa con «_» por letras que no
+    ; están en la 437 o por su nombre corto (calculado: no es único), si es
+    ; UNA SOLA; si son varias, NOMBRE_MALO (nombre ambiguo). Con «sitio» (no
+    ; NINGUNO), el último trozo ha de ser la entrada que empieza ahí en su
+    ; carpeta (el sitio que da sitio_iso al leerla).
+    público función abre_iso(v: nat32, ruta: puntero a byte, ref inicio: nat32, ref tam: nat32, ref carpeta: bool, sitio: nat32): nat32
+        variable p, q: puntero a byte
+        variable n, pos, hondo, sit, casan, c_inicio, c_tam: nat32
+        variable visto, exacta, casa, c_carpeta: bool
         si v >= VOLS entonces devolver MAL fin
         si no vols[v].hay entonces devolver MAL fin
         fallo := falso
@@ -458,14 +480,37 @@ módulo Iso
                 si no carpeta entonces devolver NO_CARPETA fin
                 hondo := hondo + 1
                 si hondo > MAX_HONDO entonces devolver MAL fin       ; (DH-3)
+                ; ¿es el último trozo? (detrás, solo barras)
+                q := p
+                mientras valor(q) = '\\' o valor(q) = '/' hacer q := q + 1 fin
+                sit := NINGUNO
+                si valor(q) = 0 entonces sit := sitio fin
                 pos := 0
                 visto := falso
+                casan := 0
                 mientras no visto y siguiente(v, inicio, tam, pos, cierto) hacer
-                    si iguales(trozo, largo) o iguales(trozo, corto) entonces visto := cierto fin
+                    exacta := iguales(trozo, largo) y no largo_fuera
+                    casa := exacta o iguales(trozo, largo) o iguales(trozo, corto)
+                    si sit <> NINGUNO entonces
+                        si casa y hallado_pos = sit entonces visto := cierto fin
+                    sino si exacta entonces
+                        visto := cierto
+                    sino si casa entonces
+                        casan := casan + 1
+                        si casan = 1 entonces
+                            c_inicio := hallado_inicio
+                            c_tam := hallado_tamaño
+                            c_carpeta := hallado_carpeta
+                        fin
+                    fin
                 fin
                 si no visto entonces
                     si fallo entonces devolver MAL fin
-                    devolver NO_HAY
+                    si casan > 1 entonces devolver NOMBRE_MALO fin
+                    si casan = 0 entonces devolver NO_HAY fin
+                    hallado_inicio := c_inicio
+                    hallado_tamaño := c_tam
+                    hallado_carpeta := c_carpeta
                 fin
                 inicio := hallado_inicio
                 tam := hallado_tamaño
@@ -538,6 +583,18 @@ módulo Iso
         pon32(e + 24, hallado_inicio)
         si nombre_largo <> nulo y cabe > 0 entonces copiar_hasta(nombre_largo, largo, cabe) fin
         devolver 1
+    fin
+
+    ; (NOMBRES-DISCO 2, para fat.cas) el sitio de la entrada que acaba de
+    ; dar entrada_iso: dónde empieza en su carpeta
+    ; (ND-8, para fat.cas) ¿lleva letras que no están en la 437 el nombre de
+    ; la entrada que acaba de dar entrada_iso?
+    público función fuera_iso(): bool
+        devolver largo_fuera
+    fin
+
+    público función sitio_iso(): nat32
+        devolver hallado_pos
     fin
 
     ; lo que mide la carpeta o el archivo que se acaba de ver (para fat.cas)

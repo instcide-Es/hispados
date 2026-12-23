@@ -710,7 +710,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 9 | **cerrar** el archivo EBX | `cerrar` | |
 | 10 | **lanzar** el programa de nombre EBX con los argumentos ECX | `lanzar` | el número de su tarea |
 | 11 | **esperar** a que acabe la tarea EBX (una lanzada por uno mismo); con ECX = 1, sin esperar (`acabada`: `SIGUE` si no ha acabado); (CORTES) con ECX = 2, **acabarla** a ella y a las que haya lanzado, esté esperando a lo que esté (la red, el disco): «Cancelar» y lo que no responde | `esperar`, `acabada`, `acabar_hija` | su código de salida |
-| 12 | la entrada siguiente de la carpeta EBX, a ECX (32 octetos) | `entrada` | 1, o 0 si no hay más |
+| 12 | la entrada siguiente de la carpeta EBX, a ECX (32 octetos); (NOMBRES-DISCO) la que trae un nombre que no vale (con `\`, `/`, `:`, comodines, letras de control..., o acabado en punto o espacio: 14 septemquinquagies) se salta | `entrada` | 1, o 0 si no hay más |
 | 13 | lo que mide el archivo EBX | `largo_de` | |
 | 14 | los argumentos del programa, a EBX (caben ECX) | `argumentos` | su largo |
 | 15 | un dato del sistema (marcos libres y totales, páginas del programa, versión, tareas, la FAT, los clusters libres...) | `dato` | |
@@ -726,7 +726,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 25 | la **carpeta de trabajo** pasa a ser la de nombre EBX | `cambiar_carpeta` | 0 |
 | 26 | la carpeta de trabajo, a EBX (caben ECX) | `carpeta_actual` | su largo |
 | 27 | **redirigir**: lo que escriba el programa (y los que lance) va al archivo EBX, abierto para escribir (0xFFFFFFFF: otra vez a la pantalla) | `redirigir` | 0 |
-| 28 | la entrada siguiente de la carpeta EBX, a ECX, y su **nombre largo**, a EDX (256 octetos) | `entrada_larga` | 1, o 0 si no hay más |
+| 28 | la entrada siguiente de la carpeta EBX, a ECX, y su **nombre largo**, a EDX (256 octetos); (NOMBRES-DISCO) como la 12: la de nombre que no vale se salta | `entrada_larga` | 1, o 0 si no hay más |
 | 29 | **Ctrl+C**: lo atiende el programa (EBX = 1) o lo acaba (0) | `atender_corte` | 0 |
 | 30 | ¿se ha pulsado Ctrl+C desde la última vez que se preguntó? | `hubo_corte` | 1 o 0 |
 | 31 | el teclado: el español (EBX = 1) o el de EE. UU. (0); con otra cosa, solo dice cuál hay | `poner_teclado`, `teclado_español` | 1 o 0 |
@@ -18964,6 +18964,431 @@ Y siguen en verde: `SOLO=red` 87, `wifi` 121, `panel` 110, `chromebook`
   bits).
 - Las notificaciones de cambios (CHANGE_NOTIFY), los oplocks/leases (se
   piden sin ninguno) y DFS.
+
+## 14 octoquinquagies. Los nombres que vienen de un disco: los que no valen no se dan (rama pentium-nombres-disco, 22/12/2026, «(NOMBRES-DISCO)»)
+
+**El fallo.** Al LEER una carpeta, el núcleo daba a los programas los nombres
+tal cual venían del disco. Windows, Linux e Hispa-Pentium no dejan crear en
+una FAT un archivo que se llame `..\..\HISPA\X.BIN`, pero un disco o una
+memoria USB **preparados a mano** (una FAT con nombres largos, exFAT, NTFS, un
+CD con Joliet o Rock Ridge) sí lo traen: basta escribir esas letras en la
+entrada. Quien copia la carpeta pega el nombre detrás de la carpeta de
+destino, y el núcleo, al abrir, resuelve los `..`: se escribe **fuera** de
+ella.
+
+**Lo que pasaba (reproducido con la 0.8.31, antes del arreglo, en QEMU;** disco
+C: FAT16 del sistema y D: una FAT32 hecha octeto a octeto por
+`fsprueba/nombresmalos.py`, con 35 entradas en `D:\MALOS\DENTRO`, de ellas
+siete buenas (con el «.» y el «..»)**):**
+
+- **DIR** enseñaba las 35 y **Mi equipo**, «31 elementos», con `..\..\FUERA.TXT`,
+  `..\..\HISPA\X.BIN`, `A\B`, `a/b`, `c:d`, `C:\FUERA2.TXT`, `que?.txt`,
+  `est*.txt`... (las letras de control de un nombre largo, como «_»; las de
+  un nombre corto, tal cual).
+- **`COPY D:\MALOS\DENTRO\*.* C:\DEST\SUB`** creó **`C:\FUERA.TXT`**, en la
+  raíz de C:, dos carpetas por encima de la de destino (COPY abre el origen
+  por su nombre largo: `D:\MALOS\DENTRO\..\..\FUERA.TXT` es `D:\FUERA.TXT`,
+  que el disco preparado también lleva). `..\..\HISPA\X.BIN` lo paró la zona
+  protegida («acceso denegado: es del sistema»): con ADMIN, o con un destino
+  que no sea del sistema, se habría escrito.
+- **Mi equipo**, al copiar la carpeta `DENTRO` a `C:\DEST` (Control+C,
+  Control+V): creó **`C:\FUERA.TXT`** (con lo que llevaba la entrada mala: Mi
+  equipo abre el origen por el nombre corto, así que quien prepara el disco
+  elige lo que se escribe) y la carpeta **`C:\CARPMALA`** con su archivo
+  dentro, las dos fuera de `C:\DEST`; preguntó «¿Reemplazar?» porque el malo
+  `A\B` caía sobre el `B` de verdad de la carpeta `A`, y lo pisó.
+  `C:\HISPA\X.BIN`, parado por la zona protegida.
+- `CD` a una carpeta de nombre largo `..\..\CARPMALA` (por su nombre corto)
+  dejaba como carpeta de trabajo `D:\MALOS\DENTRO\..\..\CARPMALA`.
+- En exFAT, NTFS y los CD (Joliet y Rock Ridge) las llamadas daban los
+  mismos nombres (visto con `fsprueba/fatprueba.cas`).
+
+**El arreglo: un filtro, en un solo sitio.** Las entradas de los cuatro
+sistemas de archivos salen hacia los programas (las llamadas 12 y 28) y
+hacia el propio núcleo (el menú Inicio y los accesos, la búsqueda, el
+organizador, las cuentas, el arranque) por **una** función,
+`leer_entrada_larga` de `fat.cas` (FAT la lleva ella; exFAT, NTFS e ISO, por
+`Exfat.entrada`, `Ntfs.entrada` y `entrada_iso`, llamadas desde ahí). El
+filtro va ahí y no en `usuario.cas` (las llamadas 12 y 28), porque en
+`usuario.cas` no cubriría lo que lee el núcleo para sí, y por las llamadas
+pasa también la unidad en memoria (M:, los módulos del cargador), que no
+viene de un disco.
+
+- `nombres.cas`, **`nombre_de_disco_vale`**: no vale el nombre vacío; el que
+  lleva `\ / : * ? " < > |` o letras de control (0x01 a 0x1F y 0x7F); ni el
+  que acaba en espacio o en punto (también «.» y «..»). Es la regla del
+  cliente SMB (`smb/nombres.c`, `nombre_vale`, rama `pentium-smb`).
+- `fat.cas`, `leer_entrada_larga`: lee la entrada (`entrada_cruda`) con su
+  nombre largo **entero** en un búfer del núcleo, y la da solo si valen **sus
+  dos nombres**, el corto y el largo (los programas usan los dos: Mi equipo
+  abre por el corto y crea con el largo). La que no vale **se salta**: no se
+  le cambian letras (un nombre cambiado no se podría abrir, o sería otro
+  archivo). Se apunta en la serie **una vez por carpeta abierta**:
+  `nombres: una carpeta del volumen N (la lee PROGRAMA) trae entradas con
+  nombres que no valen: no se dan`.
+- **El «.» y el «..» de verdad** (los de las carpetas de la FAT: una carpeta,
+  de nombre corto «.» o «..», sin otro nombre largo) se dan como siempre. Un
+  «..» que es un archivo, o un «.» con un nombre largo pegado (apuntaba a la
+  raíz: una carpeta que se contenía a sí misma), no.
+- **Las letras de control** de un nombre en UTF-16 (FAT con nombre largo,
+  exFAT, NTFS) se cambiaban por «_» antes de llegar al filtro. Ahora quedan
+  marcadas (`a_437_de_disco`, `de_utf16_de_disco`: 0x7F) y el nombre no vale.
+  En los CD ya llegaban tal cual.
+- `forma_de_ruta` (la forma de la ruta para los permisos) da «no se sabe»
+  si el nombre corto de un trozo lleva `\` o `/` (antes daba
+  `\MALOS\DENTRO\M/L.TXT`: un trozo que parecían dos), y `nombre_de_ruta` (la
+  carpeta de trabajo) no usa un nombre largo que no vale (CD cae en la ruta
+  escrita, en mayúsculas).
+
+**Lo que no cambia.** Abrir, borrar o cambiar de nombre por una ruta escrita
+a mano sigue igual (la ruta se parte por `\` y `/`: un trozo no puede casar
+con un nombre que los lleve). Un nombre largo de la FAT con un cero en medio
+(`cero` + 0 + `\..\X`) es `cero`, como antes: el cero es el final del nombre
+en la FAT, y con ese nombre se ve y se abre. En un CD, `LEEME.` es `LEEME`
+(y «acaba en punto.» es «acaba en punto»), como antes. Un disco normal, con
+nombres largos, tildes, eñes, espacios, comas, `dos..puntos.txt` y `.oculto`,
+se ve igual.
+
+**Lo que sí cambia en un disco que no es malo.** Linux deja poner en NTFS
+(ntfs-3g), en exFAT y en un CD con Rock Ridge nombres con `? * : " < > |` o
+`\`, que Windows no deja: esos archivos ya no se ven (ni se copian). El de
+las pruebas de NTFS, «Querida María, ¿qué tal está usted?.txt»
+(`fsprueba/hazntfs.py`), antes se veía y se leía en Hispa-Pentium; ahora, por
+las llamadas, no (`pruebas_ntfsexfat.sh` lo espera así; el código de NTFS lo
+sigue leyendo, con `fsprueba`). Es el precio de saltar la entrada en vez de
+cambiarle letras; en la serie queda el apunte.
+
+**Queda (sin tocar; es otro asunto): las letras que no están en la página
+437.** Un nombre con letras de fuera de la 437 (cirílico, chino, «№»...) se
+da con «_» en su sitio, y al abrir, un «_» de lo que se pide vale por
+cualquier letra que no esté en la 437 (`exfat.cas` y `ntfs.cas`,
+`es_el_buscado`; `ntfsesc.cas`, al escribir; en la FAT, `es_el_largo` compara
+con el nombre ya cambiado). Casa **el primero**: con `日本.txt` y `中国.txt` en
+una carpeta salen dos `__.txt`, y abrir o **borrar** `__.txt` toca siempre el
+mismo (visto en exFAT y en FAT16: se borra uno; el otro, en exFAT no hay
+forma de pedirlo, y en la FAT solo por su nombre corto); y **guardar** `foto_1.jpg` donde hay `foto№1.jpg` lo **pisa**
+(visto en exFAT: PARA_CREAR lo vacía y escribe encima). Propuesta, por
+pasos: 1) al buscar, primero el nombre exacto y solo después el «_» comodín,
+y este solo si casa **una** entrada (si casan varias, un error «nombre
+ambiguo»); al CREAR (PARA_CREAR, PARA_NUEVO, MD, el destino de REN) nunca el
+comodín; 2) una llamada para abrir «la entrada que se acaba de leer» de una
+carpeta abierta (por su sitio, no por su nombre), para que Mi equipo y COPY
+toquen justo la que enseñan.
+
+**Las pruebas** (`pruebas_nombres.sh`, la parte 96, `SOLO=nombres`): los
+discos, hechos por `fsprueba/nombresmalos.py` (la FAT32, octeto a octeto; el
+árbol con los nombres malos para `fsprueba/exfat.py`, `mkntfs` con `ntfs-3g`
+y `genisoimage -R`; y los nombres de la ISO con Joliet, cambiados en la
+imagen). En Linux, con `fatprueba.cas` (órdenes nuevas `dir:`, `dircorto:`,
+`forma:` y `nombre:`): lo que dan las llamadas 28 y 12, el apunte, `\NORMAL`
+y el árbol entero en los cinco volúmenes. En QEMU: DIR y COPY de las cinco
+unidades a C:, y Mi equipo (lo que enseña y copiar la carpeta). Son 40
+comprobaciones; con el núcleo de antes, 7 bien y 33 mal (en los cinco
+volúmenes; `C:\FUERA.TXT` aparece con COPY y con Mi equipo).
+
+**La batería** (22/12/2026, en el PC de Albinyana, `tools/pruebas_castel_pc.sh`;
+cada parte, con la primera): nombres 98 bien y 0 mal; vfat 112 y 0; ntfsexfat
+81 y 0 (con la comparación de NTFS en QEMU puesta al día: antes de eso, 80 y
+1, el archivo con «?»); ntfsescritura 91 y 0; cd 77 y 0; copiarcd 76 y 0;
+discos 104 y 0; grandes 61 y 0; hostil 88 y 0; usuarios 208 y 0; protege 83 y
+0; admsis 83 y 0; paquetes 123 y 0; gestor 113 y 0; accesos 76 y 0; programas
+102 y 0; menu 115 y 0; iconosexe 98 y 0; zip 118 y 0; win32 91 y 0.
+
+## 14 noviesquinquagies. Los nombres que no se distinguen: el sitio de la entrada y «nombre ambiguo» (rama pentium-nombres-disco, 22-23/12/2026, «(NOMBRES-DISCO 2)», «(ND-1)» a «(ND-3)»)
+
+**El fallo (grave, y publicado en la 0.8.30).** En exFAT, NTFS y los CD el
+nombre corto no está en el disco: se calcula del largo (`INFORM~1.TXT`,
+`IMG_20~1.JPG`) y **no es único** en su carpeta (todas las fotos de una
+cámara). Mi equipo guardaba la ruta de cada cosa con su nombre corto y por
+él abría, copiaba, movía, borraba y cambiaba el nombre; el núcleo, al buscar
+un nombre así, daba **el primero que casaba**. Con «Informe anual 2025.txt»
+e «Informe anual 2026.txt» en una carpeta de un exFAT: al copiarlos salía el
+primero dos veces (o «¿Reemplazar?» sobre el que se acababa de copiar), al
+borrar el segundo se borraba el primero, y al abrir el segundo se abría el
+primero. Lo mismo con las letras que no están en la página 437 (se enseñan
+con «_»): `日本.txt` y `中国.txt` son dos `__.txt` también en la FAT, y
+guardar `foto_1.jpg` pisaba `foto№1.jpg`. En NTFS, al escribir, un nombre
+corto de varios ya se negaba («ese nombre corto es de varios archivos»);
+al leer, no.
+
+**La regla al buscar un nombre** (la misma en los cuatro sistemas de
+archivos: `fat.cas` `busca_con`, `exfat.cas` y `ntfs.cas` `busca_en`,
+`iso.cas` `abre_iso`):
+
+1. primero, la entrada que **se llama así** (el nombre largo tal cual, sin
+   distinguir mayúsculas; en la FAT, también su nombre corto de verdad, que
+   está en el disco y es único);
+2. si no hay ninguna, la que casa «de lejos»: por un «_» en el sitio de una
+   letra que no está en la 437, o por el nombre corto calculado (con «~»).
+   Vale **solo si es una**;
+3. si casan varias, no se elige: `NOMBRE_MALO` con el motivo
+   `MOTIVO_AMBIGUO` (11, por la llamada 252), que `texto_error` dice así:
+   «nombre ambiguo: casa con varios de su carpeta (un nombre corto, o «_»
+   por letras que aquí no se escriben); use el nombre largo, o Mi equipo».
+   (Los 16 códigos de error están todos dados: por eso es un motivo y no un
+   código nuevo. En NTFS, al escribir, antes era PROTEGIDO con ese motivo.)
+
+**Al crear, nunca de lejos.** Crear un archivo (PARA_CREAR, PARA_NUEVO,
+PARA_AÑADIR si no está), MD y el destino de REN solo dan por «ya está» al
+que se llama así (regla 1): guardar `foto_1.jpg` donde hay `foto№1.jpg` hace
+un archivo nuevo, y los dos quedan (desde entonces `foto_1.jpg` es, por la
+regla 1, el nuevo; el otro, por su sitio, desde Mi equipo). Con un nombre
+corto calculado que es de varios, crear hace uno nuevo con ese nombre
+literal (ya era así en NTFS; ahora también en exFAT).
+
+**El sitio de la entrada (la llamada 266).** Para tocar EXACTAMENTE lo que
+se enseñó, cada entrada que da una carpeta abierta tiene un **sitio**: un
+número que solo vale, con su nombre, para pedir luego esa misma entrada. En
+la FAT, exFAT y la ISO 9660 es el desplazamiento donde empieza la entrada en
+su carpeta; en NTFS, el número de su registro de la MFT. El sitio **no
+sustituye a la ruta**: se da la ruta de siempre (con ella se miran los
+permisos, la protección de la carpeta del sistema y las carpetas privadas,
+como en las llamadas 7, 21, 22 y 24) y el sitio solo elige **cuál** de las
+entradas que casan con ese nombre: han de casar el nombre **y** el sitio; si
+no, NO_HAY. Con sitio nunca se crea.
+
+| 266, EBX | qué | da |
+|---|---|---|
+| 0 (ECX: la carpeta abierta) | el sitio de la última entrada que ha dado (por la 12 o la 28) | el sitio, o NO_VALE |
+| 1 + (modo << 8) (ECX: la ruta; EDX: el sitio) | abrir esa entrada (un archivo o una carpeta) | como la 7 |
+| 2 (ECX: la ruta; EDX: el sitio) | borrar ese archivo | como la 21 |
+| 3 (ECX: la ruta; EDX: el sitio) | borrar esa carpeta (vacía) | como la 24 |
+| 4 (ECX: puntero a tres enteros: la ruta vieja, la nueva y el sitio) | cambiarle el nombre o moverla | como la 22 |
+| 5 (ECX: la carpeta abierta) | (ND-1) cuántas entradas no ha dado hasta ahora porque sus nombres no valen | la cuenta |
+| 6 (ECX: puntero a tres enteros: la ruta, los atributos nuevos o 0xFFFFFFFF, y el sitio) | (ND-5) leer o cambiar los atributos de esa entrada | como la 170 |
+| 7 (ECX: la carpeta abierta) | (ND-8) ¿lleva letras que no están en la 437 (dadas como «_») el nombre de la última entrada que ha dado? | 1 o 0 |
+
+En `llamadas.cas`: `sitio_entrada(m)`, `abrir_en`, `borrar_en`,
+`borrar_carpeta_en`, `renombrar_en`, `poner_atributos_en` (con `SIN_SITIO`,
+0xFFFFFFFF, hacen lo de siempre), `no_enseñadas(m)` y `entrada_de_fuera(m)`. La 266 no la usan otras ramas (270 y 271
+son de pentium-smb). La llamada 7 no lleva sitio en EDX: los programas de
+antes dejan ahí cualquier cosa.
+
+**El sitio va de parámetro (segunda vuelta de la auditoría, 23/12/2026).**
+En la primera entrega el sitio y el «crear» viajaban en variables de un solo
+uso bajo el cerrojo (`b_sitio` en `fat.cas`, `q_sitio`, `q_crear` y
+`pide_sitio` en `exfat.cas`, `ntfs.cas` y `ntfsesc.cas`), que había que
+poner y quitar alrededor de cada uso; un camino de error que saliera antes
+de gastarlas las habría dejado puestas para la operación siguiente (habría
+fallado hacia lo seguro, NO_HAY, pero es un fallo). Ya no existen: el sitio
+baja de parámetro desde la llamada hasta la búsqueda del último trozo
+(`fat.cas`: `abre`, `busca_fin`; `exfat.cas`: `abre_en`, `borra_por`,
+`borra_carpeta_por`, `renombra_por`, `atributos_por`, `busca_con`;
+`ntfs.cas`: `abre_en`, `camina_con`; `ntfsesc.cas`: los mismos nombres que
+en exFAT, `resuelve`, `busca_archivo`, `camina_m`). Las funciones de antes
+quedan como envolturas sin sitio. La parte 97 lo comprueba (no queda ninguna
+de esas variables) y prueba, en los cinco volúmenes, que tras abrir, listar,
+leer atributos, borrar, RD y REN con un sitio que acaban en error lo
+siguiente va como siempre.
+
+**(ND-4) Las unidades de red, al juntar con pentium-smb.** En esta rama no
+hay `unired.cas`. El sitio es cosa de los volúmenes de disco, y el número de
+unidad es el del volumen de `fat.cas` solo para ellos. Queda puesto ya, sin
+depender de la red: `de_disco(u)` en `usuario.cas` (la unidad está y es de
+la clase `U_FAT`), y `atender_abrir` (7 y 266/1), `atender_carpetas` (21 a
+24 y 266/2, 3 y 4) y `atender_atributos` (170 y 266/6) devuelven SIN_DISCO
+si la unidad no es de disco: **a `fat.cas` no llega nunca el número de una
+unidad de otra clase**. Al juntar: el reparto a `Unired` va en esas tres
+funciones **antes** de la guarda (está señalado con un comentario en cada
+una) y **sin sitio**: la 266 con EBX = 1, 2, 3, 4 o 6 sobre una ruta de red
+hace lo de la 7, 21, 24, 22 o 170 (SMB lleva lo suyo para los nombres que
+no se distinguen, SM-17); la 266 con EBX = 0, 5 o 7 sobre un manejador de red
+da NO_VALE (hoy ya lo da, porque `Fat.vale` no lo conoce; con `Unired`,
+`si Unired.es_suyo(b) entonces devolver NO_VALE` delante), y entonces
+`sitio_entrada` da `SIN_SITIO` y los programas van solos por la vía de
+siempre. Falta, en la junta, la prueba de la 266 sobre una unidad de red.
+
+**Quién lo usa.**
+
+- **Mi equipo** (`uequipo.cas`, `exoper.cas`): cada cosa de la carpeta
+  guarda su sitio; borrar, mandar a la Papelera, cambiar el nombre, «Copiar
+  a» y Propiedades van por él, y al copiar o borrar una carpeta entera, cada
+  hijo por el suyo (`lee_hijos`). Además, la ruta de una cosa cuyo nombre
+  corto (con «~» o «_») se repite en su carpeta se guarda con el **nombre
+  largo** (`rutas_seguras`): es la que va al portapapeles, a abrir con doble
+  clic, a comprimir y a los demás programas, que no saben de sitios. Una
+  carpeta que no se puede leer por dentro ya no se copia callando como
+  vacía: se dice.
+- **COPY, DEL** (`uordenes.cas`): con comodines, cada archivo que casa se
+  abre o se borra por su sitio. COPY no copia el segundo de dos que se ven
+  con el mismo nombre (pisaría al primero en el destino): lo dice (ND-8,
+  abajo). Sin comodines (y REN, TYPE, lo demás) van por el nombre: si es
+  ambiguo, el error lo dice.
+- **La búsqueda del menú** (`busqueda.cas`): donde el corto se calcula
+  (`Fat.cortos_calculados`), guarda la ruta con el nombre largo; y ya no
+  corta el nombre a 63 letras al leer la carpeta.
+- Los programas de Win32 (`win32/archivos.c`, `kernel32.c`), el Reproductor
+  y la Oficina ya abrían por el nombre largo que les da la carpeta.
+
+**Lo que queda por el nombre (límites que se saben).** Lo de **dentro** de
+una carpeta cuyo nombre es ambiguo incluso con el largo (dos carpetas «__»)
+no se alcanza por su ruta: «nombre ambiguo» (antes se entraba siempre en la
+primera). Mi equipo la abre por su sitio para copiarla o borrarla entera, y
+se le puede cambiar el nombre desde él; para entrar, hay que cambiárselo. Lo
+mismo abrir con doble clic uno de los dos `__.txt`: el error, y no el otro
+archivo. Dos carpetas «__» copiadas a la vez se juntan en el destino en
+una; y de dos `__.txt`, Mi equipo pregunta «¿Reemplazar?» por el segundo.
+
+**(ND-5) Los atributos, por el sitio.** Las Propiedades de Mi equipo cambian
+los atributos de la entrada elegida por su sitio (la 266 con EBX = 6): de
+dos `__.txt`, los del que se eligió; si aun así no se puede, la barra de
+estado dice «No se ha cambiado nada:» y por qué. Borrar uno de solo lectura
+(se le quita antes el atributo) va también por el sitio. La 170 sola, por el
+nombre: si es ambiguo, el error, y no se cambia ninguno.
+
+La prueba por la interfaz (parte 97): con los dos `__.txt` de `\LEE` de solo
+lectura, en exFAT y en NTFS, Archivo > Propiedades le quita el atributo al
+elegido («Atributos cambiados.»), y «Borrar del todo» borra el otro, que lo
+sigue siendo (**ND-10**: antes no se podía, que la 170 no tenía sitio): queda
+uno, el que ya no es de solo lectura.
+
+**(ND-8) COPY \*.\* y los que se ven igual: el núcleo dice cuáles llevan
+letras de fuera.** La primera versión apuntaba en una tabla de 64 huellas de
+32 bits TODO nombre con «_»: con las fotos de una cámara (IMG_0001.JPG...)
+se llenaba, y dos `__.txt` de después volvían a pisarse callando; y dos
+nombres distintos con la misma huella daban un «no se copia» falso. Ahora:
+
+- El núcleo guarda, con el sitio de la última entrada que ha dado cada
+  carpeta abierta, si su nombre lleva letras que no están en la 437 (las que
+  da como «_»): `fuera_dado` de `fat.cas` (en la FAT, `largo_fuera`; en
+  exFAT y NTFS, `utf16_fuera` de `nombres.cas` sobre el nombre en UTF-16; en
+  los CD, `fuera_iso`). Es la **266 con EBX = 7** (ECX: la carpeta abierta;
+  1 o 0), `entrada_de_fuera(m)` de `llamadas.cas`.
+- COPY con comodines lee antes la carpeta una vez y apunta SOLO los nombres
+  (enteros, sin huellas) de los archivos que casan y llevan letras de fuera,
+  en una lista de 32.768 octetos. Al copiar, de los que se ven con uno de
+  esos nombres (lleven las letras, o sea ese su nombre de verdad: `_x.txt` y
+  «日x.txt») se copia el primero y de los demás se dice «no se copia: en
+  esta carpeta hay otro que aquí se llama igual...». Un nombre con «_» de
+  verdad que no se ve como ninguno de esos (IMG_0001.JPG) no se apunta ni se
+  mira más.
+- Si los nombres con letras de fuera no caben en la lista (miles, o cientos
+  muy largos), los que no caben NO se copian y se dice («hay demasiados
+  archivos con letras que aquí no se pueden escribir... Copie esta carpeta
+  desde Mi equipo»): nunca se copia uno sin saber si pisa a otro.
+
+Las pruebas (parte 97, en las cinco unidades): `\CAMARA` (70 archivos
+IMG_00NN.txt y, después, los dos `__.txt`): 71 copiados y un «no se copia»;
+`\RAYAS` (`_x.txt` de verdad y «日x.txt»; «№y.txt» y `_y.txt`: en la FAT32,
+en ese orden): uno de cada pareja; y `E:\LLENA` (330 nombres con letras de
+fuera, de 100 letras, todos distintos: caben 321): 321 copiados y 9 «hay
+demasiados». Y en Linux, la marca de cada entrada en los cinco volúmenes.
+Límite que ya había y sigue: COPY salta sin decirlo el archivo cuya ruta
+entera no cabe en 259 letras.
+
+**(ND-9) Una ruta con espacios va entre comillas a los programas.** Donde el
+nombre corto se repite, la ruta que guarda Mi equipo lleva el nombre largo
+(`rutas_seguras`), que puede tener espacios; antes las rutas que daba a los
+programas no los llevaban nunca. `abre_con` (`exoper.cas`: el doble clic,
+«Abrir con...», los accesos y los recientes, que acaban todos ahí) ponía la
+ruta tal cual en la línea de argumentos, y casi todos los programas la
+cortan por los espacios: Pluma, Cuentas, Pintura, Presentaciones,
+Publicaciones, Datos, Facturas, el Lector, el Mirador y Comprimidos habrían
+recibido «E:\AMBI\Informe» (el Bloc, el Reproductor, Correo, la Agenda e
+Hispa-PDF toman la línea entera). Todos esos entienden las comillas, así que
+ahora **una ruta con espacios va entre comillas** (`abre_con`, y
+`ruta_para_args` para «Editar con Pintura» y «Extraer todo»); sin espacios,
+como siempre. El Bloc de notas y Correo, que no las quitaban, las quitan.
+Lo que queda: los programas de la oficina de Hispa-386 que corren con HVPRUN
+(solo si no está instalada la de Pentium) reciben la línea como venga y
+tienen sus topes de 100 y 120 letras: una ruta con espacios no la abren (ni
+antes ni ahora); y un programa puesto a mano en ASOCIA.TXT ha de entender
+las comillas. La prueba (parte 97): Intro sobre cada uno de los dos «Informe
+anual» de `E:\AMBI` (exFAT, los dos INFORM~1.TXT): el Bloc de notas abre el
+de 2025 y el de 2026, cada uno el suyo. Los programas en C no se han probado
+en QEMU con una ruta así: se ha leído en cada uno cómo trocea la línea.
+
+**(ND-7) El texto dice qué hacer.** «nombre ambiguo: casa con varios de su
+carpeta (un nombre corto, o «_» por letras que aquí no se escriben); use el
+nombre largo o, si se ven iguales, cámbiele el nombre a uno (en Mi equipo, o
+desde otro equipo)». Es el de `texto_error` de `llamadas.cas`: lo dan la
+consola, Mi equipo y todos los programas en Castel con sus cuadros de Abrir
+y Guardar (el Bloc, el lector de PDF...). Los de la Oficina (en C,
+`oficina/comun/so_pentium.c`) miran el motivo con la llamada 252 y dicen lo
+mismo. Los programas de Windows (Win32) reciben el código de error de
+Windows del nombre que no vale (123), sin ese texto.
+
+**(ND-6) PENDIENTE, y no para ahora: los nombres cortos calculados únicos.**
+La idea que quitaría de raíz los límites de arriba: que el nombre corto
+calculado de exFAT, NTFS y los CD lleve una cola sacada del sitio de la
+entrada, de modo que cada entrada tenga siempre un nombre que se pueda
+escribir y que sea solo suyo. No se hace en esta rama: cambia qué nombre
+corto ve cada programa, y en exFAT el sitio cambia al cambiar el nombre (un
+acceso guardado por el corto dejaría de valer). Es otro cambio, con su
+auditoría. Los límites que quedan dan un error y no tocan nada.
+
+**Un fallo aparte que salió al probar: copiar de un CD con Mi equipo hacía
+carpetas vacías.** La llamada 170 (los atributos) no sabía de la ISO 9660:
+buscaba como en una FAT, no encontraba nada, y `existe()` de `exoper.cas`
+toma «sin atributos» por la raíz de una unidad: cada archivo copiado de un
+CD con Control+C y Control+V salía como una **carpeta vacía** con su nombre
+(visto con el núcleo de antes: `normal.txt` de un CD con Joliet). Ahora
+`Fat.poner_atributos` contesta en un CD: de solo lectura, y carpeta si lo
+es.
+
+**Los menores.** `de_once` (FAT) ya no quita los espacios de en medio de un
+nombre corto: «A B.TXT» sin nombre largo se daba como AB.TXT y no se podía
+abrir (al buscar se siguen quitando, como hace DOS). `mayús_437`
+(`nombres.cas`, `iso.cas`) pasa a mayúsculas también á, í, ó, ú y las demás
+vocales con acento de la 437 de Hispa: el corto calculado de «último
+día.txt» es `ÚLTIMO~1.TXT` y no `úLTIMO~1.TXT`.
+
+**Lo que pidió la auditoría de Claude 1 del filtro (22/12/2026).**
+
+- **ND-1, que se vea.** El núcleo cuenta las entradas que se salta en cada
+  carpeta abierta (`Fat.saltadas_de`, la 266 con EBX = 5). DIR lo dice al
+  acabar («28 archivos de esta carpeta no se enseñan: sus nombres no valen
+  aquí.») y Mi equipo, en la barra de estado mientras no hay nada elegido.
+- **ND-2.** En un CD sin Joliet ni Rock Ridge, «LEEME.;1» y «FILE.TXT;1»
+  llegan al filtro como LEEME y FILE.TXT (`iso.cas` quita «;1» y el punto
+  final antes): no se esconden. Con prueba.
+- **ND-3.** El bucle que salta entradas va con el cerrojo de `fat.cas`
+  tomado: a las 65.536 saltadas en una carpeta abierta se deja de leer (MAL,
+  con su apunte). En la FAT una carpeta ya no podía pasar de 65.536
+  entradas; el tope hace falta en exFAT, NTFS y los CD.
+
+**Las pruebas.** La parte 97 (`pruebas_ambiguos.sh`, `SOLO=ambiguos`), con
+los discos de `fsprueba/nombresmalos.py fatamb` y `arbolamb` (`\AMBI`,
+`\CORTOS`, `\DOS`): en Linux, con `fatprueba.cas` (órdenes nuevas `sitio:N`,
+`dirs:`, `lee:` y el motivo de cada error), la regla y el sitio en FAT32,
+exFAT, NTFS y dos CD, y al escribir en los tres primeros (el volumen queda
+sano según `fsck.fat`, `exfat.py mira`, `ntfsfix` y `ntfs-3g`); en QEMU,
+COPY, TYPE, DEL y REN en las cinco unidades, y Mi equipo copiando `\CORTOS`
+de exFAT, NTFS y un CD y borrando el último de la carpeta; y, de la última
+vuelta, las de ND-5, ND-8, ND-9 y ND-10 (arriba) y que tras cada orden con
+sitio que acaba en error lo siguiente va como siempre. La parte 96
+(`pruebas_nombres.sh`) lleva las de ND-1, ND-2 y ND-3 (`nombresmalos.py
+fatmuchos`).
+
+**Antes y después** (QEMU, con el núcleo y los programas de antes, los de
+d55117b2, y los mismos discos): COPY `\AMBI\*.txt` decía «8 archivo(s)
+copiado(s)» y dejaba un solo `__.txt`; TYPE de `__.txt` y de INFORM~1.TXT
+enseñaba uno de los dos; `DEL __.txt` borraba uno a ciegas en la FAT y en
+exFAT; COPY a `foto_1.jpg` dejaba «foto№1.jpg» con 6 octetos, los del otro,
+en FAT, exFAT y NTFS; y Mi equipo, al copiar `\CORTOS` de un exFAT, dejaba un
+solo archivo y se quedaba en «¿Reemplazar?», y de un CD hacía carpetas
+vacías.
+
+**La batería** (23/12/2026, en el PC de Albinyana, `tools/pruebas_castel_pc.sh`;
+cada parte, con la primera). Con la segunda entrega (fb372656): ambiguos 107
+bien y 0 mal; nombres 103 y 0; vfat 112 y 0; ntfsexfat 81 y 0; ntfsescritura
+91 y 0; cd 77 y 0; copiarcd 76 y 0; discos 104 y 0; grandes 61 y 0; hostil
+88 y 0; usuarios 208 y 0; protege 83 y 0; admsis 83 y 0; paquetes 123 y 0;
+gestor 113 y 0; accesos 76 y 0; programas 102 y 0; menu 115 y 0; iconosexe
+98 y 0; zip 118 y 0; win32 91 y 0; tab 80 y 0; y `SOLO=8`, 302 y 0.
+
+Con la tercera vuelta (el sitio de parámetro, ND-4, ND-5 y ND-7 a ND-10):
+ambiguos 128 y 0 (de ellas, 70 de la parte 97); nombres 103 y 0 (45 de la
+parte 96); vfat 112 y 0; ntfsexfat 81 y 0; ntfsescritura 91 y 0; cd 77 y 0;
+copiarcd 76 y 0; programas 102 y 0 (estas ocho, con el árbol final);
+usuarios 208 y 0; protege 83 y 0; menu 115 y 0; discos 104 y 0; hostil 88 y
+0; tab 80 y 0; oficina 101 y 0; pluma 82 y 0; `SOLO=8` 302 y 0; zip 118 y 0;
+mirador 77 y 0; bloc 119 y 0; accesos 76 y 0; paquetes 123 y 0; oficina2 77
+y 0; reproductor 113 y 0; pdf 82 y 0; iconosexe 98 y 0 (estas, con el árbol
+de antes de los dos últimos retoques, que son de los textos de COPY y del
+guion de la parte 97); y correo 201 y 1: la que falla es que en ese PC no se
+compila el arnés del servidor hostil (`gcc -m32` no encuentra
+`asm/errno.h`), no el programa.
 
 ## 15. Las pruebas
 

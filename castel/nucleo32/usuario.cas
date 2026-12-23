@@ -165,6 +165,25 @@
 ;       estado en texto (ECX: dónde; EDX: cuánto cabe), lo puede cualquiera;
 ;       EBX = 1, volver a activar el driver ECX («RED.BIN»), solo con el modo
 ;       administrador -> 0 (o 1: solo hasta apagar), DENEGADO o NO_VALE
+;  266  (NOMBRES-DISCO 2) tocar EXACTAMENTE la entrada que se leyó de una
+;       carpeta, y no otra que se llame parecido (nombres con «_» por letras
+;       que no están en la 437; nombres cortos calculados de exFAT, NTFS e
+;       ISO, que no son únicos). EBX = 0: el sitio de la última entrada que
+;       dio la carpeta abierta ECX (con la 12 o la 28) -> el sitio, o un
+;       error. EBX = 1 + (modo << 8): abrir la ruta ECX (como la 7), que ha
+;       de ser la entrada del sitio EDX. EBX = 2: borrar el archivo ECX (como
+;       la 21) del sitio EDX. EBX = 3: borrar la carpeta ECX (como la 24).
+;       EBX = 4: cambiar de nombre (como la 22); ECX: tres números (la ruta
+;       vieja, la nueva y el sitio de la vieja). La ruta dice la carpeta y
+;       el nombre (el que se dio); el sitio, cuál de las que casan con él.
+;       Con los mismos permisos que la 7, 21, 22 y 24. Si en ese sitio ya no
+;       hay una entrada con ese nombre, NO_HAY (con un sitio no se crea nada).
+;       EBX = 5: (ND-1) cuántas entradas no ha dado la carpeta abierta ECX
+;       (sus nombres no valen). EBX = 6: (ND-5) los atributos (como la 170);
+;       ECX: tres números (la ruta, los nuevos o 0xFFFFFFFF, y el sitio).
+;       EBX = 7: (ND-8) 1 si el nombre de la última entrada que ha dado la
+;       carpeta abierta ECX lleva letras que no están en la 437 (dadas como «_»).
+;       (ND-4) Solo en volúmenes de disco: de_disco()
 ;
 ;  Los nombres de archivo que no empiezan por una barra se entienden desde la
 ;  carpeta de trabajo de la tarea (la hereda de quien la lanza); «.» y «..»
@@ -1290,6 +1309,44 @@ módulo Usuario
         devolver t.id
     fin
 
+    ; (NOMBRES-DISCO 2) sin sitio: por el nombre, como siempre (el NINGUNO de fat.cas)
+    constante SIN_SITIO = 0xFFFFFFFF
+
+    ; abrir (la 7; y la 266, con el sitio de la entrada en su carpeta)
+    ; (ND-4) ¿es la unidad u un volumen de un disco (FAT, exFAT, NTFS o un
+    ; CD: los que lleva fat.cas)? El número de unidad es el del volumen de
+    ; fat.cas SOLO para estas: a fat.cas no puede llegar nunca el número de
+    ; una unidad de otra clase (la de los módulos; mañana, una de red). Y el
+    ; «sitio» de una entrada solo tiene sentido en ellas.
+    ;
+    ; JUNTADO CON LAS UNIDADES DE RED (pentium-smb, unired.cas): el reparto
+    ; a Unired va en atender_abrir, atender_carpetas y atender_atributos,
+    ; ANTES de esta guarda, y SIN sitio: la 266 con EBX = 1, 2, 3, 4 o 6
+    ; sobre una ruta de red hace lo de la 7, la 21, la 24, la 22 o la 170
+    ; (SMB lleva lo suyo para los nombres que no se distinguen: SM-17). La
+    ; 266 con EBX = 0 sobre un manejador de red da NO_VALE, y con 5 o 7, 0
+    ; (Unired.es_suyo, en la 266). Si el reparto se olvidara, la guarda da
+    ; SIN_DISCO: no llega a fat.cas.
+    función de_disco(u: nat32): bool
+        si u >= MAX_UNIDADES entonces devolver falso fin
+        devolver unidades[u].hay y unidades[u].clase = U_FAT
+    fin
+
+    función atender_abrir(a: nat32, b: nat32, sitio: nat32): nat32
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable u: nat32
+        si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
+        si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin     ; (los nombres de los módulos son únicos: el sitio no hace falta)
+        ; (SMB, ND-4) una unidad de red: la ve el servidor (sus permisos), no la
+        ; zona del sistema; y sin sitio (también si llega por la 266)
+        si es_de_red(u) entonces devolver Unired.abre(u, ruta, b) fin
+        si no de_disco(u) entonces devolver SIN_DISCO fin
+        ; (PROTEGE) la zona protegida y los secretos
+        si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
+        si b <> PARA_LEER y no puede_escribir_y_apunta(u, ruta, "escribe") entonces devolver DENEGADO fin     ; (ADMIN-SISTEMA) y lo apunta, si es por el aviso
+        devolver abrir_archivo_en(u, ruta, b, sitio)
+    fin
+
     función atender(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable t: puntero a Tarea
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
@@ -1333,13 +1390,7 @@ módulo Usuario
                 devolver 0
             caso 7:
                 olvida_motivo()                         ; (motivos viejos) el de antes de esta tarea no vale para lo de ahora
-                si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
-                si en_memoria(u) entonces devolver abrir_módulo(ruta, b) fin
-                si es_de_red(u) entonces devolver Unired.abre(u, ruta, b) fin     ; (SMB) una unidad de red: la ve el servidor (sus permisos), no la zona del sistema
-                ; (PROTEGE) la zona protegida y los secretos
-                si b = PARA_LEER y no puede_leer(u, ruta) entonces devolver DENEGADO fin
-                si b <> PARA_LEER y no puede_escribir_y_apunta(u, ruta, "escribe") entonces devolver DENEGADO fin     ; (ADMIN-SISTEMA) y lo apunta, si es por el aviso
-                devolver abrir_archivo(u, ruta, b)
+                devolver atender_abrir(a, b, SIN_SITIO)
             caso 8:
                 si no puede(b, c, cierto) entonces devolver NO_VALE fin
                 ; (AUDITORÍA P0, la prueba «pruebaquitada»: una vez, la página del
@@ -1439,7 +1490,53 @@ módulo Usuario
                 devolver cortar_archivo(a)
             caso 21..24:
                 olvida_motivo()                         ; (motivos viejos)
-                devolver atender_carpetas(n, a, b)
+                devolver atender_carpetas(n, a, b, SIN_SITIO)
+            caso 266:
+                ; (NOMBRES-DISCO 2) la entrada de un sitio de su carpeta
+                ; (ND-4, al juntar con las unidades de red) El sitio es cosa de
+                ; los volúmenes de disco. Sobre una unidad de red: con EBX = 0
+                ; (el sitio de la última entrada) un manejador de red da
+                ; NO_VALE (Llamadas.sitio_entrada lo vuelve SIN_SITIO y todo va
+                ; por la vía de siempre); con 5 y 7 da 0 (ninguna sin enseñar;
+                ; no «de fuera»: de los nombres que no se distinguen se ocupa
+                ; SMB.BIN, SM-17); con 1, 2, 3, 4 y 6 sobre una ruta de red se
+                ; hace lo de la 7, la 21, la 24, la 22 y la 170, SIN sitio (el
+                ; reparto a Unired, en atender_abrir, atender_carpetas y
+                ; atender_atributos, antes de la guarda de_disco). Nunca llega
+                ; a fat.cas una unidad que no es de disco
+                olvida_motivo()                         ; (motivos viejos)
+                según nat16(a yb 0xFF)
+                    caso 0:
+                        ; (ND-4) de un manejador que no es de un disco (un módulo, o uno de red), NO_VALE
+                        si es_de_módulo(b) entonces devolver NO_VALE fin   ; (en la unidad en memoria los nombres son únicos)
+                        si Unired.es_suyo(b) entonces devolver NO_VALE fin  ; (ND-4) un manejador de red: sin sitio
+                        r := sitio_dado(b)
+                        si r = SIN_SITIO entonces devolver NO_VALE fin
+                        devolver r
+                    caso 1: devolver atender_abrir(b, a >> 8, c)
+                    caso 2: devolver atender_carpetas(21, b, 0, c)
+                    caso 3: devolver atender_carpetas(24, b, 0, c)
+                    caso 4:
+                        si no puede(b, 12, falso) entonces devolver NO_VALE fin
+                        p := puntero(b)
+                        devolver atender_carpetas(22, p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24), p[4] ob (nat32(p[5]) << 8) ob (nat32(p[6]) << 16) ob (nat32(p[7]) << 24), p[8] ob (nat32(p[9]) << 8) ob (nat32(p[10]) << 16) ob (nat32(p[11]) << 24))
+                    caso 6:
+                        ; (ND-5) los atributos de la entrada de ese sitio: un puntero a la ruta, los nuevos (0xFFFFFFFF: leerlos) y el sitio
+                        si no puede(b, 12, falso) entonces devolver NO_VALE fin
+                        p := puntero(b)
+                        devolver atender_atributos(p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24), p[4] ob (nat32(p[5]) << 8) ob (nat32(p[6]) << 16) ob (nat32(p[7]) << 24), p[8] ob (nat32(p[9]) << 8) ob (nat32(p[10]) << 16) ob (nat32(p[11]) << 24))
+                    caso 5:
+                        ; (ND-1) cuántas entradas de la carpeta abierta no se han dado (sus nombres no valen)
+                        si es_de_módulo(b) entonces devolver 0 fin
+                        si Unired.es_suyo(b) entonces devolver 0 fin         ; (ND-4)
+                        devolver saltadas_de(b)
+                    caso 7:
+                        ; (ND-8) ¿lleva letras que no están en la 437 el nombre de la última entrada dada?
+                        si es_de_módulo(b) entonces devolver 0 fin
+                        si Unired.es_suyo(b) entonces devolver 0 fin         ; (ND-4)
+                        devolver fuera_dado(b)
+                fin
+                devolver NO_VALE
             caso 170, 171:
                 si n = 170 entonces olvida_motivo() fin     ; (motivos viejos)
                 devolver atender_explorador(n, a, b)
@@ -4032,7 +4129,9 @@ módulo Usuario
     fin
 
     ; borrar, cambiar de nombre y las carpetas (21 a 24)
-    función atender_carpetas(n: nat32, a: nat32, b: nat32): nat32
+    ; (NOMBRES-DISCO 2) con un sitio (la 266), lo que se borra o se cambia de
+    ; nombre ha de ser la entrada de ese sitio de su carpeta
+    función atender_carpetas(n: nat32, a: nat32, b: nat32, sitio: nat32): nat32
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
         variable u, u2: nat32
         si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
@@ -4054,6 +4153,8 @@ módulo Usuario
         fin
         ; (PROTEGE) en la zona protegida, solo quien tiene permiso
         ; ((ADMIN-SISTEMA) lo hecho por el aviso de la carpeta del sistema, apuntado)
+        ; (ND-4) (el reparto a las unidades de red, arriba: sin sitio)
+        si no de_disco(u) entonces devolver SIN_DISCO fin
         si no puede_escribir_y_apunta(u, ruta, qué_carpetas(n)) entonces devolver DENEGADO fin
         ; (AUDITORÍA FABLE A5) las carpetas con secretos sellados: ni cambiarles
         ; el nombre ni borrarlas (salvo el modo administrador)
@@ -4062,41 +4163,49 @@ módulo Usuario
             devolver DENEGADO
         fin
         según n
-            caso 21: devolver borrar_archivo(u, ruta)
+            caso 21: devolver borrar_archivo_en(u, ruta, sitio)
             caso 22:
                 si no ruta_de_usuario(b, ruta2, u2) entonces devolver NO_VALE fin
                 si u2 <> u entonces devolver NO_VALE fin       ; (de una unidad a otra no se cambia de nombre: se copia)
                 si no puede_escribir_y_apunta(u2, ruta2, "le pone el nombre") entonces devolver DENEGADO fin     ; (PROTEGE) y adonde va
-                devolver renombrar(u, ruta, ruta2)
+                devolver renombrar_en(u, ruta, ruta2, sitio)
             caso 23: devolver crear_carpeta(u, ruta)
         fin
         si es_carpeta_de_alguien(u, ruta) entonces devolver EN_USO fin
-        devolver borrar_carpeta(u, ruta)
+        devolver borrar_carpeta_en(u, ruta, sitio)
     fin
 
     ; (explorador) 170: los atributos del archivo a (b = 0xFFFFFFFF: solo
     ; leerlos); 171: lo soltado fuera de la ventana a (suya), como dice b
     ; (una Suelta: el punto, dentro de la ventana, y la ruta)
+    ; (ND-5) los atributos (la 170, y la 266 con EBX = 6: los de la entrada
+    ; de ese sitio de su carpeta)
+    función atender_atributos(a: nat32, b: nat32, sitio: nat32): nat32
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable u: nat32
+        si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
+        si u >= MAX_UNIDADES entonces devolver SIN_DISCO fin
+        si en_memoria(u) entonces
+            si b <> 0xFFFFFFFF entonces devolver PROTEGIDO fin
+            devolver SOLO_LECTURA
+        fin
+        ; (SMB, ND-4) en una unidad de red, lo dice el servidor; sin sitio
+        si es_de_red(u) entonces devolver Unired.cambia(u, 2, ruta, nulo, b) fin
+        si no de_disco(u) entonces devolver SIN_DISCO fin
+        si b <> 0xFFFFFFFF y no puede_escribir_y_apunta(u, ruta, "cambia los atributos de") entonces devolver DENEGADO fin     ; (PROTEGE)
+        ; (AUDITORÍA V3) la visita: ni si existe. (auditoría 02/12/2026,
+        ; BAJO) ni otro usuario: si un archivo está en la carpeta privada de
+        ; otro, y sus atributos (antes, solo a la visita)
+        si b = 0xFFFFFFFF y no puede_leer(u, ruta) entonces devolver DENEGADO fin
+        devolver poner_atributos_en(u, ruta, b, sitio)
+    fin
+
     función atender_explorador(n: nat32, a: nat32, b: nat32): nat32
         variable ruta: arreglo [MAX_RUTA] de byte
         variable u: nat32
         variable x, yy: ent32
         variable s: puntero a Suelta
-        si n = 170 entonces
-            si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
-            si u >= MAX_UNIDADES entonces devolver SIN_DISCO fin
-            si en_memoria(u) entonces
-                si b <> 0xFFFFFFFF entonces devolver PROTEGIDO fin
-                devolver SOLO_LECTURA
-            fin
-            si es_de_red(u) entonces devolver Unired.cambia(u, 2, ruta, nulo, b) fin      ; (SMB)
-            si b <> 0xFFFFFFFF y no puede_escribir_y_apunta(u, ruta, "cambia los atributos de") entonces devolver DENEGADO fin     ; (PROTEGE)
-            ; (AUDITORÍA V3) la visita: ni si existe. (auditoría 02/12/2026,
-            ; BAJO) ni otro usuario: si un archivo está en la carpeta privada de
-            ; otro, y sus atributos (antes, solo a la visita)
-            si b = 0xFFFFFFFF y no puede_leer(u, ruta) entonces devolver DENEGADO fin
-            devolver poner_atributos(u, ruta, b)
-        fin
+        si n = 170 entonces devolver atender_atributos(a, b, SIN_SITIO) fin
         si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2) soltar archivos en el escritorio del dueño
         si no escritorio_en_marcha o no es_de(a, actual.id) o no puede(b, tamaño(Suelta), falso) entonces devolver NO_VALE fin
         s := puntero(b)
