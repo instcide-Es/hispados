@@ -1,0 +1,7 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# suite_rapida_entorno.txt - las líneas FAIL que, en el PC de Albinyana, no son
+# fallos del código sino de lo que ese PC no tiene (o no deja hacer). Si TODAS
+# las líneas FAIL de una parte casan con alguna de aquí, la suite rápida la da
+# como «NO SE PUDO (entorno)» (ni verde ni roja). Una por línea, con tabuladores:
+#   parte	expresión (Python, se busca en la línea FAIL sin «  FAIL »)	motivo
+# «*» en parte: vale para todas. Ponga aquí solo lo comprobado, con su porqué.

@@ -1,0 +1,2 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# suite_rapida_tiempos.txt - lo que tardó cada parte (lo pone al día castel/suite_rapida.sh).
