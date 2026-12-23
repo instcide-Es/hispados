@@ -126,6 +126,7 @@ módulo Ip64
         variable x: puntero a Ifz
         variable v: nat32
         variable e: bool
+        variable bc: nat64
         x := ifz(i)
         v := x.velocidad
         e := falso
@@ -140,13 +141,19 @@ módulo Ip64
         si e y x.enlace = 0 entonces
             x.enlace := 1
             x.velocidad := v
+            ; (la línea entera de una vez, con el cerrojo de la consola: salía
+            ; en medio de la de ip6=, de otro hilo —«IPv6 Red: eth0: enlace…»)
+            bc := toma_atento(dirección(cerrojo_consola))
             escribir("Red: ", dirección(x.nombre[0]), ": enlace a ", v, " Mbit/s\n")
+            suelta(dirección(cerrojo_consola), bc)
             si x.con_dhcp <> 0 y not_sin_dhcp() entonces dhcp_empieza(i) fin
             si no sin_ipv6 y x.clase <> T_TUN entonces ip6_arriba(i) fin  ; [etapa 10 c] la de enlace y pedir el anuncio del router
             Sondeo64.avisa()
         sino si no e y x.enlace <> 0 entonces
             x.enlace := 0
+            bc := toma_atento(dirección(cerrojo_consola))
             si x.clase = T_TUN entonces escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (el túnel, cerrado)\n") sino si x.clase = T_WLAN entonces escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (sin red Wi-Fi)\n") sino escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (el cable)\n") fin
+            suelta(dirección(cerrojo_consola), bc)
             Sondeo64.avisa()
         fin
     fin
