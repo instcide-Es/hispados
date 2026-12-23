@@ -104,9 +104,17 @@ mkdir -p $X/raiz/pentium/n2 $X/f2 && printf 'la nota nueva\r\n' > $X/f2/NOTA.TXT
 $HPQ catalogo $X/raiz/pentium/n2 --clave $X/prueba.key --serie 200 > /dev/null || hechos=0
 # (auditoría 02/12/2026) catálogos firmados hace 10 y 40 días: PAQUETES avisa a
 # los 7 y no usa uno de Internet de más de 21
+# (23/12/2026, medianoche) la serie es un momento en UTC y el equipo lleva la hora de aquí: entre las 0:00 y la 1:00
+# (las 2:00 en verano) la fecha de aquí es la del día siguiente a la de UTC, y PAQUETES contaba un día de más (207 bien
+# y 2 mal en una corrida de las 00:50). Ahora PAQUETES pasa su reloj a UTC (la zona del Panel) antes de contar, y la
+# prueba es SIEMPRE la de la medianoche y no depende de la hora ni de la zona del equipo que la corre: el momento de
+# la prueba (AHORA_CAD) son las 23:30 UTC de hoy (las 0:30 o la 1:30 de mañana en la península, la zona por omisión
+# del sistema probado), las firmas son de 10 y 40 días antes y el QEMU de esa sesión arranca con ese reloj, en la
+# hora de la península (RELOJ, abajo). AHORA_PRUEBA=segundos lo cambia
+AHORA_CAD=${AHORA_PRUEBA:-$(date -u -d "$(date -u +%Y-%m-%d) 23:30:00" +%s)}
 for k in 10 40; do
   mkdir -p $X/raiz/pentium/c$k && cp $X/raiz/pentium/n2/NOTA.HPQ $X/raiz/pentium/c$k/
-  $HPQ catalogo $X/raiz/pentium/c$k --clave $X/prueba.key --serie $(( $(date +%s) - k * 86400 )) > /dev/null || hechos=0
+  $HPQ catalogo $X/raiz/pentium/c$k --clave $X/prueba.key --serie $(( AHORA_CAD - k * 86400 )) > /dev/null || hechos=0
 done
 # ---- los programas y los discos ----
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || hechos=0
@@ -772,7 +780,7 @@ else ko "(USUARIOS.TXT estropeado) el disco no queda como debe:"; sed 's/^/     
 # (auditoría 02/12/2026) lo viejo que es el catálogo, en una sesión aparte (cambia SERIE.TXT)
 cp $X/n2.img $X/cad.img
 mmd -i $X/cad.img ::PAQC40 2> /dev/null; mcopy -o -i $X/cad.img $X/raiz/pentium/c40/CATALOGO.TXT $X/raiz/pentium/c40/CATALOGO.FIR $X/raiz/pentium/c40/NOTA.HPQ ::PAQC40/
-ESCRIBE=1 SATA=$X/cad.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
+RELOJ=$(TZ=Europe/Madrid date -d @$AHORA_CAD +%Y-%m-%dT%H:%M:%S) ESCRIBE=1 SATA=$X/cad.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "ipconfig" ":pausa 8" "paquetes actualiza /desde=$U/c40/" ":pausa 8" \
   "paquetes actualiza /desde=c:\\paqc40\\" ":pausa 8" "paquetes actualiza /desde=$U/c10/" ":pausa 8" > $X/cad.sal 2>&1
 tr -d '\r' < $X/cad.sal > $X/cad.txt

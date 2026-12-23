@@ -96,7 +96,7 @@ módulo UPaquetes
 
     modelo usuario
 
-    importar Llamadas, Textos32, Mem32, Formato, Sha256, Firma, Clave
+    importar Llamadas, Textos32, Mem32, Formato, Sha256, Firma, Clave, Zonas, Panelaj
 
     constante MAX_PAQ = 64                      ; paquetes instalados, en el catálogo o en un plan
     constante MAX_ARCH = 64                     ; archivos de un paquete
@@ -1778,24 +1778,42 @@ módulo UPaquetes
     ; otro: solo se dice. Falso: no se usa
     constante DÍAS_AVISO = 7
     constante DÍAS_TOPE = 21
+    ; (23/12/2026, medianoche) la serie es un momento en UTC y el reloj del
+    ; equipo lleva la hora de aquí: se contaban los días de aquí contra los
+    ; de UTC y, de las 0:00 a la 1:00 en la península (a las 2:00 en verano),
+    ; salía un día de más (el aviso y el tope, un día antes); al oeste de
+    ; UTC, por la tarde, un día de menos, y con un catálogo recién firmado,
+    ; «el reloj no parece estar en hora». Ahora el reloj se pasa a UTC con la
+    ; zona del Panel de control (zonas.cas; el verano, el que lleva puesto el
+    ; reloj, y si no se sabe, el de la regla de la zona) y se cuentan los
+    ; días de UTC a los dos lados
+    función ahora_utc(): nat32
+        variable s, zona, puesto: nat32
+        variable q: ent32
+        s := hora_exacta()                      ; la hora de aquí, en segundos desde el 1/1/2000
+        zona := ajuste(AJ_HORA_ZONA)
+        q := ent32(s) - base_zona(zona) * 60
+        puesto := ajuste(AJ_HORA_VERANO_PUESTO)
+        si puesto = 1 entonces
+            q := q - 3600
+        sino si puesto <> 0 y ajuste(AJ_HORA_VERANO) = 1 y tiene_verano(zona) entonces
+            ; no se sabe aún si el reloj lleva el verano: la regla de la zona
+            si en_verano(zona, nat32(q - 3600)) entonces q := q - 3600 fin
+        fin
+        si q < 0 entonces devolver 0 fin
+        devolver nat32(q)
+    fin
+
     función mira_edad(): bool
-        variable f, año_, mm, d, era, yoe, doy, hoy, firmado_, edad: nat32
+        variable s, hoy, firmado_, edad: nat32
         variable n: arreglo [2] de nat32
         si cat_serie < 1600000000 entonces devolver cierto fin      ; (una serie a mano, de las de antes)
-        f := dato(DATO_FECHA) >> 16
-        año_ := 1980 + (f >> 9)
-        mm := (f >> 5) yb 15
-        d := f yb 31
         firmado_ := cat_serie div 86400
         hoy := 0
-        si año_ >= 2026 y mm >= 1 y mm <= 12 y d >= 1 entonces
-            ; los días desde el 1/1/1970 (días desde la era civil, como H. Hinnant)
-            si mm <= 2 entonces año_ := año_ - 1 fin
-            era := año_ div 400
-            yoe := año_ - era * 400
-            si mm > 2 entonces doy := (153 * (mm - 3) + 2) div 5 + d - 1 sino doy := (153 * (mm + 9) + 2) div 5 + d - 1 fin
-            hoy := era * 146097 + yoe * 365 + yoe div 4 - yoe div 100 + doy - 719468
-        fin
+        s := ahora_utc()
+        ; de 2026 en adelante (el 1/1/2026: 9497 días desde el 1/1/2000); los
+        ; días desde el 1/1/1970: 10957 más
+        si s div 86400 >= 9497 entonces hoy := s div 86400 + 10957 fin
         si hoy = 0 o hoy < firmado_ entonces
             escribir("paquetes: el reloj del equipo no parece estar en hora (es de antes de que se firmara el catálogo): no se mira lo viejo que es\n")
             devolver cierto
