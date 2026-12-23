@@ -19504,6 +19504,56 @@ compila el arnés del servidor hostil (`gcc -m32` no encuentra
 
 ## 15. Las pruebas
 
+### La suite rápida: toda la batería en el PC, en RAM y a la vez (23/12/2026, «(SUITE-RÁPIDA)»)
+
+**`castel/suite_rapida.sh`** pasa la batería entera (`castel/pruebas.sh`) con una
+sola orden, desde el VPS o desde el propio PC de Albinyana:
+
+```
+castel/suite_rapida.sh                 # todas las partes, del commit HEAD
+castel/suite_rapida.sh -j 8 red tls    # solo esas, en 8 carriles como mucho
+castel/suite_rapida.sh --solo-fallidas # otra vez solo las que fallaron la última vez (mismo commit)
+```
+
+Lleva el árbol **exacto del commit** (`git archive`; lo no guardado no cuenta) a una
+carpeta propia del tmpfs del PC (`/mnt/castelpc/suite-rapida-<commit>-<hora>`;
+antes mira que sea un tmpfs y que haya sitio y RAM, y si no, lo dice y para), y
+corre cada parte (`SOLO=…`: `16`, `8`, `06`, `07`, `castel32`, `castel64` y cada
+una de las de la 0.8, sacadas de `pruebas.sh`) en su copia, **en N carriles a la
+vez** (12 por omisión, `-j N`; menos si el PC ya está cargado: lo mira y lo dice).
+Las **largas primero**, por lo que tardaron la otra vez
+(`castel/suite_rapida_tiempos.txt`, que se pone al día solo); cada parte con su
+**plazo** (el triple de la otra vez, entre 20 y 90 minutos), y la que se pasa se
+para sin parar a las demás; las que llenan mucha RAM (`pae`, `memoria`,
+`grandes`, `ntfsexfat`, `ntfsescritura`) van de una en una.
+
+**Compilar una vez**: casi todas las partes ensamblan otra vez el núcleo (6,5 MB
+de ensamblador; NASM tarda de 5 a 10 minutos con el PC cargado).
+`castel/suite_rapida_nasm.sh` se pone delante en el PATH como `nasm` y guarda lo
+ensamblado por la suma SHA-256 de la entrada (solo la forma `nasm -f F ENTRADA
+-o SALIDA`, solo si la entrada no tiene `%include` ni `incbin`, y solo lo que
+sale bien): el núcleo se ensambla una vez al empezar y las demás partes lo cogen
+hecho (las que llegan antes esperan a esa, no lo ensamblan otra vez).
+
+Las que fallan (o no acaban) **se repiten una vez** al final, con pocos carriles;
+las que pasan a la segunda son **FRÁGILES** (salen aparte, no se esconden).
+Al final, **una línea**:
+
+```
+SUITE: Hispa-Pentium <commit> · N carriles · X min · P/T partes · B bien, M mal · VERDE|ROJO|INCOMPLETA
+```
+
+P/T son las partes que llegaron a su final (bien o mal) de todas; B incluye las
+frágiles. Si hay frágiles, partes que no se pueden en el PC («NO SE PUDO
+(entorno)», según `castel/suite_rapida_entorno.txt`: ni verdes ni rojas) o que no
+acabaron en su plazo, se dice antes del veredicto. **VERDE** (código 0): ninguna
+mal ni sin acabar; **ROJO** (1): alguna falla también a la segunda;
+**INCOMPLETA** (2): ninguna mal, pero alguna no acabó; 3: no se pudo ni empezar.
+El informe (cada parte con su estado y su tiempo, y las líneas FAIL de las que
+fallan) queda en `build/suite-rapida/<commit>/informe.txt`, con los registros.
+La carpeta del PC se borra siempre al acabar (también con Ctrl+C o si se corta
+la conexión), y solo se paran los procesos que usan esa carpeta.
+
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
 de los errores; `SOLO=06`, solo la 9, lo de la 0.6; `SOLO=07`, solo la 10, instalar en el disco;
 `SOLO=08`, las de la 0.8, de la 11 a la 14; y `SOLO=caliente`, `SOLO=paquetes`, `SOLO=red`,
