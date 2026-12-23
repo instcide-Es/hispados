@@ -187,8 +187,10 @@ if [ -f "$S/prog/PANEL" ]; then
 fi
 if [ "$EDICION" = servidor ]; then
   # lo que se queda en la unidad: el servidor y lo justo del escritorio
+  # (SFTPD: el subsistema «sftp» de SSHD, el de scp y sftp; antes faltaba y
+  # scp contra la edición servidor daba «Connection closed»)
   SERVIDOR=" ORDENES ENTRAR ADMIN USUARIOS INSTALAR ACTUALIZAR
-    SERVICIO HORAD SSHD SSH SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD PANEL
+    SERVICIO HORAD SSHD SFTPD SSH SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD PANEL
     CURL PING IFCONFIG NTP DESCARGA ECO LUA ACPICA64.BIN ld-musl-x86_64.so.1
     WIFID WIFI REDWIFI
     VENTANAS TERMINAL NOTAS BLOC EQUIPO AJUSTES DISCOS CAPTURA AVISA DEJAVU.TTF

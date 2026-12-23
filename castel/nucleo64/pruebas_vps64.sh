@@ -208,6 +208,15 @@ if grep -q "^guia_ssh: bien" <<< "$g1" && grep -q "ya tiene 1 llave" <<< "$g1" &
   ok "[BIOS, virtio-scsi] la primera entrada guiada POR SSH, sin cuentas, con la llave dejada en /casa/.ssh/authorized_keys: SSHD da ENTRAR (no un intérprete de uid 0); la cuenta «anamaria», el 2FA (el código del secreto), «ya tiene 1 llave» (la del rescate), solo con llave, el equipo, nginx y php del CD (con acme), el Panel desde la red de casa, y reinicia"
 else ko "[BIOS, virtio-scsi] la primera entrada por SSH: $(grep -aE 'guia_ssh|Paso|llave|Instalando|vale|MAL|SSHD' <<< "$g1" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
 tras_reiniciar "$T/s1.txt" anamaria "BIOS, virtio-scsi, por SSH"
+# scp (SFTP: el subsistema de SSHD, SFTPD, en la unidad de la edición servidor) a la casa de la cuenta
+head -c 300000 /dev/urandom > "$T/scp.bin"
+SC=${SO% -p *}   # (scp: el puerto con -P; -p es otra cosa)
+timeout 120 scp -q $SC -P $P22 -i "$T/k" "$T/scp.bin" anamaria@127.0.0.1:scp-prueba.bin 2>> "$T/ssh-err.txt" < /dev/null; rs=$?
+rm -f "$T/scp.vuelta"; timeout 120 scp -q $SC -P $P22 -i "$T/k" anamaria@127.0.0.1:scp-prueba.bin "$T/scp.vuelta" 2>> "$T/ssh-err.txt" < /dev/null
+if [ $rs = 0 ] && cmp -s "$T/scp.bin" "$T/scp.vuelta"; then
+  ok "[BIOS, virtio-scsi] scp (SFTP) a la casa de «anamaria» y de vuelta: 300.000 octetos, iguales"
+else ko "[BIOS, virtio-scsi] scp: código $rs; $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+rm -f "$T/scp.bin" "$T/scp.vuelta"
 # [S-2] la llave de antes de las cuentas ya no está en /casa/.ssh (ha pasado a la casa de
 # la cuenta); y una cuenta (uid 1000, sin ADMIN) no puede crear /casa/.ssh ni ponerla
 k0=$(shq anamaria@127.0.0.1 "mostrar /casa/.ssh/authorized_keys" | tr -d '\r')
