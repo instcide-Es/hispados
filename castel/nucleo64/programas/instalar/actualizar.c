@@ -46,6 +46,17 @@
  *   ACTUALIZAR estado                    (la copia en marcha, la otra, el grubenv)
  *   ACTUALIZAR lista-cd                  [Hispa-Servidor] los paquetes que trajo el CD
  *   ACTUALIZAR instala-cd NOMBRE         [Hispa-Servidor] instalar uno de ellos, sin red
+ *   ACTUALIZAR local /RUTA/SISTEMA.H64   [Hispa-Servidor] el sistema de un archivo de aquí
+ *
+ *  - [Hispa-Servidor] **local**: un sistema (.H64, el de catalogo64.py
+ *    «sistema») que ya está en este equipo (subido por SSH con la cuenta
+ *    administradora), SIN catálogo: para un equipo sin la clave de la
+ *    familia (las imágenes de ensayo) o sin Internet. Lo mismo que con el
+ *    catálogo de ahí en adelante: la otra copia, SUMAS.TXT comprobado leyendo
+ *    otra vez, y el grubenv para probarla una vez (si no arranca bien, GRUB
+ *    vuelve solo a la de ahora). Solo uid 0 (ADMIN), que ya podía escribir
+ *    /sistema: no da nada nuevo; lo de fiarse del archivo es de quien lo
+ *    sube (avisa; sin --si, pregunta).
  *
  *  - [Hispa-Servidor, fase 3] **Los paquetes del CD**: el CD de Hispa-Servidor
  *    trae los de la pila (nginx, php, acme, mariadb); INSTALAR los deja en
@@ -728,11 +739,93 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 }
 
 /* ---- el sistema ---- */
-static int actualiza_sistema(void)
+/* el sistema nuevo (el tar tar_) en la otra copia, comprobado (SUMAS.TXT), y
+ * el grubenv para probarla una vez al reiniciar: 1 si va; -1 si no (la de
+ * ahora sigue como estaba) */
+static int escribe_copia(const char *tar_, const char *ver_)
 {
-	char ahora[32] = "?", r[400], d[400];
+	char r[400], d[400];
 	static char mods[64 * 1024];
 	int n = 0, m = 0;
+
+	ui_progreso(40, "escribiendo la copia %s", otra);
+	/* la marca: si se corta, al arrancar se comprueba /sistema (Instala64) */
+	escribe_todo(SIS "/ACTUALIZANDO", "se escribe la otra copia del sistema\n", 36);
+	sync();
+	snprintf(d, sizeof d, SIS "/boot/%s", otra);
+	borra_arbol(d);
+	if (haz_carpetas(d)) {
+		ui_aviso("No se puede crear %s.", d);
+		return -1;
+	}
+	ui_dice("se escribe la copia %s (%s) con %s", otra, d, tar_);
+	if (saca_tar(tar_, d, &n)) {
+		ui_aviso("No se ha podido escribir la copia %s (%s): la de ahora (%s) sigue como estaba.", otra, strerror(errno), ranura);
+		return -1;
+	}
+	ui_progreso(90, "comprobando lo escrito");
+	sync();
+	if (comprueba_sumas(d, &m)) {
+		ui_aviso("Lo escrito en la copia %s no está bien: no se usa (la de ahora sigue).", otra);
+		return -1;
+	}
+	snprintf(r, sizeof r, "%s/HISPA64.BIN", d);
+	if (!tam_de(r)) {
+		ui_aviso("El sistema nuevo no trae el núcleo: no se usa.");
+		return -1;
+	}
+	if (!ver_) {
+		/* [local] la versión, la del VERSION que trae */
+		static char vl[32];
+		size_t nv;
+		uint8_t *x;
+
+		snprintf(r, sizeof r, "%s/VERSION", d);
+		x = lee_todo(r, &nv);
+		snprintf(vl, sizeof vl, "%s", x ? (char *)x : "?");
+		vl[strcspn(vl, "\r\n\"")] = 0;
+		free(x);
+		ver_ = vl;
+	}
+	mods[0] = 0;
+	snprintf(r, sizeof r, "%s/prog", d);
+	{
+		char pre[64];
+
+		snprintf(pre, sizeof pre, "/boot/%s/prog", otra);
+		haz_modulos(r, pre, mods, sizeof mods);
+	}
+	snprintf(r, sizeof r, "%s/modulos.cfg", d);
+	if (escribe_todo(r, mods, strlen(mods)))
+		return -1;
+	snprintf(r, sizeof r, "%s/version.cfg", d);
+	{
+		char t[64];
+
+		snprintf(t, sizeof t, "set ver=\"%s\"\n", ver_);
+		escribe_todo(r, t, strlen(t));
+	}
+	sync();
+	ui_dice("la copia %s, escrita y comprobada: %d archivos (%d con su SHA-256 leídos otra vez)", otra, n, m);
+	{
+		const char *c[] = { "actual", "nueva", "probar" }, *x[] = { ranura, otra, "1" };
+
+		if (grubenv_pon(SIS "/boot/grubenv", c, x, 3)) {
+			ui_aviso("No se puede escribir el grubenv: la copia nueva no se usará.");
+			return -1;
+		}
+	}
+	unlink(SIS "/ACTUALIZANDO");
+	sync();
+	ui_dice("el grubenv: actual=%s nueva=%s probar=1 (al reiniciar, GRUB prueba la %s)", ranura, otra, otra);
+	ui_texto("Listo: Hispa-64 %s está en la copia %s. Al reiniciar arrancará con ella; si no llega a arrancar bien, el equipo vuelve solo a la %s (la de ahora).",
+		 ver_, otra, ranura);
+	return 1;
+}
+
+static int actualiza_sistema(void)
+{
+	char ahora[32] = "?", r[400];
 	size_t k;
 	uint8_t *v;
 
@@ -757,67 +850,8 @@ static int actualiza_sistema(void)
 	}
 	if (baja_archivo(sis_arch, sis_tam, sis_sha))
 		return -1;
-	ui_progreso(40, "escribiendo la copia %s", otra);
-	/* la marca: si se corta, al arrancar se comprueba /sistema (Instala64) */
-	escribe_todo(SIS "/ACTUALIZANDO", "se escribe la otra copia del sistema\n", 36);
-	sync();
-	snprintf(d, sizeof d, SIS "/boot/%s", otra);
-	borra_arbol(d);
-	if (haz_carpetas(d)) {
-		ui_aviso("No se puede crear %s.", d);
-		return -1;
-	}
 	snprintf(r, sizeof r, SIS "/descargas/%s", sis_arch);
-	ui_dice("se escribe la copia %s (%s) con %s", otra, d, sis_arch);
-	if (saca_tar(r, d, &n)) {
-		ui_aviso("No se ha podido escribir la copia %s (%s): la de ahora (%s) sigue como estaba.", otra, strerror(errno), ranura);
-		return -1;
-	}
-	ui_progreso(90, "comprobando lo escrito");
-	sync();
-	if (comprueba_sumas(d, &m)) {
-		ui_aviso("Lo escrito en la copia %s no está bien: no se usa (la de ahora sigue).", otra);
-		return -1;
-	}
-	snprintf(r, sizeof r, "%s/HISPA64.BIN", d);
-	if (!tam_de(r)) {
-		ui_aviso("El sistema nuevo no trae el núcleo: no se usa.");
-		return -1;
-	}
-	mods[0] = 0;
-	snprintf(r, sizeof r, "%s/prog", d);
-	{
-		char pre[64];
-
-		snprintf(pre, sizeof pre, "/boot/%s/prog", otra);
-		haz_modulos(r, pre, mods, sizeof mods);
-	}
-	snprintf(r, sizeof r, "%s/modulos.cfg", d);
-	if (escribe_todo(r, mods, strlen(mods)))
-		return -1;
-	snprintf(r, sizeof r, "%s/version.cfg", d);
-	{
-		char t[64];
-
-		snprintf(t, sizeof t, "set ver=\"%s\"\n", sis_ver);
-		escribe_todo(r, t, strlen(t));
-	}
-	sync();
-	ui_dice("la copia %s, escrita y comprobada: %d archivos (%d con su SHA-256 leídos otra vez)", otra, n, m);
-	{
-		const char *c[] = { "actual", "nueva", "probar" }, *x[] = { ranura, otra, "1" };
-
-		if (grubenv_pon(SIS "/boot/grubenv", c, x, 3)) {
-			ui_aviso("No se puede escribir el grubenv: la copia nueva no se usará.");
-			return -1;
-		}
-	}
-	unlink(SIS "/ACTUALIZANDO");
-	sync();
-	ui_dice("el grubenv: actual=%s nueva=%s probar=1 (al reiniciar, GRUB prueba la %s)", ranura, otra, otra);
-	ui_texto("Listo: Hispa-64 %s está en la copia %s. Al reiniciar arrancará con ella; si no llega a arrancar bien, el equipo vuelve solo a la %s (la de ahora).",
-		 sis_ver, otra, ranura);
-	return 1;
+	return escribe_copia(r, sis_ver);
 }
 
 /* ---- los paquetes ---- */
@@ -1141,6 +1175,37 @@ int ofi_principal(const char *args)
 			r = instala_cd(nombre) ? 1 : 0;
 			if (!r)
 				ui_texto("El paquete %s, instalado (del CD): al reiniciar, sus programas están en la unidad y sus servicios arrancan.", nombre);
+		}
+		if (!con_si)
+			ui_espera("Pulse Intro para salir.");
+		ui_fin();
+		return r;
+	}
+	if (!strcmp(orden, "local")) {
+		/* [Hispa-Servidor] el sistema de un .H64 que ya está aquí */
+		char ruta[400] = "";
+		const char *p = strstr(args, "local");
+		struct stat st;
+
+		if (p)
+			sscanf(p + 5, " %399s", ruta);
+		if (ruta[0] != '/' || lstat(ruta, &st) || !S_ISREG(st.st_mode)) {
+			ui_aviso("Uso: ADMIN ACTUALIZAR local /RUTA/SISTEMA.H64 (la ruta entera de un archivo de verdad, no un enlace).");
+			r = 1;
+		} else {
+			ui_aviso("Se escribe en la copia %s el sistema de %s, SIN catálogo firmado: úselo solo con un archivo que sepa de dónde viene. La copia %s (la de ahora) no se toca; si la nueva no arranca bien, el equipo vuelve solo a ella.", otra, ruta, ranura);
+			ui_dice("local: %s (%lld octetos), sin catálogo, a la copia %s", ruta, (long long)st.st_size, otra);
+			if (!con_si) {
+				const char *op[] = { "Escribirlo en la otra copia", "Ahora no" };
+
+				if (ui_elige("¿Se escribe?", op, 2) != 0) {
+					ui_fin();
+					return 0;
+				}
+			}
+			r = escribe_copia(ruta, NULL) == 1 ? 0 : 1;
+			if (!r)
+				ui_texto("Reinicie para estrenarla: «ADMIN SERVICIO reiniciar-equipo».");
 		}
 		if (!con_si)
 			ui_espera("Pulse Intro para salir.");
