@@ -517,6 +517,14 @@ static int sesion(struct smb_conex *c)
 		if (c->estado != ST_OK && c->estado != ST_MAS) {
 			if (c->anonimo)
 				return falla(c, SMB_E_INVITADO, "el servidor no deja entrar sin usuario");
+			/* (visto con Samba 4.23, «server smb encrypt = required»: con la
+			 * contraseña buena, contesta STATUS_ACCESS_DENIED al final del
+			 * SESSION_SETUP si la sesión no va a poder cifrarse: en 2.0.2 y 2.1,
+			 * o en 3.1.1 sin un algoritmo en común. Una contraseña mala es otro
+			 * estado, LOGON_FAILURE) */
+			if (c->estado == ST_DENEGADO && (c->dialecto < 0x300 || !c->cifra))
+				return falla(c, SMB_E_CIFRADO, c->dialecto < 0x300 ? "el servidor no deja entrar: seguramente exige cifrado, y solo se ha podido acordar SMB 2, que no cifra"
+										    : "el servidor no deja entrar: seguramente exige cifrado, y no hay un algoritmo de cifrado en común");
 			return SMB_E_ESTADO;
 		}
 		if ((t = cuerpo(c, 9, F_SESSION_SETUP, &x)) != 0)
@@ -600,9 +608,17 @@ static int sesion(struct smb_conex *c)
 		}
 		if (!c->anonimo && !c->firmar)		/* (SM-16: no pasa; por si lo de arriba cambiara) */
 			return falla(c, SMB_E_SIN_FIRMA, "con usuario, la sesión tiene que ir firmada");
-		if (c->banderas_sesion & 4) {
+		/* ([MS-SMB2] 3.2.5.3.1) SESSION_FLAG_ENCRYPT_DATA solo cuenta en los
+		 * dialectos 3.x: en 2.0.2 y 2.1 no se mira. Un servidor que cifra «si
+		 * se puede» (Samba con «server smb encrypt = desired») la pone también
+		 * en 2.1 y atiende sin cifrar; el que lo EXIGE no llega aquí: niega la
+		 * sesión (arriba). En 3.x sin claves (sin usuario, o sin algoritmo en
+		 * común) no se sigue: ese Samba contesta cifrado también a la sesión
+		 * sin usuario, y aquí no habría con qué leerlo */
+		if ((c->banderas_sesion & 4) && c->dialecto >= 0x300) {
 			if (!c->claves_cifrado)
-				return falla(c, SMB_E_CIFRADO, "el servidor exige cifrado y no se ha podido acordar");
+				return falla(c, SMB_E_CIFRADO, c->anonimo ? "el servidor cifra la sesión, y sin usuario no se puede: entre con un usuario"
+									  : "el servidor exige cifrado y no se ha podido acordar");
 			c->cifrar = 1;
 		}
 		ntlm_olvida(&nt);
@@ -639,8 +655,9 @@ static int arbol(struct smb_conex *c, const char *recurso, u32 *num, u8 *clase, 
 	r = pide(c, O_TREE_CONNECT, 8 + (u32)n, 1, 0xFFFFFFFFu);
 	if (r == SMB_E_ESTADO && c->estado == ST_MAL_RECURSO)
 		return falla(c, SMB_E_RECURSO, "ese recurso compartido no existe en el servidor");
-	if (r == SMB_E_ESTADO && c->estado == ST_DENEGADO)
-		return falla(c, SMB_E_ESTADO, "el servidor no deja entrar en ese recurso");
+	if (r == SMB_E_ESTADO && c->estado == ST_DENEGADO)	/* (Samba, con «smb encrypt = required» en el recurso y sin poder cifrar: esto mismo) */
+		return falla(c, SMB_E_ESTADO, c->claves_cifrado || c->anonimo ? "el servidor no deja entrar en ese recurso"
+										: "el servidor no deja entrar en ese recurso (si exige cifrado: esta sesión no puede cifrar)");
 	if (r)
 		return r;
 	if ((r = cuerpo(c, 16, F_TREE_CONNECT, &x)) != 0)
@@ -743,9 +760,11 @@ int smb_entra(struct smb_conex *c)
 		r = sesion(c);
 	if (!r)
 		r = arbol(c, c->recurso, &c->arbol, &c->clase_recurso, &c->banderas_recurso);
-	if (!r && (c->banderas_recurso & 0x8000u) && !c->cifrar) {
+	/* ([MS-SMB2] 3.2.5.5) SHAREFLAG_ENCRYPT_DATA: igual, solo en 3.x */
+	if (!r && (c->banderas_recurso & 0x8000u) && !c->cifrar && c->dialecto >= 0x300) {
 		if (!c->claves_cifrado)
-			r = falla(c, SMB_E_CIFRADO, "el recurso exige cifrado y no se ha podido acordar");
+			r = falla(c, SMB_E_CIFRADO, c->anonimo ? "el recurso va cifrado, y sin usuario no se puede: entre con un usuario"
+							       : "el recurso exige cifrado y no se ha podido acordar");
 		else
 			c->cifrar = 1;
 	}

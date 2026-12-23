@@ -17932,12 +17932,71 @@ SMB.INI «Descubrir=» manda las preguntas a esa IP en vez de a los grupos de
 multidifusión, para que las pruebas no salgan a ninguna red de verdad), y
 Mi equipo a 800 x 600: Herramientas > «Conectar a unidad de red...»,
 «Buscar equipos en la red», el usuario y la contraseña (con asteriscos) en
-la ventana, conectar y la unidad nueva en Mi equipo. No se prueba contra
-ningún Samba de verdad ni con cuentas reales.
+la ventana, conectar y la unidad nueva en Mi equipo. La batería no usa
+ningún Samba de verdad ni cuentas reales; contra uno de verdad se prueba
+a mano (abajo).
+
+#### Contra un Samba de verdad (23/12/2026)
+
+Probado a mano contra un Samba 4.23.6 (Ubuntu 26.04, en una máquina de
+pruebas, por un túnel), con el cliente de Linux (ASan y UBSan; el modo
+«ordenes» de cliente_anfitrion.c, que lee de la entrada «lista», «sube»,
+«baja», «borra», «cambia»... y dice el NTSTATUS, los paquetes y el tiempo
+de cada una; la contraseña, de un archivo: «@archivo») y con SMB.BIN en
+QEMU (consola y Mi equipo). Lo visto:
+
+- Los cinco dialectos, con usuario (firmando) y sin él; la firma
+  obligatoria; el cifrado obligatorio con AES-128-GCM y con AES-128-CCM
+  (3.0, 3.0.2 y 3.1.1); el dialecto mínimo y el máximo del servidor;
+  archivos de 1, 5 y 7 MB de ida y vuelta con el mismo SHA-256 que en el
+  servidor; fechas (con el cambio de hora) y tamaños; crear, borrar,
+  cambiar de nombre, carpetas.
+- «map to guest = Bad User» (lo de fábrica en muchos NAS): a un usuario
+  que no existe, Samba le da una sesión de invitado; aquí, con usuario
+  dado, eso es un error («el servidor no ha aceptado su usuario: ha
+  ofrecido entrar como invitado»), como se quería (SM-1). Con «Bad
+  Password», lo mismo con la contraseña mala. Con «Never»: «usuario o
+  contraseña incorrectos».
+- Sin usuario se entra con una sesión anónima; Samba la atiende con su
+  cuenta de invitado, pero NO le cuenta los permisos del dueño: en una
+  carpeta que acaba de crear ella misma (de «nobody», 755) no puede
+  escribir, salvo que el recurso lleve «directory mask = 0777» o parecido.
+  Es cosa del servidor: aquí se ve «el servidor no le deja».
+- El cifrado que no se puede: con «server smb encrypt = required», Samba
+  contesta STATUS_ACCESS_DENIED al final del SESSION_SETUP (con la
+  contraseña buena) si la sesión no va a poder cifrar: en 2.0.2 y 2.1, o
+  sin un algoritmo en común (solo AES-256). Se dice: «el servidor no deja
+  entrar: seguramente exige cifrado...». Con «desired», pone la bandera
+  de cifrar también en 2.1, donde no cuenta ([MS-SMB2] 3.2.5.3.1): se
+  entra y se trabaja firmando (antes, «exige cifrado y no se ha podido
+  acordar»). A la sesión sin usuario en 3.x, ese Samba le contesta
+  cifrado: no se sigue, y se dice que entre con un usuario. Solo con
+  AES-128-GMAC para firmar no se entra (aquí se firma con AES-CMAC o
+  HMAC-SHA256).
+- Las listas (SM-21): Samba filtra por el patrón como dice [MS-FSA], sin
+  distinguir mayúsculas; la primera lista sin nada contesta
+  STATUS_NO_SUCH_FILE; el patrón casa TAMBIÉN con el nombre corto que
+  Samba se inventa («*~*» devuelve todos los que no caben en 8.3), así
+  que una lista puede traer de más: el cliente vuelve a mirar cada nombre
+  (ya lo hacía). «?» cuenta letras, no unidades de UTF-16 (un emoji, una):
+  el cliente solo pide con «*». «*.*» no da los que no llevan punto: se
+  pide «*». Borrar en una carpeta de 5.005: siete pedidos por archivo
+  con «_» en el nombre (la lista trae una o dos entradas).
+- Los nombres que Linux deja crear y aquí no valen (SM-9: con : * ? " < >
+  | \, de control, acabados en punto o espacio, CON, NUL, AUX...): Samba
+  no los da tal cual, da un nombre corto inventado («D6KHA2~O.TXT»), y
+  con ese nombre se abren, se borran y se les cambia el nombre. Los que
+  llevan * ? " < > no se dejan abrir para leer ni escribir (Samba
+  contesta que el nombre no vale), pero sí cambiar de nombre o borrar:
+  con REN se arreglan. Un nombre que no es UTF-8, Samba no lo enseña.
+- El permiso de verdad: un archivo o una carpeta de otro dueño: «el
+  servidor no le deja: su usuario no tiene permiso para eso en esa
+  carpeta de la red», en DEL, REN, MD, RD, COPY y TYPE, y en Mi equipo
+  (F2) con la unidad cifrada.
 
 Resultado (23/12/2026, en el PC de pruebas, tras la auditoría SM-1 a
-SM-21): la parte 95, **83 bien y 0 mal** (con su arranque, `SOLO=smb`:
-141 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
+SM-21, y de la prueba contra un Samba de verdad): la parte 95, **88 bien
+y 0 mal** (con su arranque, `SOLO=smb`: 146 bien, 0 mal): 68 vectores (los oficiales, los topes de NTLM de
 SM-6, los nombres de SM-9, las letras sin sitio de SM-17, el registro con
 dos usuarios de SM-18 y el pozo de SM-19); los cinco dialectos firmando
 (17 comprobaciones cada uno), con el dialecto comprobado por debajo de
@@ -17947,7 +18006,8 @@ sitio en la 437 contra el servidor (18 comprobaciones y lo que queda en
 él), también contra un servidor que no filtra las listas; una carpeta de
 4.003 archivos (borrar 500 «foto_NNNN.jpg» seguidos, con listas de una o
 dos entradas; y lo mismo con un servidor que no filtra y da 801 listas
-por nombre); 19 casos de fallo (contraseña mala, firma mala,
+por nombre); 23 casos de fallo (contraseña mala, firma mala, el cifrado
+exigido que no se puede acordar, como lo niega Samba,
 VALIDATE_NEGOTIATE en 2.0.2, 2.1 y 3.0.2, un intermediario que rebaja el
 dialecto, solo SMB1, invitado ofrecido a quien dio usuario, invitado con
 firma exigida...); la firma exigida con usuario; el corte en 2.0.2 y

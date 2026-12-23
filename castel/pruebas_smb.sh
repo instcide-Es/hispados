@@ -66,6 +66,16 @@ for c in "c311g:--dialecto 311 --cifra --cifrado gcm:311:AES-128-GCM (3.1.1)" "c
   if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/$n.txt && grep -q "cifra 1" $Y/$n.txt && ! grep -q "Sanitizer\|runtime error" $Y/$n.txt; then ok "Linux: cifrado $q: todo lo de antes, cifrado"
   else ko "Linux: cifrado $q: $(grep -m 3 'FAIL\|entrar:\|Sanitizer' $Y/$n.txt | tr '\n' ' ')"; fi
 done
+# (visto con Samba 4.23) el servidor que cifra «si se puede» («server smb
+# encrypt = desired») pone ENCRYPT_DATA en todas las sesiones, también en 2.1,
+# donde no se cifra: esa bandera solo cuenta en 3.x ([MS-SMB2] 3.2.5.3.1), y
+# en 2.1 se entra y se trabaja firmando; en 3.1.1 se cifra
+srv ds210 --dialecto 210 --cifra-deseada --exige-firma; cli $PU carlos 'Contraseña1' intercambio 210 > $Y/ds210.txt; para
+srv ds311 --dialecto 311 --cifra-deseada; cli $PU carlos 'Contraseña1' intercambio 311 > $Y/ds311.txt; para
+if grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/ds210.txt && grep -q "dialecto 210 firma 1 cifra 0/" $Y/ds210.txt && grep -q "^== cliente: [1-9][0-9]* bien, 0 mal ==" $Y/ds311.txt && grep -q "dialecto 311 firma 1 cifra 1/" $Y/ds311.txt \
+   && ! grep -q "Sanitizer\|runtime error" $Y/ds210.txt $Y/ds311.txt; then
+  ok "Linux: un servidor que cifra «si se puede» (como Samba con «server smb encrypt = desired»: la bandera de cifrar en todas las sesiones): en 2.1, donde no cuenta, se entra y va todo firmando; en 3.1.1, todo cifrado"
+else ko "Linux: el servidor que cifra «si se puede»: $(grep -h -m 3 'FAIL\|entrar:\|Sanitizer' $Y/ds210.txt $Y/ds311.txt | tr '\n' ' ')"; fi
 # (SM-19) el nonce del cifrado: un contador puro por conexión (1, 2, 3...; el
 # resto del campo a cero), que el servidor de pruebas mira en cada mensaje
 r=1
@@ -145,6 +155,12 @@ caso() {      # qué, lo esperado (expresión), opciones del servidor (con «|»
 caso "la contraseña mala: «usuario o contraseña incorrectos»" "-104 (usuario o contraseña incorrectos" "--dialecto|311" carlos mala intercambio 311
 caso "un usuario que no existe: lo mismo" "-104 (usuario o contraseña incorrectos" "--dialecto|311" nadie x intercambio 311
 caso "un recurso que no existe" "-106" "--dialecto|311" carlos 'Contraseña1' noexiste 311
+# (visto con Samba 4.23, «server smb encrypt = required»: niega la sesión que
+# no va a poder cifrar con STATUS_ACCESS_DENIED, con la contraseña buena)
+caso "un servidor que exige cifrado y solo se acuerda SMB 2.1 (lo niega con ACCESS_DENIED, como Samba): se dice que exige cifrado" "-107 (el servidor no deja entrar: seguramente exige cifrado, y solo se ha podido acordar SMB 2" "--dialecto|210|--cifra" carlos 'Contraseña1' intercambio 210
+caso "un servidor que exige cifrado, sin usuario: no se entra" "-115" "--dialecto|311|--cifra|--invitado" '' '' intercambio 311
+caso "un recurso que exige cifrado, en SMB 2.1 (lo niega el TREE_CONNECT): se dice" "-111 (el servidor no deja entrar en ese recurso (si exige cifrado" "--dialecto|210|--cifra-recurso" carlos 'Contraseña1' intercambio 210
+caso "un servidor que cifra «si se puede», sin usuario en 3.1.1 (Samba contestaría cifrado): no se sigue, y se dice" "-107 (el servidor cifra la sesión, y sin usuario no se puede" "--dialecto|311|--cifra-deseada|--invitado" '' '' intercambio 311
 caso "la firma del servidor mala (3.1.1): no se sigue" "-103" "--mal-firma" carlos 'Contraseña1' intercambio 311
 caso "la firma del servidor mala (2.0.2): no se sigue" "-103" "--mal-firma|--dialecto|202" carlos 'Contraseña1' intercambio 202
 caso "VALIDATE_NEGOTIATE que no cuadra (3.0.2: un intermediario que rebaja el dialecto)" "-116" "--dialecto|302|--mal-validar" carlos 'Contraseña1' intercambio 302
