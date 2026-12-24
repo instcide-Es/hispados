@@ -335,7 +335,8 @@ corre() {
       u=$(df -Pm "$R" | awk 'NR==2 {print $3}')
       [ "$u" -gt "$(cat "$R/res/pico" 2> /dev/null || echo 0)" ] && echo "$u" > "$R/res/pico"
       [ $(( $(date +%s) % 300 )) -lt 60 ] || continue
-      echo "  · $(date +%H:%M) en marcha: $(cat "$R"/[0-9]*/.parte 2> /dev/null | tr '\n' ' ')(carga $(cut -d' ' -f1 /proc/loadavg))" || { kill -HUP $yo; exit; }
+      v=$(cat "$R"/[0-9]*/.parte 2> /dev/null | tr '\n' ' '); [ -n "$v" ] || { [ -f "$R/pids/pre" ] && v="el núcleo, ensamblado de verdad para comparar "; }
+      echo "  · $(date +%H:%M) en marcha: $v(carga $(cut -d' ' -f1 /proc/loadavg))" || { kill -HUP $yo; exit; }
     done ) &
   vigia=$!
   # compilar una vez: el núcleo (6,5 MB de ensamblador; NASM tarda minutos)
