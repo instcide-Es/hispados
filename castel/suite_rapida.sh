@@ -94,6 +94,7 @@ carpeta_buena() {
 # sistema de archivos (si una parte dejó algo montado dentro, eso no se toca)
 borra() {
   carpeta_buena "${1:-}" parte || { echo "borra: carpeta rara «${1:-}»: no borro nada" >&2; return 1; }
+  [ -L "$1" ] && { echo "borra: «$1» es un enlace: no borro nada" >&2; return 1; }
   sudo -n rm -rf --one-file-system -- "$1"
 }
 
@@ -196,7 +197,10 @@ viejas() {
   local d
   for d in "${SUITE_RAPIDA_RAIZ:-/mnt/castelpc}"/suite-rapida-*; do
     carpeta_buena "$d" || continue
-    [ -f "$d/.suite-rapida" ] || continue
+    # (SR-3) una carpeta de verdad, no un enlace (que podría llevar a otro
+    # sitio), y su marca, un archivo de verdad
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    [ -f "$d/.suite-rapida" ] && [ ! -L "$d/.suite-rapida" ] || continue
     [ -n "$(find "$d/.suite-rapida" -mmin +720 2> /dev/null)" ] || continue
     if sudo -n R="$d" bash -c 'for p in /proc/[0-9]*; do case "$(readlink $p/cwd 2>/dev/null)/" in "$R"/*) exit 0 ;; esac; done; exit 1'; then continue; fi
     echo "  (se borra una carpeta de suite rápida que se quedó: $d)"

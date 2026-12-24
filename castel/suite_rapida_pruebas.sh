@@ -8,6 +8,8 @@
 #   SR-2  mata para lo de la suite (las sesiones apuntadas, lo que cuelga del
 #         «corre», lo que trabaja dentro) y NO lo que solo mira (un «tail -f»
 #         de un registro de la carpeta); KILL solo a lo suyo;
+#   SR-3  viejas borra las carpetas que se quedaron (más de 12 h, con marca, sin
+#         nadie dentro), pero no sigue un enlace con nombre de carpeta vieja;
 #
 # Corren en ESTE equipo (sin QEMU; unos segundos), con una raíz de mentira en
 # /tmp (SUITE_RAPIDA_RAIZ) en vez de /mnt/castelpc, y con un «sudo» de mentira
@@ -33,7 +35,7 @@ export PATH=$BIN:$PATH
 miron= grepon=
 fin() {    # (también lo que la prueba de SR-2 haya dejado en marcha: solo lo suyo, por número o por su «sleep 777…»)
   [ -n "$miron$grepon" ] && kill $miron $grepon 2> /dev/null
-  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-5]0[1-4]$' 2> /dev/null
+  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-6]0[1-4]$' 2> /dev/null
   rm -rf --one-file-system -- "$RAIZ" "$BIN"
 }
 trap fin EXIT
@@ -114,6 +116,27 @@ vivo "sleep 777401" && vivo "sleep 777402" && ok "un «corre» apuntado que ya e
 kill $miron $grepon 2> /dev/null; miron= grepon=
 pkill -KILL -u "$(id -u)" -f '^sleep 777[1-5]0[1-4]$'
 wait 2> /dev/null
+
+echo "== SR-3: viejas no sigue enlaces =="
+eval "$(funciones viejas)"
+rm -rf --one-file-system -- "$RAIZ"/suite-rapida-*
+mkdir -p "$RAIZ/fuera/objetivo" "$RAIZ/suite-rapida-vieja/res" "$RAIZ/suite-rapida-nueva" "$RAIZ/suite-rapida-ocupada" "$RAIZ/suite-rapida-marcaenlace"
+for c in fuera/objetivo suite-rapida-vieja suite-rapida-nueva suite-rapida-ocupada; do echo x > "$RAIZ/$c/.suite-rapida"; done
+echo pío > "$RAIZ/fuera/objetivo/canario"
+touch -d '2 days ago' "$RAIZ/fuera/objetivo/.suite-rapida" "$RAIZ/suite-rapida-vieja/.suite-rapida" "$RAIZ/suite-rapida-ocupada/.suite-rapida"
+ln -s "$RAIZ/fuera/objetivo" "$RAIZ/suite-rapida-enlace"                                  # el enlace con nombre de carpeta vieja
+ln -s "$RAIZ/fuera/objetivo/.suite-rapida" "$RAIZ/suite-rapida-marcaenlace/.suite-rapida"  # una carpeta con la marca enlazada
+( cd "$RAIZ/suite-rapida-ocupada" && exec sleep 777601 ) & ocupa=$!
+sleep 0.3
+viejas > "$RAIZ/fuera/viejas.txt" 2>&1
+kill $ocupa 2> /dev/null; wait $ocupa 2> /dev/null
+[ ! -e "$RAIZ/suite-rapida-vieja" ] && ok "la carpeta vieja de verdad (más de 12 h, sin nadie) se borra" || ko "la carpeta vieja no se ha borrado"
+[ -L "$RAIZ/suite-rapida-enlace" ] && [ -f "$RAIZ/fuera/objetivo/canario" ] && [ -f "$RAIZ/fuera/objetivo/.suite-rapida" ] \
+  && ok "el enlace con nombre de carpeta vieja: ni se sigue ni se borra lo de detrás (el canario sigue)" || ko "viejas ha seguido el enlace"
+[ -d "$RAIZ/suite-rapida-marcaenlace" ] && ok "una carpeta con la marca enlazada (a una marca vieja) no se borra" || ko "viejas se ha fiado de una marca enlazada"
+[ -d "$RAIZ/suite-rapida-nueva" ] && ok "la carpeta de menos de 12 h se queda" || ko "viejas ha borrado una carpeta nueva"
+[ -d "$RAIZ/suite-rapida-ocupada" ] && ok "la carpeta vieja con alguien trabajando dentro se queda" || ko "viejas ha borrado una carpeta con alguien dentro"
+borra "$RAIZ/suite-rapida-enlace" 2> /dev/null && ko "borra acepta un enlace" || { [ -L "$RAIZ/suite-rapida-enlace" ] && ok "borra no acepta un enlace (ni lo quita)"; }
 
 echo "== $bien bien, $mal mal =="
 exit $((mal > 0))
