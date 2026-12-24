@@ -69,6 +69,8 @@
 # termo_qemu IMAGEN NOMBRE SEGUNDOS "CPU" "t:orden del monitor"...
 # (TQ_RED: la red de QEMU; sin red si no se dice. TQ_FIRM: el firmware, OVMF para UEFI)
 # (TQ_DESPUES: con TQ_HASTA, una orden más del monitor cuando ya ha salido)
+# (TQ_TRAZA: las órdenes SCSI a la memoria USB, a $Y/NOMBRE.traza (la traza
+# de QEMU, con su hora): para contarlas con termo/pruebas/traza_fat.py)
 # (TQ_HASTA: una función que mira el puerto serie (el archivo, en CP437, como
 # primer argumento) y da 0 cuando ya ha salido lo que se va a comprobar: con
 # ella, SEGUNDOS ya no es cuándo se mata la máquina: después de las órdenes,
@@ -84,11 +86,12 @@
 # batería ya leída...) y no a los N s fijos, que con el anfitrión ocupado
 # llegaban antes de tiempo
 termo_qemu() {
-  local img=$1 n=$2 seg=$3 cpu=$4 t=0 o w q ta= sh=0 tope; shift 4
-  rm -f $Y/$n.mon
+  local img=$1 n=$2 seg=$3 cpu=$4 t=0 o w q ta= sh=0 tope tz=; shift 4
+  rm -f $Y/$n.mon $Y/$n.traza
+  [ -n "${TQ_TRAZA:-}" ] && tz="-msg timestamp=on -trace usb_msd_cmd_submit -trace scsi_req_parsed_lba -D $Y/$n.traza"
   # shellcheck disable=SC2086
   ${TQ_QEMU:-qemu-system-x86_64} $cpu ${TQ_FIRM:-} ${TQ_RED:--nic none} -m ${TQ_MEM:-512} -display none -monitor unix:$Y/$n.mon,server,nowait -serial file:$Y/$n.sal -no-reboot \
-    -acpitable file=$Y/termo.aml ${TQ_ACPI:-} -device qemu-xhci -drive file=$img,format=raw,if=none,id=u${TQ_USB_OPC:-} -device usb-storage,drive=u,bootindex=1 > /dev/null 2>&1 &
+    -acpitable file=$Y/termo.aml ${TQ_ACPI:-} $tz -device qemu-xhci -drive file=$img,format=raw,if=none,id=u${TQ_USB_OPC:-} -device usb-storage,drive=u,bootindex=1 > /dev/null 2>&1 &
   q=$!
   QPID=$q
   sleep 1
@@ -791,17 +794,30 @@ tq_parada() { LC_ALL=C grep -a -q 'termo: fin de la carga a los' $1; }   # (0.8.
 # Esc acaba el enfriamiento (y sale el INFORME.TXT). La tercera,
 # «lenta»: la fuerte con la memoria USB a 40 órdenes por segundo (25 ms cada
 # una, como la del ASUS; throttling de QEMU): con la 1.2, segundos de hasta
-# 6 s y líneas DATOS a 1 y 3 s; ahora, lo mismo que con la memoria rápida
+# 6 s y líneas DATOS a 1 y 3 s; ahora, lo mismo que con la memoria rápida.
+# (FAT-A-TROZOS, 24/12/2026) La «lenta» fallaba una de cada dos veces (un
+# segundo de 3 a 3,4 s; tope 2,5) también con el anfitrión sin carga, y no en
+# una memoria recién hecha: sí en la que traen los pasos de antes, usada. El
+# núcleo recorría la FAT sector a sector (una orden cada uno, 25 ms, con el
+# cerrojo de la FAT cogido) para contar los clusters libres (128 órdenes) y
+# cada vez que ARRANQUE.TXT, que se escribe entero cuando crece el registro,
+# empezaba en un hueco de abajo (46 órdenes: 1,15 s; si caía con la tanda del
+# Termómetro, el segundo se iba a más de 3 s). Ahora la mira a trozos de 32
+# sectores por orden (fat.cas, fat_a_trozos), y aquí se CUENTA, sin medir
+# tiempos, con la traza de QEMU de las órdenes a la memoria: ninguna racha de
+# más de 12 lecturas de un sector de la FAT seguidas (antes, de 38 a 128).
+# TERMO_RITMO_C="lenta": solo esa (con TERMO_SOLO="ritmo ritmo ...", muchas).
 termo_ritmo() {
-  local R=$Y/ritmo.img I=$Y/ritmo.txt c l sn sp st pn pp pt ln lp lt fo
+  local R=$Y/ritmo.img I=$Y/ritmo.txt c l sn sp st pn pp pt ln lp lt fo tz=
   if [ ! -w /dev/kvm ]; then echo "  (sin KVM: sin el ritmo de la carga con -smp 4)"; return; fi
   if mtype -i $Y/termo.img@@1M ::boot/grub/grub.cfg | grep -q 'menuentry "Termometro con carga FUERTE.*' && mtype -i $Y/termo.img@@1M ::boot/grub/grub.cfg | grep -q 'escritorio .* termo cargafuerte'; then
     ok "(1.2.1) el menú de arranque de la memoria: «Termometro con carga FUERTE» (cargafuerte en la línea del cargador), por la BIOS y por UEFI"
   else ko "(1.2.1) sin «Termometro con carga FUERTE» en el menú de arranque"; fi
-  for c in fuerte ligera lenta; do
+  qemu-system-x86_64 -trace help 2> /dev/null | grep -q '^usb_msd_cmd_submit$' && qemu-system-x86_64 -trace help 2> /dev/null | grep -q '^scsi_req_parsed_lba$' && tz=1
+  for c in ${TERMO_RITMO_C:-fuerte ligera lenta}; do
     termo_ram_img $R "$([ $c != ligera ] && echo cargafuerte)"
     for f in $(mdir -b -i $R@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT|EST)$'); do mdel -i $R@@1M "$f" > /dev/null 2>&1; done
-    TQ_USB_OPC=$([ $c = lenta ] && echo ",throttling.iops-total=40") TQ_HASTA=tq_informe TQ_TOPE=320 termo_qemu $R tr$c 125 "-enable-kvm -cpu host -smp 4" "44:sendkey 1" "46:sendkey c" "112:sendkey esc" "118:sendkey esc"
+    TQ_TRAZA=$([ $c = lenta ] && echo $tz) TQ_USB_OPC=$([ $c = lenta ] && echo ",throttling.iops-total=40") TQ_HASTA=tq_informe TQ_TOPE=320 termo_qemu $R tr$c 125 "-enable-kvm -cpu host -smp 4" "44:sendkey 1" "46:sendkey c" "112:sendkey esc" "118:sendkey esc"
     l=$(grep -a 'termo: ritmo de la carga: ' $S | head -n 1)
     sn=$(echo "$l" | sed -n 's/.*segundos \([0-9]*\), el más lento \([0-9]*\) ms, \([0-9]*\) de más.*/\1 \2 \3/p')
     pn=$(echo "$l" | sed -n 's/.*pantalla \([0-9]*\), la más lenta \([0-9]*\) ms, \([0-9]*\) de más.*/\1 \2 \3/p')
@@ -820,6 +836,15 @@ termo_ritmo() {
       l=$(echo "$(grep -a 'termo: ritmo de la carga: ' $S | head -n 1)" | sed -n 's/.*escribir \([0-9]*\) tandas, \([0-9]*\) lentas, la peor \([0-9]*\) ms.*/\1 tandas, \2 lentas (de 0,5 s o más), la peor de \3 ms/p')
       if [ -n "$l" ]; then ok "(1.2.1) con la memoria lenta, lo de escribir en ella (una tanda por segundo; tras una lenta, espera): $l"
       else ko "(1.2.1) con la memoria lenta, sin lo de escribir: $(grep -a 'termo: ritmo de la carga' $S | head -n 1)"; fi
+      # (FAT-A-TROZOS) las órdenes a la memoria, contadas: la FAT no se recorre sector a sector
+      if [ -z "$tz" ]; then echo "  (este QEMU no da la traza de las órdenes a la memoria USB: sin contar las lecturas de la FAT)"
+      else
+        l=$(python3 -I $AQUI/nucleo32/termo/pruebas/traza_fat.py $Y/trlenta.traza $R 2> /dev/null)
+        read -r sn sp st pn pp <<< "$l"
+        if [ -n "$st" ] && [ "$sn" -ge 1000 ] && [ "$st" -le 12 ]; then
+          ok "(FAT-A-TROZOS) con la memoria lenta, las órdenes que le llegan (la traza de QEMU, sin medir tiempos): $sn; de leer un sector de la FAT, $sp, y nunca más de $st seguidas (tope 12; sector a sector eran de 38 a 128: de 1 a 3,2 s con el cerrojo cogido)"
+        else ko "(FAT-A-TROZOS) con la memoria lenta, la FAT se recorre sector a sector (órdenes, de leer un sector de la FAT, la racha más larga, de la raíz, de asentar): «$l»"; fi
+      fi
     elif [ $c = fuerte ]; then
       mira "(1.2.1) con la fuerte: en pantalla, en grande, «Carga: FUERTE»; la hija, de fondo, y aun así hace la carga fuerte" \
         "termo: en pantalla: «Carga: FUERTE (pulse F para la ligera)»" "termo: carga: de fondo (solo corre cuando no hay otra tarea lista)" \

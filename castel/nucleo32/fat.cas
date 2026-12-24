@@ -444,6 +444,13 @@ módulo Fat
         ; (contarlos en una FAT32 grande es leerla entera: quien solo quiere
         ; enseñarlo puede pedir que no se haga)
         si sin_contar entonces devolver fin
+        ; (FAT-A-TROZOS) a trozos; si no se puede, sector a sector, como antes
+        n := fat_a_trozos(2, cierto)
+        si n <> NINGUNO y no fallo entonces
+            libres := n
+            info_sucio := cierto
+            devolver
+        fin
         n := 0
         para c desde 2 hasta clusters + 1 hacer
             si fat_de(c) = 0 entonces n := n + 1 fin
@@ -454,12 +461,83 @@ módulo Fat
         fin
     fin
 
+    ; (FAT-A-TROZOS) La FAT, mirada a trozos de hasta TROZO_FAT sectores por
+    ; orden al disco (y no sector a sector, una orden cada uno), desde el
+    ; cluster c hasta el final. Sin «contar»: el primer cluster libre (o
+    ; clusters + 2 si no hay ninguno). Con «contar»: cuántos libres hay. No
+    ; cambia nada (ni fat_buf). Si no puede leer, da NINGUNO: quien llama lo
+    ; hace entonces como antes, sector a sector, y el fallo sale donde siempre.
+    ; Por qué: reserva_cluster busca desde «pista», y cortar un archivo
+    ; (PARA_CREAR: ARRANQUE.TXT se escribe entero cada vez que crece el
+    ; registro) deja la pista en su primer cluster. Si el archivo empieza en
+    ; un hueco de abajo y sigue donde acaba lo ocupado, en CADA escritura se
+    ; recorría toda la FAT de en medio, un sector por orden y con el cerrojo
+    ; cogido: en la memoria de 64 MB del Termómetro ya usada, 46 órdenes
+    ; (1,15 s con una memoria de 25 ms por orden; la parte «termo»,
+    ; 24/12/2026: un segundo de la carga llegaba a 3,4 s), y en una FAT32 de
+    ; varios GB, miles. Y cuenta_libres leía la FAT16 entera (128 órdenes en
+    ; esa memoria, 3,2 s) en la primera escritura de cada arranque.
+    ; El sector de la FAT que hay en fat_buf (puede tener cambios sin
+    ; escribir) se mira ahí, no en el disco. La FAT12 (disquetes: sus
+    ; entradas van a caballo entre dos sectores) sigue como antes.
+    constante TROZO_FAT = 32
+    variable trozo_fat: arreglo [TROZO_FAT * 512] de byte
+    función fat_a_trozos(c: nat32, contar: bool): nat32
+        variable ancho, s, k, tope, i, v, n: nat32
+        si clase = 12 entonces devolver NINGUNO fin
+        ancho := 4
+        si clase = 16 entonces ancho := 2 fin
+        n := 0
+        mientras c < clusters + 2 hacer
+            s := fat_inicio + (c * ancho) div SECTOR
+            si s = fat_buf_sector entonces
+                ; el que está en la memoria: sin leer nada
+                tope := ((s - fat_inicio + 1) * SECTOR) div ancho
+                si tope > clusters + 2 entonces tope := clusters + 2 fin
+                mientras c < tope hacer
+                    si fat_de(c) = 0 entonces
+                        si no contar entonces devolver c fin
+                        n := n + 1
+                    fin
+                    c := c + 1
+                fin
+            sino
+                ; hasta TROZO_FAT sectores, sin pasar del último de la FAT ni
+                ; llegar al que está en la memoria
+                k := fat_inicio + ((clusters + 1) * ancho) div SECTOR - s + 1
+                si k > TROZO_FAT entonces k := TROZO_FAT fin
+                si fat_buf_sector <> NINGUNO y fat_buf_sector > s y fat_buf_sector - s < k entonces k := fat_buf_sector - s fin
+                si no leer_sectores(disco, base + s, k, trozo_fat) entonces devolver NINGUNO fin
+                tope := ((s - fat_inicio + k) * SECTOR) div ancho
+                si tope > clusters + 2 entonces tope := clusters + 2 fin
+                mientras c < tope hacer
+                    i := c * ancho - (s - fat_inicio) * SECTOR
+                    v := nat32(trozo_fat[i]) ob (nat32(trozo_fat[i + 1]) << 8)
+                    si ancho = 4 entonces v := (v ob (nat32(trozo_fat[i + 2]) << 16) ob (nat32(trozo_fat[i + 3]) << 24)) yb 0x0FFFFFFF fin
+                    si v = 0 entonces
+                        si no contar entonces devolver c fin
+                        n := n + 1
+                    fin
+                    c := c + 1
+                fin
+            fin
+        fin
+        si contar entonces devolver n fin
+        devolver clusters + 2
+    fin
+
     ; un cluster libre, que queda como el último de una cadena. 0 si no hay.
     función reserva_cluster(): nat32
         variable c, i: nat32
         cuenta_libres()
         si fallo o libres = 0 entonces devolver 0 fin
         c := pista
+        ; (FAT-A-TROZOS) hasta el primer libre, a trozos; lo de siempre (que
+        ; lo comprueba y lo apunta) sigue desde él
+        si c < 2 o c >= clusters + 2 entonces c := 2 fin
+        i := fat_a_trozos(c, falso)
+        si i = clusters + 2 entonces i := fat_a_trozos(2, falso) fin
+        si i >= 2 y i < clusters + 2 entonces c := i fin
         para i desde 1 hasta clusters hacer
             si c < 2 o c >= clusters + 2 entonces c := 2 fin
             si fat_de(c) = 0 entonces
