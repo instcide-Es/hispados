@@ -18,13 +18,41 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 
 C, PP = sys.argv[1], int(sys.argv[2])
 os.makedirs(C, exist_ok=True)
 
 
+# Los certificados de prueba nacen con la validez empezada UNA HORA ANTES
+# (como los de Let's Encrypt): si empezara «ahora», un invitado de QEMU cuyo
+# reloj va unos segundos por detrás del anfitrión los vería «aún no válidos»
+# y TLS.BIN los rechazaría, con razón (pasó el 24/12/2026: termo 182/2 a
+# solas). Hace falta un openssl con -not_before (3.4 o posterior); con uno
+# más viejo se quedan como antes, con «-days» desde ahora.
+def _admite_inicio():
+    try:
+        r = subprocess.run(['openssl', 'x509', '-help'], capture_output=True, text=True)
+        return '-not_before' in (r.stdout + r.stderr)
+    except OSError:
+        return False
+
+
+ADMITE_INICIO = _admite_inicio()
+_AHORA = time.time()
+
+
+def _fecha(t):
+    return time.strftime('%Y%m%d%H%M%SZ', time.gmtime(t))
+
+
 def ossl(*a):
-    subprocess.run(['openssl'] + list(a), cwd=C, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    a = list(a)
+    if ADMITE_INICIO and '-days' in a:
+        i = a.index('-days')
+        dias = int(a[i + 1])
+        a[i:i + 2] = ['-not_before', _fecha(_AHORA - 3600), '-not_after', _fecha(_AHORA + dias * 86400)]
+    subprocess.run(['openssl'] + a, cwd=C, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 CADENA_LE = os.environ.get('TLS_CADENA') == 'le'
