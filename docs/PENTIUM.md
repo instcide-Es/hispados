@@ -19582,6 +19582,14 @@ ejecute lo que quiera. En el PC de Albinyana eso no da nada nuevo, porque ese
 usuario ya tiene `sudo` sin contraseña. **No la lleve a un equipo donde el
 usuario que la lanza no tenga ya sudo sin contraseña** (ni le dé sudo sin
 contraseña solo para esto): ahí sí abriría la puerta a root.
+Lo mismo vale para `$R/pids/` (SR-5): ahí apunta cada parte su sesión y `mata`
+la para como root, y esa carpeta **también la puede escribir el usuario**. Cada
+apunte lleva «número arranque» (el campo 22 de `/proc/N/stat`), se borra en
+cuanto la parte acaba y se ha parado su sesión, y `mata` no toca un número cuyo
+proceso tenga hoy otro arranque (un número reutilizado: la sesión es de otro,
+por ejemplo otra batería que también corre como root). Pero quien escriba en
+`$R/pids/` puede apuntar ahí lo que quiera: otra razón para no llevar la suite
+a un equipo donde ese usuario no tenga ya sudo sin contraseña.
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
 de los errores; `SOLO=06`, solo la 9, lo de la 0.6; `SOLO=07`, solo la 10, instalar en el disco;

@@ -90,6 +90,13 @@ carpeta_buena() {
   if [ "${2:-}" = parte ]; then [[ $resto =~ ^[A-Za-z0-9-]+(/[0-9]+)?$ ]]; else [[ $resto =~ ^[A-Za-z0-9-]+$ ]]; fi
 }
 
+# (SR-5) lo que se apunta en $R/pids/: «número arranque», el arranque (campo 22
+# de /proc/N/stat) para saber luego si ese número sigue siendo el mismo
+# proceso. APUNTA: la sesión de quien lo corre (y el arranque de su líder);
+# APUNTA_YO: el proceso $1. (Son textos para «bash -c»: van también a sudo.)
+APUNTA='( p=$(ps -o sid= -p $$ | tr -d " "); s=$(cat /proc/$p/stat); s=${s##*) }; set -- $s; echo "$p ${20}" )'
+APUNTA_YO='p=$1; s=$(cat /proc/$p/stat); s=${s##*) }; set -- $s; echo "$p ${20}"'
+
 # borrar una carpeta de la suite, como root: solo si es buena, sin salir de su
 # sistema de archivos (si una parte dejó algo montado dentro, eso no se toca)
 borra() {
@@ -118,12 +125,19 @@ mata() {
   sudo -n R="$R" PADRE="$padre" FICH="$fich" bash -c '
     yo=$(id -u)
     campos() { local s; s=$(cat /proc/$1/stat 2> /dev/null) || return 1; s=${s##*) }; set -- $s; echo "$2 $4"; }   # ppid sesión
-    # los apuntados (los nombres de $FICH no llevan nada raro: la carpeta se ha comprobado)
+    arranque() { local s; s=$(cat /proc/$1/stat 2> /dev/null) || return 1; s=${s##*) }; set -- $s; echo "${20}"; }
+    # los apuntados, «número arranque» (los nombres de $FICH no llevan nada
+    # raro: la carpeta se ha comprobado). (SR-5) El número solo vale si su
+    # proceso tiene aún el mismo arranque (campo 22 de /proc/N/stat): si es
+    # otro, el número se ha reutilizado y ese proceso, y su sesión, son de otro.
+    # Si el líder de una sesión ya no está, el número no se puede reutilizar
+    # mientras quede alguien en ella: los que queden son de la parte.
     sids=" "; raiz=
     for f in $FICH; do
       [ -f "$f" ] && [ ! -L "$f" ] || continue
-      n=$(head -c 20 "$f" | tr -cd "0-9")
-      [ -n "$n" ] && [ "$n" -gt 1 ] || continue
+      n= a=; read -r n a _ < "$f" 2> /dev/null
+      [[ ${n:-} =~ ^[0-9]+$ && ${a:-} =~ ^[0-9]+$ ]] && [ "$n" -gt 1 ] || continue
+      if [ -e /proc/$n ]; then [ "$(arranque $n)" = "$a" ] || continue; fi
       if [ "${f##*/}" = corre ]; then
         case "$(tr "\0" " " 2> /dev/null < /proc/$n/cmdline) " in *"corredor.sh corre $PADRE "*) raiz=$n ;; esac
       else sids="$sids$n "; fi
@@ -226,10 +240,11 @@ parte() {
   # ($MEMORIA_NASM va sin comillas a propósito: son varias «VAR=valor»; sus
   # rutas son de $R, que ya se ha comprobado: sin espacios)
   # (SR-2) en su propia sesión (setsid), que apunta en $R/pids/$K desde dentro
-  # (ya como root: si sudo abre otra sesión para la orden, use_pty, es esa)
+  # (ya como root: si sudo abre otra sesión para la orden, use_pty, es esa),
+  # con el arranque de su líder (SR-5: mire «mata»)
   ( cd "$d/castel" && exec setsid -w sudo -n env $MEMORIA_NASM TMPDIR="$d/t" TZ=UTC PATH="$R/bin:$PATH:/usr/sbin:/sbin" \
       SOLO="$P" SUITE_RAPIDA_SESION="$R/pids/$K" \
-      bash -c 'ps -o sid= -p $$ | tr -d " " > "$SUITE_RAPIDA_SESION"; exec timeout -k 30 "$1" ./pruebas.sh' _ "$PLAZO" ) 2>&1 < /dev/null | {
+      bash -c "$APUNTA"' > "$SUITE_RAPIDA_SESION"; exec timeout -k 30 "$1" ./pruebas.sh' _ "$PLAZO" ) 2>&1 < /dev/null | {
     SECONDS=0
     while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> "$R/res/$P.$I.log" > "$R/res/$P.$I.tlog"; }
   rc=${PIPESTATUS[0]}
@@ -237,10 +252,11 @@ parte() {
   [ "$PES" = 1 ] && exec 8>&-
   echo "$rc $((fin - ini)) $ini $fin" > "$R/res/$P.$I.rc"
   # lo que la parte haya dejado en marcha (la que se pasa de plazo, un QEMU; o un
-  # servidor que se fue al fondo): lo de SU sesión y SU copia, fuera
+  # servidor que se fue al fondo): lo de SU sesión y SU copia, fuera; y su
+  # apunte, en cuanto está parada (SR-5: un apunte viejo no debe quedarse)
   mata "$d"
-  borra "$d"
   rm -f "$R/pids/$K"
+  borra "$d"
   res=$(grep -a -E '^== [0-9]+ bien, [0-9]+ mal ==$' "$R/res/$P.$I.log" | tail -1)
   case $rc in 124|137) res="NO ACABÓ (plazo de $PLAZO s)" ;; esac
   printf '  %s  %-14s %5d s  %s%s\n' "$(date +%H:%M)" "$P" $((fin - ini)) "${res:-sin resumen (código $rc)}" "$( [ "$I" = 2 ] && echo '  (2.ª vez)')"
@@ -293,7 +309,7 @@ corre() {
   carpeta_buena "$R" && [[ $N =~ ^[0-9]+$ && $I =~ ^[12]$ ]] || { echo "corre: argumentos raros («$R» «$N» «$I»): no hago nada" >&2; exit 3; }
   cd "$R" || exit 3
   mkdir -p res pids
-  echo $$ > pids/corre    # (SR-2: lo que cuelgue de aquí es de la suite)
+  bash -c "$APUNTA_YO" _ $$ > pids/corre    # (SR-2: lo que cuelgue de aquí es de la suite; con su arranque, SR-5)
   MEMORIA_NASM=
   if [ -x "$R/bin/nasm" ]; then
     MEMORIA_NASM="NASM_MEMORIA=$R/nasm NASM_TRAZA=$R/res/nasm.traza NASM_REAL=$(command -v nasm) NASM_VERSION_MEMORIA=$(nasm -v | tr -c 'A-Za-z0-9.\n' _)"
@@ -317,7 +333,7 @@ corre() {
   if [ "$I" = 1 ] && [ -n "$MEMORIA_NASM" ]; then
     # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo
     # y nada más; como root, igual que las partes: la memoria de NASM, de un solo dueño)
-    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" PATH="$PATH" bash -c 'ps -o sid= -p $$ | tr -d " " > "$R/pids/pre"
+    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" PATH="$PATH" bash -c "$APUNTA"' > "$R/pids/pre"
       cd "$R/base/castel" && mkdir -p "$R/pre" && t0=$(date +%s) &&
       python3 -I ccastel.py nucleo32/semilla.cas -o "$R/pre/semilla.asm" > /dev/null &&
       env $MEMORIA_NASM PATH="$R/bin:$PATH" nasm -f bin "$R/pre/semilla.asm" -o "$R/pre/SEMILLA.BIN" &&
@@ -334,10 +350,12 @@ corre() {
     local g; g=$(ps -o pgid= -p "$pre" | tr -d ' ')
     [[ $g =~ ^[0-9]+$ ]] && [ "$g" -gt 1 ] && [ "$g" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && sudo -n kill -- "-$g" 2> /dev/null
   fi
+  rm -f "$R/pids/pre"
   local hs; hs=$(pgrep -P "$vigia")    # (y su «sleep», que si no tiene la conexión abierta hasta un minuto)
   kill $vigia $hs 2> /dev/null
   wait 2> /dev/null
   trap - PIPE HUP INT TERM
+  rm -f "$R/pids/corre"
   echo "  (fin)"
 }
 
@@ -414,7 +432,13 @@ lanzador() {
   eval "$(echo "$EST" | grep -E '^(TMPFS|MONTADO|LIBRE_MB|MEM_MB|CARGA|HILOS|QEMUS|SUDO)=[A-Za-z0-9._]*$')"
   FALTA=$(echo "$EST" | sed -n 's/^FALTA=//p')
   echo "PC: $RAIZ_PC ${TMPFS:-?} (${LIBRE_MB:-?} MB libres), RAM libre ${MEM_MB:-?} MB, carga ${CARGA:-?} con ${HILOS:-?} hilos, ${QEMUS:-?} QEMU en marcha (de otros)."
-  [ "${MONTADO:-}" = si ] && [ "${TMPFS:-}" = tmpfs ] || { echo "PARO: $RAIZ_PC no es un tmpfs montado en el PC (no lo monto yo: no se toca la configuración del PC)."; exit 3; }
+  if [ "${SUITE_RAPIDA_PRUEBA:-}" = 1 ]; then
+    # (solo para castel/suite_rapida_pruebas.sh: una raíz de mentira en /tmp, sin QEMU)
+    echo "(SUITE_RAPIDA_PRUEBA=1: sin mirar si $RAIZ_PC es un tmpfs ni si falta algo: es la prueba del lanzador)"
+    FALTA=
+  else
+    [ "${MONTADO:-}" = si ] && [ "${TMPFS:-}" = tmpfs ] || { echo "PARO: $RAIZ_PC no es un tmpfs montado en el PC (no lo monto yo: no se toca la configuración del PC)."; exit 3; }
+  fi
   [ "${SUDO:-}" = si ] || { echo "PARO: en el PC, sudo pide contraseña (las partes montan imágenes con losetup)."; exit 3; }
   [ -z "$FALTA" ] || { echo "PARO: en el PC faltan: $FALTA (no se instala nada desde aquí)."; exit 3; }
   local NPED=${N:-12} NMAX

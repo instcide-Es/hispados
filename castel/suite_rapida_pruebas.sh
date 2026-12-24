@@ -10,6 +10,12 @@
 #         de un registro de la carpeta); KILL solo a lo suyo;
 #   SR-3  viejas borra las carpetas que se quedaron (más de 12 h, con marca, sin
 #         nadie dentro), pero no sigue un enlace con nombre de carpeta vieja;
+#   SR-5  un apunte viejo de $R/pids cuyo número es ahora de otro proceso (otro
+#         arranque) no para a nadie; al acabar una parte su apunte ya no está;
+#   LANZADOR  el lanzador entero, de verdad (DONDE=aqui, la raíz de mentira,
+#         SUITE_RAPIDA_PRUEBA=1 para no pedir tmpfs ni QEMU): crea su carpeta,
+#         lleva el árbol, corre «errores» y acaba VERDE y limpio (solo dentro de
+#         un repositorio git; corre de verdad pruebas.sh «errores», ~10 s);
 #
 # Corren en ESTE equipo (sin QEMU; unos segundos), con una raíz de mentira en
 # /tmp (SUITE_RAPIDA_RAIZ) en vez de /mnt/castelpc, y con un «sudo» de mentira
@@ -35,13 +41,14 @@ export PATH=$BIN:$PATH
 miron= grepon=
 fin() {    # (también lo que la prueba de SR-2 haya dejado en marcha: solo lo suyo, por número o por su «sleep 777…»)
   [ -n "$miron$grepon" ] && kill $miron $grepon 2> /dev/null
-  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-6]0[1-4]$' 2> /dev/null
+  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-8]0[1-4]$' 2> /dev/null
   rm -rf --one-file-system -- "$RAIZ" "$BIN"
 }
 trap fin EXIT
 # las funciones del lanzador, sin lanzar nada
 funciones() { sed -n "/^$1() {/,/^}/p" "$L"; }
 eval "$(funciones carpeta_buena; funciones borra)"
+eval "$(grep -E "^APUNTA(_YO)?='" "$L")"; export APUNTA APUNTA_YO
 lista() { (cd "$RAIZ" && find . | LC_ALL=C sort); }
 
 echo "== SR-1: las carpetas raras no se borran (raíz de mentira: $RAIZ) =="
@@ -80,16 +87,16 @@ echo "== SR-2: mata para lo de la suite y no lo que solo mira =="
 R=$RAIZ/suite-rapida-matatest R2=$RAIZ/suite-rapida-otra
 mkdir -p "$R/pids" "$R/res" "$R/1" "$R/2" "$R2/pids"
 echo una línea > "$R/res/x.log"
-vivo() { if [ "$1" = "sleep 777302" ]; then kill -0 "$(cat "$R/pids/corre")" 2> /dev/null; else pgrep -u "$(id -u)" -f "^$1\$" > /dev/null; fi; }    # (777302 lleva otro argv[0]: por su número)
+vivo() { if [ "$1" = "sleep 777302" ]; then kill -0 "$(cut -d' ' -f1 "$R/pids/corre")" 2> /dev/null; else pgrep -u "$(id -u)" -f "^$1\$" > /dev/null; fi; }    # (777302 lleva otro argv[0]: por su número)
 espera() { local i; for i in $(seq 50); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
 # una parte (como en «parte»: su sesión, apuntada en pids/1): un hijo, un huérfano y uno que no hace caso a TERM
-setsid -f bash -c 'ps -o sid= -p $$ | tr -d " " > "$0/pids/1"; cd "$0/1"; sleep 777101 & (sleep 777102 &); bash -c "trap \"\" TERM; exec sleep 777103" & exec sleep 777104' "$R"
+setsid -f bash -c 'bash -c "$APUNTA" > "$0/pids/1"; cd "$0/1"; sleep 777101 & (sleep 777102 &); bash -c "trap \"\" TERM; exec sleep 777103" & exec sleep 777104' "$R"
 # otra parte (pids/2): mata de la parte 1 no la toca
-setsid -f bash -c 'ps -o sid= -p $$ | tr -d " " > "$0/pids/2"; cd "$0/2"; exec sleep 777201' "$R"
+setsid -f bash -c 'bash -c "$APUNTA" > "$0/pids/2"; cd "$0/2"; exec sleep 777201' "$R"
 # el «corre» (apuntado en pids/corre, con su línea de órdenes de verdad) y un hijo suyo, en otra sesión
-setsid -f bash -c 'echo $$ > "$0/pids/corre"; sleep 777301 & exec -a "bash $0/corredor.sh corre $0 1 1" sleep 777302' "$R"
+setsid -f bash -c 'bash -c "$APUNTA_YO" _ $$ > "$0/pids/corre"; sleep 777301 & exec -a "bash $0/corredor.sh corre $0 1 1" sleep 777302' "$R"
 # un número de «corre» que ya es de otro (reutilizado): ese y su hijo, ni tocarlos
-setsid -f bash -c 'echo $$ > "$0/pids/corre"; sleep 777401 & exec sleep 777402' "$R2"
+setsid -f bash -c 'bash -c "$APUNTA_YO" _ $$ > "$0/pids/corre"; sleep 777401 & exec sleep 777402' "$R2"
 # huérfanos que trabajan dentro de la carpeta, sin sesión apuntada: uno normal y uno que no hace caso a TERM
 setsid -f bash -c 'cd "$0"; exec sleep 777501' "$R"
 setsid -f bash -c 'cd "$0"; trap "" TERM; exec sleep 777502' "$R"
@@ -137,6 +144,55 @@ kill $ocupa 2> /dev/null; wait $ocupa 2> /dev/null
 [ -d "$RAIZ/suite-rapida-nueva" ] && ok "la carpeta de menos de 12 h se queda" || ko "viejas ha borrado una carpeta nueva"
 [ -d "$RAIZ/suite-rapida-ocupada" ] && ok "la carpeta vieja con alguien trabajando dentro se queda" || ko "viejas ha borrado una carpeta con alguien dentro"
 borra "$RAIZ/suite-rapida-enlace" 2> /dev/null && ko "borra acepta un enlace" || { [ -L "$RAIZ/suite-rapida-enlace" ] && ok "borra no acepta un enlace (ni lo quita)"; }
+
+echo "== SR-5: apuntes viejos con el número reutilizado, y el apunte se borra al acabar =="
+R3=$RAIZ/suite-rapida-apuntes R4=$RAIZ/suite-rapida-parte
+mkdir -p "$R3/pids" "$R4/pids" "$R4/res" "$R4/base/castel"
+# otra sesión cualquiera (la «batería de otro», que también corre como el usuario de las partes)
+setsid -f bash -c 'echo $$ > "$0/ajena"; exec sleep 777701' "$R3"
+# y otro «corre» de mentira con la línea de órdenes buena (y un hijo)
+setsid -f bash -c 'echo $$ > "$0/ajeno-corre"; sleep 777702 & exec -a "bash $0/corredor.sh corre $0 1 1" sleep 777703' "$R3"
+espera "$R3/ajena"; espera "$R3/ajeno-corre"; sleep 0.3
+a1=$(cat "$R3/ajena") a2=$(cat "$R3/ajeno-corre")
+# los apuntes viejos: el número es el de ahora, el arranque el de otro proceso que ya no está
+echo "$a1 1" > "$R3/pids/7"; echo "$a2 1" > "$R3/pids/corre"
+# y uno sin arranque (de antes de SR-5): tampoco vale
+echo "$a1" > "$R3/pids/8"
+bash "$L" mata "$R3"
+vivo "sleep 777701" && ok "la sesión con el número de un apunte viejo (otro arranque) no recibe nada" || ko "mata ha parado una sesión ajena por un apunte viejo"
+kill -0 "$a2" 2> /dev/null && vivo "sleep 777702" && ok "el «corre» con el número de un apunte viejo (otro arranque), ni él ni su hijo" || ko "mata ha parado un corre ajeno por un apunte viejo"
+# con el arranque bueno, sí (para ver que la prueba de arriba no pasa por no mirar)
+bash -c "$APUNTA_YO" _ "$a1" > "$R3/pids/7"
+bash "$L" mata "$R3"
+vivo "sleep 777701" && ko "con el arranque bueno, la sesión apuntada sigue" || ok "con el arranque bueno, la sesión apuntada sí se para"
+pkill -u "$(id -u)" -f '^sleep 77770[23]$'; kill "$a2" 2> /dev/null
+# una parte de verdad («parte» del lanzador) con un pruebas.sh de mentira que
+# deja un huérfano en su sesión y copia su apunte para verlo luego
+cat > "$R4/base/castel/pruebas.sh" <<'PR'
+#!/bin/bash
+cp "$SUITE_RAPIDA_SESION" "${SUITE_RAPIDA_SESION%/pids/*}/res/apunte-visto"
+(sleep 777801 > /dev/null 2>&1 &)    # (sin la salida: si no, «parte» espera a que cierre la tubería)
+echo "  OK   de mentira"; echo "== 1 bien, 0 mal =="
+PR
+chmod +x "$R4/base/castel/pruebas.sh"
+MEMORIA_NASM= bash "$L" parte "$R4" 1 errores 60 0 5 > "$RAIZ/fuera/parte.txt" 2>&1
+grep -q '== 1 bien, 0 mal ==' "$RAIZ/fuera/parte.txt" && [ "$(cut -d' ' -f1 "$R4/res/errores.1.rc" 2> /dev/null)" = 0 ] && ok "la parte de mentira corre (código 0)" || ko "la parte de mentira no ha ido: $(cat "$RAIZ/fuera/parte.txt")"
+[[ $(cat "$R4/res/apunte-visto" 2> /dev/null) =~ ^[0-9]+\ [0-9]+$ ]] && ok "mientras corría, su apunte («número arranque»: $(cat "$R4/res/apunte-visto")) estaba" || ko "la parte no tenía su apunte: «$(cat "$R4/res/apunte-visto" 2> /dev/null)»"
+[ ! -e "$R4/pids/5" ] && ok "tras acabar la parte, su apunte ya no está" || ko "el apunte de la parte se ha quedado: $(cat "$R4/pids/5")"
+[ ! -e "$R4/5" ] && ok "y su carpeta tampoco" || ko "la carpeta de la parte se ha quedado"
+sleep 0.5; vivo "sleep 777801" && ko "el huérfano que dejó la parte en su sesión sigue" || ok "el huérfano que dejó la parte en su sesión, parado"
+
+echo "== LANZADOR: crea su carpeta, corre «errores» y acaba limpio =="
+if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ]; then
+  rm -rf --one-file-system -- "$RAIZ"/suite-rapida-*
+  ( cd "$AQUI" && DONDE=aqui SUITE_RAPIDA_PRUEBA=1 timeout 600 bash "$L" -j 1 --sin-repetir --sin-memoria errores ) > "$RAIZ/fuera/lanzador.txt" 2>&1; r=$?
+  grep -q '^Llevo el árbol de ' "$RAIZ/fuera/lanzador.txt" && ok "el lanzador crea su carpeta y lleva el árbol" || ko "el lanzador no llega a crear su carpeta: $(grep -m 2 'PARO\|no puedo' "$RAIZ/fuera/lanzador.txt")"
+  grep -qE 'errores +[0-9]+ s +== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" && ok "corre la parte «errores»: $(grep -oE '== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" | head -1)" || ko "la parte «errores» no ha ido bien en el lanzador"
+  [ $r = 0 ] && grep -q '^SUITE: .* VERDE$' "$RAIZ/fuera/lanzador.txt" && ok "acaba VERDE con código 0: $(grep '^SUITE:' "$RAIZ/fuera/lanzador.txt")" || ko "el lanzador acaba con el código $r: $(tail -n 3 "$RAIZ/fuera/lanzador.txt" | tr '\n' ' ')"
+  [ -z "$(ls -d "$RAIZ"/suite-rapida-* 2> /dev/null)" ] && ok "y no deja su carpeta en la raíz" || ko "el lanzador ha dejado: $(ls -d "$RAIZ"/suite-rapida-*)"
+else
+  echo "  (fuera del repositorio: sin la prueba del lanzador entero)"
+fi
 
 echo "== $bien bien, $mal mal =="
 exit $((mal > 0))
