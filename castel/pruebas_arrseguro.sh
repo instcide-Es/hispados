@@ -274,7 +274,9 @@ if bash $AQUI/../acpi/pentium/hacer.sh $K/ACPI.BIN > $K/acpi.txt 2>&1 && bash $A
   tr -d '\r' < $K/o.sal > $K/o.txt
   S=$K/o.txt
   mira "8. sin tarjeta de red, ni Wi-Fi, ni Bluetooth: ACPI.BIN, RED.BIN (sin tarjeta, a la fuerza: se queda esperando una) y SONIDO.BIN (sin tarjeta: acaba) dicen que están listos" \
-    "^arranque seguro: ACPI.BIN, listo$" "^arranque seguro: RED.BIN, listo$" "^arranque seguro: SONIDO.BIN, listo$" "^arranque seguro: escritorio OK"
+    "^\(> \)\?arranque seguro: ACPI.BIN, listo$" "^\(> \)\?arranque seguro: RED.BIN, listo$" "^\(> \)\?arranque seguro: SONIDO.BIN, listo$" "^\(> \)\?arranque seguro: escritorio OK"
+  # (junta 23/12: una línea del registro puede salir detrás del indicador «> » de la consola del núcleo, que
+  # escribe a la vez por el puerto serie: «> arranque seguro: ACPI.BIN, listo»; la línea está, y se admite así)
   if ! grep -q "aún sin decir que estaban listos" $S && est | grep -qx "pendientes=" && est | grep -qx "fase=escritorio OK"; then ok "8. tras el arranque, la lista de pendientes, vacía (ninguno se queda pendiente para siempre: ni el que sigue vivo sin aparato)"
   else ko "8. quedan pendientes: $(grep 'aún sin decir' $S) / $(est | tr '\n' '|')"; fi
 else ko "8. no se hacen ACPI.BIN o SONIDO.BIN: $(tail -n 1 $K/acpi.txt) $(tail -n 1 $K/son.txt)"; fi
