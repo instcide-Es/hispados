@@ -244,10 +244,18 @@ parte() {
   # con el arranque de su líder (SR-5: mire «mata»)
   ( cd "$d/castel" && exec setsid -w sudo -n env $MEMORIA_NASM TMPDIR="$d/t" TZ=UTC PATH="$R/bin:$PATH:/usr/sbin:/sbin" \
       SOLO="$P" SUITE_RAPIDA_SESION="$R/pids/$K" \
-      bash -c "$APUNTA"' > "$SUITE_RAPIDA_SESION"; exec timeout -k 30 "$1" ./pruebas.sh' _ "$PLAZO" ) 2>&1 < /dev/null | {
-    SECONDS=0
-    while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> "$R/res/$P.$I.log" > "$R/res/$P.$I.tlog"; }
-  rc=${PIPESTATUS[0]}
+      bash -c "$APUNTA"' > "$SUITE_RAPIDA_SESION"; exec timeout -k 30 "$1" ./pruebas.sh' _ "$PLAZO" ) > "$R/res/$P.$I.log" 2>&1 < /dev/null &
+  # (TUBERÍA) la salida va a un ARCHIVO, no a una tubería: si la parte deja algo
+  # en segundo plano con la salida abierta, con una tubería «parte» esperaba a
+  # que la cerrara (y el plazo no lo salvaba: timeout ya había acabado). El
+  # .tlog lo saca un «tail» del archivo, que acaba cuando acaba la parte
+  # (--pid), quede quien quede escribiendo; lo que quede, lo para «mata».
+  local pp=$! tp
+  { SECONDS=0
+    tail -n +1 -F --pid=$pp "$R/res/$P.$I.log" 2> /dev/null | while IFS= read -r l || [ -n "$l" ]; do printf '%d %s\n' $SECONDS "$l"; done > "$R/res/$P.$I.tlog"; } &
+  tp=$!
+  wait $pp; rc=$?
+  wait $tp
   fin=$(date +%s)
   [ "$PES" = 1 ] && exec 8>&-
   echo "$rc $((fin - ini)) $ini $fin" > "$R/res/$P.$I.rc"

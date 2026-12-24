@@ -12,6 +12,8 @@
 #         nadie dentro), pero no sigue un enlace con nombre de carpeta vieja;
 #   SR-5  un apunte viejo de $R/pids cuyo número es ahora de otro proceso (otro
 #         arranque) no para a nadie; al acabar una parte su apunte ya no está;
+#   TUBERÍA  una parte que deja algo en segundo plano con la salida abierta no
+#         cuelga «parte», y el plazo se respeta;
 #   LANZADOR  el lanzador entero, de verdad (DONDE=aqui, la raíz de mentira,
 #         SUITE_RAPIDA_PRUEBA=1 para no pedir tmpfs ni QEMU): crea su carpeta,
 #         lleva el árbol, corre «errores» y acaba VERDE y limpio (solo dentro de
@@ -41,7 +43,7 @@ export PATH=$BIN:$PATH
 miron= grepon=
 fin() {    # (también lo que la prueba de SR-2 haya dejado en marcha: solo lo suyo, por número o por su «sleep 777…»)
   [ -n "$miron$grepon" ] && kill $miron $grepon 2> /dev/null
-  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-8]0[1-4]$' 2> /dev/null
+  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-9]0[1-4]$' 2> /dev/null
   rm -rf --one-file-system -- "$RAIZ" "$BIN"
 }
 trap fin EXIT
@@ -181,6 +183,27 @@ grep -q '== 1 bien, 0 mal ==' "$RAIZ/fuera/parte.txt" && [ "$(cut -d' ' -f1 "$R4
 [ ! -e "$R4/pids/5" ] && ok "tras acabar la parte, su apunte ya no está" || ko "el apunte de la parte se ha quedado: $(cat "$R4/pids/5")"
 [ ! -e "$R4/5" ] && ok "y su carpeta tampoco" || ko "la carpeta de la parte se ha quedado"
 sleep 0.5; vivo "sleep 777801" && ko "el huérfano que dejó la parte en su sesión sigue" || ok "el huérfano que dejó la parte en su sesión, parado"
+
+echo "== TUBERÍA: lo que se queda con la salida abierta no cuelga la parte =="
+R5=$RAIZ/suite-rapida-tuberia
+mkdir -p "$R5/pids" "$R5/res" "$R5/base/castel"
+cat > "$R5/base/castel/pruebas.sh" <<'PR'
+#!/bin/bash
+case $SOLO in
+  cuelga) sleep 777901 & echo "  OK   deja un sleep con la salida abierta"; echo "== 1 bien, 0 mal ==" ;;
+  plazo) sleep 777902 & echo "empieza"; sleep 40; echo "== 1 bien, 0 mal ==" ;;
+esac
+PR
+chmod +x "$R5/base/castel/pruebas.sh"
+t0=$(date +%s); MEMORIA_NASM= timeout 120 bash "$L" parte "$R5" 1 cuelga 60 0 1 > "$RAIZ/fuera/cuelga.txt" 2>&1; r=$?; t=$(( $(date +%s) - t0 ))
+[ $r = 0 ] && [ $t -lt 20 ] && ok "la parte que deja un «sleep» con la salida abierta acaba sola ($t s)" || ko "la parte se cuelga con un «sleep» de salida abierta (código $r, $t s)"
+grep -q '== 1 bien, 0 mal ==' "$R5/res/cuelga.1.log" && grep -q '^[0-9]* == 1 bien, 0 mal ==$' "$R5/res/cuelga.1.tlog" && ok "su .log y su .tlog, completos" || ko "faltan líneas en el .log o el .tlog: $(cat "$R5/res/cuelga.1.tlog" 2> /dev/null | tr '\n' '|')"
+sleep 0.5; vivo "sleep 777901" && ko "el «sleep» que se quedó con la salida sigue vivo" || ok "y el «sleep» que se quedó, parado (mata, por su sesión)"
+t0=$(date +%s); MEMORIA_NASM= timeout 120 bash "$L" parte "$R5" 1 plazo 3 0 2 > "$RAIZ/fuera/plazo.txt" 2>&1; r=$?; t=$(( $(date +%s) - t0 ))
+[ "$(cut -d' ' -f1 "$R5/res/plazo.1.rc" 2> /dev/null)" = 124 ] && grep -q 'NO ACABÓ (plazo de 3 s)' "$RAIZ/fuera/plazo.txt" && [ $t -lt 20 ] \
+  && ok "con un «sleep» de salida abierta y el plazo de 3 s: NO ACABÓ, a los $t s (código 124)" || ko "el plazo no se respeta: $t s, $(cat "$R5/res/plazo.1.rc" 2> /dev/null), $(cat "$RAIZ/fuera/plazo.txt")"
+sleep 0.5; vivo "sleep 777902" && ko "el «sleep» de la parte pasada de plazo sigue vivo" || ok "y lo de la parte pasada de plazo, parado"
+[ -z "$(ls -A "$R5/pids")" ] && ok "sin apuntes que se queden en pids/" || ko "se han quedado apuntes: $(ls "$R5/pids")"
 
 echo "== LANZADOR: crea su carpeta, corre «errores» y acaba limpio =="
 if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ]; then
