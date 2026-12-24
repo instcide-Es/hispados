@@ -319,8 +319,12 @@ corre() {
   mkdir -p res pids
   bash -c "$APUNTA_YO" _ $$ > pids/corre    # (SR-2: lo que cuelgue de aquí es de la suite; con su arranque, SR-5)
   MEMORIA_NASM=
+  local NREAL VER NUCLEO=${SUITE_RAPIDA_NUCLEO:-nucleo32/semilla.cas}
+  [[ $NUCLEO =~ ^[A-Za-z0-9_][A-Za-z0-9_/-]*\.cas$ && $NUCLEO != *"/.."* ]] || { echo "corre: núcleo raro «$NUCLEO»" >&2; exit 3; }
   if [ -x "$R/bin/nasm" ]; then
-    MEMORIA_NASM="NASM_MEMORIA=$R/nasm NASM_TRAZA=$R/res/nasm.traza NASM_REAL=$(command -v nasm) NASM_VERSION_MEMORIA=$(nasm -v | tr -c 'A-Za-z0-9.\n' _)"
+    NREAL=$(command -v nasm); VER=$(nasm -v | tr -c 'A-Za-z0-9.\n' _)
+    MEMORIA_NASM="NASM_MEMORIA=$R/nasm NASM_TRAZA=$R/res/nasm.traza NASM_REAL=$NREAL NASM_VERSION_MEMORIA=$VER"
+    [[ ${SUITE_RAPIDA_NASM_MINIMO:-} =~ ^[0-9]+$ ]] && MEMORIA_NASM="$MEMORIA_NASM NASM_MINIMO=$SUITE_RAPIDA_NASM_MINIMO"
   fi
   export MEMORIA_NASM
   # si se corta la conexión (el lanzador ya no lee) o lo paran: todo lo de esta carpeta, fuera
@@ -336,27 +340,43 @@ corre() {
   vigia=$!
   # compilar una vez: el núcleo (6,5 MB de ensamblador; NASM tarda minutos)
   # se ensambla aquí mientras las partes arrancan; las que lo piden antes de
-  # que acabe esperan a este (flock) y luego lo cogen hecho
+  # que acabe esperan a este (flock) y luego lo cogen hecho.
+  # (SR-6) Y A LA VEZ, de verdad (el NASM de verdad, sin memoria), para
+  # comparar: si la memoria de NASM no da lo mismo que NASM (una entrada
+  # cambiada), las partes han probado otro núcleo: res/nasm.verdad lo dice, la
+  # entrada se tira y la corrida sale ROJO. El veredicto espera a esto.
   local pre=
   if [ "$I" = 1 ] && [ -n "$MEMORIA_NASM" ]; then
-    # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo
-    # y nada más; como root, igual que las partes: la memoria de NASM, de un solo dueño)
-    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" PATH="$PATH" bash -c "$APUNTA"' > "$R/pids/pre"
+    # (en su propia sesión, apuntada en pids/pre; como root, igual que las
+    # partes: la memoria de NASM es de root)
+    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" NREAL="$NREAL" VER="$VER" NUCLEO="$NUCLEO" PATH="$PATH" bash -c "$APUNTA"' > "$R/pids/pre"
       cd "$R/base/castel" && mkdir -p "$R/pre" && t0=$(date +%s) &&
-      python3 -I ccastel.py nucleo32/semilla.cas -o "$R/pre/semilla.asm" > /dev/null &&
-      env $MEMORIA_NASM PATH="$R/bin:$PATH" nasm -f bin "$R/pre/semilla.asm" -o "$R/pre/SEMILLA.BIN" &&
-      echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)"' &
+      python3 -I ccastel.py "$NUCLEO" -o "$R/pre/semilla.asm" > /dev/null || { echo VERDAD-SIN-ASM > "$R/res/nasm.verdad"; exit 1; }
+      ( env $MEMORIA_NASM PATH="$R/bin:$PATH" nasm -f bin "$R/pre/semilla.asm" -o "$R/pre/SEMILLA.BIN" &&
+        echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)" ) &
+      env -u NASMENV "$NREAL" -f bin "$R/pre/semilla.asm" -o "$R/pre/VERDAD.BIN" 2> /dev/null; rv=$?
+      wait
+      k=$( { printf "%s\n%s\n" "$VER" bin; cat "$R/pre/semilla.asm"; } | sha256sum | cut -c1-64)
+      [ $rv = 0 ] || { echo "VERDAD-FALLA $k" > "$R/res/nasm.verdad"; exit 1; }
+      sv=$(sha256sum < "$R/pre/VERDAD.BIN" | cut -c1-64)
+      # (con el cerrojo de esa entrada: nadie la está escribiendo ahora)
+      exec 9> "$R/nasm/$k.lock"; flock 9
+      if [ -f "$R/nasm/$k.bin" ] && [ ! -L "$R/nasm/$k.bin" ]; then
+        sm=$(sha256sum < "$R/nasm/$k.bin" | cut -c1-64)
+        if [ "$sm" = "$sv" ]; then echo "IGUAL $sv $k"
+        else rm -f -- "$R/nasm/$k.bin" "$R/nasm/$k.sum" "$R/nasm/$k.err"; echo "DISTINTA $sv $sm $k"; fi
+      else echo "SIN-ENTRADA $sv $k"; fi > "$R/res/nasm.verdad"
+      echo "  (el núcleo, ensamblado también de verdad y comparado: $(cut -d" " -f1 "$R/res/nasm.verdad"), $(( $(date +%s) - t0 )) s)"' &
     pre=$!
   fi
   awk '{ print $0, NR }' "$R/plan.$I" | xargs -P "$N" -L 1 bash "$R/corredor.sh" parte "$R" "$I" &
   local xa=$!
   [ -f "$R/.repetir" ] && repetidor "$R" "$N" "$xa"
   wait "$xa"
-  # si ninguna parte lo necesitaba, el núcleo de antes aún puede estar ensamblándose: su grupo, fuera
-  # (solo si es de verdad un grupo propio: ni el de este proceso ni el 1)
+  # (SR-6) el veredicto espera a la comprobación de verdad del núcleo
   if [ -n "$pre" ] && kill -0 "$pre" 2> /dev/null; then
-    local g; g=$(ps -o pgid= -p "$pre" | tr -d ' ')
-    [[ $g =~ ^[0-9]+$ ]] && [ "$g" -gt 1 ] && [ "$g" != "$(ps -o pgid= -p $$ | tr -d ' ')" ] && sudo -n kill -- "-$g" 2> /dev/null
+    echo "  (las partes han acabado: espero al núcleo ensamblado de verdad, para comparar)"
+    wait "$pre"
   fi
   rm -f "$R/pids/pre"
   local hs; hs=$(pgrep -P "$vigia")    # (y su «sleep», que si no tiene la conexión abierta hasta un minuto)
@@ -399,7 +419,17 @@ lanzador() {
   local DEST=${DEST:-carlos@100.112.44.3}
   local SSHC=(ssh -p "${PORT:-2222}" -i "${KEY:-/root/.ssh/id_ed25519_pc_albinyana}" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$DEST")
   # (la raíz va delante de cada orden, para las funciones que se llevan con declare -f)
-  remoto() { if [ $DONDE = aqui ]; then bash -c "export SUITE_RAPIDA_RAIZ='$RAIZ_PC'; $1"; else "${SSHC[@]}" "export SUITE_RAPIDA_RAIZ='$RAIZ_PC'; $1"; fi; }
+  # (y, si se dan, el núcleo y el tamaño mínimo de la memoria de NASM: solo para las pruebas del lanzador)
+  local EXTRA=
+  if [ -n "${SUITE_RAPIDA_NUCLEO:-}" ]; then
+    [[ $SUITE_RAPIDA_NUCLEO =~ ^[A-Za-z0-9_][A-Za-z0-9_/-]*\.cas$ && $SUITE_RAPIDA_NUCLEO != *"/.."* ]] || { echo "SUITE_RAPIDA_NUCLEO raro"; exit 3; }
+    EXTRA="$EXTRA export SUITE_RAPIDA_NUCLEO='$SUITE_RAPIDA_NUCLEO';"
+  fi
+  if [ -n "${SUITE_RAPIDA_NASM_MINIMO:-}" ]; then
+    [[ $SUITE_RAPIDA_NASM_MINIMO =~ ^[0-9]+$ ]] || { echo "SUITE_RAPIDA_NASM_MINIMO raro"; exit 3; }
+    EXTRA="$EXTRA export SUITE_RAPIDA_NASM_MINIMO='$SUITE_RAPIDA_NASM_MINIMO';"
+  fi
+  remoto() { if [ $DONDE = aqui ]; then bash -c "export SUITE_RAPIDA_RAIZ='$RAIZ_PC';$EXTRA $1"; else "${SSHC[@]}" "export SUITE_RAPIDA_RAIZ='$RAIZ_PC';$EXTRA $1"; fi; }
   # cada corrida, su carpeta (dos a la vez del mismo commit no se pisan)
   local SAL=$RAIZ_GIT/build/suite-rapida/$SHA-$(date +%Y%m%d-%H%M%S) ANT
   local TIEMPOS=$AQUI/suite_rapida_tiempos.txt ENTORNO=$AQUI/suite_rapida_entorno.txt
@@ -491,7 +521,7 @@ lanzador() {
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   carpeta_buena "$R" || { echo "PARO: la carpeta «$R» no es buena"; exit 3; }
   remoto "$(declare -f carpeta_buena borra viejas); viejas"
-  remoto "cd '${R%/*}' && mkdir '$R' && cd '$R' && mkdir -p base bin res nasm pids && chmod 1777 nasm res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
+  remoto "cd '${R%/*}' && mkdir '$R' && cd '$R' && mkdir -p base bin res pids && sudo -n install -d -m 0755 nasm && chmod 1777 res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
   if [ $DONDE = aqui ]; then git archive "$SHA" | tar -xf - -C "$R/base"; else git archive "$SHA" | "${SSHC[@]}" "tar -xf - -C '$R/base'"; fi || { echo "PARO: no se ha podido llevar el árbol"; limpia; exit 3; }
   # el corredor y la memoria de NASM son los de este lanzador (no los del commit probado)
@@ -504,7 +534,8 @@ lanzador() {
     # 5 MB) se guarda AQUÍ, en el lanzador, y se lleva al PC: si el núcleo no ha
     # cambiado, nadie espera los 7-8 minutos de NASM del principio
     if [ -n "$(ls "$MEMORIA_LOCAL" 2> /dev/null | head -1)" ]; then
-      SUBE="tar -xf - -C '$R/nasm'"
+      # (como root, de root, y fuera lo que no sea un archivo de verdad: enlaces, carpetas)
+      SUBE="sudo -n tar -xf - -C '$R/nasm' --no-same-owner --no-same-permissions && sudo -n find '$R/nasm' -mindepth 1 ! -type f -delete"
       if [ $DONDE = aqui ]; then tar -C "$MEMORIA_LOCAL" -cf - . | bash -c "$SUBE"; else tar -C "$MEMORIA_LOCAL" -cf - . | "${SSHC[@]}" "$SUBE"; fi
     fi
   fi
@@ -529,6 +560,10 @@ lanzador() {
     mkdir -p "$MEMORIA_LOCAL"
     if [ $DONDE = aqui ]; then tar -C "$R/nasm" -cf - --exclude='*.lock' --exclude='*.[0-9]*' . ; else "${SSHC[@]}" "tar -C '$R/nasm' -cf - --exclude='*.lock' --exclude='*.[0-9]*' ."; fi 2> /dev/null | tar --warning=no-timestamp -xf - -C "$MEMORIA_LOCAL" 2> /dev/null
     find "$MEMORIA_LOCAL" -type f -mtime +30 -delete 2> /dev/null
+    find "$MEMORIA_LOCAL" -mindepth 1 ! -type f -delete 2> /dev/null
+    # (SR-6) la entrada que no coincidía con NASM de verdad, fuera también de aquí
+    local vv; vv=$(cat "$SAL/res/nasm.verdad" 2> /dev/null)
+    case $vv in DISTINTA\ *) set -- $vv; [[ ${4:-} =~ ^[0-9a-f]{64}$ ]] && rm -f -- "$MEMORIA_LOCAL/$4".* ;; esac
   fi
   limpia
 
@@ -536,7 +571,7 @@ lanzador() {
   local MIN=$(( ($(date +%s) - INICIO + 59) / 60 ))
   python3 -I "$INFORME" informe --res "$SAL/res" --entorno "$ENTORNO" --plan "$SAL/plan.1" --tiempos "$TIEMPOS" \
     --commit "$SHA" --carriles "$N" --minutos "$MIN" --salida "$SAL/informe.txt" --fallidas "$SAL/fallidas.txt" \
-    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
+    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) $( [ -z "$SIN_MEMORIA" ] && echo --memoria ) ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
 }
 
 case "${1:-}" in

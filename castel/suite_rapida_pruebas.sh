@@ -14,6 +14,10 @@
 #         arranque) no para a nadie; al acabar una parte su apunte ya no está;
 #   TUBERÍA  una parte que deja algo en segundo plano con la salida abierta no
 #         cuelga «parte», y el plazo se respeta;
+#   SR-6  la memoria de NASM: un enlace no se coge, con NASMENV no se usa, una
+#         entrada estropeada se tira; y en el lanzador, una entrada cambiada a
+#         propósito (un octeto, con su suma) da ROJO «la memoria de NASM no
+#         coincide» y se tira, y la corrida normal dice la suma del núcleo;
 #   LANZADOR  el lanzador entero, de verdad (DONDE=aqui, la raíz de mentira,
 #         SUITE_RAPIDA_PRUEBA=1 para no pedir tmpfs ni QEMU): crea su carpeta,
 #         lleva el árbol, corre «errores» y acaba VERDE y limpio (solo dentro de
@@ -205,14 +209,57 @@ t0=$(date +%s); MEMORIA_NASM= timeout 120 bash "$L" parte "$R5" 1 plazo 3 0 2 > 
 sleep 0.5; vivo "sleep 777902" && ko "el «sleep» de la parte pasada de plazo sigue vivo" || ok "y lo de la parte pasada de plazo, parado"
 [ -z "$(ls -A "$R5/pids")" ] && ok "sin apuntes que se queden en pids/" || ko "se han quedado apuntes: $(ls "$R5/pids")"
 
-echo "== LANZADOR: crea su carpeta, corre «errores» y acaba limpio =="
-if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ]; then
+echo "== SR-6: la memoria de NASM (el envoltorio) =="
+if command -v nasm > /dev/null; then
+  M=$RAIZ/fuera/memoria; mkdir -p "$M" "$RAIZ/fuera/n"
+  printf 'bits 16\nmov ax, bx\nfoo: jmp foo\ndb "hola"\n' > "$RAIZ/fuera/n/a.asm"
+  nasm -f bin "$RAIZ/fuera/n/a.asm" -o "$RAIZ/fuera/n/bueno.bin"
+  nv() { NASM_MEMORIA=$M NASM_MINIMO=1 NASM_TRAZA=$RAIZ/fuera/n/traza bash "$AQUI/suite_rapida_nasm.sh" -f bin "$RAIZ/fuera/n/a.asm" -o "$RAIZ/fuera/n/$1.bin" 2> /dev/null; }
+  ultima() { tail -n 1 "$RAIZ/fuera/n/traza" | cut -d' ' -f1; }
+  nv 1 && [ "$(ultima)" = nuevo ] && cmp -s "$RAIZ/fuera/n/1.bin" "$RAIZ/fuera/n/bueno.bin" && ok "la primera vez, nuevo (y sale lo mismo que NASM)" || ko "la primera vez no es «nuevo» o sale otra cosa"
+  k=$(ls "$M"/*.bin | head -1); k=${k##*/}; k=${k%.bin}
+  [ -f "$M/$k.sum" ] && [ "$(cat "$M/$k.sum")" = "$(sha256sum < "$RAIZ/fuera/n/bueno.bin" | cut -c1-64)" ] && ok "la entrada guarda su suma (.sum)" || ko "la entrada no guarda su suma"
+  nv 2 && [ "$(ultima)" = hecho ] && cmp -s "$RAIZ/fuera/n/2.bin" "$RAIZ/fuera/n/bueno.bin" && ok "la segunda, hecho" || ko "la segunda no es «hecho»"
+  NASMENV=-w+all nv 3 && [ "$(ultima)" = directo ] && ok "con NASMENV puesto, directo (no se usa la memoria)" || ko "con NASMENV se ha usado la memoria: $(ultima)"
+  # un enlace en la memoria, a algo que no es lo de NASM: no se coge
+  printf 'MALO' > "$RAIZ/fuera/n/malo.bin"; mv "$M/$k.bin" "$RAIZ/fuera/n/guardado.bin"; ln -s "$RAIZ/fuera/n/malo.bin" "$M/$k.bin"
+  nv 4 && cmp -s "$RAIZ/fuera/n/4.bin" "$RAIZ/fuera/n/bueno.bin" && [ "$(ultima)" != hecho ] && ok "un enlace puesto en la memoria no se coge ($(ultima))" || ko "se ha cogido un enlace de la memoria"
+  rm -f "$M"/*; nv 5 > /dev/null
+  # una entrada estropeada (un octeto cambiado, la suma de antes): se tira y se ensambla de verdad
+  printf '\xff' | dd of="$M/$k.bin" bs=1 seek=0 conv=notrunc 2> /dev/null
+  nv 6 && cmp -s "$RAIZ/fuera/n/6.bin" "$RAIZ/fuera/n/bueno.bin" && grep -q '^estropeada ' "$RAIZ/fuera/n/traza" && ok "una entrada estropeada (su suma no cuadra) se tira y sale lo de NASM" || ko "se ha cogido una entrada estropeada"
+else
+  echo "  (sin nasm aquí: sin las pruebas del envoltorio)"
+fi
+
+echo "== LANZADOR: crea su carpeta, corre «errores» y acaba limpio (y SR-6: la suma del núcleo) =="
+if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ] && command -v nasm > /dev/null; then
   rm -rf --one-file-system -- "$RAIZ"/suite-rapida-*
-  ( cd "$AQUI" && DONDE=aqui SUITE_RAPIDA_PRUEBA=1 timeout 600 bash "$L" -j 1 --sin-repetir --sin-memoria errores ) > "$RAIZ/fuera/lanzador.txt" 2>&1; r=$?
+  ML=$(git -C "$AQUI" rev-parse --show-toplevel)/build/suite-rapida/memoria-nasm
+  # (un núcleo pequeño, para no esperar los 7-8 minutos del de verdad; ML: la memoria del lanzador, que se guarda aparte y se repone)
+  [ -d "$ML" ] && mv "$ML" "$RAIZ/fuera/memoria-guardada"
+  lanza() { ( cd "$AQUI" && DONDE=aqui SUITE_RAPIDA_PRUEBA=1 SUITE_RAPIDA_NUCLEO=nucleo64/hola.cas SUITE_RAPIDA_NASM_MINIMO=1 \
+              timeout 600 bash "$L" -j 1 --sin-repetir errores ) > "$RAIZ/fuera/$1" 2>&1; }
+  lanza lanzador.txt; r=$?
   grep -q '^Llevo el árbol de ' "$RAIZ/fuera/lanzador.txt" && ok "el lanzador crea su carpeta y lleva el árbol" || ko "el lanzador no llega a crear su carpeta: $(grep -m 2 'PARO\|no puedo' "$RAIZ/fuera/lanzador.txt")"
   grep -qE 'errores +[0-9]+ s +== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" && ok "corre la parte «errores»: $(grep -oE '== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" | head -1)" || ko "la parte «errores» no ha ido bien en el lanzador"
   [ $r = 0 ] && grep -q '^SUITE: .* VERDE$' "$RAIZ/fuera/lanzador.txt" && ok "acaba VERDE con código 0: $(grep '^SUITE:' "$RAIZ/fuera/lanzador.txt")" || ko "el lanzador acaba con el código $r: $(tail -n 3 "$RAIZ/fuera/lanzador.txt" | tr '\n' ' ')"
   [ -z "$(ls -d "$RAIZ"/suite-rapida-* 2> /dev/null)" ] && ok "y no deja su carpeta en la raíz" || ko "el lanzador ha dejado: $(ls -d "$RAIZ"/suite-rapida-*)"
+  sv=$(grep -oE 'Núcleo probado \(SEMILLA.BIN\): sha256 [0-9a-f]{64}' "$RAIZ/fuera/lanzador.txt" | grep -oE '[0-9a-f]{64}')
+  [ -n "$sv" ] && ok "dice la suma del núcleo probado (${sv:0:16}…) y que la memoria coincide" || ko "no dice la suma del núcleo: $(grep -i 'núcleo' "$RAIZ/fuera/lanzador.txt")"
+  # SR-6: una entrada de la memoria del lanzador cambiada A PROPÓSITO (un octeto, y su suma puesta al día)
+  e=$(grep -l . "$ML"/*.sum 2> /dev/null | while read -r x; do [ "$(cat "$x")" = "$sv" ] && echo "${x%.sum}"; done | head -1)
+  if [ -n "$e" ]; then
+    printf '\xff' | dd of="$e.bin" bs=1 seek=100 conv=notrunc 2> /dev/null; sha256sum < "$e.bin" | cut -c1-64 > "$e.sum"
+    lanza lanzador2.txt; r=$?
+    [ $r = 1 ] && grep -q '^SUITE: .* la memoria de NASM no coincide · ROJO$' "$RAIZ/fuera/lanzador2.txt" && ok "con una entrada cambiada a propósito: ROJO «la memoria de NASM no coincide» (código 1)" || ko "con una entrada cambiada: código $r, $(grep '^SUITE' "$RAIZ/fuera/lanzador2.txt")"
+    [ ! -e "$e.bin" ] && ok "y esa entrada se tira (de la memoria del lanzador)" || ko "la entrada cambiada sigue en la memoria del lanzador"
+    lanza lanzador3.txt; r=$?
+    [ $r = 0 ] && grep -q "Núcleo probado (SEMILLA.BIN): sha256 $sv" "$RAIZ/fuera/lanzador3.txt" && ok "la siguiente, VERDE otra vez y con la misma suma" || ko "la siguiente corrida: código $r"
+  else
+    ko "no encuentro en la memoria del lanzador la entrada del núcleo"
+  fi
+  rm -rf --one-file-system -- "$ML"; [ -d "$RAIZ/fuera/memoria-guardada" ] && mv "$RAIZ/fuera/memoria-guardada" "$ML"
 else
   echo "  (fuera del repositorio: sin la prueba del lanzador entero)"
 fi

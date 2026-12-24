@@ -19539,6 +19539,25 @@ memoria (unos 5 MB) se trae al acabar a `build/suite-rapida/memoria-nasm/` y se
 lleva otra vez la próxima: si el núcleo no ha cambiado, ni siquiera se espera
 al principio.
 
+**¿Se puede uno fiar de la memoria de NASM? (SR-6)** Cada entrada guarda la suma
+de lo ensamblado y al cogerla se comprueba (una entrada cortada o estropeada se
+tira y se ensambla de verdad); un enlace no se coge; con `NASMENV` puesto no se
+usa; y en el PC la carpeta `nasm/` es de root y 0755. Eso no salva de una
+entrada cambiada a propósito, así que **en cada corrida el núcleo se ensambla
+también una vez de verdad** (el NASM de verdad, sin memoria, en segundo plano:
+los 7-8 minutos de siempre, que no retrasan a nadie; el veredicto los espera si
+las partes acaban antes) y se compara con la memoria. Si no coincide, la entrada
+se tira (en el PC y en el lanzador) y la corrida sale **ROJO** con «la memoria de
+NASM no coincide»; si no se llegó a comprobar, **INCOMPLETA**. El informe dice
+cuántas veces se cogió «hecho» y **la suma del núcleo probado** (`Núcleo probado
+(SEMILLA.BIN): sha256 …`), para compararla con la de la imagen que se publica.
+
+**Regla para publicar:** el veredicto que da paso a una **publicación** sale de
+una corrida `--sin-memoria`, o de una corrida con memoria en la que la línea
+`Núcleo probado … la memoria de NASM coincide` esté (la comprobación de verdad
+hecha). Una corrida con «sin comprobar la memoria de NASM» no vale para
+publicar. (La imagen que se publica se compila siempre sin memoria.)
+
 Las carpetas de cada parte en el PC tienen la ruta corta a propósito
 (`/mnt/castelpc/suite-rapida-<hora>/<número>/t`): hay pruebas que no aguantan
 rutas largas (el `ControlPath` de OpenSSH en `remota`, y CASTEL64, que no

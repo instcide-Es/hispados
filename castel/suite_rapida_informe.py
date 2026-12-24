@@ -111,6 +111,24 @@ def orden_plan(partes, tiempos, alfabetico):
     return sorted(partes, key=lambda p: (p in tiempos, -tiempos.get(p, 0), p))
 
 
+def linea_nucleo(verdad, con_memoria, hechos):
+    """(SR-6) lo que se dice del núcleo probado: su suma, para compararla con la de la imagen que se publica"""
+    if not con_memoria:
+        return 'Núcleo: sin la memoria de NASM (cada parte lo ensambló ella).'
+    if not verdad:
+        return ('Núcleo: SIN COMPROBAR: no ha acabado su ensamblado de verdad (la memoria de NASM se cogió %d veces '
+                'sin comprobar): no se fíe del veredicto.' % hechos)
+    if verdad[0] == 'IGUAL':
+        return ('Núcleo probado (SEMILLA.BIN): sha256 %s. Ensamblado de verdad en esta corrida: la memoria de NASM coincide '
+                '(cogida «hecha» %d veces).' % (verdad[1], hechos))
+    if verdad[0] == 'DISTINTA':
+        return ('Núcleo: LA MEMORIA DE NASM NO COINCIDE: de verdad sale sha256 %s y la memoria tenía %s (clave %s). '
+                'Las partes han probado un núcleo que no es el del commit; la entrada se ha tirado. Repita la corrida.'
+                % (verdad[1], verdad[2], verdad[3][:16]))
+    return ('Núcleo (SEMILLA.BIN): sha256 %s, ensamblado de verdad; la memoria no lo tenía (las partes lo ensamblaron '
+            'ellas).' % verdad[1])
+
+
 def opcion(args, nombre, defecto=None):
     if nombre in args:
         i = args.index(nombre)
@@ -175,6 +193,7 @@ def main():
     carpeta_pc = opcion(args, '--carpeta-pc')
     sin_guardar = bandera(args, '--sin-guardar-tiempos')
     quitadas = opcion(args, '--quitadas')
+    con_memoria = bandera(args, '--memoria')    # (SR-6) la corrida usó la memoria de NASM
 
     filas = []
     for p, plazo, pesada in plan:
@@ -202,7 +221,27 @@ def main():
         veredicto, codigo = 'INCOMPLETA', 2
     else:
         veredicto, codigo = 'VERDE', 0
+    # (SR-6) el núcleo, ensamblado una vez de verdad y comparado con la memoria
+    # de NASM (res/nasm.verdad: «IGUAL suma clave», «DISTINTA suma_verdad
+    # suma_memoria clave» o «SIN-ENTRADA suma clave»)
+    verdad = None
+    f_v = os.path.join(res, 'nasm.verdad')
+    if os.path.exists(f_v):
+        verdad = open(f_v, encoding='utf-8', errors='replace').read().split()
+    memoria_mal = memoria_sin = False
+    if con_memoria:
+        if verdad and verdad[0] == 'DISTINTA':
+            memoria_mal = True
+            veredicto, codigo = 'ROJO', 1
+        elif not verdad or verdad[0] not in ('IGUAL', 'SIN-ENTRADA'):
+            memoria_sin = True
+            if codigo == 0:
+                veredicto, codigo = 'INCOMPLETA', 2
     extra = ''
+    if memoria_mal:
+        extra += ' · la memoria de NASM no coincide'
+    if memoria_sin:
+        extra += ' · sin comprobar la memoria de NASM'
     if cuenta.get('FRÁGIL'):
         extra += ' · %d frágiles' % cuenta['FRÁGIL']
     if cuenta.get('ENTORNO'):
@@ -279,13 +318,15 @@ def main():
             o.append('  %s (%d s): %s' % (f[0], f[3]['seg'], '; '.join('%d s %s' % (t, n[:70]) for t, n in mejores)))
         o.append('')
     traza = os.path.join(res, 'nasm.traza')
+    c = {}
     if os.path.exists(traza):
-        c = {}
         for l in open(traza, encoding='utf-8', errors='replace'):
             k = l.split(' ', 1)[0]
             c[k] = c.get(k, 0) + 1
-        o.append('Memoria de NASM: %d ensamblados de verdad (nuevos), %d cogidos hechos, %d directos (pequeños o con %%include).' % (
-            c.get('nuevo', 0), c.get('hecho', 0), c.get('directo', 0)))
+        o.append('Memoria de NASM: %d ensamblados de verdad (nuevos), %d cogidos hechos, %d directos (pequeños, con %%include o con NASMENV)%s.' % (
+            c.get('nuevo', 0), c.get('hecho', 0), c.get('directo', 0),
+            (', %d tiradas por estropeadas (su suma no cuadraba)' % c['estropeada']) if c.get('estropeada') else ''))
+    o.append(linea_nucleo(verdad, con_memoria, c.get('hecho', 0)))
     pico = os.path.join(res, 'pico')
     if os.path.exists(pico):
         o.append('Lo más lleno que estuvo /mnt/castelpc (todo el tmpfs, también lo de otros): %s MB.' % open(pico).read().strip())
@@ -315,6 +356,7 @@ def main():
         sel = [f[0] for f in filas if f[5] == est]
         if sel:
             print('%s: %s' % (nombres[est], ' '.join(sel)))
+    print(linea_nucleo(verdad, con_memoria, c.get('hecho', 0)))
     if salida:
         print('Informe: %s' % salida)
     print(linea)
