@@ -412,6 +412,11 @@ lanzador() {
   # (los tiempos guardados los cambia la propia suite: esos no cuentan)
   [ -n "$(git status --porcelain --untracked-files=no 2> /dev/null | grep -v 'castel/suite_rapida_tiempos\.txt$')" ] && [ "$REF" = HEAD ] && \
     echo "Ojo: hay cambios sin guardar en commit; se prueba $SHA tal cual (sin ellos)."
+  # (CORRIDA DE PRUEBA) lo que hace de esta una corrida de prueba: el informe y la línea lo dicen
+  local PRUEBA=
+  [ "${SUITE_RAPIDA_PRUEBA:-}" = 1 ] && PRUEBA="SUITE_RAPIDA_PRUEBA=1"
+  [ -n "${SUITE_RAPIDA_NUCLEO:-}" ] && PRUEBA="${PRUEBA:+$PRUEBA, }núcleo $SUITE_RAPIDA_NUCLEO"
+  [ -n "${SUITE_RAPIDA_NASM_MINIMO:-}" ] && PRUEBA="${PRUEBA:+$PRUEBA, }NASM_MINIMO=$SUITE_RAPIDA_NASM_MINIMO"
   local RAIZ_PC=${SUITE_RAPIDA_RAIZ:-/mnt/castelpc}
   [[ $RAIZ_PC =~ ^(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$ ]] || { echo "SUITE_RAPIDA_RAIZ rara («$RAIZ_PC»): solo letras, números, «_», «.» y «-», sin «..»"; exit 3; }
   local DONDE=${DONDE:-}
@@ -572,7 +577,7 @@ lanzador() {
   local MIN=$(( ($(date +%s) - INICIO + 59) / 60 ))
   python3 -I "$INFORME" informe --res "$SAL/res" --entorno "$ENTORNO" --plan "$SAL/plan.1" --tiempos "$TIEMPOS" \
     --commit "$SHA" --carriles "$N" --minutos "$MIN" --salida "$SAL/informe.txt" --fallidas "$SAL/fallidas.txt" \
-    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) $( [ -z "$SIN_MEMORIA" ] && echo --memoria ) ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
+    $( [ -n "$SIN_MEMORIA$ALFA" ] && echo --sin-guardar-tiempos ) $( [ -z "$SIN_MEMORIA" ] && echo --memoria ) ${PRUEBA:+--prueba "$PRUEBA"} ${CONSERVA:+--carpeta-pc $R} ${QUITA:+--quitadas "$(echo $QUITA)"}
 }
 
 case "${1:-}" in

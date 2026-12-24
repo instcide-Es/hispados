@@ -243,6 +243,9 @@ if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ] && com
   lanza lanzador.txt; r=$?
   grep -q '^Llevo el árbol de ' "$RAIZ/fuera/lanzador.txt" && ok "el lanzador crea su carpeta y lleva el árbol" || ko "el lanzador no llega a crear su carpeta: $(grep -m 2 'PARO\|no puedo' "$RAIZ/fuera/lanzador.txt")"
   grep -qE 'errores +[0-9]+ s +== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" && ok "corre la parte «errores»: $(grep -oE '== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" | head -1)" || ko "la parte «errores» no ha ido bien en el lanzador"
+  grep -q '^SUITE: .* · CORRIDA DE PRUEBA · VERDE$' "$RAIZ/fuera/lanzador.txt" && ok "la línea SUITE lleva «CORRIDA DE PRUEBA»" || ko "la corrida de prueba no lo dice en la línea SUITE: $(grep '^SUITE' "$RAIZ/fuera/lanzador.txt")"
+  in=$(ls "$(git -C "$AQUI" rev-parse --show-toplevel)"/build/suite-rapida/*/informe.txt -t | head -1)
+  grep -q '^CORRIDA DE PRUEBA (SUITE_RAPIDA_PRUEBA=1, núcleo nucleo64/hola.cas, NASM_MINIMO=1)' "$in" && ok "y el informe también, con lo que la hace de prueba" || ko "el informe no dice que es de prueba ($in)"
   [ $r = 0 ] && grep -q '^SUITE: .* VERDE$' "$RAIZ/fuera/lanzador.txt" && ok "acaba VERDE con código 0: $(grep '^SUITE:' "$RAIZ/fuera/lanzador.txt")" || ko "el lanzador acaba con el código $r: $(tail -n 3 "$RAIZ/fuera/lanzador.txt" | tr '\n' ' ')"
   [ -z "$(ls -d "$RAIZ"/suite-rapida-* 2> /dev/null)" ] && ok "y no deja su carpeta en la raíz" || ko "el lanzador ha dejado: $(ls -d "$RAIZ"/suite-rapida-*)"
   sv=$(grep -oE 'Núcleo probado \(SEMILLA.BIN\): sha256 [0-9a-f]{64}' "$RAIZ/fuera/lanzador.txt" | grep -oE '[0-9a-f]{64}')
@@ -252,7 +255,7 @@ if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ] && com
   if [ -n "$e" ]; then
     printf '\xff' | dd of="$e.bin" bs=1 seek=100 conv=notrunc 2> /dev/null; sha256sum < "$e.bin" | cut -c1-64 > "$e.sum"
     lanza lanzador2.txt; r=$?
-    [ $r = 1 ] && grep -q '^SUITE: .* la memoria de NASM no coincide · ROJO$' "$RAIZ/fuera/lanzador2.txt" && ok "con una entrada cambiada a propósito: ROJO «la memoria de NASM no coincide» (código 1)" || ko "con una entrada cambiada: código $r, $(grep '^SUITE' "$RAIZ/fuera/lanzador2.txt")"
+    [ $r = 1 ] && grep -q '^SUITE: .* la memoria de NASM no coincide · .*ROJO$' "$RAIZ/fuera/lanzador2.txt" && ok "con una entrada cambiada a propósito: ROJO «la memoria de NASM no coincide» (código 1)" || ko "con una entrada cambiada: código $r, $(grep '^SUITE' "$RAIZ/fuera/lanzador2.txt")"
     [ ! -e "$e.bin" ] && ok "y esa entrada se tira (de la memoria del lanzador)" || ko "la entrada cambiada sigue en la memoria del lanzador"
     lanza lanzador3.txt; r=$?
     [ $r = 0 ] && grep -q "Núcleo probado (SEMILLA.BIN): sha256 $sv" "$RAIZ/fuera/lanzador3.txt" && ok "la siguiente, VERDE otra vez y con la misma suma" || ko "la siguiente corrida: código $r"

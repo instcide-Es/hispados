@@ -194,6 +194,7 @@ def main():
     sin_guardar = bandera(args, '--sin-guardar-tiempos')
     quitadas = opcion(args, '--quitadas')
     con_memoria = bandera(args, '--memoria')    # (SR-6) la corrida usó la memoria de NASM
+    prueba = opcion(args, '--prueba')    # (CORRIDA DE PRUEBA) qué la hace de prueba (SUITE_RAPIDA_PRUEBA, otro núcleo…)
 
     filas = []
     for p, plazo, pesada in plan:
@@ -252,12 +253,18 @@ def main():
         extra += ' · %d sin correr' % cuenta['SIN']
     if quitadas:
         extra += ' · sin: %s' % quitadas
+    if prueba:
+        # (que un VERDE así no se confunda con uno de verdad: no es el PC de verdad o no es el núcleo de verdad)
+        extra += ' · CORRIDA DE PRUEBA'
+
     linea = 'SUITE: Hispa-Pentium %s · %s carriles · %d min · %d/%d partes · %d bien, %d mal%s · %s' % (
         commit, carriles, minutos, acabadas, total, bien, mal, extra, veredicto)
 
     o = []
     o.append('Suite rápida de Hispa-Pentium: commit %s, %s carriles, %d min en total%s.' % (
         commit, carriles, minutos, (' (la primera tanda, %s min)' % minutos1) if minutos1 else ''))
+    if prueba:
+        o.append('CORRIDA DE PRUEBA (%s): no vale como veredicto del sistema.' % prueba)
     o.append('')
     nombres = {'MAL': 'MAL (falla también a la segunda, o no se repitió)', 'PLAZO': 'NO ACABÓ (plazo)',
                'ENTORNO': 'NO SE PUDO (entorno)', 'FRÁGIL': 'FRÁGILES (fallaron a la primera y pasaron a la segunda)',
