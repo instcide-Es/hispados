@@ -459,7 +459,7 @@ lanzador() {
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   carpeta_buena "$R" || { echo "PARO: la carpeta «$R» no es buena"; exit 3; }
   remoto "$(declare -f carpeta_buena borra viejas); viejas"
-  remoto "cd '$R'/.. && mkdir '$R' && cd '$R' && mkdir -p base bin res nasm pids && chmod 1777 nasm res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
+  remoto "cd '${R%/*}' && mkdir '$R' && cd '$R' && mkdir -p base bin res nasm pids && chmod 1777 nasm res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
   if [ $DONDE = aqui ]; then git archive "$SHA" | tar -xf - -C "$R/base"; else git archive "$SHA" | "${SSHC[@]}" "tar -xf - -C '$R/base'"; fi || { echo "PARO: no se ha podido llevar el árbol"; limpia; exit 3; }
   # el corredor y la memoria de NASM son los de este lanzador (no los del commit probado)
