@@ -59,8 +59,9 @@
 # Cuidado con el PC (lo comparten otros agentes): todo va en una carpeta
 # propia /mnt/castelpc/suite-rapida-<hora>, que se borra siempre al
 # acabar (también si falla o se para con Ctrl+C); solo se paran los procesos
-# que usan ESA carpeta (su directorio o su línea de órdenes), nunca los
-# antepasados de quien para ni el 1; no se instala nada.
+# de la suite (las sesiones que abren sus partes, lo que cuelga de ella, lo que
+# trabaja dentro de su carpeta: mire «mata»), nunca los antepasados de quien
+# para ni el 1; no se instala nada.
 set -u
 # bash lee el guion a trozos mientras corre: si alguien lo cambia (git checkout,
 # un arreglo) a mitad de una corrida de horas, la corrida se tuerce. El
@@ -96,29 +97,79 @@ borra() {
   sudo -n rm -rf --one-file-system -- "$1"
 }
 
-# los procesos que usan la carpeta $1 (su directorio de trabajo o su línea de
-# órdenes la nombran), sin este proceso ni sus antepasados ni el 1; se paran
-# con TERM y, si siguen, con KILL. Como root (las partes corren con sudo).
+# (SR-2) parar lo de la carpeta $1 (la de la suite o la de una parte). Qué se
+# para, por orden de confianza:
+#   1) lo de las SESIONES que abrieron las partes y el núcleo de antes: cada una
+#      arranca con setsid y apunta su sesión en $R/pids/<parte> (pids/pre);
+#   2) lo que cuelga (hijos, nietos…) del «corre» apuntado en $R/pids/corre,
+#      si de verdad es ese «corredor.sh corre $R» (no un número reutilizado);
+#   3) por si algo se escapó de su sesión: lo que tiene su directorio de
+#      trabajo dentro de la carpeta, y los qemu-system que la nombran.
+# 1 y 2 solo si son del usuario de las partes (root, con sudo). TERM dos veces
+# a todo eso; KILL, solo a 1 y 2 (lo suyo). Nunca este proceso, sus
+# antepasados, su sesión, ni el 1. Lo que solo MIRA la carpeta (un «tail -f» de
+# un registro, un editor, un grep: la nombran en su línea de órdenes, pero ni
+# son de sus sesiones ni cuelgan de ella ni trabajan dentro) no se toca.
 mata() {
-  local R=${1:-}
+  local R=${1:-} padre fich
   carpeta_buena "$R" parte || { echo "mata: carpeta rara «$R»: no toco nada" >&2; return 1; }
-  sudo -n R="$R" bash -c '
-    anc=" "; p=$$
-    while [ -n "$p" ] && [ "$p" -gt 1 ]; do anc="$anc$p "; p=$(ps -o ppid= -p $p | tr -d " "); done
+  if carpeta_buena "$R"; then padre=$R; fich="$R/pids/*"; else padre=${R%/*}; fich="$padre/pids/${R##*/}"; fi
+  sudo -n R="$R" PADRE="$padre" FICH="$fich" bash -c '
+    yo=$(id -u)
+    campos() { local s; s=$(cat /proc/$1/stat 2> /dev/null) || return 1; s=${s##*) }; set -- $s; echo "$2 $4"; }   # ppid sesión
+    # los apuntados (los nombres de $FICH no llevan nada raro: la carpeta se ha comprobado)
+    sids=" "; raiz=
+    for f in $FICH; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      n=$(head -c 20 "$f" | tr -cd "0-9")
+      [ -n "$n" ] && [ "$n" -gt 1 ] || continue
+      if [ "${f##*/}" = corre ]; then
+        case "$(tr "\0" " " 2> /dev/null < /proc/$n/cmdline) " in *"corredor.sh corre $PADRE "*) raiz=$n ;; esac
+      else sids="$sids$n "; fi
+    done
+    # nunca: este, sus antepasados ni sus sesiones, ni el 1
+    no=" 1 "; p=$$
+    while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+      c=$(campos $p) || break
+      no="$no$p "; sids=${sids// ${c#* } / }; p=${c% *}
+    done
     for vuelta in 1 2 3 4; do
-      v=
+      fuertes=; flojos=; padres=" "
+      declare -A hijo_de=()
       for d in /proc/[0-9]*; do
         n=${d#/proc/}
-        [ "$n" -gt 1 ] || continue
-        case "$anc" in *" $n "*) continue ;; esac
-        c=$(readlink $d/cwd 2> /dev/null)
-        l=$(tr "\0" " " 2> /dev/null < $d/cmdline)
-        case "$c/" in "$R"/*) v="$v $n"; continue ;; esac
-        case "$l " in *"$R/"*|*"$R "*) v="$v $n" ;; esac    # (con «/» o espacio detrás: $R/1 no es $R/12)
+        case "$no" in *" $n "*) continue ;; esac
+        c=$(campos $n) || continue
+        hijo_de[$n]=${c% *}
+        u=$(stat -c %u $d 2> /dev/null)
+        if [ "$u" = "$yo" ]; then case "$sids" in *" ${c#* } "*) fuertes="$fuertes $n"; continue ;; esac; fi
+        cwd=$(readlink $d/cwd 2> /dev/null)
+        case "$cwd/" in "$R"/*) flojos="$flojos $n"; continue ;; esac
+        case "$(cat $d/comm 2> /dev/null)" in qemu-system*)
+          case "$(tr "\0" " " 2> /dev/null < $d/cmdline) " in *"$R/"*|*"$R "*) flojos="$flojos $n" ;; esac ;;
+        esac
       done
-      [ -n "$v" ] || break
-      if [ $vuelta -lt 3 ]; then kill -TERM $v 2> /dev/null; sleep 2; else kill -KILL $v 2> /dev/null; sleep 1; fi
-    done'
+      # 2) lo que cuelga del corre (de cualquier profundidad)
+      if [ -n "$raiz" ]; then
+        cola=" $raiz "; otra=1
+        while [ $otra = 1 ]; do
+          otra=0
+          for n in "${!hijo_de[@]}"; do
+            case "$cola" in *" $n "*) continue ;; esac
+            case "$cola" in *" ${hijo_de[$n]} "*) cola="$cola$n "; otra=1 ;; esac
+          done
+        done
+        for n in $cola; do
+          case "$no" in *" $n "*) continue ;; esac
+          [ "$(stat -c %u /proc/$n 2> /dev/null)" = "$yo" ] && fuertes="$fuertes $n"
+        done
+      fi
+      unset hijo_de
+      [ -n "$fuertes$flojos" ] || break
+      if [ $vuelta -lt 3 ]; then kill -TERM $fuertes $flojos 2> /dev/null; sleep 2
+      else [ -n "$fuertes" ] || break; kill -KILL $fuertes 2> /dev/null; sleep 1; fi
+    done
+    true'
 }
 
 # estado del PC: el tmpfs, el sitio, la RAM, la carga, los hilos, los QEMU
@@ -133,7 +184,7 @@ estado_pc() {
   echo "QEMUS=$(pgrep -c qemu-system || true)"
   echo "SUDO=$(sudo -n true 2> /dev/null && echo si || echo no)"
   local falta=
-  for h in qemu-system-i386 qemu-system-x86_64 nasm python3 mtools mkfs.fat xorriso grub-mkrescue flock timeout; do
+  for h in qemu-system-i386 qemu-system-x86_64 nasm python3 mtools mkfs.fat xorriso grub-mkrescue flock timeout setsid; do
     command -v $h > /dev/null || PATH=$PATH:/usr/sbin:/sbin command -v $h > /dev/null || falta="$falta $h"
   done
   echo "FALTA=${falta# }"
@@ -170,18 +221,22 @@ parte() {
   # para ver dónde se va el tiempo dentro de cada parte)
   # ($MEMORIA_NASM va sin comillas a propósito: son varias «VAR=valor»; sus
   # rutas son de $R, que ya se ha comprobado: sin espacios)
-  ( cd "$d/castel" && exec sudo -n env $MEMORIA_NASM TMPDIR="$d/t" TZ=UTC PATH="$R/bin:$PATH:/usr/sbin:/sbin" \
-      SOLO="$P" timeout -k 30 "$PLAZO" ./pruebas.sh ) 2>&1 < /dev/null | {
+  # (SR-2) en su propia sesión (setsid), que apunta en $R/pids/$K desde dentro
+  # (ya como root: si sudo abre otra sesión para la orden, use_pty, es esa)
+  ( cd "$d/castel" && exec setsid -w sudo -n env $MEMORIA_NASM TMPDIR="$d/t" TZ=UTC PATH="$R/bin:$PATH:/usr/sbin:/sbin" \
+      SOLO="$P" SUITE_RAPIDA_SESION="$R/pids/$K" \
+      bash -c 'ps -o sid= -p $$ | tr -d " " > "$SUITE_RAPIDA_SESION"; exec timeout -k 30 "$1" ./pruebas.sh' _ "$PLAZO" ) 2>&1 < /dev/null | {
     SECONDS=0
     while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "$l" >&3; printf '%d %s\n' $SECONDS "$l"; done 3> "$R/res/$P.$I.log" > "$R/res/$P.$I.tlog"; }
   rc=${PIPESTATUS[0]}
   fin=$(date +%s)
   [ "$PES" = 1 ] && exec 8>&-
   echo "$rc $((fin - ini)) $ini $fin" > "$R/res/$P.$I.rc"
-  # la que se ha pasado de plazo puede dejar algo suyo en marcha (un QEMU en
-  # otro grupo, un servidor que se fue al fondo): lo que use SU copia, fuera
-  case $rc in 124|137) mata "$d" ;; esac
+  # lo que la parte haya dejado en marcha (la que se pasa de plazo, un QEMU; o un
+  # servidor que se fue al fondo): lo de SU sesión y SU copia, fuera
+  mata "$d"
   borra "$d"
+  rm -f "$R/pids/$K"
   res=$(grep -a -E '^== [0-9]+ bien, [0-9]+ mal ==$' "$R/res/$P.$I.log" | tail -1)
   case $rc in 124|137) res="NO ACABÓ (plazo de $PLAZO s)" ;; esac
   printf '  %s  %-14s %5d s  %s%s\n' "$(date +%H:%M)" "$P" $((fin - ini)) "${res:-sin resumen (código $rc)}" "$( [ "$I" = 2 ] && echo '  (2.ª vez)')"
@@ -233,7 +288,8 @@ corre() {
   local R=${1:-} N=${2:-} I=${3:-} yo=$$ pico=0 vigia
   carpeta_buena "$R" && [[ $N =~ ^[0-9]+$ && $I =~ ^[12]$ ]] || { echo "corre: argumentos raros («$R» «$N» «$I»): no hago nada" >&2; exit 3; }
   cd "$R" || exit 3
-  mkdir -p res
+  mkdir -p res pids
+  echo $$ > pids/corre    # (SR-2: lo que cuelgue de aquí es de la suite)
   MEMORIA_NASM=
   if [ -x "$R/bin/nasm" ]; then
     MEMORIA_NASM="NASM_MEMORIA=$R/nasm NASM_TRAZA=$R/res/nasm.traza NASM_REAL=$(command -v nasm) NASM_VERSION_MEMORIA=$(nasm -v | tr -c 'A-Za-z0-9.\n' _)"
@@ -257,7 +313,8 @@ corre() {
   if [ "$I" = 1 ] && [ -n "$MEMORIA_NASM" ]; then
     # (en su propio grupo, setsid: si las partes acaban antes, se para ese grupo
     # y nada más; como root, igual que las partes: la memoria de NASM, de un solo dueño)
-    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" PATH="$PATH" bash -c 'cd "$R/base/castel" && mkdir -p "$R/pre" && t0=$(date +%s) &&
+    setsid sudo -n env R="$R" MEMORIA_NASM="$MEMORIA_NASM" PATH="$PATH" bash -c 'ps -o sid= -p $$ | tr -d " " > "$R/pids/pre"
+      cd "$R/base/castel" && mkdir -p "$R/pre" && t0=$(date +%s) &&
       python3 -I ccastel.py nucleo32/semilla.cas -o "$R/pre/semilla.asm" > /dev/null &&
       env $MEMORIA_NASM PATH="$R/bin:$PATH" nasm -f bin "$R/pre/semilla.asm" -o "$R/pre/SEMILLA.BIN" &&
       echo "  (el núcleo, compilado una vez para todas: $(( $(date +%s) - t0 )) s)"' &
@@ -398,7 +455,7 @@ lanzador() {
   trap 'echo; echo "Parado: limpio la carpeta del PC..."; trap - INT TERM HUP; [ -n "$HIJO" ] && kill $HIJO 2> /dev/null; limpia; exit 4' INT TERM HUP
   carpeta_buena "$R" || { echo "PARO: la carpeta «$R» no es buena"; exit 3; }
   remoto "$(declare -f carpeta_buena borra viejas); viejas"
-  remoto "cd '$R'/.. && mkdir '$R' && cd '$R' && mkdir -p base bin res nasm && chmod 1777 nasm res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
+  remoto "cd '$R'/.. && mkdir '$R' && cd '$R' && mkdir -p base bin res nasm pids && chmod 1777 nasm res && touch res/nasm.traza && chmod 666 res/nasm.traza && echo '$SHA' > .suite-rapida && touch ${CONSERVA:+.conserva} .suite-rapida" || { echo "PARO: no puedo crear $R en el PC"; exit 3; }
   echo "Llevo el árbol de $SHA al PC ($R)..."
   if [ $DONDE = aqui ]; then git archive "$SHA" | tar -xf - -C "$R/base"; else git archive "$SHA" | "${SSHC[@]}" "tar -xf - -C '$R/base'"; fi || { echo "PARO: no se ha podido llevar el árbol"; limpia; exit 3; }
   # el corredor y la memoria de NASM son los de este lanzador (no los del commit probado)

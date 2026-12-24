@@ -5,6 +5,9 @@
 #
 #   SR-1  una carpeta con nombre raro («…/suite-rapida-x/../..», con espacios,
 #         con comodines) se rechaza y no se borra nada;
+#   SR-2  mata para lo de la suite (las sesiones apuntadas, lo que cuelga del
+#         «corre», lo que trabaja dentro) y NO lo que solo mira (un «tail -f»
+#         de un registro de la carpeta); KILL solo a lo suyo;
 #
 # Corren en ESTE equipo (sin QEMU; unos segundos), con una raíz de mentira en
 # /tmp (SUITE_RAPIDA_RAIZ) en vez de /mnt/castelpc, y con un «sudo» de mentira
@@ -27,7 +30,12 @@ export SUITE_RAPIDA_RAIZ=$RAIZ
 printf '#!/bin/bash\n[ "${1:-}" = -n ] && shift\nexec env "$@"\n' > "$BIN/sudo"; chmod +x "$BIN/sudo"
 export PATH=$BIN:$PATH
 [ "$(sudo -n id -u)" = "$(id -u)" ] || { echo "el sudo de mentira no va"; exit 3; }
-fin() { rm -rf --one-file-system -- "$RAIZ" "$BIN"; }
+miron= grepon=
+fin() {    # (también lo que la prueba de SR-2 haya dejado en marcha: solo lo suyo, por número o por su «sleep 777…»)
+  [ -n "$miron$grepon" ] && kill $miron $grepon 2> /dev/null
+  pkill -KILL -u "$(id -u)" -f '^sleep 777[1-5]0[1-4]$' 2> /dev/null
+  rm -rf --one-file-system -- "$RAIZ" "$BIN"
+}
 trap fin EXIT
 # las funciones del lanzador, sin lanzar nada
 funciones() { sed -n "/^$1() {/,/^}/p" "$L"; }
@@ -65,6 +73,47 @@ if git -C "$AQUI" rev-parse > /dev/null 2>&1; then
 else
   echo "  (fuera del repositorio: sin la prueba del lanzador con una raíz rara)"
 fi
+
+echo "== SR-2: mata para lo de la suite y no lo que solo mira =="
+R=$RAIZ/suite-rapida-matatest R2=$RAIZ/suite-rapida-otra
+mkdir -p "$R/pids" "$R/res" "$R/1" "$R/2" "$R2/pids"
+echo una línea > "$R/res/x.log"
+vivo() { if [ "$1" = "sleep 777302" ]; then kill -0 "$(cat "$R/pids/corre")" 2> /dev/null; else pgrep -u "$(id -u)" -f "^$1\$" > /dev/null; fi; }    # (777302 lleva otro argv[0]: por su número)
+espera() { local i; for i in $(seq 50); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
+# una parte (como en «parte»: su sesión, apuntada en pids/1): un hijo, un huérfano y uno que no hace caso a TERM
+setsid -f bash -c 'ps -o sid= -p $$ | tr -d " " > "$0/pids/1"; cd "$0/1"; sleep 777101 & (sleep 777102 &); bash -c "trap \"\" TERM; exec sleep 777103" & exec sleep 777104' "$R"
+# otra parte (pids/2): mata de la parte 1 no la toca
+setsid -f bash -c 'ps -o sid= -p $$ | tr -d " " > "$0/pids/2"; cd "$0/2"; exec sleep 777201' "$R"
+# el «corre» (apuntado en pids/corre, con su línea de órdenes de verdad) y un hijo suyo, en otra sesión
+setsid -f bash -c 'echo $$ > "$0/pids/corre"; sleep 777301 & exec -a "bash $0/corredor.sh corre $0 1 1" sleep 777302' "$R"
+# un número de «corre» que ya es de otro (reutilizado): ese y su hijo, ni tocarlos
+setsid -f bash -c 'echo $$ > "$0/pids/corre"; sleep 777401 & exec sleep 777402' "$R2"
+# huérfanos que trabajan dentro de la carpeta, sin sesión apuntada: uno normal y uno que no hace caso a TERM
+setsid -f bash -c 'cd "$0"; exec sleep 777501' "$R"
+setsid -f bash -c 'cd "$0"; trap "" TERM; exec sleep 777502' "$R"
+# lo que solo mira: un «tail -f» del registro (desde fuera) y un grep que la nombra
+( cd /tmp && exec tail -f "$R/res/x.log" > /dev/null ) & miron=$!
+( cd /tmp && exec bash -c 'while sleep 1; do grep -q x "$0/res/x.log"; done' "$R" ) & grepon=$!
+espera "$R/pids/1"; espera "$R/pids/2"; espera "$R/pids/corre"; espera "$R2/pids/corre"; sleep 0.5
+todos=(777101 777102 777103 777104 777201 777301 777302 777401 777402 777501 777502)
+n=0; for x in "${todos[@]}"; do vivo "sleep $x" && n=$((n + 1)); done
+[ $n = ${#todos[@]} ] && ok "en marcha los ${#todos[@]} de la prueba" || ko "solo $n de ${#todos[@]} en marcha"
+bash "$L" mata "$R/1"; r=$?
+[ $r = 0 ] && ok "mata de la parte 1: código 0" || ko "mata de la parte 1: código $r"
+for x in 777101 777102 777104; do vivo "sleep $x" && ko "mata de la parte 1: sleep $x sigue (es de su sesión)" || ok "mata de la parte 1: sleep $x (de su sesión) parado"; done
+vivo "sleep 777103" && ko "el que no hace caso a TERM, de la sesión de la parte 1, sigue (le tocaba KILL)" || ok "el que no hace caso a TERM, de su sesión: parado con KILL"
+vivo "sleep 777201" && ok "mata de la parte 1 no toca la parte 2" || ko "mata de la parte 1 ha parado la parte 2"
+bash "$L" mata "$R"; r=$?
+[ $r = 0 ] && ok "mata de la carpeta: código 0" || ko "mata de la carpeta: código $r"
+for x in 777201 777301 777302 777501; do vivo "sleep $x" && ko "mata de la carpeta: sleep $x sigue" || ok "mata de la carpeta: sleep $x parado"; done
+vivo "sleep 777502" && ok "el huérfano que trabaja dentro y no hace caso a TERM sigue: KILL solo a lo de la suite" || ko "al huérfano de dentro (no apuntado) le ha llegado KILL"
+kill -0 $miron 2> /dev/null && ok "el «tail -f» del registro (solo mira) sigue vivo" || ko "mata ha parado el «tail -f» que solo miraba"
+kill -0 $grepon 2> /dev/null && ok "el bucle con grep que nombra la carpeta sigue vivo" || ko "mata ha parado el grep que solo miraba"
+bash "$L" mata "$R2"
+vivo "sleep 777401" && vivo "sleep 777402" && ok "un «corre» apuntado que ya es otro proceso (número reutilizado): ni él ni su hijo se tocan" || ko "mata ha parado un proceso ajeno con el número del corre"
+kill $miron $grepon 2> /dev/null; miron= grepon=
+pkill -KILL -u "$(id -u)" -f '^sleep 777[1-5]0[1-4]$'
+wait 2> /dev/null
 
 echo "== $bien bien, $mal mal =="
 exit $((mal > 0))
