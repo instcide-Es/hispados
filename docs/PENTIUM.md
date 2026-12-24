@@ -19517,7 +19517,7 @@ castel/suite_rapida.sh --sin 16        # todas menos la 16 (Castel de 16 bits: d
 ```
 
 Lleva el árbol **exacto del commit** (`git archive`; lo no guardado no cuenta) a una
-carpeta propia del tmpfs del PC (`/mnt/castelpc/suite-rapida-<commit>-<hora>`;
+carpeta propia del tmpfs del PC (`/mnt/castelpc/suite-rapida-<hora>`;
 antes mira que sea un tmpfs y que haya sitio y RAM, y si no, lo dice y para), y
 corre cada parte (`SOLO=…`: `16`, `8`, `06`, `07`, `castel32`, `castel64` y cada
 una de las de la 0.8, sacadas de `pruebas.sh`) en su copia, **en N carriles a la
@@ -19566,7 +19566,22 @@ fallan, lo que se saltan por dentro y, en las 10 más lentas, sus apartados más
 largos) queda en `build/suite-rapida/<commit>-<fecha>/informe.txt`, con los registros
 (`res/PARTE.1.log`, y `.tlog` con el segundo de cada línea).
 La carpeta del PC se borra siempre al acabar (también con Ctrl+C o si se corta
-la conexión), y solo se paran los procesos que usan esa carpeta.
+la conexión), y solo se paran los procesos de la suite: las sesiones que abre
+cada parte (apuntadas en `pids/`), lo que cuelga de ella y lo que trabaja dentro
+de su carpeta. Lo que solo la mira (un `tail -f` de un registro) no se toca.
+Antes de borrar o parar, la carpeta se comprueba a rajatabla
+(`<raíz>/suite-rapida-[A-Za-z0-9-]+`, y `/<número>` para una parte; nada de
+`..`, espacios ni enlaces) y se borra con `rm -rf --one-file-system --`. Las
+pruebas de todo eso, sin root y en segundos: `castel/suite_rapida_pruebas.sh`.
+
+**Ojo antes de copiarla a otro equipo (SR-4).** En el PC, root (con
+`sudo -n`) ejecuta `./pruebas.sh`, `$R/bin/nasm` y el resto del árbol desde la
+carpeta de la suite, **en la que escribe el usuario normal** (el que se conecta
+por SSH). Es decir: quien pueda escribir en esa carpeta puede hacer que root
+ejecute lo que quiera. En el PC de Albinyana eso no da nada nuevo, porque ese
+usuario ya tiene `sudo` sin contraseña. **No la lleve a un equipo donde el
+usuario que la lanza no tenga ya sudo sin contraseña** (ni le dé sudo sin
+contraseña solo para esto): ahí sí abriría la puerta a root.
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
 de los errores; `SOLO=06`, solo la 9, lo de la 0.6; `SOLO=07`, solo la 10, instalar en el disco;
