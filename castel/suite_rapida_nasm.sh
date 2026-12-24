@@ -34,7 +34,8 @@
 # NASM_MEMORIA=carpeta (obligatoria) y NASM_REAL=/ruta/al/nasm (si no, el
 # primer nasm del PATH que no sea este). NASM_TRAZA=archivo: una línea por
 # llamada («hecho», «nuevo», «directo» o «estropeada», la hora, la entrada y
-# la clave), para medir y para comprobar.
+# la clave), para medir y para comprobar; y tras cada «nuevo», «tarda» con lo
+# que tardó NASM en milisegundos.
 set -u
 YO=$(readlink -f "$0")
 REAL=${NASM_REAL:-}
@@ -90,8 +91,11 @@ exec 9> "$C/$k.lock"
 flock 9
 if hay && coge; then traza hecho "$ent"; exit 0; fi
 traza nuevo "$ent"
+t0=$(date +%s%N)
 "$REAL" "$@" 2> "$C/$k.err.$$"
 r=$?
+# (lo que ha tardado el NASM de verdad, en milisegundos: para medir)
+[ -n "${NASM_TRAZA:-}" ] && printf 'tarda %s %s %s %s\n' "$(date +%s)" "$ent" "$k" $(( ($(date +%s%N) - t0) / 1000000 )) >> "$NASM_TRAZA"
 cat "$C/$k.err.$$" >&2
 if [ $r = 0 ] && [ -f "$sal" ]; then
   e=$(cat "$C/$k.err.$$"); rm -f "$C/$k.err.$$"

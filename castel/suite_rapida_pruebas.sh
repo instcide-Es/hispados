@@ -18,6 +18,9 @@
 #         entrada estropeada se tira; y en el lanzador, una entrada cambiada a
 #         propósito (un octeto, con su suma) da ROJO «la memoria de NASM no
 #         coincide» y se tira, y la corrida normal dice la suma del núcleo;
+#   SR-7  la memoria que guarda el lanzador entre corridas es SOLO el núcleo:
+#         otra entrada puesta en ella (cambiada a propósito, con su suma) ni se
+#         sube al PC ni se queda;
 #   LANZADOR  el lanzador entero, de verdad (DONDE=aqui, la raíz de mentira,
 #         SUITE_RAPIDA_PRUEBA=1 para no pedir tmpfs ni QEMU): crea su carpeta,
 #         lleva el árbol, corre «errores» y acaba VERDE y limpio (solo dentro de
@@ -215,7 +218,7 @@ if command -v nasm > /dev/null; then
   printf 'bits 16\nmov ax, bx\nfoo: jmp foo\ndb "hola"\n' > "$RAIZ/fuera/n/a.asm"
   nasm -f bin "$RAIZ/fuera/n/a.asm" -o "$RAIZ/fuera/n/bueno.bin"
   nv() { NASM_MEMORIA=$M NASM_MINIMO=1 NASM_TRAZA=$RAIZ/fuera/n/traza bash "$AQUI/suite_rapida_nasm.sh" -f bin "$RAIZ/fuera/n/a.asm" -o "$RAIZ/fuera/n/$1.bin" 2> /dev/null; }
-  ultima() { tail -n 1 "$RAIZ/fuera/n/traza" | cut -d' ' -f1; }
+  ultima() { grep -v '^tarda ' "$RAIZ/fuera/n/traza" | tail -n 1 | cut -d' ' -f1; }
   nv 1 && [ "$(ultima)" = nuevo ] && cmp -s "$RAIZ/fuera/n/1.bin" "$RAIZ/fuera/n/bueno.bin" && ok "la primera vez, nuevo (y sale lo mismo que NASM)" || ko "la primera vez no es «nuevo» o sale otra cosa"
   k=$(ls "$M"/*.bin | head -1); k=${k##*/}; k=${k%.bin}
   [ -f "$M/$k.sum" ] && [ "$(cat "$M/$k.sum")" = "$(sha256sum < "$RAIZ/fuera/n/bueno.bin" | cut -c1-64)" ] && ok "la entrada guarda su suma (.sum)" || ko "la entrada no guarda su suma"
@@ -238,8 +241,8 @@ if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ] && com
   ML=$(git -C "$AQUI" rev-parse --show-toplevel)/build/suite-rapida/memoria-nasm
   # (un núcleo pequeño, para no esperar los 7-8 minutos del de verdad; ML: la memoria del lanzador, que se guarda aparte y se repone)
   [ -d "$ML" ] && mv "$ML" "$RAIZ/fuera/memoria-guardada"
-  lanza() { ( cd "$AQUI" && DONDE=aqui SUITE_RAPIDA_PRUEBA=1 SUITE_RAPIDA_NUCLEO=nucleo64/hola.cas SUITE_RAPIDA_NASM_MINIMO=1 \
-              timeout 600 bash "$L" -j 1 --sin-repetir errores ) > "$RAIZ/fuera/$1" 2>&1; }
+  lanza() { local s=$1; shift; ( cd "$AQUI" && DONDE=aqui SUITE_RAPIDA_PRUEBA=1 SUITE_RAPIDA_NUCLEO=nucleo64/hola.cas SUITE_RAPIDA_NASM_MINIMO=1 \
+              timeout 600 bash "$L" -j 1 --sin-repetir "$@" errores ) > "$RAIZ/fuera/$s" 2>&1; }
   lanza lanzador.txt; r=$?
   grep -q '^Llevo el árbol de ' "$RAIZ/fuera/lanzador.txt" && ok "el lanzador crea su carpeta y lleva el árbol" || ko "el lanzador no llega a crear su carpeta: $(grep -m 2 'PARO\|no puedo' "$RAIZ/fuera/lanzador.txt")"
   grep -qE 'errores +[0-9]+ s +== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" && ok "corre la parte «errores»: $(grep -oE '== [0-9]+ bien, 0 mal ==' "$RAIZ/fuera/lanzador.txt" | head -1)" || ko "la parte «errores» no ha ido bien en el lanzador"
@@ -259,6 +262,16 @@ if git -C "$AQUI" rev-parse > /dev/null 2>&1 && [ -f "$AQUI/ccastel.py" ] && com
     [ ! -e "$e.bin" ] && ok "y esa entrada se tira (de la memoria del lanzador)" || ko "la entrada cambiada sigue en la memoria del lanzador"
     lanza lanzador3.txt; r=$?
     [ $r = 0 ] && grep -q "Núcleo probado (SEMILLA.BIN): sha256 $sv" "$RAIZ/fuera/lanzador3.txt" && ok "la siguiente, VERDE otra vez y con la misma suma" || ko "la siguiente corrida: código $r"
+    # SR-7: otra entrada (no el núcleo), cambiada a propósito y con su suma, puesta en la memoria del lanzador
+    x=$(printf 'otra' | sha256sum | cut -c1-64)
+    printf 'MALO' > "$ML/$x.bin"; sha256sum < "$ML/$x.bin" | cut -c1-64 > "$ML/$x.sum"; : > "$ML/$x.err"
+    lanza lanzador4.txt --conserva; r=$?
+    cp4=$(ls -d "$RAIZ"/suite-rapida-* 2> /dev/null | head -1)
+    [ $r = 0 ] && [ -n "$cp4" ] && [ ! -e "$cp4/nasm/$x.bin" ] && [ -n "$(ls "$cp4"/nasm/*.bin 2> /dev/null)" ] \
+      && ok "SR-7: otra entrada puesta en la memoria del lanzador no se sube al PC (el núcleo sí)" || ko "SR-7: la otra entrada ha llegado al PC o no ha subido nada (código $r, «$cp4»)"
+    [ ! -e "$ML/$x.bin" ] && [ ! -e "$ML/$x.sum" ] && ok "SR-7: y no se queda en la memoria del lanzador (solo el núcleo: $(ls "$ML" | tr '\n' ' '))" || ko "SR-7: la otra entrada sigue en la memoria del lanzador"
+    grep -q 'cogida «hecha» 1 veces' "$RAIZ/fuera/lanzador4.txt" && ok "SR-7: el núcleo de la memoria sí se coge (hecho)" || ko "SR-7: el núcleo no se ha cogido de la memoria: $(grep -i núcleo "$RAIZ/fuera/lanzador4.txt")"
+    [ -n "$cp4" ] && borra "$cp4"
   else
     ko "no encuentro en la memoria del lanzador la entrada del núcleo"
   fi

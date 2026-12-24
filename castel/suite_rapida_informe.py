@@ -334,6 +334,18 @@ def main():
             c.get('nuevo', 0), c.get('hecho', 0), c.get('directo', 0),
             (', %d tiradas por estropeadas (su suma no cuadraba)' % c['estropeada']) if c.get('estropeada') else ''))
     o.append(linea_nucleo(verdad, con_memoria, c.get('hecho', 0)))
+    # (SR-7) lo que tardó el NASM de verdad: el núcleo y lo demás
+    if os.path.exists(traza):
+        kn = verdad[-1] if verdad and len(verdad) >= 3 else ''
+        nuc = []; resto = []
+        for l in open(traza, encoding='utf-8', errors='replace'):
+            x = l.split()
+            if len(x) >= 5 and x[0] == 'tarda' and x[-1].isdigit():
+                (nuc if x[-2] == kn else resto).append(int(x[-1]))
+        if nuc or resto:
+            o.append('NASM de verdad en las partes: el núcleo %s; lo demás, %d ensamblados que suman %.1f s (el mayor, %.1f s).' % (
+                ('%.1f s' % (max(nuc) / 1000)) if nuc else 'no (cogido hecho)', len(resto), sum(resto) / 1000,
+                (max(resto) / 1000) if resto else 0))
     pico = os.path.join(res, 'pico')
     if os.path.exists(pico):
         o.append('Lo más lleno que estuvo /mnt/castelpc (todo el tmpfs, también lo de otros): %s MB.' % open(pico).read().strip())

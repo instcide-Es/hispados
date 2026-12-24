@@ -19535,9 +19535,18 @@ ensamblado por la suma SHA-256 de la entrada (solo la forma `nasm -f F ENTRADA
 -o SALIDA`, solo si la entrada no tiene `%include` ni `incbin`, y solo lo que
 sale bien): el núcleo se ensambla una vez al empezar y las demás partes lo cogen
 hecho (las que llegan antes esperan a esa, no lo ensamblan otra vez). Esa
-memoria (unos 5 MB) se trae al acabar a `build/suite-rapida/memoria-nasm/` y se
-lleva otra vez la próxima: si el núcleo no ha cambiado, ni siquiera se espera
-al principio.
+memoria nace vacía (y de root) en cada corrida y vale solo lo que dura ella;
+lo único que se guarda entre corridas (SR-7) es **el núcleo**, y solo si la
+comprobación de verdad de esa corrida lo dio por bueno: se trae a
+`build/suite-rapida/memoria-nasm/` (con su clave en `clave-nucleo`) y se lleva
+otra vez la próxima, así que si el núcleo no ha cambiado ni siquiera se espera
+al principio. Lo demás (unas 50 entradas pequeñas) se ensambla de nuevo en cada
+corrida: el informe dice cuánto suma eso («NASM de verdad en las partes: …»).
+
+Una corrida con `SUITE_RAPIDA_PRUEBA=1`, `SUITE_RAPIDA_NUCLEO` o
+`SUITE_RAPIDA_NASM_MINIMO` (las de `castel/suite_rapida_pruebas.sh`) lo dice en
+la línea («· CORRIDA DE PRUEBA ·») y al principio del informe: un VERDE así no es
+un veredicto del sistema.
 
 **¿Se puede uno fiar de la memoria de NASM? (SR-6)** Cada entrada guarda la suma
 de lo ensamblado y al cogerla se comprueba (una entrada cortada o estropeada se

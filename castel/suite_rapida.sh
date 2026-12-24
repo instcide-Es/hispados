@@ -536,13 +536,20 @@ lanzador() {
   if [ -z "$SIN_MEMORIA" ]; then
     SUBE="cat > '$R/bin/nasm' && chmod +x '$R/bin/nasm'"
     if [ $DONDE = aqui ]; then bash -c "$SUBE" < "$AQUI/suite_rapida_nasm.sh"; else "${SSHC[@]}" "$SUBE" < "$AQUI/suite_rapida_nasm.sh"; fi
-    # lo ensamblado otras veces (por su suma: vale para cualquier commit; unos
-    # 5 MB) se guarda AQUÍ, en el lanzador, y se lleva al PC: si el núcleo no ha
-    # cambiado, nadie espera los 7-8 minutos de NASM del principio
-    if [ -n "$(ls "$MEMORIA_LOCAL" 2> /dev/null | head -1)" ]; then
+    # (SR-7) lo que se guarda AQUÍ, en el lanzador, entre corridas (y se lleva
+    # al PC) es SOLO el núcleo (el que la comprobación de verdad dio por bueno,
+    # «clave-nucleo»): si no ha cambiado, nadie espera los 7-8 minutos de NASM
+    # del principio. Lo demás (unas 50 entradas pequeñas) nace cada corrida en
+    # una memoria vacía y de root, que vale solo lo que dura la corrida.
+    local kn=; kn=$(head -c 64 "$MEMORIA_LOCAL/clave-nucleo" 2> /dev/null)
+    if [ -d "$MEMORIA_LOCAL" ]; then
+      find "$MEMORIA_LOCAL" -mindepth 1 -maxdepth 1 ! \( -type f \( -name "$kn.bin" -o -name "$kn.sum" -o -name "$kn.err" -o -name clave-nucleo \) \) -exec rm -rf --one-file-system -- {} + 2> /dev/null
+      [[ $kn =~ ^[0-9a-f]{64}$ ]] || rm -f "$MEMORIA_LOCAL"/*
+    fi
+    if [[ $kn =~ ^[0-9a-f]{64}$ ]] && [ -f "$MEMORIA_LOCAL/$kn.bin" ]; then
       # (como root, de root, y fuera lo que no sea un archivo de verdad: enlaces, carpetas)
       SUBE="sudo -n tar -xf - -C '$R/nasm' --no-same-owner --no-same-permissions && sudo -n find '$R/nasm' -mindepth 1 ! -type f -delete"
-      if [ $DONDE = aqui ]; then tar -C "$MEMORIA_LOCAL" -cf - . | bash -c "$SUBE"; else tar -C "$MEMORIA_LOCAL" -cf - . | "${SSHC[@]}" "$SUBE"; fi
+      if [ $DONDE = aqui ]; then tar -C "$MEMORIA_LOCAL" -cf - "$kn.bin" "$kn.sum" "$kn.err" | bash -c "$SUBE"; else tar -C "$MEMORIA_LOCAL" -cf - "$kn.bin" "$kn.sum" "$kn.err" | "${SSHC[@]}" "$SUBE"; fi
     fi
   fi
   local f sube
@@ -561,15 +568,25 @@ lanzador() {
   }
   traer
   trap - INT TERM HUP
-  # la memoria de NASM, de vuelta al lanzador (lo hecho hace más de 30 días, fuera: se hará otra vez si hace falta)
+  # la memoria de NASM, de vuelta al lanzador: (SR-7) SOLO el núcleo, y solo si
+  # la comprobación de verdad lo dio por bueno (SR-6: si no coincidía, fuera)
   if [ -z "$SIN_MEMORIA" ]; then
     mkdir -p "$MEMORIA_LOCAL"
-    if [ $DONDE = aqui ]; then tar -C "$R/nasm" -cf - --exclude='*.lock' --exclude='*.[0-9]*' . ; else "${SSHC[@]}" "tar -C '$R/nasm' -cf - --exclude='*.lock' --exclude='*.[0-9]*' ."; fi 2> /dev/null | tar --warning=no-timestamp -xf - -C "$MEMORIA_LOCAL" 2> /dev/null
-    find "$MEMORIA_LOCAL" -type f -mtime +30 -delete 2> /dev/null
-    find "$MEMORIA_LOCAL" -mindepth 1 ! -type f -delete 2> /dev/null
-    # (SR-6) la entrada que no coincidía con NASM de verdad, fuera también de aquí
     local vv; vv=$(cat "$SAL/res/nasm.verdad" 2> /dev/null)
-    case $vv in DISTINTA\ *) set -- $vv; [[ ${4:-} =~ ^[0-9a-f]{64}$ ]] && rm -f -- "$MEMORIA_LOCAL/$4".* ;; esac
+    set -- $vv
+    case ${1:-} in
+      IGUAL)
+        if [[ ${3:-} =~ ^[0-9a-f]{64}$ ]]; then
+          local tmpm; tmpm=$(mktemp -d "$MEMORIA_LOCAL.XXXXXX")
+          if [ $DONDE = aqui ]; then tar -C "$R/nasm" -cf - "$3.bin" "$3.sum" "$3.err"; else "${SSHC[@]}" "tar -C '$R/nasm' -cf - '$3.bin' '$3.sum' '$3.err'"; fi 2> /dev/null | tar --warning=no-timestamp -xf - -C "$tmpm" 2> /dev/null
+          if [ -f "$tmpm/$3.bin" ] && [ -f "$tmpm/$3.sum" ] && [ "$(sha256sum < "$tmpm/$3.bin" | cut -c1-64)" = "$2" ]; then
+            find "$MEMORIA_LOCAL" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system -- {} +
+            mv "$tmpm/$3".* "$MEMORIA_LOCAL"/ && echo "$3" > "$MEMORIA_LOCAL/clave-nucleo"
+          fi
+          rm -rf --one-file-system -- "$tmpm"
+        fi ;;
+      DISTINTA) [[ ${4:-} =~ ^[0-9a-f]{64}$ ]] && rm -f -- "$MEMORIA_LOCAL/$4".* ;;
+    esac
   fi
   limpia
 
