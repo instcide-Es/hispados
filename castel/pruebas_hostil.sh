@@ -117,7 +117,7 @@ hostil_semilla() {
 # sucio1 o sucio2, con fat_a_trozos roto a propósito de esa manera (tiene que salir FAIL).
 hostil_fatdif() {
   local J=$F/fatdif.py n m k c v q i t cazan cuales mut fd_n=() fd_o=() BINFD=
-  local clase clusters fat_lba fat_sectores por_sector ultimo en_ultimo libres primero sp
+  local clase clusters fat_lba fat_sectores por_sector ultimo en_ultimo libres primero sp por_cluster b cuantos
   echo "  -- (FATDIF) fat_a_trozos: la diferencial de la cuenta y del primer libre, y el sector que no se lee --"
   # fat.cas con fat_a_trozos cambiado en un sitio (los mutantes, y «viejo»: fat_a_trozos
   # dice siempre NINGUNO, que es el camino de antes del arreglo) -> $X/fd-<nombre>/FATPRUEBA.BIN
@@ -170,10 +170,10 @@ EOF
   # prepara: nombre base cambios de fatdif.py («azar 1», «llena ultimo», «sininfo»; varios, con «+»)
   fd_prepara() {
     local n=$1 b=$2 x; shift 2
-    cp $X/$b.img $X/fd-$n.img; : > $X/fd-$n.haz
+    cp --sparse=always $X/$b.img $X/fd-$n.img; : > $X/fd-$n.haz
     IFS=+ read -r -a x <<< "$*"
     for q in "${x[@]}"; do [ -z "$q" ] || python3 -I $J ${q%% *} $X/fd-$n.img 64 $( [ "$q" = "${q#* }" ] || echo ${q#* } ) >> $X/fd-$n.haz 2>&1 || return 1; done
-    cp $X/fd-$n.img $X/fd-$n.antes
+    cp --sparse=always $X/fd-$n.img $X/fd-$n.antes
   }
   # una diferencial: nombre, órdenes, qué es, [igual: la imagen tiene que quedar como estaba]
   fd_dif() {
@@ -251,6 +251,50 @@ EOF
   cp $X/fd12.img $X/fd-f12.img; S=$X/fd-f12.txt; BIN=$BINFD hostil_corre fd-f12.img x 64 rw 'fatdif|libres'
   if grep -aq '^fatdif: cuenta de libres: a trozos NINGUNO, sector a sector [0-9]*: a trozos no se puede' $S && grep -aq '^fatdif: iguales: 1 parejas, 0 distintas; a trozos no se puede en 1;' $S && [ "$(sed -n 's/^fatdif: cuenta.*sector a sector \([0-9]*\):.*/\1/p' $S)" = "$(sed -n 's/^libres: //p' $S)" ]; then ok "FATDIF, FAT12: fat_a_trozos no la mira (NINGUNO) y la cuenta es la de siempre ($(sed -n 's/^libres: //p' $S) libres)"
   else ko "FATDIF, FAT12: $(grep -a '^fatdif\|^libres' $S | tr '\n' '|')"; fi
+  # ---- (FATDIF2, 25/12/2026) clusters de MÁS DE UN SECTOR (todo lo de arriba va con «-s 1»,
+  # y en una memoria de verdad son de 8 o de 64): FAT16 con clusters de 8 y de 64 sectores y
+  # FAT32 con clusters de 8 (la de 64 no cabe en el Discos del arnés, de 2 GiB: va en QEMU,
+  # más abajo). Con «-s 64» mkfs.fat redondea la FAT hacia arriba: le sobran sectores enteros
+  # detrás del último que tiene clusters. Y una FAT16 con el último sector de su FAT JUSTO
+  # LLENO (256 entradas de 256). Las imágenes, con huecos (son de hasta 300 MB, y 2 GB)
+  fd_fat() {             # clase KB sectores_por_cluster nombre [más para mkfs.fat] -> $X/<nombre>.img (.sec)
+    local v=$X/$4.vol
+    rm -f $v $X/$4.img; mkfs.fat -C -F $1 -s $3 ${5:-} -n PRUEBA $v $2 > /dev/null 2>&1 || return 1
+    mcopy -i $v $X/src/a.txt $X/src/medio.bin $X/src/otro.bin ::/ && mmd -i $v ::/uno ::/uno/dos \
+      && mcopy -i $v $X/src/uno/b.bin ::/uno/ && mcopy -i $v $X/src/uno/dos/c.bin ::/uno/dos/ || return 1
+    head -c $((64 * 512)) /dev/zero | tr '\0' '\356' > $X/$4.img
+    dd if=$v of=$X/$4.img bs=1M oflag=seek_bytes seek=$((64 * 512)) conv=sparse,notrunc status=none || return 1
+    truncate -s $(( 64 * 512 + $(stat -c %s $v) )) $X/$4.img
+    head -c $((2048 * 512)) /dev/zero | tr '\0' '\356' >> $X/$4.img
+    echo $(( $(stat -c %s $v) / 512 )) > $X/$4.sec; rm -f $v
+  }
+  if ! { fd_fat 16 49152 8 fd16s8 && fd_fat 16 307200 64 fd16s64 && fd_fat 32 286720 8 fd32s8 && fd_fat 16 10208 1 fd16j "-R 4"; }; then ko "FATDIF: no se hacen los volúmenes con clusters de varios sectores (mkfs.fat, mtools, dd)"
+  else
+    # (las semillas del azar, elegidas: con pocos clusters, una racha larga puede dejar la FAT
+    # casi toda libre o casi toda ocupada; con estas, entre un tercio y dos tercios libres)
+    for v in "fd16s8 16 8 no 16 18" "fd16s64 16 64 no 17 27" "fd32s8 32 8 no 22 19" "fd16j 16 1 justo 21 26"; do
+      set -- $v; b=$1
+      eval "$(python3 -I $J datos $X/$b.img 64)"
+      if [ $clase != $2 ] || [ $por_cluster != $3 ] || { [ $4 = justo ] && [ $en_ultimo != $por_sector ]; } || { [ $4 != justo ] && [ $ultimo -lt 33 ]; }; then
+        ko "FATDIF: el volumen $b no vale (FAT$clase, clusters de $por_cluster sectores, $en_ultimo de $por_sector en el último sector de la FAT, el $ultimo)"; continue
+      fi
+      t="FAT$2 con clusters de $3 sectores ($(( $(cat $X/$b.sec) / 2048 )) MB; su FAT, de $fat_sectores sectores, y los clusters llegan al $ultimo)"
+      [ $4 = justo ] && t="FAT16 con el último sector de su FAT JUSTO LLENO (clusters de $3 sector)"
+      m=; [ $2 = 32 ] && m=+sininfo
+      # la cuenta y el primer libre, con la FAT al azar; y la cuenta de verdad
+      fd_prepara ${b}azar $b "azar $5$m" && fd_dif ${b}azar 'libres|fatdif:azar=300' "$t, al azar" $( [ $2 = 32 ] || echo igual )
+      eval "$(python3 -I $J datos $X/fd-${b}azar.antes 64)"
+      if grep -aq "^libres: $libres\$" $X/fd-${b}azar.txt; then ok "FATDIF, $b al azar: la cuenta de verdad (clusters_libres) dice $libres, lo que hay en la imagen"
+      else ko "FATDIF, $b al azar: clusters_libres dice «$(grep -a -m1 '^libres' $X/fd-${b}azar.txt)» y en la imagen hay $libres"; fi
+      # con fat_buf SUCIO
+      fd_prepara ${b}sucio $b "azar $6$m" && fd_dif ${b}sucio "$(fd_sucios fd-${b}sucio.img)" "$t, al azar con un sector de la FAT SUCIO en la memoria" igual
+      # llena menos el último cluster
+      fd_prepara ${b}ult $b "llena ultimo$m" && fd_dif ${b}ult 'libres|fatdif:azar=40|pon:\x.bin=fd-uno.bin|libres' "$t, llena menos el ÚLTIMO cluster"
+      eval "$(python3 -I $J datos $X/fd-${b}ult.img 64)"
+      if [ "$(grep -a '^libres: ' $X/fd-${b}ult.txt | tr '\n' ' ')" = "libres: 1 libres: 0 " ] && grep -aq '^pon .x.bin: 300 octetos, cerrar 0' $X/fd-${b}ult.txt && [ $libres = 0 ]; then ok "FATDIF, $b llena menos el último cluster: clusters_libres dice 1, un archivo de un cluster se escribe (en el último) y entonces dice 0"
+      else ko "FATDIF, $b llena menos el último: $(grep -a '^libres\|^pon' $X/fd-${b}ult.txt | tr '\n' '|') (libres en la imagen: $libres)"; fi
+    done
+  fi
   [ -z "$BINFD" ] || { echo "        (lo de arriba, con fat_a_trozos roto: FATDIF_ROMPE=$FATDIF_ROMPE; la salida, en $X/fd-salida.txt)"; return; }
 
   # ---- la prueba de la prueba: fat_a_trozos roto a propósito de cuatro maneras (el tope,
@@ -339,16 +383,26 @@ EOF
     python3 -I $J azar $X/fd-q16.img 64 7 > /dev/null && python3 -I $J azar $X/fd-q32.img 64 8 > /dev/null && python3 -I $J sininfo $X/fd-q32.img 64 > /dev/null && python3 -I $J azar $X/fd-qu.img 64 9 > /dev/null \
       && python3 -I $F/hostil.py mbr $X/fd-q16.img 06 $(cat $X/fd16.sec) 64 > /dev/null && python3 -I $F/hostil.py mbr $X/fd-q32.img 0C $(cat $X/fd32.sec) 64 > /dev/null && python3 -I $F/hostil.py mbr $X/fd-qu.img 06 $(cat $X/fd16p.sec) 64 > /dev/null \
       || { ko "FATDIF, QEMU: no se hacen los discos"; return; }
+    # (FATDIF2) y dos más, con clusters de 64 sectores: una FAT32 de 2,1 GB (la que no cabe en
+    # el arnés; con huecos: ocupa menos de 1 MB) en el segundo puerto de la AHCI y una FAT16
+    # de 300 MB en otra memoria USB
+    fd_fat 32 2201600 64 fd32s64 && cp --sparse=always $X/fd16s64.img $X/fd-qu64.img \
+      && python3 -I $J azar $X/fd32s64.img 64 10 > /dev/null && python3 -I $J sininfo $X/fd32s64.img 64 > /dev/null && python3 -I $J azar $X/fd-qu64.img 64 29 > /dev/null \
+      && python3 -I $J mbr $X/fd32s64.img 64 0C $(cat $X/fd32s64.sec) > /dev/null && python3 -I $J mbr $X/fd-qu64.img 64 06 $(cat $X/fd16s64.sec) > /dev/null \
+      || { ko "FATDIF, QEMU: no se hacen los discos con clusters de 64 sectores"; return; }
+    eval "$(python3 -I $J datos $X/fd32s64.img 64)"
+    if [ $clase != 32 ] || [ $por_cluster != 64 ]; then ko "FATDIF, QEMU: la FAT32 con clusters de 64 sectores no sale (FAT$clase, clusters de $por_cluster sectores, $clusters clusters)"; return; fi
     DISCO=$X/fd-q16.img SATA=$X/fd-q32.img SOLO_LECTURA=1 ARRANQUE="ordenes pruebafatdif" MODULOS=$X/ORDENES.BIN \
-      QEMU_MAS="-device qemu-xhci,id=u -drive id=mu,file=$X/fd-qu.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
+      QEMU_MAS="-device qemu-xhci,id=u -drive id=mu,file=$X/fd-qu.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu -drive id=mu64,file=$X/fd-qu64.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu64 -drive id=ds64,file=$X/fd32s64.img,format=raw,if=none,snapshot=on -device ide-hd,drive=ds64,bus=sata.1" \
       timeout --foreground 300 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 volumenes FAT mirados" ":hasta 60 1 M:\\\\>" "ver" ":pausa 3" > $X/fd-q1.sal 2>&1
     tr -d '\r' < $X/fd-q1.sal | iconv -f UTF-8 -t UTF-8 -c > $X/fd-q1.txt; S=$X/fd-q1.txt
-    python3 -I $J juzga $S $X/fd-q16.img:64 $X/fd-q32.img:64 $X/fd-qu.img:64 > $X/fd-q1.juez 2>&1; k=$?
-    { echo "        --- QEMU, pruebafatdif: IDE (FAT16), SATA (FAT32) y USB (FAT16 pequeña), con la FAT al azar"; grep -a -h '^pruebafatdif\|^juez' $S $X/fd-q1.juez | sed 's/^/        /'; } >> $X/fd-salida.txt
+    python3 -I $J juzga $S $X/fd-q16.img:64 $X/fd-q32.img:64 $X/fd-qu.img:64 $X/fd32s64.img:64 $X/fd-qu64.img:64 > $X/fd-q1.juez 2>&1; k=$?
+    { echo "        --- QEMU, pruebafatdif: IDE (FAT16), SATA (FAT32) y USB (FAT16 pequeña), y con clusters de 64 sectores otro SATA (FAT32 de 2,1 GB) y otra USB (FAT16), con la FAT al azar"; grep -a -h '^pruebafatdif\|^juez' $S $X/fd-q1.juez | sed 's/^/        /'; } >> $X/fd-salida.txt
     n=$(grep -a -c 'números mirados en la imagen, 0 no coinciden: BIEN' $X/fd-q1.juez)
-    if [ $k = 0 ] && [ $n = 3 ] && ! grep -aq 'DISTINTO' $S && grep -aq "Intérprete de órdenes del anillo 3" $S && ! grep -aq "excepción\|^\*\*\* " $S; then
-      ok "FATDIF, QEMU, «pruebafatdif» con los discos de verdad: IDE (FAT16), SATA por AHCI (FAT32) y una memoria USB por xHCI (FAT16), con la FAT al azar: $(grep -a -c '^pruebafatdif: volumen [0-9]*: iguales' $S) volúmenes «iguales», y en los tres el juez lee en la imagen los mismos números ($(grep -a '^pruebafatdif: volumen [0-9]*: cuenta' $S | sed 's/.*a trozos \([0-9]*\),.*/\1/' | paste -sd' ') libres)"
-    else ko "FATDIF, QEMU, «pruebafatdif»: juez $k, $n de 3 volúmenes bien; $(grep -a -h 'DISTINTO\|MAL\|^   \|excepción\|mirados$' $S $X/fd-q1.juez | head -6 | tr '\n' '|')"; fi
+    cuantos=$(grep -a -c '^pruebafatdif: volumen [0-9]*: FAT' $S)
+    if [ $k = 0 ] && [ $n = 5 ] && [ $cuantos = 5 ] && ! grep -aq 'DISTINTO' $S && grep -aq "Intérprete de órdenes del anillo 3" $S && ! grep -aq "excepción\|^\*\*\* " $S; then
+      ok "FATDIF, QEMU, «pruebafatdif» con los discos de verdad: IDE (FAT16), SATA por AHCI (FAT32) y una memoria USB por xHCI (FAT16), y con clusters de 64 sectores otro disco SATA (FAT32 de 2,1 GB, $clusters clusters) y otra memoria USB (FAT16), con la FAT al azar: $(grep -a -c '^pruebafatdif: volumen [0-9]*: iguales' $S) volúmenes «iguales», y en los cinco el juez lee en la imagen los mismos números ($(grep -a '^pruebafatdif: volumen [0-9]*: cuenta' $S | sed 's/.*a trozos \([0-9]*\),.*/\1/' | paste -sd' ') libres)"
+    else ko "FATDIF, QEMU, «pruebafatdif»: juez $k, $n de 5 volúmenes bien ($cuantos mirados); $(grep -a -h 'DISTINTO\|MAL\|^   \|excepción\|mirados$' $S $X/fd-q1.juez | head -6 | tr '\n' '|')"; fi
     # 2. (F-2) un error de lectura de verdad: el disco IDE, por blkdebug de QEMU, con un
     # sector de la FAT (el 10: en medio del primer trozo) que da EIO en cada orden que lo
     # coge. Con el núcleo de ahora y con el del camino de antes (fat_a_trozos dice NINGUNO):

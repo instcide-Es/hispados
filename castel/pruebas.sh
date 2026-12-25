@@ -599,6 +599,10 @@
 #      cuatro fallos puestos a propósito; un sector de la FAT que no se lee dentro de un trozo
 #      (como por el camino de antes); y en QEMU, «pruebafatdif» por IDE, SATA y USB, y un
 #      error de lectura de verdad (blkdebug). FATDIF_SOLO=1: solo esto.
+#      (FATDIF2, 25/12/2026) Y con clusters de más de un sector: FAT16 con clusters de 8 y de
+#      64 sectores y FAT32 con clusters de 8 (al azar, con fat_buf sucio y llenas menos el
+#      último cluster), una FAT16 con el último sector de su FAT justo lleno, y en QEMU dos
+#      más con clusters de 64: una FAT32 de 2,1 GB (SATA) y una FAT16 (USB).
 #  85. (COMPONER-FIRMA, SOLO=componer) El compositor que repinta solo lo necesario
 #      (pruebas_componer.sh): la lista de lo sucio con 10.000 secuencias al azar (cubre lo
 #      pedido, no pasa de 32, la pantalla entera se queda entera); «comprueba» (la pantalla
