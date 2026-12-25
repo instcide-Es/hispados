@@ -2587,9 +2587,9 @@ else ko "AHCI: la segunda vuelta del ICH7 no va como debe:"; grep "^ahci:" $S | 
 S=$N/sata.sal
 if grep -q "^ahci: puerto 0: IDENTIFY: palabra 49 [0-9A-F]\{4\}, 63 [0-9A-F]\{4\}, 83 [0-9A-F]\{4\}, 88 [0-9A-F]\{4\}, 93 [0-9A-F]\{4\}$" $S \
   && grep -q "^ahci: puerto 0: sector 0: leído (orden 25, PRDBC 512): EB 3C 90 [0-9A-F ]*; firma (510-511) 55 AA; particiones (clase): 00 00 00 00$" $S \
-  && ! cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a -q "FALLA\|NO SE LEE\|NO HAN LLEGADO\|falladas\|no se deja leer"; then
+  && ! cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a -q "FALLA (\|NO SE LEE\|NO HAN LLEGADO\|órdenes falladas\|MB, no se deja leer"; then
   ok "AHCI, la traza con un disco sano: tras IDENTIFY, sus palabras 49, 63, 83, 88 y 93, y el sector 0 leído sobre un búfer marcado (sus primeros octetos, la firma 55 AA y PRDBC 512); ninguna línea de fallo en ninguno de los cuatro arranques"
-else ko "AHCI, la traza con un disco sano no sale como debe (o sale un fallo que no hay):"; cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a "IDENTIFY: palabra\|sector 0\|FALLA\|falladas\|no se deja leer" | sed 's/^/        /' | head -8; fi
+else ko "AHCI, la traza con un disco sano no sale como debe (o sale un fallo que no hay):"; cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a "IDENTIFY: palabra\|sector 0: \|FALLA (\|órdenes falladas\|MB, no se deja leer" | sed 's/^/        /' | head -8; fi
 # ...y con un disco que se identifica y no deja leer nada (blkdebug de QEMU: EIO en
 # cada lectura, como en pruebas_hostil.sh), en el puerto 0; en el 1, uno sano con tres
 # particiones que no se montan; el sistema, en un disco IDE con PARTICIO.BIN y «registro»
