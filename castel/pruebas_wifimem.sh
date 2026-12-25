@@ -77,7 +77,7 @@ cp $X/sis.img $X/s.img
 arranca w1 "redwifi /estado" ":pausa 8" "redwifi /conectar HispaPrueba /auto" "clave de prueba" ":pausa 8" "redwifi /estado" \
   "type \\hispa\\wifi.ini" "type \\hispa\\wifi.llv" ":pausa 1"
 mira "(WIFIMEM) en el sistema instalado, Biblio2 (normal) conecta con la contraseña: la red queda recordada en C:\\HISPA\\WIFI.INI con una llave nueva (C:\\HISPA\\WIFI.LLV)" \
-  "^Entra Biblio2 (sin contraseña)\.$" "^wifi: WIFI.INI: ninguna red recordada (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$" "^wifi: WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI (\([A-Z]:\)\{0,1\}.HISPA.WIFI.LLV)$" \
+  "^Entra Biblio2 (sin contraseña)\.$" "^\([A-Z]:[^>]*>\)\{0,1\}wifi: WIFI.INI: ninguna red recordada (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$" "^wifi: WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI (\([A-Z]:\)\{0,1\}.HISPA.WIFI.LLV)$" \
   "^wifi: La red «HispaPrueba» queda recordada en WIFI.INI (se conectará sola)$" "^Conectado a «HispaPrueba»$"
 mira "(WIFIMEM) y Biblio2 no puede leer ni WIFI.INI ni WIFI.LLV (solo WIFI.BIN y el modo administrador)" \
   "permisos: acceso denegado a .*[Ww][Ii][Ff][Ii]\.[Ii][Nn][Ii] para leer" "permisos: acceso denegado a .*[Ww][Ii][Ff][Ii]\.[Ll][Ll][Vv] para leer"
