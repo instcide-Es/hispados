@@ -14079,6 +14079,38 @@ estado el procesador sin nadie (para la próxima medida en el ASUS).
   más lenta y cuántas pasan de 1,5 s (3 s las lecturas): «termo: ritmo de la
   carga: ...» por el puerto serie y «Ritmo durante la carga: ...» en la
   sección de la prueba de INFORME.TXT.
+- *La FAT, a trozos (FAT-A-TROZOS, 24/12/2026, rama `pentium-termo-ritmo`)*:
+  el paso «lenta» de la 8e (la memoria a 40 órdenes por segundo) fallaba a
+  ratos, también con el anfitrión sin carga: un segundo de la carga de 3 a
+  3,4 s (tope 2,5). No era el reloj ni la carga del PC: con la memoria tal
+  como la dejan los pasos de antes (usada), 6 pasadas malas de 10; recién
+  hecha, 0 de 5. La traza de QEMU de las órdenes SCSI lo enseña: cada orden
+  de leer o escribir tarda 24,7 ms (ninguna más de 26) y el tiempo es el
+  número de órdenes. `fat.cas` no tiene caché (un sector de datos y uno de
+  la FAT) y **recorría la FAT sector a sector, una orden por sector y con el
+  cerrojo cogido**: `cuenta_libres` entera en la primera escritura de cada
+  arranque (128 órdenes, 3,2 s) y `reserva_cluster` desde «pista» cada vez
+  que un archivo que se escribe entero (`\ARRANQUE.TXT`, con PARA_CREAR, cada
+  vez que crece el registro) tenía su primer cluster en un hueco de abajo
+  (el 2) y el resto donde acaba lo ocupado: cortarlo baja la pista al hueco
+  y reescribirlo recorre toda la FAT de en medio (46 órdenes seguidas,
+  1,15 s). Si eso caía con la tanda del Termómetro (22 a 26 órdenes suyas),
+  el segundo llegaba a 140 órdenes. Ahora `fat_a_trozos` mira la FAT16 y la
+  FAT32 a trozos de 32 sectores por orden (el sector que hay en `fat_buf`,
+  que puede tener cambios sin escribir, se mira en la memoria; la FAT12 y
+  un fallo de lectura, como antes, sector a sector). Con la misma memoria
+  usada: el Termómetro en marcha a los 53 s (eran 69), 4 250 órdenes en la
+  pasada (eran 4 860) y ninguna racha de más de 3 lecturas de un sector de
+  la FAT (eran de 127). La prueba lo **cuenta sin medir tiempos**
+  (`termo/pruebas/traza_fat.py` sobre la traza de QEMU: tope, 12 seguidas).
+  `TERMO_RITMO_C="lenta"` con `TERMO_SOLO="ritmo ritmo ..."` repite solo ese
+  paso. Queda sin tocar (para otra versión): un fondo de unas 16 órdenes
+  por segundo de sondeos al disco con el Termómetro en marcha (la tarea
+  «registro» abre `\ORDENES.BIN` cada segundo por `instalado()`; ACPI.BIN
+  abre `\ACPI.TXT` para añadir cada segundo; el escritorio mira `\ESCRITOR`
+  y `\PAPELERA\INDICE.TXT` cada 2 s, que no están: la raíz entera), que
+  `\ARRANQUE.TXT` se escriba entero cada vez, y que el Termómetro escriba
+  dentro de su bucle (una escritura lenta retrasa la parada de seguridad).
 - *Las lecturas de RAPL* (`potencia.c`, `po_lecturas`): cuántas en la carga,
   cuántas tarde (más de 3 s) y cuántas **perdidas**: si entre dos pasa más de
   lo que tarda el contador de 32 bits del paquete en dar la vuelta a la

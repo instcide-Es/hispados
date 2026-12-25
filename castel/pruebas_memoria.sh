@@ -107,7 +107,15 @@ done
 # «pruebasuelo» el núcleo deja en la baja la mitad del suelo y 300 marcos; un programa que
 # pone una página cada 4 MB (cada una, una tabla de la baja) se queda sin sitio antes de
 # bajar de la mitad del suelo (antes: se comía la baja con la alta llena de sitio)
-ARRANQUE=pruebasuelo MEMORIA=2048 DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" ordenes "prueba dispersa" salir monton apagar > $K/suelo.sal 2>&1
+# (RITMO) Con «pruebasuelo» el arranque tarda varios segundos más (el núcleo se queda
+# 256 000 marcos uno a uno, y QEMU va sin KVM): probar.sh empieza a teclear al segundo y
+# medio, a ciegas, y las órdenes llegaban con el núcleo aún arrancando. Las teclas que
+# caían mientras prepara el teclado (prepara_solo_teclado vacía el 8042 con las
+# interrupciones tapadas) se perdían: «salir» llegaba como «slir», no se volvía a la
+# consola del núcleo, «monton» no corría y la comprobación fallaba con los números de la
+# memoria bien (q=4396, k=245, baja=4098: siempre los mismos). Ahora se espera a la
+# consola del núcleo antes de teclear, y a que «dispersa» diga lo suyo antes de salir.
+ARRANQUE=pruebasuelo MEMORIA=2048 DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" ":hasta 300 1 Escriba " ordenes ":hasta 120 1 Escriba AYUDA" "prueba dispersa" ":hasta 300 1 dispersa: " salir ":hasta 120 1 ha acabado con el c" monton ":hasta 300 1 vueltas de reservar y liberar" apagar > $K/suelo.sal 2>&1
 tr -d '\r' < $K/suelo.sal > $K/suelo.txt
 S=$K/suelo.txt
 local q su k lb
@@ -118,7 +126,17 @@ lb=$(sed -n 's/^dispersa: \([0-9]*\) páginas, una cada 4 MB; quedan \([0-9]*\) 
 if [ -n "$q" ] && [ -n "$k" ] && [ -n "$lb" ] && [ "$k" -gt 100 ] && [ "$k" -lt 500 ] && [ "$lb" -gt $((su / 2)) ] \
    && grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "El núcleo se para\|excepción" $S; then
   ok "(MEM-3) una página cada 4 MB con la baja casi en el suelo: le dan $k, y en la baja quedan $lb marcos (más de la mitad del suelo, $su / 2)"
-else ko "(MEM-3) dispersa: q=${q:-?} k=${k:-?} baja=${lb:-?}: $(grep -m3 '^pruebasuelo\|^dispersa\|se para' $S | tr '\n' '|')"; fi
+else
+  # (RITMO) qué es lo que falla: los números de la memoria o lo de alrededor (el montón
+  # que no ha corrido, una orden mal tecleada, el núcleo parado)
+  local por=
+  { [ -n "$q" ] && [ -n "$k" ] && [ -n "$lb" ]; } || por="$por falta un renglón (pruebasuelo o dispersa);"
+  [ -n "$k" ] && { [ "$k" -gt 100 ] && [ "$k" -lt 500 ]; } || por="$por k fuera de 101..499;"
+  [ -n "$lb" ] && [ -n "$su" ] && [ "$lb" -gt $((su / 2)) ] || por="$por la baja no pasa de la mitad del suelo;"
+  grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S || por="$por el montón no ha corrido o tiene fallos;"
+  grep -q "El núcleo se para\|excepción" $S && por="$por el núcleo se para;"
+  ko "(MEM-3) dispersa: q=${q:-?} k=${k:-?} baja=${lb:-?}:$por $(grep -m6 '^pruebasuelo\|^dispersa\|se para\|^montón: 3000\|desconocid\|no conozco\|sigue encendido' $S | tr '\n' '|')"
+fi
 # con poca memoria (64 MB), como siempre
 MEMORIA=64 DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" memoria ordenes mem "prueba come" salir monton apagar > $K/m64.sal 2>&1
 tr -d '\r' < $K/m64.sal > $K/m64.txt
