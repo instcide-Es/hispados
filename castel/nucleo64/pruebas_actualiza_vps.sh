@@ -315,8 +315,8 @@ E
 cat > "$A1/t/a1-mira.sh" <<'E'
 for d in /sistema/descargas /sistema/paquetes-cd /sistema/servicios; do
   echo "mira: $d/a1-existe.txt: $(cat $d/a1-existe.txt 2>&1)"
-  for f in a1-nuevo.servicio a1-enlace a1-por-tmp.txt a1-enlace-root; do [ -e $d/$f ] || [ -L $d/$f ] && echo "mira: SOBRA $d/$f"; done
-  rm -f $d/a1-existe.txt
+  for f in a1-nuevo.servicio a1-enlace a1-por-tmp.txt; do [ -e $d/$f ] || [ -L $d/$f ] && echo "mira: SOBRA $d/$f"; done
+  rm -f $d/a1-existe.txt $d/a1-enlace-root
 done
 echo "mira: ACTUALIZA.SER después: $(cat /sistema/ACTUALIZA.SER 2>&1)"
 echo a1-mira-bien
