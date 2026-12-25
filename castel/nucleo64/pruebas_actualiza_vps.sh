@@ -282,7 +282,7 @@ for d in /sistema/descargas /sistema/paquetes-cd /sistema/servicios; do
 done
 [ -f /sistema/ACTUALIZA.SER ] || { echo 1 > /sistema/ACTUALIZA.SER && echo "prep: creado /sistema/ACTUALIZA.SER"; }
 echo "prep: ACTUALIZA.SER antes: $(cat /sistema/ACTUALIZA.SER)"
-echo "prep: uid 0, ln -s en /sistema/descargas: $(ln -s /casa/anamaria/a1-dest.txt /sistema/descargas/a1-enlace-root 2>&1; echo "código $?")"
+echo "prep: uid 0, ln -s en /sistema/descargas: $( { ln -s /casa/anamaria/a1-dest.txt /sistema/descargas/a1-enlace-root 2>&1; echo "código $?"; } | tr '\n' ' ')"
 echo a1-prep-bien
 E
 cat > "$A1/t/a1.sh" <<'E'
