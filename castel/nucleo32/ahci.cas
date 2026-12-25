@@ -36,6 +36,18 @@
 ;  y lo enseña la orden «disco» de la consola: en un PC de verdad, para
 ;  saber dónde se para si no sale el disco.
 ;
+;  (TRAZA, por el Toshiba NB250: IDENTIFY va y el sector 0 no se lee, sin una
+;  pista) Cada orden que falla se apunta ANTES de limpiar nada: la orden, el
+;  sector, la cuenta, el motivo, lo que tardó, IS, TFD, SERR, CI, CMD, SSTS,
+;  los octetos que dice la controladora que pasó (PRDBC) y el FIS que mandó
+;  el disco (las 8 primeras de cada puerto; luego se cuentan, y se dice al
+;  llegar a 16, 64, 256...). Y tras IDENTIFY, sus palabras 49, 63, 83, 88 y
+;  93 y lo que sale de leer el sector 0 (sobre un búfer marcado con A5h: lo
+;  que se ve no puede ser lo de IDENTIFY). Lo que falla ya arrancado va al
+;  registro al momento (quien lo guarda lo lleva a ARRANQUE.TXT) y también a
+;  lo que enseña «disco». Solo se mira: no cambia cómo se arrancan los
+;  puertos ni cómo se recupera uno tras un fallo.
+;
 ;  De fábrica NO se escribe (como en ata.cas): solo si «escritura» es cierto.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -98,6 +110,23 @@ módulo Ahci
     constante ORDEN_SMART = 0xB0                ; (TERMO) solo sus subórdenes de leer: orden_salud
     variable rasgo_smart: nat32
 
+    ; (TRAZA) PxIS: los errores que paran la orden (AHCI 1.3, 3.3.5)
+    constante IS_TFES = 0x40000000              ; el disco acaba la orden con error (ERR en su estado)
+    constante IS_HBFS = 0x20000000              ; error fatal del bus (del PCI: la controladora no llega a la memoria)
+    constante IS_HBDS = 0x10000000              ; error de datos del bus (la memoria)
+    constante IS_IFS = 0x08000000               ; error fatal del enlace con el disco (el cable, el CRC...)
+    constante IS_DE_BUS = 0x38000000            ; (HBFS, HBDS o IFS)
+    ; por qué falla una orden (para el registro)
+    constante M_OCUPADO = 1                     ; el disco seguía ocupado (BSY o DRQ) antes de mandarla
+    constante M_TIEMPO = 2                      ; no acaba en 10 s
+    constante M_TFES = 3                        ; PxIS.TFES
+    constante M_TFD_ERR = 4                     ; acaba (CI = 0) sin TFES, pero TFD dice ERR
+    constante M_HBFS = 5
+    constante M_HBDS = 6
+    constante M_IFS = 7
+    constante FALLOS_APUNTADOS = 8              ; las órdenes falladas que se apuntan enteras, por puerto
+    constante MARCA = 0xA5                      ; con lo que se rellena el búfer antes de leer el sector 0
+
     constante POR_VEZ = 8                       ; los sectores de cada orden (una página), si no hay más
     ; (0.8.27) los de cada orden con 16 páginas seguidas para los datos (64 K):
     ; en una máquina virtual cada orden son varias salidas al anfitrión (los
@@ -129,11 +158,26 @@ módulo Ahci
     variable espera_disco: nat32                ; las centésimas que se espera a que el disco esté listo
 
     ; ---- lo que se ha visto, para el registro del arranque y la orden «disco» ----
-    público constante CABE_INFORME = 4000
+    público constante CABE_INFORME = 8000       ; (TRAZA) eran 4000: caben además 8 órdenes falladas por puerto
     público variable informe: arreglo [CABE_INFORME] de byte
     variable informe_largo: nat32
     variable renglón: arreglo [160] de byte
     variable dd: arreglo [6] de nat32
+    ; (TRAZA) las órdenes falladas de cada disco (de cada puerto), para no
+    ; apuntar más que las primeras; y si aún se están buscando los discos
+    ; (entonces lo apuntado va al registro al acabar, con todo el informe)
+    público variable fallos_del_puerto: arreglo [MAX_SATA] de nat32
+    variable buscando: bool
+    constante CABE_ENTERA = 480
+    variable entera: arreglo [CABE_ENTERA] de byte      ; la línea que se está juntando para el registro (di)
+    variable entera_largo: nat32
+    ; (TRAZA) con «ahci=falla» en la línea del cargador (la prueba de lo que
+    ; se apunta: en QEMU no hay manera de que una orden se quede sin acabar
+    ; ni de que la controladora dé un error del bus): las órdenes de leer no
+    ; salen y se dan por falladas, cada una con un motivo (todos, por turno)
+    ; y, la de TFD.ERR, con un TFD todo a unos
+    variable falla_adrede: bool
+    variable falladas_adrede: nat32
 
     ; apunta una línea en el informe (con formato, hasta 6 datos)
     función di(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32, d: nat32, e: nat32)
@@ -151,6 +195,32 @@ módulo Ahci
             i := i + 1
         fin
         informe[informe_largo] := 0
+        ; (TRAZA) ya arrancado (una orden que falla): al registro, ya (sin
+        ; escribirlo en la pantalla: puede ser a media orden de otro). Cada
+        ; línea, entera y de una vez (se junta aquí hasta su final): otras
+        ; tareas apuntan a la vez y, a trozos, se mezclaría con lo suyo
+        si no buscando entonces
+            i := 0
+            mientras renglón[i] <> 0 hacer
+                si entera_largo + 2 < CABE_ENTERA entonces
+                    entera[entera_largo] := renglón[i]
+                    entera_largo := entera_largo + 1
+                fin
+                i := i + 1
+            fin
+            si i > 0 entonces
+                si renglón[i - 1] = '\n' entonces
+                    ; (si no ha cabido entera, con su final de línea)
+                    si entera[entera_largo - 1] <> '\n' entonces
+                        entera[entera_largo] := '\n'
+                        entera_largo := entera_largo + 1
+                    fin
+                    entera[entera_largo] := 0
+                    apunta_solo(entera)
+                    entera_largo := 0
+                fin
+            fin
+        fin
     fin
 
     ; ¿se ha pedido esta prueba en la línea del cargador? («ahci=reinicio»...)
@@ -226,18 +296,103 @@ módulo Ahci
         devolver espera(del_puerto(p, P_CMD), CMD_FR, 0, 60)
     fin
 
+    ; (TRAZA) el nombre del motivo de un fallo
+    función nombre_motivo(m: nat32): puntero a byte
+        según m
+            caso M_OCUPADO: devolver "ocupado antes de mandarla"
+            caso M_TIEMPO: devolver "vence el tiempo"
+            caso M_TFES: devolver "TFES"
+            caso M_TFD_ERR: devolver "TFD.ERR"
+            caso M_HBFS: devolver "HBFS"
+            caso M_HBDS: devolver "HBDS"
+            caso M_IFS: devolver "IFS"
+        fin
+        devolver "?"
+    fin
+
+    ; (TRAZA) la orden «orden» (sector «lba», cuenta «n») del disco s ha
+    ; fallado por «motivo» a los «cs» centésimas de empezar: se cuenta y, las
+    ; primeras de cada puerto, se apuntan con todo lo que se ve en el puerto.
+    ; Hay que llamarla ANTES de limpiar IS y SERR y de parar el puerto. «tfd»
+    ; es el TFD que ha leído quien decide (para que lo apuntado sea lo mismo
+    ; que ha dado el veredicto).
+    función apunta_fallo(s: nat32, orden: nat32, lba: nat32, n: nat32, motivo: nat32, cs: nat32, tfd: nat32)
+        variable p, k, i, is, serr, ci, cmd, ssts, otro: nat32
+        variable cab: puntero a nat32
+        variable d2h: puntero a byte
+        p := satas[s].puerto
+        ; lo primero, los registros (antes de formatear nada)
+        is := lee(del_puerto(p, P_IS))
+        serr := lee(del_puerto(p, P_SERR))
+        ci := lee(del_puerto(p, P_CI))
+        cmd := lee(del_puerto(p, P_CMD))
+        ssts := lee(del_puerto(p, P_SSTS))
+        otro := tfd
+        si tfd = 0xFFFFFFFF entonces otro := lee(del_puerto(p, P_TFD)) fin
+        fallos_de_disco := fallos_de_disco + 1
+        fallos_del_puerto[s] := fallos_del_puerto[s] + 1
+        k := fallos_del_puerto[s]
+        si k > FALLOS_APUNTADOS entonces
+            ; ya no se apuntan enteras: se dice al llegar a 16, 64, 256, 1024...
+            si k = 16 o k = 64 o k = 256 o k = 1024 o k = 4096 o k = 16384 o k = 65536 entonces
+                di("ahci: puerto %u: ya van %u órdenes falladas; la última: orden %02X, LBA %u", p, k, orden, lba, 0)
+                di(" (%s), IS %08X, TFD %08X, SERR %08X\n", nat32(nombre_motivo(motivo)), is, tfd, serr, 0)
+            fin
+            devolver
+        fin
+        di("ahci: puerto %u: orden %02X, LBA %u, cuenta %u: FALLA (%s)", p, orden, lba, n, nat32(nombre_motivo(motivo)))
+        di(" a los %u cs: IS %08X, TFD %08X", cs, is, tfd, 0, 0)
+        ; un TFD todo a unos no es un estado del disco (es lo que da un
+        ; registro que no contesta): se lee otra vez y se dice lo que sale
+        si tfd = 0xFFFFFFFF entonces di(" (todo a unos; leído otra vez: %08X)", otro, 0, 0, 0, 0) fin
+        cab := puntero(satas[s].tablas)
+        di(", SERR %08X, CI %08X, CMD %08X, SSTS %08X, PRDBC %u\n", serr, ci, cmd, ssts, cab[1])
+        ; el FIS que ha mandado el disco (del disco al núcleo, D2H: en los FIS
+        ; recibidos, desde 40h): la clase (34), las marcas, su estado y su
+        ; error, el sector y la cuenta. Todo a cero: no ha llegado ninguno
+        ; desde que se mandó la orden (se pone a cero antes de cada una)
+        d2h := puntero(satas[s].tablas + 0x440)
+        di("ahci: puerto %u: el FIS D2H recibido:", p, 0, 0, 0, 0)
+        para i desde 0 hasta 3 hacer
+            di(" %02X %02X %02X %02X %02X", d2h[i * 5], d2h[i * 5 + 1], d2h[i * 5 + 2], d2h[i * 5 + 3], d2h[i * 5 + 4])
+        fin
+        si k = FALLOS_APUNTADOS entonces
+            di(" (y las siguientes de este puerto ya solo se cuentan)\n", 0, 0, 0, 0, 0)
+        sino
+            di("\n", 0, 0, 0, 0, 0)
+        fin
+    fin
+
     ; manda al disco s la orden «orden» con el sector «lba» y la cuenta «n»;
     ; «octetos» de datos van (escribe) o vienen por su página de datos.
     función manda(s: nat32, orden: nat32, lba: nat32, n: nat32, octetos: nat32, escribe: bool): bool
         variable cab, prd: puntero a nat32
         variable fis: puntero a byte
-        variable p, b: nat32
-        variable bien: bool
+        variable p, b, t0, tope, vueltas, is, tfd, motivo: nat32
+        variable con_bus: bool
         p := satas[s].puerto
         b := satas[s].tablas
-        ; el disco, libre (ni ocupado ni pidiendo datos)
-        si no espera(del_puerto(p, P_TFD), 0x88, 0, 300) entonces devolver falso fin
+        t0 := tics
+        ; (TRAZA) «ahci=falla»: la prueba de lo que se apunta (ver falla_adrede)
+        si falla_adrede y (orden = ORDEN_LEER o orden = ORDEN_LEER48) entonces
+            motivo := falladas_adrede mod 7 + 1
+            falladas_adrede := falladas_adrede + 1
+            tfd := lee(del_puerto(p, P_TFD))
+            si motivo = M_TFD_ERR entonces tfd := 0xFFFFFFFF fin
+            apunta_fallo(s, orden, lba, n, motivo, 0, tfd)
+            devolver falso
+        fin
+        ; el disco, libre (ni ocupado ni pidiendo datos). (TRAZA) Si no, es
+        ; un fallo del disco como los demás: se cuenta y se apunta (antes
+        ; salía de aquí sin decir nada). El puerto se deja como está (como antes)
+        si no espera(del_puerto(p, P_TFD), 0x88, 0, 300) entonces
+            apunta_fallo(s, orden, lba, n, M_OCUPADO, tics - t0, lee(del_puerto(p, P_TFD)))
+            devolver falso
+        fin
         llenar(puntero(b + 0x500), 0x80 + 16, 0)
+        ; (TRAZA) el sitio del FIS D2H, a cero: si la orden falla, lo que
+        ; haya ahí es de esta orden y no de la anterior
+        llenar(puntero(b + 0x440), 20, 0)
         ; la cabecera de la orden 0: el FIS mide 5 palabras; si se escribe,
         ; el bit 6; una entrada en la lista de trozos si hay datos
         cab := puntero(b)
@@ -277,26 +432,69 @@ módulo Ahci
         fin
         pon(del_puerto(p, P_IS), 0xFFFFFFFF)
         pon(del_puerto(p, P_CI), 1)
-        ; hasta que la orden sale de la lista, o el disco da un error (bit 30)
-        bien := cierto
-        b := tics + 1000
-        n := 0
-        mientras lee(del_puerto(p, P_CI)) yb 1 <> 0 y bien hacer
-            n := n + 1
-            espera_cediendo(n)                  ; (0.8.18) mientras el disco trabaja, que corran las demás
-            si lee(del_puerto(p, P_IS)) yb 0x40000000 <> 0 o tics > b o n > 200000000 entonces bien := falso fin
+        ; hasta que la orden sale de la lista, o el disco da un error (TFES,
+        ; el bit 30), o se pasa el tiempo (10 s). (TRAZA) Y si la controladora
+        ; da un error del bus o del enlace (HBFS, HBDS, IFS), con el que la
+        ; orden ya no acaba, no se esperan los 10 s: un segundo más, por si
+        ; CI se apaga a pesar de ello (hay controladoras que ponen IFS sin
+        ; motivo: Linux se lo perdona a las SB600; entonces el veredicto es
+        ; el de antes), y si no, falla con ese motivo
+        motivo := 0
+        con_bus := falso
+        t0 := tics
+        tope := tics + 1000
+        vueltas := 0
+        mientras lee(del_puerto(p, P_CI)) yb 1 <> 0 y motivo = 0 hacer
+            vueltas := vueltas + 1
+            espera_cediendo(vueltas)            ; (0.8.18) mientras el disco trabaja, que corran las demás
+            is := lee(del_puerto(p, P_IS))
+            si is yb IS_TFES <> 0 entonces
+                motivo := M_TFES
+            sino
+                si is yb IS_DE_BUS <> 0 y no con_bus entonces
+                    con_bus := cierto
+                    si tope > tics + 100 entonces tope := tics + 100 fin
+                fin
+                si tics > tope o vueltas > 200000000 entonces
+                    motivo := M_TIEMPO
+                    si is yb IS_HBFS <> 0 entonces
+                        motivo := M_HBFS
+                    sino si is yb IS_HBDS <> 0 entonces
+                        motivo := M_HBDS
+                    sino si is yb IS_IFS <> 0 entonces
+                        motivo := M_IFS
+                    fin
+                fin
+            fin
         fin
-        si lee(del_puerto(p, P_IS)) yb 0x40000000 <> 0 o lee(del_puerto(p, P_TFD)) yb 0x01 <> 0 entonces bien := falso fin
-        si no bien entonces
+        ; acabada (CI = 0): ¿bien? TFES (puede llegar a la vez que CI se
+        ; apaga) o ERR en el estado del disco: mal, como antes. (TRAZA) TFD
+        ; se lee una sola vez y eso es lo que se apunta. Si sale todo a unos
+        ; (FFFFFFFF: un registro que no contesta, no un estado del disco),
+        ; el veredicto NO cambia: tiene ERR puesto y la orden se da por mala,
+        ; como antes; apunta_fallo lo lee otra vez y dice las dos lecturas
+        ; (darla por buena con un registro que acaba de leerse mal sería
+        ; fiarse de unos datos que no se sabe si han llegado)
+        is := lee(del_puerto(p, P_IS))
+        tfd := lee(del_puerto(p, P_TFD))
+        si motivo = 0 entonces
+            si is yb IS_TFES <> 0 entonces
+                motivo := M_TFES
+            sino si tfd yb 0x01 <> 0 entonces
+                motivo := M_TFD_ERR
+            fin
+        fin
+        si motivo <> 0 entonces
+            ; (TRAZA) lo que se ve, apuntado ANTES de tocar nada (y contado)
+            apunta_fallo(s, orden, lba, n, motivo, tics - t0, tfd)
             ; que el puerto quede listo para otra orden: parar y arrancar
-            fallos_de_disco := fallos_de_disco + 1
             pon(del_puerto(p, P_CMD), lee(del_puerto(p, P_CMD)) yb nob CMD_ST)
             espera(del_puerto(p, P_CMD), CMD_CR, 0, 60)
             pon(del_puerto(p, P_SERR), 0xFFFFFFFF)
             pon(del_puerto(p, P_IS), 0xFFFFFFFF)
             pon(del_puerto(p, P_CMD), lee(del_puerto(p, P_CMD)) ob CMD_ST)
         fin
-        devolver bien
+        devolver motivo = 0
     fin
 
     ; el COMRESET del puerto p (parado): que el enlace se rehaga desde cero, sin
@@ -334,13 +532,59 @@ módulo Ahci
         di(", CMD %08X, SIG %08X\n", lee(del_puerto(p, P_CMD)), lee(del_puerto(p, P_SIG)), 0, 0, 0)
     fin
 
+    ; (TRAZA) con el disco s ya identificado: se lee su sector 0 (con la orden
+    ; de siempre, READ DMA o READ DMA EXT) y se apunta lo que sale: si se lee,
+    ; sus primeros octetos, su firma (los octetos 510 y 511: 55 AA con una
+    ; tabla de particiones o un volumen FAT) y los octetos que dice la
+    ; controladora que han pasado (PRDBC: 512). El búfer es el mismo que
+    ; acaba de usar IDENTIFY: antes se llena con la marca (A5h), y así lo que
+    ; se apunta no puede ser lo de IDENTIFY; si la orden acaba «bien» y el
+    ; búfer sigue con la marca, se dice (la controladora no ha traído nada).
+    ; Solo se mira: el disco se queda igual salga lo que salga.
+    función mira_sector_0(s: nat32)
+        variable p, i, orden, marcados, prdbc: nat32
+        variable d: puntero a byte
+        variable cab: puntero a nat32
+        variable bien: bool
+        p := satas[s].puerto
+        d := puntero(satas[s].datos)
+        cab := puntero(satas[s].tablas)
+        llenar(d, SECTOR, MARCA)
+        orden := ORDEN_LEER
+        si satas[s].lba48 entonces orden := ORDEN_LEER48 fin
+        bien := manda(s, orden, 0, 1, SECTOR, falso)
+        prdbc := cab[1]
+        marcados := 0
+        para i desde 0 hasta SECTOR - 1 hacer
+            si d[i] = MARCA entonces marcados := marcados + 1 fin
+        fin
+        si no bien entonces
+            di("ahci: puerto %u: sector 0: NO SE LEE (orden %02X; PRDBC %u; del búfer marcado con A5, %u octetos de 512 siguen con la marca)\n", p, orden, prdbc, marcados, 0)
+            devolver
+        fin
+        si marcados = SECTOR entonces
+            di("ahci: puerto %u: sector 0: la orden %02X acaba bien pero NO HAN LLEGADO DATOS (PRDBC %u; el búfer sigue entero con la marca A5)\n", p, orden, prdbc, 0, 0)
+            devolver
+        fin
+        di("ahci: puerto %u: sector 0: leído (orden %02X, PRDBC %u):", p, orden, prdbc, 0, 0)
+        para i desde 0 hasta 3 hacer
+            di(" %02X %02X %02X %02X", d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3], 0)
+        fin
+        di("; firma (510-511) %02X %02X", d[510], d[511], 0, 0, 0)
+        si d[510] = 0x55 y d[511] = 0xAA entonces
+            di("; particiones (clase): %02X %02X %02X %02X\n", d[446 + 4], d[462 + 4], d[478 + 4], d[494 + 4], 0)
+        sino
+            di(" (no es 55 AA: sin tabla de particiones ni FAT)\n", 0, 0, 0, 0, 0)
+        fin
+    fin
+
     ; prepara el puerto p y, si tiene un disco, lo apunta. Con «a_fondo» (la
     ; segunda vuelta), siempre el COMRESET y esperar más a que el disco esté
     ; listo. El orden, el de la norma (AHCI 1.3, 10.1.2): parar el puerto,
     ; sus tablas, FRE = 1, limpiar SERR e IS, mirar TFD (y, si sigue
     ; ocupado, el COMRESET, con FRE = 1), ST = 1.
     función mira_puerto(p: nat32, a_fondo: bool)
-        variable s, i, t, firma: nat32
+        variable s, i, t, firma, p49, p63, p83, p88, p93: nat32
         variable id: puntero a nat16
         variable reiniciar: bool
         di("ahci: puerto %u: SSTS %08X, CMD %08X, TFD %08X, SIG %08X\n", p, lee(del_puerto(p, P_SSTS)), lee(del_puerto(p, P_CMD)), lee(del_puerto(p, P_TFD)), lee(del_puerto(p, P_SIG)))
@@ -431,6 +675,18 @@ módulo Ahci
             devolver
         fin
         id := puntero(satas[s].datos)
+        ; (TRAZA) lo que dice IDENTIFY de cómo se le habla: la palabra 49
+        ; (bit 9, LBA; bit 8, DMA), la 63 (los modos de DMA de varias
+        ; palabras: abajo los que sabe, arriba el elegido), la 83 (bit 10,
+        ; LBA de 48 bits), la 88 (Ultra DMA: igual que la 63) y la 93 (lo que
+        ; vio en el cable al reiniciarse). El sector 0 se lee con READ DMA
+        p49 := id[49]
+        p63 := id[63]
+        p83 := id[83]
+        p88 := id[88]
+        p93 := id[93]
+        di("ahci: puerto %u: IDENTIFY: palabra 49 %04X, 63 %04X, 83 %04X, 88 %04X", p, p49, p63, p83, p88)
+        di(", 93 %04X\n", p93, 0, 0, 0, 0)
         si id[49] yb 0x200 = 0 entonces                         ; sin LBA: no es de esta época
             di("ahci: puerto %u: el disco no sabe LBA\n", p, 0, 0, 0, 0)
             devolver
@@ -467,6 +723,7 @@ módulo Ahci
         satas[s].hay := cierto
         cuántos := cuántos + 1
         di("ahci: puerto %u: disco %s, %u MB\n", p, nat32(dirección(satas[s].modelo[0])), satas[s].sectores div 2048, 0, 0)
+        mira_sector_0(s)
     fin
 
     ; los puertos que hay: PI (si la BIOS no lo ha puesto, los que dice CAP)
@@ -568,11 +825,18 @@ módulo Ahci
         hay_ahci := falso
         informe_largo := 0
         informe[0] := 0
+        ; (TRAZA) mientras se buscan los discos, lo apuntado va al registro
+        ; al final, con todo el informe; luego, cada línea al momento (di)
+        buscando := cierto
+        para p desde 0 hasta MAX_SATA - 1 hacer fallos_del_puerto[p] := 0 fin
+        falla_adrede := prueba("ahci=falla")
+        falladas_adrede := 0
         aparato := pci_busca(0x010601, 0xFFFFFF, NO_HAY_PCI)
         si aparato = NO_HAY_PCI entonces
             di("ahci: no hay controladora AHCI (clase 01 06 01)\n", 0, 0, 0, 0, 0)
             lista_controladoras()
             apunta_solo(informe)
+            buscando := falso
             devolver 0
         fin
         di("ahci: controladora %02X:%02X.%u, %04X:%04X", (aparato >> 16) yb 0xFF, (aparato >> 11) yb 0x1F, (aparato >> 8) yb 7, pci_leer(aparato, 0) yb 0xFFFF, pci_leer(aparato, 0) >> 16)
@@ -581,6 +845,7 @@ módulo Ahci
         si base = 0 entonces
             di("ahci: la ABAR no vale (no es de memoria, o está por encima de 4 GB)\n", 0, 0, 0, 0, 0)
             apunta_solo(informe)
+            buscando := falso
             devolver 0
         fin
         pci_enciende(aparato)
@@ -588,6 +853,7 @@ módulo Ahci
         si v = 0 entonces
             di("ahci: no se pueden ver sus registros\n", 0, 0, 0, 0, 0)
             apunta_solo(informe)
+            buscando := falso
             devolver 0
         fin
         reg := puntero(v)
@@ -636,6 +902,7 @@ módulo Ahci
         soltar(cerrojo)
         si cuántos = 0 entonces di("ahci: ningún disco (puertos con algo: %u)\n", puertos_con_algo, 0, 0, 0, 0) fin
         apunta_solo(informe)
+        buscando := falso
         devolver cuántos
     fin
 
