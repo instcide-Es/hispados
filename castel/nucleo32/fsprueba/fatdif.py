@@ -11,7 +11,8 @@ su cuenta, cada número que dice la diferencial.
         (el sector de la IMAGEN donde empieza la FAT), fat_sectores,
         por_sector, ultimo (el último sector de la FAT con clusters del
         volumen), en_ultimo (cuántas entradas suyas lo son), libres, primero
-        (el primer cluster libre; clusters + 2 si no hay)
+        (el primer cluster libre; clusters + 2 si no hay), por_cluster (los
+        sectores de cada cluster)
     fatdif.py azar IMAGEN INICIO SEMILLA
         la FAT, al azar: rachas de libres y de ocupados (de 1 a miles de
         clusters, para que las haya más largas que un trozo de 32 sectores),
@@ -24,6 +25,9 @@ su cuenta, cada número que dice la diferencial.
     fatdif.py sininfo IMAGEN INICIO
         (FAT32) el sector de información deja de decir cuántos hay libres
         (0xFFFFFFFF): el núcleo los tiene que contar en la FAT
+    fatdif.py mbr IMAGEN INICIO TIPO SECTORES
+        una tabla de particiones con una sola, de ese TIPO (en hexadecimal),
+        desde INICIO (como «hostil.py mbr», pero sin leer la imagen entera)
     fatdif.py juzga SALIDA IMAGEN:INICIO [IMAGEN:INICIO ...]
         lee de SALIDA las líneas «fatdif: ...» (o «pruebafatdif: volumen N:
         ...») y comprueba cada número (la cuenta, cada primer libre) con la
@@ -42,8 +46,13 @@ u32 = lambda b, o: struct.unpack_from('<I', b, o)[0]
 class Vol:
     def __init__(self, ruta, inicio):
         self.ruta, self.inicio = ruta, inicio
-        self.d = bytearray(open(ruta, 'rb').read())
-        b = self.d[inicio * 512:inicio * 512 + 512]
+        # (FATDIF2) de la imagen solo se lee, y solo se escribe, hasta el final de las FAT:
+        # una de 2 GB con huecos (FAT32 con clusters de 64 sectores) sigue con sus huecos
+        with open(ruta, 'rb') as f:
+            f.seek(inicio * 512)
+            b = f.read(512)
+        if len(b) < 512:
+            sys.exit('fatdif.py: %s no llega al sector %d' % (ruta, inicio))
         if u16(b, 11) != 512 or b[510:512] != b'\x55\xaa':
             sys.exit('fatdif.py: %s no es un volumen FAT (en el sector %d)' % (ruta, inicio))
         self.spc, self.res, self.nfats, self.raiz = b[13], u16(b, 14), b[16], u16(b, 17)
@@ -55,6 +64,8 @@ class Vol:
         self.clase = 12 if self.clusters < 4085 else 16 if self.clusters < 65525 else 32
         self.ancho = {12: 0, 16: 2, 32: 4}[self.clase]
         self.fat = (inicio + self.res) * 512
+        with open(ruta, 'rb') as f:
+            self.d = bytearray(f.read(self.fat + self.nfats * self.fatsec * 512))
 
     def lee(self, c):
         if self.clase == 16:
@@ -73,7 +84,8 @@ class Vol:
         return [self.lee(c) for c in range(2, self.clusters + 2)]
 
     def guarda(self):
-        open(self.ruta, 'wb').write(self.d)
+        with open(self.ruta, 'r+b') as f:
+            f.write(self.d)
 
     def fin(self):
         return 0xFFFF if self.clase == 16 else 0x0FFFFFFF
@@ -97,13 +109,13 @@ def primero(t, c):
 
 def datos(v):
     if v.clase == 12:
-        print('clase=12 clusters=%d fat_lba=%d fat_sectores=%d por_sector=0 ultimo=0 en_ultimo=0 libres=0 primero=0' % (v.clusters, v.fat // 512, v.fatsec))
+        print('clase=12 clusters=%d fat_lba=%d fat_sectores=%d por_sector=0 ultimo=0 en_ultimo=0 libres=0 primero=0 por_cluster=%d' % (v.clusters, v.fat // 512, v.fatsec, v.spc))
         return
     t = v.tabla()
     por = 512 // v.ancho
     ult = ((v.clusters + 1) * v.ancho) // 512
-    print('clase=%d clusters=%d fat_lba=%d fat_sectores=%d por_sector=%d ultimo=%d en_ultimo=%d libres=%d primero=%d'
-          % (v.clase, v.clusters, v.fat // 512, v.fatsec, por, ult, v.clusters + 2 - ult * por, cuenta(t), primero(t, 2)))
+    print('clase=%d clusters=%d fat_lba=%d fat_sectores=%d por_sector=%d ultimo=%d en_ultimo=%d libres=%d primero=%d por_cluster=%d'
+          % (v.clase, v.clusters, v.fat // 512, v.fatsec, por, ult, v.clusters + 2 - ult * por, cuenta(t), primero(t, 2), v.spc))
 
 
 def azar(v, semilla):
@@ -154,6 +166,15 @@ def sininfo(v):
             struct.pack_into('<II', v.d, o + 488, 0xFFFFFFFF, 0xFFFFFFFF)
     v.guarda()
     print('sininfo: el sector de información ya no dice cuántos clusters hay libres')
+
+
+def mbr(v, tipo, sectores):
+    b = bytearray(512)
+    struct.pack_into('<BBBBBBBBII', b, 446, 0x80, 0, 0, 0, tipo, 0, 0, 0, v.inicio, sectores)
+    b[510:512] = b'\x55\xAA'
+    v.d[0:512] = b
+    v.guarda()
+    print('tabla de particiones: una de tipo %02Xh, desde el sector %d, de %d sectores' % (tipo, v.inicio, sectores))
 
 
 NUM = r'(\d+|NINGUNO|FALLO)'
@@ -236,6 +257,8 @@ def main():
         llena(v, a[4:])
     elif a[1] == 'sininfo':
         sininfo(v)
+    elif a[1] == 'mbr' and len(a) == 6 and v.inicio > 0:
+        mbr(v, int(a[4], 16), int(a[5]))
     else:
         sys.exit(__doc__)
 

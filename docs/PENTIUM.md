@@ -14208,11 +14208,53 @@ estado el procesador sin nadie (para la próxima medida en el ASUS).
   `pruebafatdif` con tres controladores a la vez: IDE (FAT16), SATA por AHCI
   (FAT32) y una memoria USB por xHCI (FAT16), con la FAT al azar: «iguales»
   en los tres, y el juez lee en las imágenes los mismos números.
+  *Con clusters de más de un sector (FATDIF2, 25/12/2026, rama
+  `pentium-fatdif2`)*: todos los volúmenes de arriba se hacen con
+  `mkfs.fat -s 1`, y en una memoria de verdad los clusters son de 8 o de 64
+  sectores. La forma de la FAT no depende de eso, pero se mira: en la misma
+  sección, **FAT16 con clusters de 8** (48 MB, 12 271 clusters, la FAT de 48
+  sectores), **FAT16 con clusters de 64** (300 MB, 9 595 clusters) y **FAT32
+  con clusters de 8** (280 MB, 71 534 clusters, la FAT de 560 sectores: 18
+  trozos). A cada una, lo mismo que a las de un sector: la cuenta y el primer
+  libre con la FAT al azar (y la cuenta de verdad, `clusters_libres`), con un
+  sector de la FAT SUCIO en la memoria en los sitios de siempre, y llena
+  menos el último cluster (dice 1, se escribe en él, a 300 MB del principio
+  con clusters de 64, y dice 0), con el juez leyendo la imagen. Una cosa sí
+  cambia con «-s 64»: mkfs.fat redondea la FAT hacia arriba y **le sobran
+  sectores enteros** (la FAT16 de 300 MB tiene 64 sectores de FAT y los
+  clusters acaban en el 37; la FAT32 de 2,1 GB, 576 y acaban en el 537):
+  `fat_a_trozos` para donde acaban los clusters, no donde acaba la FAT.
+  La **FAT32 con clusters de 64** necesita 65 525 clusters, 2 GiB largos, y
+  no cabe en el Discos del arnés (posiciones de 31 bits: `corre32` mueve con
+  un entero de 32 bits con signo): va **en QEMU**, con `pruebafatdif` (solo
+  lee: la cuenta y el primer libre con la FAT al azar; sin «sucio» y sin
+  llenar), de 2,1 GB (68 780 clusters) en el segundo puerto de la AHCI, junto
+  con la FAT16 de clusters de 64 en una segunda memoria USB: cinco volúmenes
+  «iguales» en el mismo arranque, y el juez lee los mismos números en las
+  cinco imágenes. Las imágenes van con huecos (la de 2,1 GB ocupa 2 MB) y
+  `fatdif.py` ya no lee la imagen entera, solo hasta el final de las FAT
+  (y `fatdif.py mbr` pone la tabla de particiones sin leerla entera). Y lo
+  que quedó dicho sin probar: una **FAT16 con el último sector de su FAT
+  justo lleno** (`mkfs.fat -s 1 -R 4` con 10 208 KB: 20 222 clusters, 256
+  entradas de 256, la FAT de 79 sectores, todos usados): al azar, con el
+  sector sucio (también el último, con el último cluster ocupado: el primer
+  libre desde él es «no hay», clusters + 2, por los dos caminos) y llena
+  menos el último cluster. Las semillas del azar de estos volúmenes están
+  elegidas (con pocos clusters, una racha larga deja la FAT casi toda libre
+  o casi toda ocupada: con estas, entre un tercio y dos tercios libres).
+  Todas las parejas, iguales; `fat_a_trozos` no se toca. Son 20 pruebas más
+  (la sección, de 91 a 111) y unos 15 s más en el PC de Albinyana (la
+  sección sola con `FATDIF_SOLO=1`, de 9 min 45 s a 9 min 59 s; lo de Linux,
+  34 s, pero corre mientras se compilan al fondo los dos núcleos de QEMU).
+  No se ha añadido ningún volumen de estos a «la prueba de la prueba» (los
+  cuatro fallos a propósito se siguen cazando con los cinco de antes).
   *Visto de paso, y de antes (no es de fat_a_trozos: igual con el camino
   viejo)*: con la FAT ilegible, «echo hola > c:\nuevo.txt» deja NUEVO.TXT
   con 0 octetos y escribe «hola» en la pantalla **sin decir ningún error**.
   Lo que NO se prueba: un disco físico con un sector malo (los reintentos y
-  las esperas de un disco de verdad), una FAT32 de varios GB, ni los
+  las esperas de un disco de verdad), una FAT32 de varios GB con sus
+  archivos (la de 2,1 GB de QEMU está casi vacía y solo se lee), una FAT32
+  con clusters de 64 sectores con «sucio» o llena, ni los
   controladores que QEMU no tiene aquí (SD/eMMC) con una orden de 32
   sectores.
 - *Las lecturas de RAPL* (`potencia.c`, `po_lecturas`): cuántas en la carga,
