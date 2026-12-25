@@ -29,6 +29,12 @@
 #      menor que la de ahora y con el catálogo caducado; y acepta el bueno
 #      (la misma versión), que escribe la copia A. Hace falta el árbol con lo
 #      de hazlos.sh (build/musl, build/ventanas-obj, curl y BearSSL).
+#   7. [A-1, Claude 1] la cuenta (uid 1000, sin ADMIN), con BusyBox, no puede
+#      crear, cambiar ni poner un enlace en /sistema/descargas,
+#      /sistema/paquetes-cd, /sistema/servicios ni /sistema/ACTUALIZA.SER
+#      (las 12, «Permission denied»), y uid 0 lo ve después todo como estaba;
+#      de más: ni borrar, ni escribir por un enlace suyo de /tmp, y ni uid 0
+#      pone un enlace en /sistema (FAT: EPERM).
 # Última línea: «actualiza: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -258,6 +264,89 @@ except SystemExit as x:
     ok "[local con clave] su «Uso:» pide el catálogo firmado (sin ENSAYO); rechaza: sin catálogo, sin CATALOGO.FIR, con la firma de otra clave, con la versión menor (0.1.0 < $VK) y caducado; [L-1] cambiado por la cuenta tras la comprobación (roto.H64 en su sitio antes del «¿Se escribe?»): en la copia A, lo comprobado ($v7), no 9.9.9; con el bueno (la misma versión, SHA-256 comprobada en la copia de /sistema/descargas, que luego se borra), «Listo» en la copia A"
   else ko "[local con clave] ${f6#; } (en $K/casos.txt) | $(grep -E 'MAL|Listo|caduc|Uso' "$K/casos.txt" | cut -c1-120 | paste -sd '|' | cut -c1-700)"; fi
 fi
+# 7. [A-1, Claude 1] lo que ACTUALIZAR comprueba y vuelve a abrir vive en
+# /sistema/descargas, /sistema/paquetes-cd, /sistema/servicios y
+# /sistema/ACTUALIZA.SER: una cuenta (anamaria, uid 1000, SIN ADMIN) no puede
+# crear, cambiar ni poner un enlace en ninguna de las cuatro (las doce, con
+# BusyBox como esa cuenta). Antes, uid 0 (ADMIN BUSYBOX sh) deja un archivo
+# que cambiar en cada carpeta; después mira que todo siga como estaba y lo
+# quita. De más: borrar, escribir por un enlace de /tmp (en medio y al final)
+# y que ni uid 0 pueda poner un enlace en /sistema (FAT: EPERM; por eso la
+# prueba de O_NOFOLLOW con un enlace en el destino no se puede montar).
+A1=$T/a1; rm -rf "$A1"; mkdir -p "$A1/t"
+ADM1() { python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$P22" "$T/k" "$T/kh" anamaria@127.0.0.1 "$@" 2>&1 | tr -d '\r'; }
+cat > "$A1/t/a1-prep.sh" <<'E'
+for d in /sistema/descargas /sistema/paquetes-cd /sistema/servicios; do
+  [ -d $d ] || { mkdir -p $d && echo "prep: creada $d"; }
+  echo a1-antes > $d/a1-existe.txt || echo "prep-mal: $d/a1-existe.txt"
+done
+[ -f /sistema/ACTUALIZA.SER ] || { echo 1 > /sistema/ACTUALIZA.SER && echo "prep: creado /sistema/ACTUALIZA.SER"; }
+echo "prep: ACTUALIZA.SER antes: $(cat /sistema/ACTUALIZA.SER)"
+echo "prep: uid 0, ln -s en /sistema/descargas: $(ln -s /casa/anamaria/a1-dest.txt /sistema/descargas/a1-enlace-root 2>&1; echo "código $?")"
+echo a1-prep-bien
+E
+cat > "$A1/t/a1.sh" <<'E'
+echo "a1: soy $(id -u) ($(id -un 2>/dev/null))"
+echo a1-dest > /casa/anamaria/a1-dest.txt
+w() { echo a1-cuenta > "$1"; }
+a() { echo a1-cuenta >> "$1"; }
+r() {   # ETIQUETA ORDEN...
+  local e=$1 o c; shift
+  o=$("$@" 2>&1); c=$?
+  echo "$e | código $c | $(echo "$o" | head -n 1)"
+}
+for d in /sistema/descargas /sistema/paquetes-cd /sistema/servicios; do
+  r "a1: $d (a) crear" w $d/a1-nuevo.servicio
+  r "a1: $d (b) cambiar" a $d/a1-existe.txt
+  r "a1: $d (c) enlace" ln -s /casa/anamaria/a1-dest.txt $d/a1-enlace
+done
+r "a1: /sistema/ACTUALIZA.SER (a) crear" w /sistema/ACTUALIZA.SER
+r "a1: /sistema/ACTUALIZA.SER (b) cambiar" a /sistema/ACTUALIZA.SER
+r "a1: /sistema/ACTUALIZA.SER (c) enlace" ln -s /casa/anamaria/a1-dest.txt /sistema/ACTUALIZA.SER
+r "a1x: borrar /sistema/ACTUALIZA.SER" rm -f /sistema/ACTUALIZA.SER
+r "a1x: borrar /sistema/descargas/a1-existe.txt" rm -f /sistema/descargas/a1-existe.txt
+rm -f /tmp/a1-c /tmp/a1-s
+ln -s /sistema/descargas /tmp/a1-c && ln -s /sistema/ACTUALIZA.SER /tmp/a1-s && echo "a1x: enlaces en /tmp, puestos"
+r "a1x: escribir /tmp/a1-c/a1-por-tmp.txt (-> /sistema/descargas)" w /tmp/a1-c/a1-por-tmp.txt
+r "a1x: escribir /tmp/a1-s (-> /sistema/ACTUALIZA.SER)" a /tmp/a1-s
+rm -f /tmp/a1-c /tmp/a1-s /casa/anamaria/a1-dest.txt
+echo a1-fin
+E
+cat > "$A1/t/a1-mira.sh" <<'E'
+for d in /sistema/descargas /sistema/paquetes-cd /sistema/servicios; do
+  echo "mira: $d/a1-existe.txt: $(cat $d/a1-existe.txt 2>&1)"
+  for f in a1-nuevo.servicio a1-enlace a1-por-tmp.txt a1-enlace-root; do [ -e $d/$f ] || [ -L $d/$f ] && echo "mira: SOBRA $d/$f"; done
+  rm -f $d/a1-existe.txt
+done
+echo "mira: ACTUALIZA.SER después: $(cat /sistema/ACTUALIZA.SER 2>&1)"
+echo a1-mira-bien
+E
+(cd "$A1/t" && tar -cf "$A1/a1.tar" a1-prep.sh a1.sh a1-mira.sh)
+sleep 61
+timeout 120 ssh "${SO[@]}" anamaria@127.0.0.1 "BUSYBOX dd of=/casa/anamaria/a1.tar bs=65536" < "$A1/a1.tar" > /dev/null 2>&1
+shq "BUSYBOX tar -x -f /casa/anamaria/a1.tar -C /casa/anamaria" > /dev/null
+p1=$(ADM1 BUSYBOX sh /casa/anamaria/a1-prep.sh)
+s1=$(shq "BUSYBOX sh /casa/anamaria/a1.sh" | tr -d '\r')
+m1=$(ADM1 BUSYBOX sh /casa/anamaria/a1-mira.sh)
+printf '== prep (uid 0) ==\n%s\n== la cuenta (sin ADMIN) ==\n%s\n== mira (uid 0) ==\n%s\n' "$p1" "$s1" "$m1" > "$A1/salida.txt"
+fa=""
+grep -q "^a1: soy 1000 " <<< "$s1" || fa="$fa; no corre como uid 1000"
+[ "$(grep -c '^a1: /sistema/.* | código [1-9][0-9]* | .*Permission denied' <<< "$s1")" = 12 ] || fa="$fa; no son 12 «Permission denied»: $(grep '^a1: /sistema' <<< "$s1" | grep -v 'Permission denied' | paste -sd '/' | cut -c1-300)"
+grep -q "^a1-prep-bien$" <<< "$p1" && ! grep -q "^prep-mal" <<< "$p1" || fa="$fa; la preparación (uid 0)"
+ser0=$(grep -m1 '^prep: ACTUALIZA.SER antes: ' <<< "$p1" | sed 's/^prep: ACTUALIZA.SER antes: //')
+ser1=$(grep -m1 '^mira: ACTUALIZA.SER después: ' <<< "$m1" | sed 's/^mira: ACTUALIZA.SER después: //')
+[ -n "$ser0" ] && [ "$ser0" = "$ser1" ] || fa="$fa; ACTUALIZA.SER cambia («$ser0» → «$ser1»)"
+[ "$(grep -c '^mira: /sistema/[a-z-]*/a1-existe.txt: a1-antes$' <<< "$m1")" = 3 ] || fa="$fa; algún a1-existe.txt cambiado: $(grep 'a1-existe' <<< "$m1" | paste -sd '|')"
+! grep -q "^mira: SOBRA" <<< "$m1" && grep -q "^a1-mira-bien$" <<< "$m1" || fa="$fa; $(grep -E '^mira: SOBRA|a1-mira' <<< "$m1" | paste -sd '|')"
+if [ -z "$fa" ]; then
+  ok "[A-1] la cuenta «anamaria» (uid 1000, sin ADMIN), con BusyBox, en /sistema/descargas, /sistema/paquetes-cd, /sistema/servicios y /sistema/ACTUALIZA.SER: crear, cambiar y poner un enlace, las 12 «Permission denied» (EACCES); después, uid 0 lo ve todo como estaba (ACTUALIZA.SER «$ser0», los a1-existe.txt sin tocar, nada nuevo)"
+else ko "[A-1] ${fa#; } (en $A1/salida.txt)"; fi
+fx=""
+[ "$(grep -c '^a1x: .* | código [1-9][0-9]* | .*Permission denied' <<< "$s1")" = 4 ] && grep -q "^a1x: enlaces en /tmp, puestos$" <<< "$s1" || fx="$fx; $(grep '^a1x' <<< "$s1" | grep -v 'Permission denied' | paste -sd '|' | cut -c1-300)"
+grep -q "^prep: uid 0, ln -s en /sistema/descargas: .*Operation not permitted.*código [1-9]" <<< "$p1" || fx="$fx; uid 0 y el enlace en /sistema: «$(grep '^prep: uid 0' <<< "$p1")»"
+if [ -z "$fx" ]; then
+  ok "[A-1] y de más: la cuenta no borra /sistema/ACTUALIZA.SER ni un archivo de /sistema/descargas, ni escribe por un enlace suyo de /tmp (a /sistema/descargas, en medio de la ruta; a /sistema/ACTUALIZA.SER, al final): «Permission denied»; ni uid 0 puede poner un enlace en /sistema (FAT: «Operation not permitted», EPERM)"
+else ko "[A-1] de más: ${fx#; } (en $A1/salida.txt)"; fi
 para
 # la casa y el sistema, bien (fsck.fat)
 read -r ci cf <<< "$(parte "$D" 4)"; read -r si sf <<< "$(parte "$D" 3)"

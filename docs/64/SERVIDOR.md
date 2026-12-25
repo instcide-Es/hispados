@@ -2634,3 +2634,61 @@ misma ISO para todas:
 | `pruebas_virtio64.sh` | **21/0** | |
 | `pruebas_discos64.sh` | **16/0** | |
 | `pruebas_actualiza_vps.sh` | **10/0** | el paso 6 con el caso «cambia» de L-1 |
+
+### 20.9 La sexta revisión de Claude 1 (25/12/2026): A-1, que una cuenta no escribe en /sistema
+
+**A-1 (gravedad baja).** Fuera de `local` (L-1), todo lo que ACTUALIZAR
+comprueba y luego vuelve a abrir vive en `/sistema/descargas`,
+`/sistema/paquetes-cd`, `/sistema/servicios` o en la unidad del sistema
+(`/PAQUETES.TXT`, `/ACTUALIZA.SER`); la serie vista, en
+`/sistema/ACTUALIZA.SER`. Eso descansa en que una cuenta corriente no pueda
+escribir ahí, y no había prueba de ello.
+
+**Por qué no puede (el núcleo).** `vfs_permiso` (vfs64.cas), con cuentas:
+fuera de `/casa`, escribir en `/sistema` (y lo de dentro; sin mirar las
+mayúsculas, como FAT) solo lo hace uid 0; si no, `EACCES`. Lo miran `open`
+para escribir o con `O_TRUNC` (también `truncate`, que abre así), `mkdir`,
+`unlink`/`rmdir`, `rename` (las dos rutas) y `symlink`, y siempre con la
+ruta ya resuelta: un enlace de `/tmp` que apunte a `/sistema` no sirve para
+saltárselo. `link` (enlaces duros) no existe en Hispa-64. Además, en
+`/sistema` (FAT) no puede haber enlaces: `symlink` da `EPERM` también a
+uid 0. La unidad del sistema («/») no se cambia: sus archivos son de solo
+leer (`EROFS`), y un enlace nuevo en «/» con cuentas, solo uid 0.
+
+**La prueba** (`pruebas_actualiza_vps.sh`, paso 7, al final, con el sistema
+ya actualizado y `/sistema/ACTUALIZA.SER` escrito por el paso 6). Uid 0
+(`ADMIN BUSYBOX sh`) deja `a1-existe.txt` en cada carpeta (y crea la que no
+esté; `ACTUALIZA.SER`, si no está). Luego la cuenta `anamaria` (uid 1000,
+SIN ADMIN), con BusyBox, intenta en cada una de las cuatro rutas:
+- (a) crear: `echo … > CARPETA/a1-nuevo.servicio`; en `ACTUALIZA.SER`,
+  abrirlo para crearlo o vaciarlo (`>`);
+- (b) cambiar: `echo … >> CARPETA/a1-existe.txt` (y `>> ACTUALIZA.SER`);
+- (c) un enlace: `ln -s /casa/anamaria/a1-dest.txt CARPETA/a1-enlace` (y en
+  el sitio de `ACTUALIZA.SER`).
+
+Las doce tienen que dar «Permission denied» (`EACCES`, el error 13 de
+Linux; el texto es el de musl). Después, uid 0 mira que `ACTUALIZA.SER`
+diga lo mismo que antes, que los tres `a1-existe.txt` sigan con lo de antes
+y que no haya nada nuevo, y lo quita. De más (otra comprobación): la cuenta
+no borra `ACTUALIZA.SER` ni un archivo de `/sistema/descargas`; no escribe
+por un enlace suyo de `/tmp`, ni con él en medio de la ruta
+(`/tmp/a1-c` → `/sistema/descargas`) ni al final (`/tmp/a1-s` →
+`/sistema/ACTUALIZA.SER`); y uid 0 no puede poner un enlace en
+`/sistema/descargas` («Operation not permitted», `EPERM`).
+
+**Y ACTUALIZAR deja de depender de ello.** Como en `local`:
+`baja_archivo` abre el `.PAR` con `O_NOFOLLOW`; `saca_tar` abre el tar y
+cada archivo que escribe con `O_NOFOLLOW`; y `sha256_archivo` (con la que se
+comprueba todo lo bajado, lo del CD y lo escrito) también. Con un enlace en
+el sitio, `ELOOP`: no se sigue. (Con `O_CLOEXEC` de paso.) Lo que va por
+`disco.c` (`escribe_todo`, `lee_todo`, `grubenv_pon`: el `.PAI`,
+`ACTUALIZA.SER`, `ACTUALIZANDO`, `modulos.cfg`, `version.cfg`, los
+`.servicio`, `INFO.TXT`, `SUMAS.TXT`, `/PAQUETES.TXT`) sigue con `open` a
+secas: es de INSTALAR también, y cambiarlo no es lo mismo; queda dicho.
+`tam_de` usa `stat` (sigue un enlace), pero lo que se usa luego se abre ya
+sin seguirlo.
+
+**El enlace en el destino no tiene prueba propia**, y no se puede montar:
+ni una cuenta ni uid 0 pueden poner un enlace en `/sistema` (FAT: `EPERM`,
+lo mira la prueba de más). El `O_NOFOLLOW` es por si un día `/sistema`
+fuera de un sistema de archivos con enlaces.

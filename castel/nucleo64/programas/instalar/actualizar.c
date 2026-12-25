@@ -157,12 +157,15 @@ static void hex_de(const uint8_t *d, int n, char *t)
 	t[n * 2] = 0;
 }
 
+/* [A-1, Claude 1] sin seguir un enlace en su sitio (O_NOFOLLOW), como
+ * todo lo que se abre de /sistema: no depende de que una cuenta no pueda
+ * escribir allí */
 static int sha256_archivo(const char *ruta, char *hex)
 {
 	static uint8_t b[1 << 20];
 	br_sha256_context c;
 	uint8_t h[32];
-	int fd = open(ruta, O_RDONLY);
+	int fd = open(ruta, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	ssize_t r;
 
 	if (fd < 0)
@@ -353,7 +356,9 @@ static uint8_t *baja_mem(const char *archivo, size_t *n)
 	return NULL;
 }
 
-/* a /sistema/descargas/ARCHIVO, siguiendo lo que hubiera; comprobado */
+/* a /sistema/descargas/ARCHIVO, siguiendo lo que hubiera; comprobado.
+ * [A-1, Claude 1] el .PAR, sin seguir un enlace en su sitio (O_NOFOLLOW):
+ * si lo hubiera, ELOOP y no se baja (no se escribe adonde apunte) */
 static int baja_archivo(const char *archivo, uint64_t tam, const char *sha)
 {
 	char fin_[400], par[420], pai[420], url[600], h[65], t[900], etag[200] = "", modif[200] = "", u[600] = "";
@@ -406,7 +411,7 @@ static int baja_archivo(const char *archivo, uint64_t tam, const char *sha)
 			ui_dice("%s: ya estaba entero en %s", archivo, par);
 			break;
 		}
-		fd = open(par, O_WRONLY | O_CREAT | O_APPEND, 0644);
+		fd = open(par, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
 		if (fd < 0) {
 			ui_aviso("No se puede escribir en %s (%s).", par, strerror(errno));
 			return -1;
@@ -726,11 +731,13 @@ static int copia_local(const char *ruta, const char *nom, char *copia, size_t ca
 }
 
 /* ---- sacar un tar (en un archivo) a una carpeta, con sus sumas ---- */
+/* [A-1, Claude 1] el tar y cada archivo que se escribe, sin seguir un enlace
+ * en su sitio (O_NOFOLLOW): con uno, ELOOP y no se escribe nada por él */
 static int saca_tar(const char *tar, const char *dest, int *n_arch)
 {
 	static uint8_t b[1 << 20];
 	uint8_t h[512];
-	int fd = open(tar, O_RDONLY), k = 0;
+	int fd = open(tar, O_RDONLY | O_NOFOLLOW | O_CLOEXEC), k = 0;
 	char ruta[700];
 
 	if (fd < 0)
@@ -771,7 +778,7 @@ static int saca_tar(const char *tar, const char *dest, int *n_arch)
 				haz_carpetas(c);
 			}
 		}
-		g = open(ruta, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		g = open(ruta, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
 		if (g < 0) {
 			close(fd);
 			return -1;
