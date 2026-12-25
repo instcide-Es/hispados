@@ -86,6 +86,307 @@ hostil_fat() {         # clase KB [nombre] -> $X/<nombre, f<clase>>.img (y su á
   echo $(( $(stat -c %s $v) / 512 )) > $X/$n.sec
   S=$X/$n.arbol; hostil_corre $n.img x 64 ro arbol
 }
+# el núcleo y ORDENES para las pasadas de QEMU (una vez: los usan la 7 y la 8). nasm tarda
+# minutos con el núcleo: hostil_semilla_fondo lo deja compilando mientras corre lo de Linux
+# (y, con «viejo», también el núcleo del camino de antes de la 8: fat_a_trozos diciendo
+# siempre NINGUNO, con el fat.cas de $X/fd-viejo/n) y hostil_semilla lo espera
+local semilla_pid= vieja_pid=
+hostil_semilla_fondo() {
+  [ -n "$semilla_pid" ] || [ -s $X/SEMILLA.BIN ] || {
+    ( python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.tmp && mv $X/SEMILLA.tmp $X/SEMILLA.BIN ) &
+    semilla_pid=$!
+  }
+  [ "${1:-}" = viejo ] && [ -z "$vieja_pid" ] && {
+    ( rm -rf $X/fd-viejo/k; mkdir -p $X/fd-viejo/k; cp $AQUI/nucleo32/*.cas $X/fd-viejo/k/; cp $X/fd-viejo/n/fat.cas $X/fd-viejo/k/fat.cas
+      python3 -I $AQUI/ccastel.py $X/fd-viejo/k/semilla.cas -I $AQUI/nucleo32 -o $X/fd-viejo/semilla.asm > $X/fd-viejo/semilla.txt 2>&1 && nasm -f bin $X/fd-viejo/semilla.asm -o $X/fd-viejo/SEMILLA.tmp && mv $X/fd-viejo/SEMILLA.tmp $X/fd-viejo/SEMILLA.BIN ) &
+    vieja_pid=$!
+  }
+  return 0
+}
+hostil_semilla() {
+  hostil_semilla_fondo
+  [ -z "$semilla_pid" ] || wait $semilla_pid
+  [ -s $X/ORDENES.BIN ] || { python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uordenes.cas -o $X/uo.asm > /dev/null 2>&1 && nasm -f bin $X/uo.asm -o $X/ORDENES.BIN; }
+  [ -s $X/SEMILLA.BIN ] && [ -s $X/ORDENES.BIN ]
+}
+# ---- 8. (FATDIF, 25/12/2026) fat_a_trozos (FAT-A-TROZOS): la diferencial de la cuenta de
+# libres y del primer libre frente al recorrido de siempre (F-1), y un sector de la FAT que
+# no se lee dentro de un trozo (F-2). La orden «fatdif» del arnés (Fat.prueba_trozos, con
+# el cerrojo de la FAT) y fsprueba/fatdif.py, que prepara las FAT y hace de juez leyendo la
+# imagen por su cuenta. Con FATDIF_SOLO=1, solo esto; con FATDIF_ROMPE=tope, mascara,
+# sucio1 o sucio2, con fat_a_trozos roto a propósito de esa manera (tiene que salir FAIL).
+hostil_fatdif() {
+  local J=$F/fatdif.py n m k c v q i t cazan cuales mut fd_n=() fd_o=() BINFD=
+  local clase clusters fat_lba fat_sectores por_sector ultimo en_ultimo libres primero sp
+  echo "  -- (FATDIF) fat_a_trozos: la diferencial de la cuenta y del primer libre, y el sector que no se lee --"
+  # fat.cas con fat_a_trozos cambiado en un sitio (los mutantes, y «viejo»: fat_a_trozos
+  # dice siempre NINGUNO, que es el camino de antes del arreglo) -> $X/fd-<nombre>/FATPRUEBA.BIN
+  fd_muta() {
+    rm -rf $X/fd-$1; mkdir -p $X/fd-$1/n; cp $AQUI/nucleo32/fat.cas $AQUI/nucleo32/exfat.cas $AQUI/nucleo32/ntfs.cas $AQUI/nucleo32/ntfsesc.cas $AQUI/nucleo32/iso.cas $AQUI/nucleo32/nombres.cas $AQUI/nucleo32/zonas.cas $X/fd-$1/n/
+    python3 -I - $1 $X/fd-$1/n/fat.cas <<'EOF' || return 1
+import sys
+que, ruta = sys.argv[1], sys.argv[2]
+s = open(ruta, encoding='utf-8').read()
+a = s.index('    función fat_a_trozos(c: nat32, contar: bool): nat32')
+b = s.index('    función reserva_cluster(): nat32')
+f = s[a:b]
+cambios = {
+    # el tope del trozo leído: cuenta también las entradas del último sector que no son de ningún cluster
+    'tope': ('                tope := ((s - fat_inicio + k) * SECTOR) div ancho\n                si tope > clusters + 2 entonces tope := clusters + 2 fin\n',
+             '                tope := ((s - fat_inicio + k) * SECTOR) div ancho\n'),
+    # la máscara de FAT32: una entrada libre con los bits de arriba puestos pasa por ocupada
+    'mascara': (' yb 0x0FFFFFFF fin\n', ' yb 0xFFFFFFFF fin\n'),
+    # el sector que hay en fat_buf se lee del disco (y no de la memoria, donde puede estar cambiado)
+    'sucio1': ('            si s = fat_buf_sector entonces\n', '            si s = NINGUNO entonces\n'),
+    # el trozo no se para delante del sector que hay en fat_buf: lo lee del disco, dentro del trozo
+    'sucio2': ('                si fat_buf_sector <> NINGUNO y fat_buf_sector > s y fat_buf_sector - s < k entonces k := fat_buf_sector - s fin\n', ''),
+    # el camino de antes: fat_a_trozos no mira nada
+    'viejo': ('        si clase = 12 entonces devolver NINGUNO fin\n', '        si clase <> 0 entonces devolver NINGUNO fin\n'),
+}
+if que not in cambios:
+    sys.exit('no hay tal cambio: ' + que)
+viejo, nuevo = cambios[que]
+if f.count(viejo) != 1:
+    sys.exit('el cambio «%s» no encuentra su sitio en fat_a_trozos (%d veces)' % (que, f.count(viejo)))
+open(ruta, 'w', encoding='utf-8').write(s[:a] + f.replace(viejo, nuevo) + s[b:])
+EOF
+    hostil_compila $X/fd-$1/n $X/fd-$1/fs && cp $X/fd-$1/fs/FATPRUEBA.BIN $X/fd-$1/FATPRUEBA.BIN
+  }
+  # (QEMU) los dos núcleos, compilándose mientras corre lo de Linux
+  if [ "${HOSTIL_QEMU:-1}" = 1 ] && [ -z "${FATDIF_ROMPE:-}" ]; then
+    if fd_muta viejo > $X/fd-viejo.txt 2>&1; then hostil_semilla_fondo viejo; else ko "FATDIF: no se hace el fat.cas del camino de antes ($(tail -1 $X/fd-viejo.txt))"; fi
+  fi
+  if [ -n "${FATDIF_ROMPE:-}" ]; then
+    if ! fd_muta $FATDIF_ROMPE > $X/fd-rompe.txt 2>&1; then ko "FATDIF_ROMPE=$FATDIF_ROMPE: no se hace: $(tail -1 $X/fd-rompe.txt)"; return; fi
+    BINFD=$X/fd-$FATDIF_ROMPE/FATPRUEBA.BIN
+    echo "        (FATDIF_ROMPE=$FATDIF_ROMPE: fat_a_trozos roto a propósito; tiene que salir FAIL)"
+  fi
+  # ---- los volúmenes: FAT16 (el último sector de su FAT, a medias), FAT16 pequeña (su
+  # segundo trozo, de 2 sectores), FAT32 pequeña (20 trozos), FAT12 (no se mira a trozos)
+  hostil_fat 16 20480 fd16 && hostil_fat 16 4400 fd16p && hostil_fat 32 40960 fd32 && hostil_fat 12 2048 fd12 \
+    || { ko "FATDIF: no se hacen los volúmenes (mkfs.fat, mtools)"; return; }
+  eval "$(python3 -I $J datos $X/fd16.img 64)"
+  if [ $clase != 16 ] || [ $en_ultimo = $por_sector ] || [ $fat_sectores -le 32 ]; then ko "FATDIF: el FAT16 de prueba no vale (clase $clase, $en_ultimo de $por_sector en el último sector, FAT de $fat_sectores sectores)"; return; fi
+  # prepara: nombre base cambios de fatdif.py («azar 1», «llena ultimo», «sininfo»; varios, con «+»)
+  fd_prepara() {
+    local n=$1 b=$2 x; shift 2
+    cp $X/$b.img $X/fd-$n.img; : > $X/fd-$n.haz
+    IFS=+ read -r -a x <<< "$*"
+    for q in "${x[@]}"; do [ -z "$q" ] || python3 -I $J ${q%% *} $X/fd-$n.img 64 $( [ "$q" = "${q#* }" ] || echo ${q#* } ) >> $X/fd-$n.haz 2>&1 || return 1; done
+    cp $X/fd-$n.img $X/fd-$n.antes
+  }
+  # una diferencial: nombre, órdenes, qué es, [igual: la imagen tiene que quedar como estaba]
+  fd_dif() {
+    local n=$1 o=$2 que=$3 j cab ver
+    fd_n+=("$n"); fd_o+=("$o")
+    S=$X/fd-$n.txt; BIN=$BINFD hostil_corre fd-$n.img x 64 rw "$o"
+    python3 -I $J juzga $S $X/fd-$n.antes:64 > $X/fd-$n.juez 2>&1; j=$?
+    cab=$(grep -a -c '^fatdif: FAT' $S); ver=$(grep -a -c '^fatdif: iguales: ' $S)
+    {
+      echo "        --- $n: $que ($(tail -1 $X/fd-$n.haz 2> /dev/null))"
+      grep -a '^monta\|^fatdif:\|^libres:\|^pon\|^juez\|COLGADO' $S $X/fd-$n.juez | sed 's/^[^:]*:/        /'
+    } >> $X/fd-salida.txt
+    if [ $j = 0 ] && [ $cab -ge 1 ] && [ $cab = $ver ] && ! grep -aq 'DISTINTO\|COLGADO\|fatdif: ERROR' $S && grep -aq '^fin 0' $S \
+       && { [ "${4:-}" != igual ] || cmp -s $X/fd-$n.img $X/fd-$n.antes; }; then
+      ok "FATDIF, $que: $(grep -a '^fatdif: FAT' $S | head -1 | sed 's/^fatdif: \(FAT[0-9]*, [0-9]* clusters\).*con \([0-9]* entradas de [0-9]*\).*/\1 (el último sector de su FAT, \2)/'): $(grep -a -m1 '^fatdif: cuenta' $S | sed 's/^fatdif: //'); $cab diferenciales, $(grep -a '^fatdif: iguales' $S | sed 's/.*iguales: \([0-9]*\) parejas.*/\1/' | paste -sd+ | bc) parejas iguales, y el juez (la imagen, leída desde fuera) dice los mismos números$( [ "${4:-}" = igual ] && echo '; la imagen queda octeto a octeto como estaba')"
+    else
+      ko "FATDIF, $que: $(grep -a -h 'DISTINTO\|COLGADO\|ERROR\|MAL\|^   ' $S $X/fd-$n.juez | head -8 | tr '\n' '|') (juez $j, $ver de $cab iguales$( [ "${4:-}" = igual ] && ! cmp -s $X/fd-$n.img $X/fd-$n.antes && echo '; la imagen ha cambiado'))"
+    fi
+  }
+  : > $X/fd-salida.txt
+  # los clusters que se ensucian: en el primer sector de la FAT, en medio del primer trozo
+  # (el sector 10), en su último sector (31), en el primero del segundo (32), en medio del
+  # segundo (45) y en el último sector de la FAT
+  fd_sucios() {  # -> las órdenes fatdif:sucio=..., de la imagen $1
+    eval "$(python3 -I $J datos $X/$1 64)"
+    local o= s
+    for s in 0 10 31 32 45 $ultimo; do
+      [ $s -le $ultimo ] || continue
+      c=$((s * por_sector + 7)); [ $c -lt $((clusters + 2)) ] || c=$((clusters + 1))
+      o="$o|fatdif:sucio=$c,azar=60"
+    done
+    echo "${o#|}|fatdif:sucio=$((clusters + 1)),azar=50"
+  }
+  # 1. FAT16 con el último sector de la FAT a medias
+  fd_prepara f16sano fd16 && fd_dif f16sano 'libres|fatdif:azar=300' "FAT16 sana, con archivos" igual
+  fd_prepara f16azar fd16 "azar 1" && fd_dif f16azar 'libres|fatdif:azar=1000' "FAT16 con la FAT al azar" igual
+  eval "$(python3 -I $J datos $X/fd-f16azar.antes 64)"
+  if grep -aq "^libres: $libres\$" $X/fd-f16azar.txt; then ok "FATDIF, FAT16 al azar: la cuenta de verdad (clusters_libres, por cuenta_libres) dice $libres, lo que hay en la imagen"
+  else ko "FATDIF, FAT16 al azar: clusters_libres dice «$(grep -a -m1 '^libres' $X/fd-f16azar.txt)» y en la imagen hay $libres"; fi
+  fd_prepara f16peq fd16p "azar 2" && fd_dif f16peq 'libres|fatdif:azar=1000' "FAT16 pequeña (la FAT, en dos trozos: el segundo, corto) al azar" igual
+  # 3. con fat_buf SUCIO (tras un pon_fat sin guardar) en el momento de comparar
+  fd_prepara f16sucio fd16 "azar 3" && fd_dif f16sucio "$(fd_sucios fd-f16sucio.img)" "FAT16 al azar con un sector de la FAT SUCIO en la memoria (en 7 sitios: el primero, en medio de un trozo, sus orillas, el último)" igual
+  fd_prepara f16psucio fd16p "azar 4" && fd_dif f16psucio "$(fd_sucios fd-f16psucio.img)" "FAT16 pequeña al azar con un sector SUCIO" igual
+  # 4. LLENA (cero libres), y llena menos el último cluster
+  head -c 300 /dev/urandom > $X/fd-uno.bin
+  fd_prepara f16llena fd16 "llena" && fd_dif f16llena 'libres|fatdif:azar=40|pon:\x.bin=fd-uno.bin|libres' "FAT16 LLENA (cero libres)"
+  if grep -aq '^libres: 0$' $X/fd-f16llena.txt && grep -aq -E '^pon: (lleno|error)|^pon .x.bin: error' $X/fd-f16llena.txt && ! grep -aq '^libres: [1-9]' $X/fd-f16llena.txt; then ok "FATDIF, FAT16 llena: clusters_libres dice 0 y escribir un archivo dice que no cabe ($(grep -a -m1 '^pon' $X/fd-f16llena.txt))"
+  else ko "FATDIF, FAT16 llena: $(grep -a '^libres\|^pon' $X/fd-f16llena.txt | tr '\n' '|')"; fi
+  fd_prepara f16ultimo fd16 "llena ultimo" && fd_dif f16ultimo 'libres|fatdif:azar=40|pon:\x.bin=fd-uno.bin|libres' "FAT16 llena menos el ÚLTIMO cluster"
+  eval "$(python3 -I $J datos $X/fd-f16ultimo.img 64)"
+  if [ "$(grep -a '^libres: ' $X/fd-f16ultimo.txt | tr '\n' ' ')" = "libres: 1 libres: 0 " ] && grep -aq '^pon .x.bin: 300 octetos, cerrar 0' $X/fd-f16ultimo.txt && [ $libres = 0 ]; then ok "FATDIF, FAT16 llena menos el último cluster: clusters_libres dice 1, un archivo de un cluster se escribe (en el último: en la imagen ya no queda ninguno libre) y entonces dice 0"
+  else ko "FATDIF, FAT16 llena menos el último: $(grep -a '^libres\|^pon' $X/fd-f16ultimo.txt | tr '\n' '|') (libres en la imagen: $libres)"; fi
+  # 2. FAT32 pequeña
+  fd_prepara f32sano fd32 && fd_dif f32sano 'fatdif:azar=300' "FAT32 sana, con archivos" igual
+  fd_prepara f32azar fd32 "azar 5+sininfo" && fd_dif f32azar 'libres|fatdif:azar=600' "FAT32 con la FAT al azar (y libres con los bits de arriba puestos)"
+  eval "$(python3 -I $J datos $X/fd-f32azar.antes 64)"
+  if grep -aq "^libres: $libres\$" $X/fd-f32azar.txt; then ok "FATDIF, FAT32 al azar, sin la cuenta en el sector de información: la cuenta de verdad (la que se escribe en él) dice $libres, lo que hay en la imagen"
+  else ko "FATDIF, FAT32 al azar: clusters_libres dice «$(grep -a -m1 '^libres' $X/fd-f32azar.txt)» y en la imagen hay $libres"; fi
+  # (y lo que queda escrito en el sector de información tras escribir un archivo)
+  fd_prepara f32info fd32 "sininfo" && { S=$X/fd-f32info.txt; BIN=$BINFD hostil_corre fd-f32info.img x 64 rw 'pon:\x.bin=fd-uno.bin'; }
+  eval "$(python3 -I $J datos $X/fd-f32info.img 64)"
+  k=$(python3 -I -c "import struct,sys; d=open(sys.argv[1],'rb').read(); o=(64+struct.unpack_from('<H',d,64*512+48)[0])*512; print(struct.unpack_from('<I',d,o+488)[0])" $X/fd-f32info.img)
+  if [ "$k" = "$libres" ] && grep -aq '^pon .x.bin: 300 octetos, cerrar 0' $S; then ok "FATDIF, FAT32 sin la cuenta en el sector de información: tras escribir un archivo, el sector de información dice $k libres, los que hay en la FAT de la imagen"
+  else ko "FATDIF, FAT32: el sector de información dice $k libres y en la FAT hay $libres ($(grep -a -m1 '^pon' $S))"; fi
+  # 5. FAT32 con el sector sucio en medio de un trozo (y en los demás sitios)
+  fd_prepara f32sucio fd32 "azar 6+sininfo" && fd_dif f32sucio "$(fd_sucios fd-f32sucio.img)" "FAT32 al azar con un sector de la FAT SUCIO en la memoria (en 7 sitios: en medio de un trozo, sus orillas...)" igual
+  fd_prepara f32llena fd32 "llena+sininfo" && fd_dif f32llena 'libres|fatdif:azar=40|pon:\x.bin=fd-uno.bin|libres' "FAT32 LLENA (cero libres)"
+  if grep -aq '^libres: 0$' $X/fd-f32llena.txt && grep -aq -E '^pon: (lleno|error)|^pon .x.bin: error' $X/fd-f32llena.txt && ! grep -aq '^libres: [1-9]' $X/fd-f32llena.txt; then ok "FATDIF, FAT32 llena: clusters_libres dice 0 y escribir un archivo dice que no cabe ($(grep -a -m1 '^pon' $X/fd-f32llena.txt))"
+  else ko "FATDIF, FAT32 llena: $(grep -a '^libres\|^pon' $X/fd-f32llena.txt | tr '\n' '|')"; fi
+  fd_prepara f32ultimo fd32 "llena ultimo+sininfo" && fd_dif f32ultimo 'libres|fatdif:azar=40|pon:\x.bin=fd-uno.bin|libres' "FAT32 llena menos el ÚLTIMO cluster"
+  eval "$(python3 -I $J datos $X/fd-f32ultimo.img 64)"
+  if [ "$(grep -a '^libres: ' $X/fd-f32ultimo.txt | tr '\n' ' ')" = "libres: 1 libres: 0 " ] && grep -aq '^pon .x.bin: 300 octetos, cerrar 0' $X/fd-f32ultimo.txt && [ $libres = 0 ]; then ok "FATDIF, FAT32 llena menos el último cluster: clusters_libres dice 1, un archivo de un cluster se escribe (en el último) y entonces dice 0"
+  else ko "FATDIF, FAT32 llena menos el último: $(grep -a '^libres\|^pon' $X/fd-f32ultimo.txt | tr '\n' '|') (libres en la imagen: $libres)"; fi
+  # la FAT12 no se mira a trozos: fat_a_trozos dice NINGUNO y se cuenta como siempre
+  cp $X/fd12.img $X/fd-f12.img; S=$X/fd-f12.txt; BIN=$BINFD hostil_corre fd-f12.img x 64 rw 'fatdif|libres'
+  if grep -aq '^fatdif: cuenta de libres: a trozos NINGUNO, sector a sector [0-9]*: a trozos no se puede' $S && grep -aq '^fatdif: iguales: 1 parejas, 0 distintas; a trozos no se puede en 1;' $S && [ "$(sed -n 's/^fatdif: cuenta.*sector a sector \([0-9]*\):.*/\1/p' $S)" = "$(sed -n 's/^libres: //p' $S)" ]; then ok "FATDIF, FAT12: fat_a_trozos no la mira (NINGUNO) y la cuenta es la de siempre ($(sed -n 's/^libres: //p' $S) libres)"
+  else ko "FATDIF, FAT12: $(grep -a '^fatdif\|^libres' $S | tr '\n' '|')"; fi
+  [ -z "$BINFD" ] || { echo "        (lo de arriba, con fat_a_trozos roto: FATDIF_ROMPE=$FATDIF_ROMPE; la salida, en $X/fd-salida.txt)"; return; }
+
+  # ---- la prueba de la prueba: fat_a_trozos roto a propósito de cuatro maneras (el tope,
+  # la máscara de FAT32, el sector de la memoria leído del disco, el trozo que pasa por
+  # encima del sector de la memoria): las mismas diferenciales tienen que decir DISTINTO
+  for mut in tope mascara sucio1 sucio2; do
+    if ! fd_muta $mut > $X/fd-$mut.txt 2>&1; then ko "FATDIF, mutante «$mut»: no se hace ($(tail -1 $X/fd-$mut.txt))"; continue; fi
+    cazan=0; cuales=
+    for i in "${!fd_n[@]}"; do
+      case ${fd_n[$i]} in f16peq|f16psucio|f16llena|f32azar|f32sucio) ;; *) continue ;; esac
+      cp $X/fd-${fd_n[$i]}.antes $X/fd-m.img
+      S=$X/fd-m-$mut-${fd_n[$i]}.txt; BIN=$X/fd-$mut/FATPRUEBA.BIN hostil_corre fd-m.img x 64 rw "${fd_o[$i]}"
+      if grep -aq '^fatdif: DISTINTO' $S; then cazan=$((cazan + 1)); cuales="$cuales ${fd_n[$i]}"; fi
+    done
+    if [ $cazan -ge 1 ]; then ok "FATDIF, la prueba caza el fallo «$mut» (fat_a_trozos roto a propósito en una copia): DISTINTO en $cazan de los 5 volúmenes con que se prueba ($cuales )"
+    else ko "FATDIF, la prueba NO caza el fallo «$mut»: ninguna diferencial dice DISTINTO"; fi
+  done
+
+  # ---- F-2: un sector de la FAT que da error al leerlo (él solo o dentro de una orden de
+  # varios sectores: el Discos del arnés, «malo:S»). Con el código de ahora y con el camino
+  # de antes («viejo»: fat_a_trozos dice siempre NINGUNO): las mismas respuestas y la misma
+  # imagen, octeto a octeto; nada colgado; y el volumen, sano para fsck.fat
+  if [ ! -s $X/fd-viejo/FATPRUEBA.BIN ] && ! fd_muta viejo > $X/fd-viejo.txt 2>&1; then ko "FATDIF, F-2: no se hace el arnés con el camino de antes ($(tail -1 $X/fd-viejo.txt))"; return; fi
+  head -c 3000000 /dev/urandom > $X/fd-grande.bin
+  for k in 16 32; do
+    cp $X/fd$k.img $X/fdb$k.img
+    mcopy -i $X/fdb$k.img@@$((64 * 512)) $X/fd-grande.bin ::/grande.bin || { ko "FATDIF, F-2: mcopy no lleva el archivo grande a la FAT$k"; return; }
+  done
+  # nombre, imagen de partida, órdenes, qué es, lo que tiene que salir (expresiones de grep -E; con «!» delante, que no)
+  fd_malo() {
+    local n=$1 b=$2 o=$3 que=$4 l falta= sec; shift 4
+    for q in nuevo viejo; do
+      cp $X/$b $X/fd-e-$q.img
+      S=$X/fd-$n-$q.txt; BIN=$( [ $q = viejo ] && echo $X/fd-viejo/FATPRUEBA.BIN || echo $X/FATPRUEBA.BIN ) hostil_corre fd-e-$q.img x 64 rw "$o"
+      grep -a -v '^  \[\|^fatdif:' $S > $X/fd-$n-$q.cmp
+    done
+    S=$X/fd-$n-nuevo.txt
+    for l in "$@"; do
+      if [ "${l#!}" != "$l" ]; then grep -aqE -- "${l#!}" $S && falta="$falta sobra «${l#!}»;"; else grep -aqE -- "$l" $S || falta="$falta falta «$l»;"; fi
+    done
+    sec=$(( ($(stat -c %s $X/$b) / 512) - 64 - 2048 ))
+    dd if=$X/fd-e-nuevo.img of=$X/fd-e.vol bs=512 skip=64 count=$sec status=none; fsck.fat -n $X/fd-e.vol > $X/fd-$n.fsck 2>&1 || falta="$falta fsck.fat: $(grep -a -v '^fsck\|^$' $X/fd-$n.fsck | head -2 | tr '\n' ' ');"
+    {
+      echo "        --- F-2, $n: $que"
+      grep -a '^malo\|^fatdif: cuenta\|^fatdif: primer libre desde 2:\|^libres\|^pon\|COLGADO\|^fin' $S | awk '!v[$0]++' | sed 's/^/        /'
+    } >> $X/fd-salida.txt
+    if [ -z "$falta" ] && cmp -s $X/fd-$n-nuevo.cmp $X/fd-$n-viejo.cmp && cmp -s $X/fd-e-nuevo.img $X/fd-e-viejo.img && grep -aq '^fin 0' $S && ! grep -aq COLGADO $S $X/fd-$n-viejo.txt; then
+      ok "FATDIF, F-2, $que: $(grep -a '^libres\|^pon' $S | tr '\n' ';' | sed 's/;$//; s/;/; /g'): lo mismo, y la misma imagen octeto a octeto, que por el camino de antes; nada colgado; fsck.fat, sin quejas"
+    else
+      ko "FATDIF, F-2, $que:$falta $(diff $X/fd-$n-viejo.cmp $X/fd-$n-nuevo.cmp | head -4 | tr '\n' '|')$(cmp -s $X/fd-e-nuevo.img $X/fd-e-viejo.img || echo ' la imagen no queda como por el camino de antes;') $(grep -a -h -m1 COLGADO $S $X/fd-$n-viejo.txt)"
+    fi
+  }
+  eval "$(python3 -I $J datos $X/fdb16.img 64)"; sp=$((primero / por_sector)); t=$libres
+  if [ $sp -lt 12 ] || [ $sp -gt 28 ]; then ko "FATDIF, F-2: el primer libre del FAT16 de prueba no cae donde hace falta (en el sector $sp de la FAT)"; return; fi
+  fd_malo e1 fdb16.img "malo:$((fat_lba + 10))|fatdif|libres|pon:\\n.bin=nuevo.bin|malo:no|libres|arbol" \
+    "FAT16 sin contar, con un sector de la FAT malo EN MEDIO DEL PRIMER TROZO (el 10)" \
+    '^fatdif: cuenta de libres: a trozos NINGUNO, sector a sector FALLO' '^libres: 4294967295$' '^pon: error al escribir' "^libres: $t\$" '!^A .n.bin\|[1-9]'
+  fd_malo e2 fdb16.img "libres|malo:$((fat_lba + sp + 3))|pon:\\n.bin=nuevo.bin|fatdif|malo:no|arbol|libres" \
+    "FAT16 ya contada, con el sector malo DETRÁS del primer libre y dentro del mismo trozo (el $((sp + 3)); el primer libre, en el $sp): a trozos no se puede y por el camino de siempre el archivo se escribe" \
+    '^pon .n.bin: 20000 octetos, cerrar 0' '^fatdif: primer libre desde 2: a trozos NINGUNO, sector a sector [0-9]+:' "^libres: $((t - 40))\$" '^A .n.bin\|20000\|'
+  fd_malo e3 fdb16.img "libres|malo:$((fat_lba + 10))|pon:\\n.bin=nuevo.bin|malo:no|arbol|libres" \
+    "FAT16 ya contada, con el sector malo DELANTE del primer libre (el 10)" \
+    '^pon: error al escribir' '!^A .n.bin\|[1-9]' "^libres: $t\$"
+  fd_malo e4 fdb16.img "malo:$((fat_lba + ultimo))|libres|pon:\\n.bin=nuevo.bin|malo:no|libres|arbol" \
+    "FAT16 sin contar, con el ÚLTIMO sector de la FAT malo" \
+    '^libres: 4294967295$' '^pon: error al escribir' "^libres: $t\$" '!^A .n.bin\|[1-9]'
+  eval "$(python3 -I $J datos $X/fdb32.img 64)"; sp=$((primero / por_sector)); t=$libres
+  fd_malo e5 fdb32.img "malo:$((fat_lba + sp + 3))|pon:\\n.bin=nuevo.bin|malo:no|arbol|libres" \
+    "FAT32 con la cuenta en el sector de información, con el sector malo DETRÁS del primer libre (el $((sp + 3)); el primer libre, en el $sp)" \
+    '^pon .n.bin: 20000 octetos, cerrar 0' '^A .n.bin\|20000\|' "^libres: $((t - 40))\$"
+  fd_malo e6 fdb32.img "malo:$((fat_lba + sp))|pon:\\n.bin=nuevo.bin|malo:no|arbol|libres" \
+    "FAT32 con la cuenta en el sector de información, con el sector malo DONDE está el primer libre (el $sp)" \
+    '^pon: error al escribir' '!^A .n.bin\|[1-9]'
+  cp $X/fdb32.img $X/fdb32s.img; python3 -I $J sininfo $X/fdb32s.img 64 > /dev/null
+  fd_malo e7 fdb32s.img "malo:$((fat_lba + 300))|fatdif|libres|pon:\\n.bin=nuevo.bin|malo:no|libres|arbol" \
+    "FAT32 sin la cuenta en el sector de información, con un sector malo en el DÉCIMO trozo (el 300)" \
+    '^fatdif: cuenta de libres: a trozos NINGUNO, sector a sector FALLO' '^libres: 4294967295$' '^pon: error al escribir' "^libres: $t\$" '!^A .n.bin\|[1-9]'
+
+  # ---- dentro del sistema (QEMU), con los discos de verdad: «pruebafatdif» en la línea del
+  # cargador (semilla.cas: Fat.prueba_trozos en cada volumen FAT montado; solo lee)
+  if [ "${HOSTIL_QEMU:-1}" = 1 ]; then
+    hostil_semilla || { ko "FATDIF, QEMU: semilla.cas o uordenes.cas no compilan"; return; }
+    # 1. tres controladores a la vez: IDE (FAT16), SATA/AHCI (FAT32) y una memoria USB (FAT16
+    # pequeña, por xHCI), con la FAT al azar y tabla de particiones
+    cp $X/fd16.img $X/fd-q16.img; cp $X/fd32.img $X/fd-q32.img; cp $X/fd16p.img $X/fd-qu.img
+    python3 -I $J azar $X/fd-q16.img 64 7 > /dev/null && python3 -I $J azar $X/fd-q32.img 64 8 > /dev/null && python3 -I $J sininfo $X/fd-q32.img 64 > /dev/null && python3 -I $J azar $X/fd-qu.img 64 9 > /dev/null \
+      && python3 -I $F/hostil.py mbr $X/fd-q16.img 06 $(cat $X/fd16.sec) 64 > /dev/null && python3 -I $F/hostil.py mbr $X/fd-q32.img 0C $(cat $X/fd32.sec) 64 > /dev/null && python3 -I $F/hostil.py mbr $X/fd-qu.img 06 $(cat $X/fd16p.sec) 64 > /dev/null \
+      || { ko "FATDIF, QEMU: no se hacen los discos"; return; }
+    DISCO=$X/fd-q16.img SATA=$X/fd-q32.img SOLO_LECTURA=1 ARRANQUE="ordenes pruebafatdif" MODULOS=$X/ORDENES.BIN \
+      QEMU_MAS="-device qemu-xhci,id=u -drive id=mu,file=$X/fd-qu.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
+      timeout --foreground 300 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 volumenes FAT mirados" ":hasta 60 1 M:\\\\>" "ver" ":pausa 3" > $X/fd-q1.sal 2>&1
+    tr -d '\r' < $X/fd-q1.sal | iconv -f UTF-8 -t UTF-8 -c > $X/fd-q1.txt; S=$X/fd-q1.txt
+    python3 -I $J juzga $S $X/fd-q16.img:64 $X/fd-q32.img:64 $X/fd-qu.img:64 > $X/fd-q1.juez 2>&1; k=$?
+    { echo "        --- QEMU, pruebafatdif: IDE (FAT16), SATA (FAT32) y USB (FAT16 pequeña), con la FAT al azar"; grep -a -h '^pruebafatdif\|^juez' $S $X/fd-q1.juez | sed 's/^/        /'; } >> $X/fd-salida.txt
+    n=$(grep -a -c 'números mirados en la imagen, 0 no coinciden: BIEN' $X/fd-q1.juez)
+    if [ $k = 0 ] && [ $n = 3 ] && ! grep -aq 'DISTINTO' $S && grep -aq "Intérprete de órdenes del anillo 3" $S && ! grep -aq "excepción\|^\*\*\* " $S; then
+      ok "FATDIF, QEMU, «pruebafatdif» con los discos de verdad: IDE (FAT16), SATA por AHCI (FAT32) y una memoria USB por xHCI (FAT16), con la FAT al azar: $(grep -a -c '^pruebafatdif: volumen [0-9]*: iguales' $S) volúmenes «iguales», y en los tres el juez lee en la imagen los mismos números ($(grep -a '^pruebafatdif: volumen [0-9]*: cuenta' $S | sed 's/.*a trozos \([0-9]*\),.*/\1/' | paste -sd' ') libres)"
+    else ko "FATDIF, QEMU, «pruebafatdif»: juez $k, $n de 3 volúmenes bien; $(grep -a -h 'DISTINTO\|MAL\|^   \|excepción\|mirados$' $S $X/fd-q1.juez | head -6 | tr '\n' '|')"; fi
+    # 2. (F-2) un error de lectura de verdad: el disco IDE, por blkdebug de QEMU, con un
+    # sector de la FAT (el 10: en medio del primer trozo) que da EIO en cada orden que lo
+    # coge. Con el núcleo de ahora y con el del camino de antes (fat_a_trozos dice NINGUNO):
+    # lo mismo en el puerto serie para las mismas órdenes y los mismos archivos y la misma FAT al acabar
+    eval "$(python3 -I $J datos $X/fdb16.img 64)"; m=$((fat_lba + 10))
+    hostil_semilla_fondo viejo; [ -z "$vieja_pid" ] || wait $vieja_pid
+    [ -s $X/fd-viejo/SEMILLA.BIN ] || { ko "FATDIF, QEMU, F-2: el núcleo con el camino de antes no compila: $(head -2 $X/fd-viejo/semilla.txt)"; return; }
+    for q in nuevo viejo; do
+      cp $X/fdb16.img $X/fd-qb-$q.img; python3 -I $F/hostil.py mbr $X/fd-qb-$q.img 06 $(cat $X/fd16.sec) 64 > /dev/null
+      [ $q = nuevo ] && cp $X/fd-qb-$q.img $X/fd-qb.antes
+      ARRANQUE="ordenes pruebafatdif escritura" MODULOS=$X/ORDENES.BIN \
+        QEMU_MAS="-drive if=ide,index=0,driver=raw,file.driver=blkdebug,file.image.driver=file,file.image.filename=$X/fd-qb-$q.img,file.inject-error.0.event=read_aio,file.inject-error.0.sector=$m,file.inject-error.0.errno=5,file.inject-error.0.once=off" \
+        timeout --foreground 400 $AQUI/nucleo32/probar.sh $( [ $q = viejo ] && echo $X/fd-viejo/SEMILLA.BIN || echo $X/SEMILLA.BIN ) ":hasta 240 1 volumenes FAT mirados" ":hasta 60 1 M:\\\\>" \
+          "echo hola > c:\\nuevo.txt" ":pausa 8" "dir c:\\" ":pausa 6" "type c:\\a.txt" ":pausa 4" "ver" ":pausa 3" > $X/fd-q2-$q.sal 2>&1
+      tr -d '\r' < $X/fd-q2-$q.sal | iconv -f UTF-8 -t UTF-8 -c > $X/fd-q2-$q.txt
+      # lo que dicen las órdenes: los errores y lo leído (sin las horas ni lo demás del arranque)
+      sed -n '/volumenes FAT mirados/,$p' $X/fd-q2-$q.txt | grep -a -i 'no puedo\|el disco falla\|no cabe\|un archivo peque\|nuevo\|^hola' | sed 's/  [0-9][0-9]\/[0-9][0-9]\/[0-9]*  [0-9][0-9]:[0-9][0-9]$//' | awk '!v[$0]++' > $X/fd-q2-$q.cmp
+      # y el disco al acabar: los archivos (con su CRC) y las dos copias de la FAT
+      S=$X/fd-q2-$q.arbol; hostil_corre fd-qb-$q.img x 64 ro arbol; grep -a '^A \|^D ' $S | sort > $X/fd-q2-$q.arb
+      dd if=$X/fd-qb-$q.img of=$X/fd-q2-$q.fat bs=512 skip=$fat_lba count=$((2 * fat_sectores)) status=none
+    done
+    S=$X/fd-q2-nuevo.txt
+    dd if=$X/fd-qb.antes of=$X/fd-q2.fat bs=512 skip=$fat_lba count=$((2 * fat_sectores)) status=none
+    { echo "        --- QEMU, F-2: el disco IDE con el sector $m (el 10 de la FAT) que da error de lectura (blkdebug)"; grep -a '^pruebafatdif' $S | sed 's/^/        /'; sed 's/^/        | /' $X/fd-q2-nuevo.cmp | head -30; } >> $X/fd-salida.txt
+    c=$(grep -a -c '^pruebafatdif: volumen [0-9]*: cuenta de libres: a trozos NINGUNO, sector a sector FALLO' $S)
+    if [ $c = 1 ] && grep -aq '^ata: una orden por DMA (sector [0-9]*, 32 sectores, leer) falla' $S && grep -aq '^pruebafatdif: volumen [0-9]*: cuenta de libres: a trozos NINGUNO, sector a sector FALLO' $X/fd-q2-viejo.txt \
+       && cmp -s $X/fd-q2-nuevo.cmp $X/fd-q2-viejo.cmp && cmp -s $X/fd-q2-nuevo.arb $X/fd-q2-viejo.arb && [ -s $X/fd-q2-nuevo.arb ] && [ -s $X/fd-q2-nuevo.cmp ] \
+       && cmp -s $X/fd-q2-nuevo.fat $X/fd-q2.fat && cmp -s $X/fd-q2-viejo.fat $X/fd-q2.fat \
+       && grep -aq "Intérprete de órdenes del anillo 3" $S && ! grep -aq "excepción\|^\*\*\* " $S $X/fd-q2-viejo.txt && grep -aq 'un archivo peque' $X/fd-q2-nuevo.cmp && grep -aq '^NUEVO    TXT           0$' $X/fd-q2-nuevo.cmp \
+       && ! grep -aq '^hola' <(mtype -i $X/fd-qb-nuevo.img@@$((64 * 512)) ::/nuevo.txt 2> /dev/null); then
+      ok "FATDIF, QEMU, F-2: un error de lectura de verdad (blkdebug: EIO en cada orden que coge el sector 10 de la FAT del disco IDE): a trozos, NINGUNO; sector a sector, FALLO; el controlador IDE dice «$(grep -a -m1 '^ata: una orden por DMA (sector [0-9]*, 32 sectores' $S | cut -c1-60)...»; «echo hola > c:\\nuevo.txt» deja NUEVO.TXT con 0 octetos (sin decir error: igual que antes), las dos copias de la FAT quedan como estaban (ningún cluster dado), «type c:\\a.txt» sigue leyendo y el sistema sigue; los mismos errores en el puerto serie y los mismos archivos (con su CRC) en el disco que con el núcleo del camino de antes"
+    else
+      ko "FATDIF, QEMU, F-2: $c líneas «NINGUNO/FALLO»; $(diff $X/fd-q2-viejo.cmp $X/fd-q2-nuevo.cmp | head -4 | tr '\n' '|')$(cmp -s $X/fd-q2-nuevo.arb $X/fd-q2-viejo.arb || echo ' los archivos no quedan igual;')$(cmp -s $X/fd-q2-nuevo.fat $X/fd-q2.fat || echo ' la FAT ha cambiado;') $(grep -a -h -m2 'excepción\|pruebafatdif.*cuenta' $S | tr '\n' '|')"
+    fi
+  fi
+  echo "        (la salida de cada diferencial, tal cual: $X/fd-salida.txt)"
+}
+if [ "${FATDIF_SOLO:-}" = 1 ] || [ -n "${FATDIF_ROMPE:-}" ]; then hostil_fatdif; return; fi
 for cl in 12:2048 16:20480 32:40960; do
   k=${cl%%:*}
   if ! hostil_fat $k ${cl##*:} || ! grep -aq '^A .medio.bin|41000|' $X/f$k.arbol; then ko "FAT$k: no se hace el volumen sano o no se lee: $(tail -3 $X/f$k.arbol 2> /dev/null)"; continue; fi
@@ -238,14 +539,15 @@ if [ -n "${HOSTIL_ANTES:-}" ]; then
   done
 fi
 
+# ---- 8. (FATDIF) fat_a_trozos: la diferencial y el sector que no se lee (arriba)
+hostil_fatdif
+
 # ---- 7. dentro del sistema (QEMU): las muestras de Claude 1 (16/12, 18:26) con la 0.8.29
 # paraban el núcleo (excepción 14), lo colgaban, no acababan un DIR o escribían detrás
 # del volumen. Discos SATA con su tabla de particiones (los sanos de arriba, estropeados
 # igual); ORDENES con la orden de cada muestra y después VER (el sistema sigue).
 if [ "${HOSTIL_QEMU:-1}" = 1 ]; then
-  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN \
-    && python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uordenes.cas -o $X/uo.asm > /dev/null 2>&1 && nasm -f bin $X/uo.asm -o $X/ORDENES.BIN \
-    || { ko "QEMU: semilla.cas o uordenes.cas no compilan"; return; }
+  hostil_semilla || { ko "QEMU: semilla.cas o uordenes.cas no compilan"; return; }
   hostil_qemu() {      # nombre imagen órdenes... -> $X/q-<nombre>.txt (en S)
     local n=$1 i=$2; shift 2
     ESCRIBE=1 SATA=$i ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN timeout --foreground 240 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" "$@" ":pausa 2" "ver" ":pausa 3" > $X/q-$n.sal 2>&1

@@ -8,6 +8,10 @@
 ;  pon:ruta=archivo de Linux, mas:ruta=archivo (añade), borra:, md:, rd:,
 ;  ren:vieja=nueva, libres, pronto; (NOMBRES-DISCO) dir:ruta, dircorto:ruta
 ;  (las entradas de una carpeta: llamadas 28 y 12), forma:ruta, nombre:ruta.
+;  (FATDIF) fatdif (la diferencial de fat_a_trozos: Fat.prueba_trozos),
+;  fatdif:sucio=C (con el sector de la FAT del cluster C sucio en la memoria),
+;  fatdif:azar=N (y desde N puntos al azar), fatdif:sucio=C,azar=N;
+;  malo:S (el sector S de la imagen da error al leerlo; malo:no lo quita).
 ;  (Hecho por Claude 1 para su auditoría de discos dañados del 16/12/2026.)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -265,6 +269,50 @@ módulo FatPrueba
         si n > 0 entonces imprimir1("  saltadas %u\n", n) fin
     fin
 
+    ; (FATDIF) fatdif[:sucio=C][,azar=N]: la diferencial de fat_a_trozos
+    ; (Fat.prueba_trozos), línea a línea; la última, «fatdif: iguales...» o
+    ; «fatdif: DISTINTO...»
+    variable dif: Fat.Fatdif
+    variable dif_línea: arreglo [300] de byte
+    función fatdif(q: puntero a byte)
+        variable sucio, azar, r, k: nat32
+        sucio := 0xFFFFFFFF
+        azar := 0
+        mientras q[0] <> 0 hacer
+            si q[0] = ':' o q[0] = ',' entonces
+                q := q + 1
+            sino si empieza_por(q, "sucio=") entonces
+                q := q + 6
+                sucio := 0
+                mientras q[0] >= '0' y q[0] <= '9' hacer
+                    sucio := sucio * 10 + (q[0] - '0')
+                    q := q + 1
+                fin
+            sino si empieza_por(q, "azar=") entonces
+                q := q + 5
+                azar := 0
+                mientras q[0] >= '0' y q[0] <= '9' hacer
+                    azar := azar * 10 + (q[0] - '0')
+                    q := q + 1
+                fin
+            sino
+                imprimir1("fatdif: ERROR: no entiendo %s\n", nat32(q))
+                devolver
+            fin
+        fin
+        r := Fat.prueba_trozos(0, sucio, azar, dif)
+        si r <> 0 entonces
+            imprimir1("fatdif: ERROR %X\n", r)
+            devolver
+        fin
+        k := 0
+        mientras Fat.línea_trozos(dif, k, dif_línea, 300) hacer
+            imprimir1("fatdif: %s\n", nat32(dirección(dif_línea[0])))
+            k := k + 1
+        fin
+        imprimir1("  [%u ordenes de leer]\n", Discos.órdenes_leer)
+    fin
+
     función orden(q: puntero a byte)
         variable i, l, c: nat32
         variable t: arreglo [32] de byte
@@ -357,6 +405,13 @@ módulo FatPrueba
         sino si empieza_por(q, "nombre:") entonces
             ; (NOMBRES-DISCO) la ruta con el nombre de verdad de cada carpeta (la carpeta de trabajo)
             si Fat.nombre_de_ruta(0, q + 7, ruta, 1024) entonces imprimir2("nombre %s: %s\n", nat32(q + 7), nat32(dirección(ruta[0]))) sino imprimir1("nombre %s: no\n", nat32(q + 7)) fin
+        sino si iguales(q, "fatdif") o empieza_por(q, "fatdif:") entonces
+            fatdif(q + 6)
+        sino si empieza_por(q, "malo:") entonces
+            ; (FATDIF) un sector de la imagen que da error al leerlo
+            Discos.malo := 0xFFFFFFFF
+            si texto_a_natural(q + 5, c) entonces Discos.malo := c fin
+            si Discos.malo = 0xFFFFFFFF entonces escribir("malo: ninguno\n") sino imprimir1("malo: el sector %u de la imagen da error al leerlo\n", Discos.malo) fin
         sino si iguales(q, "libres") entonces
             imprimir1("libres: %u\n", Fat.clusters_libres(0))
         sino si iguales(q, "pronto") entonces

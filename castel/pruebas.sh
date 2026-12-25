@@ -592,6 +592,13 @@
 #      estropeados en un sitio por fsprueba/hostil.py: error en vez de «bien», nada fuera
 #      del volumen, los demás archivos igual, nada colgado; con HOSTIL_ANTES=rel-0829, los
 #      sanos dan lo mismo, octeto a octeto, que con el código de antes.
+#      (FATDIF, 25/12/2026) Y fat_a_trozos (FAT-A-TROZOS): la diferencial de la cuenta de libres
+#      y del primer libre frente al recorrido de siempre (la orden «fatdif» del arnés, con el
+#      cerrojo; el juez fsprueba/fatdif.py lee la imagen por su cuenta) en FAT16 (el último
+#      sector de la FAT a medias), FAT32 pequeña, con fat_buf sucio, llenas...; la prueba caza
+#      cuatro fallos puestos a propósito; un sector de la FAT que no se lee dentro de un trozo
+#      (como por el camino de antes); y en QEMU, «pruebafatdif» por IDE, SATA y USB, y un
+#      error de lectura de verdad (blkdebug). FATDIF_SOLO=1: solo esto.
 #  85. (COMPONER-FIRMA, SOLO=componer) El compositor que repinta solo lo necesario
 #      (pruebas_componer.sh): la lista de lo sucio con 10.000 secuencias al azar (cubre lo
 #      pedido, no pasa de 32, la pantalla entera se queda entera); «comprueba» (la pantalla

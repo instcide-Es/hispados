@@ -45,7 +45,7 @@
 ; =============================================================================
 módulo Tactilsim
 
-    importar Tareas, Mem32
+    importar Tareas, Mem32, Mmreloj
 
     constante DIRECCIÓN_TÁCTIL = 0x38
     constante DIRECCIÓN_KXCJ9 = 0x0F
@@ -65,6 +65,13 @@ módulo Tactilsim
     constante DIRECCIÓN_MAX = 0x10
     público variable sim_codec: nat32           ; 0: no hay; 1: contesta; 2: se queda mudo a medias
     público variable sim_codec_n: nat32         ; las transferencias que ha visto
+    ; (I2C-CRUCE) «lpesim=cruce»: la controladora tarda 25 ms (más de dos tics)
+    ; en encenderse cuando la transferencia va al códec. Este modelo es uno
+    ; solo para todas las I2C, y la pantalla táctil se lee en cada tic: si
+    ; transfiere() (i2c.cas) prepara la controladora con las interrupciones
+    ; abiertas, el tic cae ahí, la lectura de la pantalla se cuela en medio y
+    ; la del códec no acaba nunca; con ellas tapadas desde antes, no pasa nada
+    público variable sim_cruce: bool
     variable códec: arreglo [256] de nat32
     variable muda: bool                         ; la transferencia de ahora no acaba
     variable r_max: nat32
@@ -459,6 +466,27 @@ módulo Tactilsim
         si v yb 0x200 <> 0 entonces acaba() fin
     fin
 
+    ; (I2C-CRUCE) 25 ms sin hacer nada, por el contador de ciclos (el reloj del
+    ; núcleo no anda con las interrupciones tapadas); sin contador, nada
+    función tarda()
+        variable c0, c1, tope: nat32
+        tope := ciclos_por_tic()
+        si tope = 0 entonces devolver fin
+        si tope > 400000000 entonces tope := 400000000 fin
+        tope := tope * 2 + tope div 2
+        ensamblador
+            db 0x0F, 0x31                       ; rdtsc
+            mov {c0}, eax
+        fin
+        c1 := c0
+        mientras c1 - c0 < tope hacer
+            ensamblador
+                db 0x0F, 0x31                   ; rdtsc
+                mov {c1}, eax
+            fin
+        fin
+    fin
+
     público función dw_lee(uid: nat32, r: nat32): nat32
         variable v: nat32
         bus := uid
@@ -501,6 +529,7 @@ módulo Tactilsim
         fin
         si r >= 0x100 entonces devolver fin
         regs[r div 4] := v
+        si r = 0x6C y v yb 1 <> 0 y sim_cruce y regs[0x04 div 4] yb 0x3FF = DIRECCIÓN_CÓDEC entonces tarda() fin
         si r = 0x10 y regs[0x6C div 4] yb 1 <> 0 entonces orden_dw(v) fin
         si r = 0x6C y v yb 1 = 0 entonces
             ; apagarla: lo que quede, fuera

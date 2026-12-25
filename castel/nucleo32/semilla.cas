@@ -1518,6 +1518,29 @@ módulo Semilla
 
     ; los discos y las unidades: los de dentro (IDE y SATA), las memorias
     ; USB y lo que haya traído el cargador. Dice lo que encuentra.
+    ; (FATDIF, para las pruebas: «pruebafatdif» en la línea del cargador) la
+    ; cuenta de libres y el primer libre de fat_a_trozos (fat.cas), frente
+    ; al recorrido de siempre, en cada volumen FAT montado: «pruebafatdif:
+    ; volumen N: ...», y la última línea de cada uno, «iguales» o «DISTINTO».
+    ; Solo lee (sin el sector sucio: eso, en Linux, pruebas_hostil.sh).
+    variable fatdif_d: Fat.Fatdif
+    variable fatdif_línea: arreglo [300] de byte
+    función prueba_fatdif()
+        variable v, k, n: nat32
+        n := 0
+        para v desde 0 hasta Fat.VOLÚMENES - 1 hacer
+            si Fat.prueba_trozos(v, 0xFFFFFFFF, 0, fatdif_d) = 0 entonces
+                k := 0
+                mientras Fat.línea_trozos(fatdif_d, k, fatdif_línea, 300) hacer
+                    imprimir2("pruebafatdif: volumen %u: %s\n", v, nat32(dirección(fatdif_línea[0])))
+                    k := k + 1
+                fin
+                n := n + 1
+            fin
+        fin
+        imprimir1("pruebafatdif: %u volumenes FAT mirados\n", n)
+    fin
+
     función busca_discos()
         variable d, u, n, pedida: nat32
         variable dd: arreglo [6] de nat32
@@ -2333,6 +2356,10 @@ módulo Semilla
         fin
         busca_discos()
         pinta_ahora()                           ; (UEFI)
+        ; (FATDIF, para las pruebas) «pruebafatdif»: la diferencial de
+        ; fat_a_trozos (Fat.prueba_trozos) en cada volumen FAT montado, con
+        ; los discos de verdad. Solo lee.
+        si palabra_del_cargador("pruebafatdif") <> nulo entonces prueba_fatdif() fin
         ; (UEFI, para las pruebas) «pruebapse36»: lo de poner a la vista la
         ; pantalla de por encima de 4 GB, con la RAM de 4 GB (QEMU -m 5G):
         ; se escribe CAFEBABE en 0x100001234 y la prueba lo mira desde fuera

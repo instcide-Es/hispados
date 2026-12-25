@@ -23,6 +23,11 @@ módulo Discos
     público variable discos: arreglo [MAX_DISCOS] de Disco
     público variable leídos, escritos, fallos: nat32
     público variable mal_desde: nat32 = 0xFFFFFFFF    ; (para probar los fallos del disco) desde este sector, todo falla
+    ; (FATDIF) un sector malo: lo que se lea y lo coja (él solo o dentro de
+    ; una orden de varios sectores) falla entero, como en un disco de verdad;
+    ; lo demás se lee bien
+    público variable malo: nat32 = 0xFFFFFFFF
+    público variable órdenes_leer: nat32            ; (FATDIF) las órdenes de leer (no los sectores)
     ; (NTFS-ESCRITURA) un corte de luz: tras estas escrituras, las demás no
     ; llegan al disco (y quien escribe no se entera, como en un corte de verdad)
     público variable corte_tras: nat32 = 0xFFFFFFFF
@@ -54,6 +59,11 @@ módulo Discos
             fallos := fallos + 1
             devolver falso
         fin
+        si malo >= lba y malo - lba < n entonces
+            fallos := fallos + 1
+            devolver falso
+        fin
+        órdenes_leer := órdenes_leer + 1
         si lba >= 0x400000 * 512 div discos[d].bloque entonces devolver falso fin          ; (las posiciones, de 31 bits)
         si mover(discos[d].m, ent32(lba * discos[d].bloque), DESDE_INICIO) <> lba * discos[d].bloque entonces devolver falso fin
         si leer(discos[d].m, destino, n * discos[d].bloque) <> n * discos[d].bloque entonces devolver falso fin
