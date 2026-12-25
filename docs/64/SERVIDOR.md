@@ -2692,3 +2692,13 @@ sin seguirlo.
 ni una cuenta ni uid 0 pueden poner un enlace en `/sistema` (FAT: `EPERM`,
 lo mira la prueba de más). El `O_NOFOLLOW` es por si un día `/sistema`
 fuera de un sistema de archivos con enlaces.
+
+**Resultados.** Sin ejecutar todavía: el 25/12/2026 el PC estuvo sin
+conexión toda la mañana. Comprobado solo esto: `actualizar.c` compila sin
+avisos (gcc del anfitrión, `-fsyntax-only -Wall -Wextra`), y
+`pruebas_actualiza_vps.sh` pasa `bash -n`. El guion de la cuenta, con la
+BusyBox de Ubuntu como `nobody` contra una copia de las carpetas de solo
+uid 0 en Linux, da las doce denegadas menos el enlace en el sitio de
+`ACTUALIZA.SER` (Linux mira antes si existe: «File exists»). En Hispa-64,
+`vfs_symlink` mira el permiso primero, así que ahí tendría que salir
+«Permission denied»: está por ver.
