@@ -599,6 +599,11 @@ módulo I2c
         si palabra_del_cargador("lpesim") <> nulo entonces sim_codec := 1 fin
         si palabra_del_cargador("lpesim=mudo") <> nulo entonces sim_codec := 2 fin
         si palabra_del_cargador("lpesim=max") <> nulo entonces sim_codec := 3 fin      ; (CHROMEBOOK-SONIDO) un MAX98090 en 10h
+        ; (I2C-CRUCE) «lpesim=cruce»: el códec de mentira, con la controladora que tarda 25 ms en encenderse (tactilsim.cas)
+        si palabra_del_cargador("lpesim=cruce") <> nulo entonces
+            sim_cruce := cierto
+            apunta0("i2c: («lpesim=cruce») con el códec, la controladora de mentira tarda 25 ms en encenderse (y la pantalla táctil se lee en cada tic)\n")
+        fin
         si no apagado y palabra_del_cargador("i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)
@@ -690,6 +695,23 @@ módulo I2c
         si n_esc + n_lee = 0 entonces devolver I2C_BIEN fin
         si i2cs[c].simulada = SIM_TP o i2cs[c].simulada = SIM_PERDIDO entonces devolver simula(c, esclavo, esc, n_esc, lee_en, n_lee) fin
         i2cs[c].transferencias := i2cs[c].transferencias + 1
+        ; (I2C-CRUCE, 25/12/2026) Las interrupciones se tapan ANTES de preparar la
+        ; controladora (apagarla, IC_CON, IC_TAR, encenderla), no después. Antes
+        ; se tapaban al empezar a mirar el estado, y el reloj cambia de tarea
+        ; también dentro del núcleo: si el tic caía entre «apaga» y el bucle y
+        ; la otra tarea hacía una transferencia suya (i2chid.cas lee la pantalla
+        ; táctil en cada tic), al volver la controladora estaba apagada (esta
+        ; transferencia «no acaba»: 80 ms con el equipo sordo) o con la
+        ; dirección de la otra (lo de aquí iba al otro aparato, sin dar fallo).
+        ; En el equipo de verdad, con dos tareas en la MISMA controladora (cada
+        ; una tiene sus registros); con «tactilsim», con cualquiera, porque el
+        ; modelo es uno solo para todas: la parte «sonidobt», 25/12/2026, el
+        ; códec «no contesta por I2C (fallo 5)» 4 veces de 160 arranques y
+        ; «Realtek desconocido» otras 3 (el diagnóstico: 31 cambios de tarea
+        ; ahí dentro en esos 160 arranques). Lo que se añade con las
+        ; interrupciones tapadas es lo mismo que ya se hacía tapado al acabar
+        ; (apaga) y cuatro registros.
+        b := sin_interrupciones()
         apaga(i2cs[c])
         v := lee(i2cs[c], IC_CON) yb nob CON_10BITS
         si diez entonces v := v ob CON_10BITS fin
@@ -731,7 +753,6 @@ módulo I2c
                 mov {c0}, eax
             fin
         fin
-        b := sin_interrupciones()
         mientras vueltas < tope hacer
             si tope_ciclos <> 0 y (vueltas yb 7) = 7 entonces
                 ensamblador

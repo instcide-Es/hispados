@@ -10342,6 +10342,31 @@ con la memoria entera imitando al Acer (UEFI de 32 bits, aprendiendo ACPI),
 y mira si el equipo está vivo moviendo un ratón USB. La memoria de prueba:
 `Acer-One-10/Sonido-3`.
 
+**Dos tareas con la I2C a la vez (25/12/2026, «(I2C-CRUCE)», rama
+`pentium-sonidobt`).** La parte 73 falló una noche en el paso de la caja negra
+(«falta PASO 10 ... NO SE HACE») y pasó a la segunda. No era el disco (la
+caja negra estaba bien escrita y bien leída, con la FAT a trozos y sin ella)
+ni el ritmo de las teclas: el códec de mentira «no contesta por I2C (fallo
+5)» en su primera transferencia y SONIDO.BIN acaba antes de llegar al paso
+10. `transfiere()` (`i2c.cas`) preparaba la controladora (apagarla, IC_CON,
+IC_TAR, encenderla) con las interrupciones abiertas y las tapaba después; el
+reloj cambia de tarea también dentro del núcleo, e `i2chid.cas` lee la
+pantalla táctil en cada tic: si el tic caía ahí, al volver la controladora
+estaba apagada (la transferencia no acaba: 80 ms con el equipo sordo) o con
+la dirección de la otra (lo del códec iba a la pantalla: «Realtek
+desconocido», o una escritura al aparato que no es, sin dar fallo). En un
+equipo de verdad hace falta que las dos tareas usen la MISMA controladora;
+con «tactilsim», cualquiera, porque el modelo es uno solo para todas las I2C
+(por eso salía en las pruebas). Medido en el PC de Albinyana, el mismo
+arranque repetido: núcleo de la 4a33a2c0, 8 malos de 160; el de antes de la
+FAT a trozos (9b19fa32), 2 de 160; con un núcleo de diagnóstico, 31 cambios
+de tarea ahí dentro en 160 arranques (4 con la controladora apagada: los 4
+«fallo 5»; 4 con la dirección de la otra). Ahora las interrupciones se tapan
+antes de prepararla: 0 malos de 240. La prueba, sin depender de la suerte: «lpesim=cruce»
+hace que la controladora de mentira tarde 25 ms (más de dos tics) en
+encenderse cuando va al códec; sin el arreglo el códec no contesta nunca, y
+con él, sí (paso «(I2C-CRUCE)» de la parte 73).
+
 ### Controladores de BSD sin tocar: la capa BSD (07/12, «(CAPA-BSD)», rama pentium-capa-bsd)
 
 Primer ensayo de la vía 2 del estudio de los controladores (dejar de
