@@ -51,6 +51,10 @@ módulo Particiones
     público variable es_gpt: bool
     público variable en_blanco: bool            ; su primer mega está a cero (antes: su primer sector; ver blanco_sin_mirar)
     público variable sin_tabla: bool            ; no tiene tabla de particiones (y no está en blanco)
+    ; (TRAZA) su sector 0 no se deja leer (un error de lectura: P_LEER). Sale
+    ; también como sin_tabla (lo que hace quien no lo mire es lo de antes),
+    ; pero no es lo mismo y quien lo enseña lo dice: «no se deja leer»
+    público variable no_se_lee: bool
     ; (auditoría 08/12/2026, C1) el sector 0 está a cero, pero el resto del
     ; primer mega no se ha podido leer (sin el modo administrador, el núcleo
     ; solo deja leer el sector 0): sale «en blanco» para enseñarlo, pero quien
@@ -476,8 +480,10 @@ módulo Particiones
         hueco_sectores := 0
         ranura := 4
         primera_parte := 0xFFFFFFFF
+        no_se_lee := falso
         si no leer_disco(d, 0, 1, mbr) entonces
             sin_tabla := cierto
+            no_se_lee := cierto
             devolver
         fin
         cero := cierto
@@ -758,6 +764,7 @@ módulo Particiones
         analiza(d, total)
         ; (auditoría 08/12/2026, C1) «en blanco» sin haber podido mirar el primer mega: no
         si en_blanco y blanco_sin_mirar entonces devolver P_LEER fin
+        si no_se_lee entonces devolver P_LEER fin       ; (TRAZA) antes salía P_CON_DATOS («tiene algo sin tabla»)
         si en_blanco entonces
             k := tabla_nueva(d, total, falso)
             si k <> P_BIEN entonces devolver k fin

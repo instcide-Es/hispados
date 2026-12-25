@@ -33,7 +33,7 @@
 ; =============================================================================
 módulo Unidades
 
-    importar Discos, Fat, Multiboot, Tareas, Textos32
+    importar Discos, Fat, Multiboot, Tareas, Textos32, Formato
 
     público constante MAX_UNIDADES = 8          ; (las de fat.cas: VOLÚMENES)
     público constante NINGUNA = 0xFFFFFFFF
@@ -68,6 +68,16 @@ módulo Unidades
     variable firma_serie, firma_total: nat32
     variable con_firma: bool
     público variable cambios: nat32             ; sube cada vez que aparece o desaparece una unidad
+    ; (TRAZA) lo que ha visto la última monta_disco, para quien dice la línea
+    ; del disco (semilla.cas, sdacpi.cas): si no se ha montado nada porque el
+    ; sector 0 NO SE DEJA LEER (un error de lectura: no es lo mismo que un
+    ; disco sin FAT); y las particiones de su tabla que no se han montado,
+    ; con su clase («07 (NTFS o exFAT: no se pudo montar), 83 (Linux: no se
+    ; lee)»; vacío: ninguna)
+    público variable monta_sin_leer: bool
+    público variable monta_resto: arreglo [240] de byte
+    variable gpt_en_uso: nat32                  ; (mira_gpt) las entradas en uso de la GPT
+    variable gpt_sin_leer: bool                 ; (mira_gpt) su cabecera o sus entradas no se dejan leer
 
     ; la unidad que lleva esa letra (en mayúscula o minúscula), o NINGUNA
     público función por_letra(letra: nat32): nat32
@@ -187,7 +197,10 @@ módulo Unidades
     función mira_gpt(d: nat32): nat32
         variable n, i, lba, cuántas, tamaño_, primero, hechas: nat32
         variable e: puntero a byte
+        gpt_en_uso := 0
+        gpt_sin_leer := cierto
         si no leer_sectores(d, 1, 1, sector) entonces devolver 0 fin
+        gpt_sin_leer := falso
         si palabra32(dirección(sector[0])) <> 0x20494645 o palabra32(dirección(sector[4])) <> 0x54524150 entonces devolver 0 fin
         si palabra32(dirección(sector[76])) <> 0 entonces devolver 0 fin       ; (las entradas, más allá de 2 TB)
         lba := palabra32(dirección(sector[72]))
@@ -200,11 +213,15 @@ módulo Unidades
         mientras n < cuántas hacer
             i := n mod (512 div tamaño_)
             si i = 0 entonces
-                si no leer_sectores(d, lba + n div (512 div tamaño_), 1, sector) entonces devolver hechas fin
+                si no leer_sectores(d, lba + n div (512 div tamaño_), 1, sector) entonces
+                    gpt_sin_leer := cierto
+                    devolver hechas
+                fin
             fin
             e := dirección(sector[i * tamaño_])
             ; una entrada en uso (su clase no es todo ceros) que empieza por debajo de los 2 TB
             si (palabra32(e) <> 0 o palabra32(e + 4) <> 0 o palabra32(e + 8) <> 0 o palabra32(e + 12) <> 0) y palabra32(e + 36) = 0 entonces
+                gpt_en_uso := gpt_en_uso + 1
                 primero := palabra32(e + 32)
                 si primero <> 0 y prueba(d, primero, n + 1) entonces
                     hechas := hechas + 1
@@ -217,11 +234,46 @@ módulo Unidades
         devolver hechas
     fin
 
+    ; (TRAZA) lo que es una partición de la clase t del MBR que no se monta
+    función nombre_de_parte(t: nat32): puntero a byte
+        según t
+            caso 0x01, 0x04, 0x06, 0x0E: devolver "FAT: no se pudo montar"
+            caso 0x0B, 0x0C: devolver "FAT32: no se pudo montar"
+            caso 0x07: devolver "NTFS o exFAT: no se pudo montar"
+            caso 0xEF: devolver "EFI: no se pudo montar"
+            caso 0x05, 0x0F, 0x85: devolver "extendida: no se miran las lógicas"
+            caso 0x82: devolver "intercambio de Linux: no se lee"
+            caso 0x83: devolver "Linux: no se lee"
+            caso 0x8E: devolver "LVM de Linux: no se lee"
+            caso 0xA5, 0xA6, 0xA9: devolver "BSD: no se lee"
+            caso 0xAF: devolver "Mac: no se lee"
+            caso 0x27: devolver "recuperación de Windows: no se monta"
+            caso 0x11, 0x14, 0x16, 0x1B, 0x1C, 0x1E, 0x17: devolver "escondida: no se monta"
+            caso 0x12, 0xDE: devolver "del fabricante: no se monta"
+        fin
+        devolver "no se conoce"
+    fin
+
+    ; (TRAZA) añade a monta_resto un trozo (con «, » delante si ya hay algo); lo
+    ; que no cabe, no se pone
+    función añade_resto(plantilla: puntero a byte, a: nat32, b: nat32)
+        variable trozo: arreglo [80] de byte
+        variable d: arreglo [2] de nat32
+        d[0] := a
+        d[1] := b
+        formatear(trozo, 80, plantilla, d)
+        si longitud(monta_resto) + longitud(trozo) + 3 >= 200 entonces devolver fin
+        si monta_resto[0] <> 0 entonces concatenar(monta_resto, ", ") fin
+        concatenar(monta_resto, trozo)
+    fin
+
     ; mira el disco d y monta los volúmenes FAT que tenga. Da cuántos.
     público función monta_disco(d: nat32): nat32
         variable i, t, hechas: nat32
         variable inicios: arreglo [4] de nat32
         variable clases: arreglo [4] de byte
+        monta_sin_leer := falso
+        monta_resto[0] := 0
         si d >= MAX_DISCOS entonces devolver 0 fin
         si no discos[d].hay entonces devolver 0 fin
         ; (CD) un lector: su letra (lo monta cdcal.cas, cuando tiene disco); una
@@ -236,7 +288,12 @@ módulo Unidades
         fin
         ; el disco entero, sin tabla de particiones
         si prueba(d, 0, 0) entonces devolver 1 fin
-        si no leer_sectores(d, 0, 1, sector) entonces devolver 0 fin
+        si no leer_sectores(d, 0, 1, sector) entonces
+            ; (TRAZA) no es un disco sin FAT: es que su sector 0 no se lee
+            ; (salvo que se esté formateando: entonces no se mira)
+            monta_sin_leer := ocupado[d] = 0
+            devolver 0
+        fin
         si sector[510] <> 0x55 o sector[511] <> 0xAA entonces devolver 0 fin
         para i desde 0 hasta 3 hacer
             clases[i] := sector[446 + i * 16 + 4]
@@ -246,9 +303,23 @@ módulo Unidades
         para i desde 0 hasta 3 hacer
             t := clases[i]
             si t = 0xEE entonces
-                devolver mira_gpt(d)
+                hechas := mira_gpt(d)
+                ; (TRAZA) las de la GPT que no se han montado
+                monta_resto[0] := 0
+                si gpt_sin_leer entonces
+                    añade_resto("EE (GPT: no se deja leer)", 0, 0)
+                sino si gpt_en_uso > hechas entonces
+                    añade_resto("EE (GPT: %u de sus %u particiones no se montan)", gpt_en_uso - hechas, gpt_en_uso)
+                fin
+                devolver hechas
             sino si t = 0x01 o t = 0x04 o t = 0x06 o t = 0x0B o t = 0x0C o t = 0x0E o t = 0xEF o t = 0x07 entonces     ; ((NTFS-EXFAT) 07: NTFS o exFAT)
-                si inicios[i] <> 0 y prueba(d, inicios[i], i + 1) entonces hechas := hechas + 1 fin
+                si inicios[i] <> 0 y prueba(d, inicios[i], i + 1) entonces
+                    hechas := hechas + 1
+                sino
+                    añade_resto("%02X (%s)", t, nat32(nombre_de_parte(t)))
+                fin
+            sino si t <> 0 entonces
+                añade_resto("%02X (%s)", t, nat32(nombre_de_parte(t)))       ; (TRAZA) las que no se saben leer
             fin
         fin
         devolver hechas

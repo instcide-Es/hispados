@@ -414,6 +414,10 @@ módulo Instala
                 sino si en_blanco entonces
                     pon(8, f, AZUL, "(en blanco: sin particiones)")
                     f := f + 1
+                sino si no_se_lee entonces
+                    ; (TRAZA) no es un disco sin tabla: es que no se lee
+                    pon(8, f, AMARILLO, "(no se deja leer: error de lectura)")
+                    f := f + 1
                 sino si sin_tabla y datos_sin_tabla <> nulo entonces
                     ; (auditoría 08/12/2026, C1) lo que parece que hay
                     dd[0] := nat32(datos_sin_tabla)
@@ -726,7 +730,11 @@ módulo Instala
             dd[2] := nat32(dirección(t[0]))
             ponf(3, 6, AZUL, "%s  %s, %s")
             f := 8
-            si sin_tabla y datos_sin_tabla <> nulo entonces
+            si no_se_lee entonces
+                ; (TRAZA)
+                pon(3, f, AMARILLO, "El disco no se deja leer (error de lectura): no se sabe lo que hay en él.")
+                pon(3, f + 1, AZUL, "Si tampoco se deja escribir, la instalación fallará.")
+            sino si sin_tabla y datos_sin_tabla <> nulo entonces
                 ; (auditoría 08/12/2026, C1) lo que parece que hay
                 dd[0] := nat32(datos_sin_tabla)
                 ponf(3, f, AMARILLO, "Sin tabla de particiones y no está vacío: parece %s.")

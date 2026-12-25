@@ -5098,7 +5098,10 @@ módulo UEquipo
         analiza(pd_disco, pd_info.sectores)
         pd_motivo := se_puede_administrar(pd_disco)
         dd[0] := n_partes
-        si en_blanco entonces
+        si no_se_lee entonces
+            ; (TRAZA) no es un disco sin tabla: es que no se lee
+            copiar(pd_tabla, "El disco no se deja leer (error de lectura): no se sabe lo que tiene.")
+        sino si en_blanco entonces
             copiar(pd_tabla, "En blanco: sin tabla de particiones (Crear le pone una MBR).")
         sino si sin_tabla y entero_fat <> 0 entonces
             dd[0] := entero_fat
@@ -5255,6 +5258,8 @@ módulo UEquipo
         si sin_tabla entonces
             bo_parte := 0xFFFFFFFF
             si con_gpt entonces copiar(bo_texto, "El disco tiene algo sin tabla de particiones: con la tabla GPT nueva se perder\xA0 todo lo que hay en \x82l.") sino copiar(bo_texto, "El disco tiene algo sin tabla de particiones: con la tabla MBR nueva se perder\xA0 todo lo que hay en \x82l.") fin
+            ; (TRAZA)
+            si no_se_lee entonces copiar(bo_texto, "El disco no se deja leer (error de lectura): con la tabla nueva se perder\xA0 todo lo que hay en \x82l.") fin
             fd_escrito[0] := 0
             abre_cuadro(D_BORRAR_ESCRITO, "Una tabla nueva")
             foco := ID_D

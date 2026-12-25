@@ -67,7 +67,9 @@ módulo Sdacpi
         dd[1] := nat32(dirección(discos[d].modelo[0]))
         dd[2] := discos[d].sectores div 2048
         apunta("disco %u: %s, %u MB", dd)
-        si n = 0 entonces apunta0(", sin FAT") fin
+        si n = 0 entonces
+            si monta_sin_leer entonces apunta0(", no se deja leer") sino apunta0(", sin FAT") fin     ; (TRAZA)
+        fin
         para u desde 0 hasta MAX_UNIDADES - 1 hacer
             si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
                 apunta2(", %c: (%s)", unidades[u].letra, nat32(nombre_clase(u)))      ; (NTFS-EXFAT) FAT32, exFAT, NTFS...

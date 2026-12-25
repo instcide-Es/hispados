@@ -83,7 +83,10 @@ módulo UParti
             escribir("  (de solo lectura)")
         fin
         escribir("\n")
-        si en_blanco entonces
+        si no_se_lee entonces
+            ; (TRAZA) no es un disco sin tabla: es que no se lee
+            escribir("  El disco no se deja leer (error de lectura): no se sabe lo que tiene.\n")
+        sino si en_blanco entonces
             escribir("  En blanco: sin tabla de particiones.\n")
         sino si sin_tabla y entero_fat <> 0 entonces
             dd[0] := entero_fat
@@ -194,6 +197,10 @@ módulo UParti
         fin
         si no etiqueta_once(etiqueta, t3) entonces
             escribir("La etiqueta no vale: hasta 11 letras, sin * ? . , ; : / \\ | + = < > [ ] \".\n")
+            devolver 1
+        fin
+        si no_se_lee entonces                    ; (TRAZA)
+            escribir("El disco no se deja leer (error de lectura): no se puede crear nada en él.\n")
             devolver 1
         fin
         si sin_tabla entonces
@@ -332,7 +339,7 @@ módulo UParti
             enseña_disco(d, falso)
             si sin_tabla entonces
                 dd[0] := d + 1
-                imprimir("ATENCION: el disco %u tiene algo (sin tabla): se perderá todo lo que hay en él.\n", dd)
+                si no_se_lee entonces imprimir("ATENCION: el disco %u no se deja leer (error de lectura) y no se sabe lo que tiene: se perderá todo lo que hay en él.\n", dd) sino imprimir("ATENCION: el disco %u tiene algo (sin tabla): se perderá todo lo que hay en él.\n", dd) fin
                 si no confirma_borrar() entonces devolver 1 fin
             sino
                 si con_gpt entonces r := nat32("¿Poner una tabla GPT nueva y vacía?") sino r := nat32("¿Poner una tabla MBR nueva y vacía?") fin
