@@ -971,6 +971,93 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
   con `ahci=ocupado` (el disco, como si siguiera ocupado tras FRE = 1),
   `ahci=ich7` (la segunda vuelta sin GHC.HR), `ahci=reinicio`, `ahci=pi0` y
   `ahci=desalineada`; lo del NB250 de verdad, solo en el NB250.
+  **La traza de las órdenes que fallan** (rama `pentium-ahci-traza`, por el
+  NB250 otra vez: identifica el disco y no lee ni el sector 0, y no dejaba
+  ninguna pista: «sin FAT» y «Sin tabla de particiones» salían igual cuando
+  la lectura FALLA que cuando lee y no hay 55 AA). Solo se mira: ni el
+  arranque de los puertos ni la recuperación tras un fallo han cambiado.
+  Las líneas nuevas (en `ARRANQUE.TXT` y en la orden `disco`):
+  - `ahci: puerto 0: IDENTIFY: palabra 49 0B00, 63 0007, 83 7400, 88 203F,
+    93 6001`: lo que dice el disco de cómo se le habla. **49**: bit 9, LBA;
+    bit 8, DMA (sin el bit 8, READ DMA no vale). **63**: DMA de varias
+    palabras (abajo los modos que sabe, arriba el elegido). **83**: bit 10,
+    LBA de 48 bits (entonces se lee con la orden 25h; si no, con la C8h).
+    **88**: Ultra DMA (igual que la 63; si arriba no hay ningún modo elegido
+    ni en la 63 ni en la 88, el disco está en PIO y una orden de DMA puede
+    que la rechace). **93**: lo que vio en el cable al reiniciarse.
+  - `ahci: puerto 0: sector 0: leído (orden 25, PRDBC 512): EB 3C 90 ...;
+    firma (510-511) 55 AA; particiones (clase): 07 83 05 00`: la lectura va.
+    El búfer es el de IDENTIFY, pero antes se llena con A5h: lo que se ve es
+    del sector 0. `PRDBC` son los octetos que dice la controladora que han
+    pasado (512). Si la firma no es 55 AA: `(no es 55 AA: sin tabla de
+    particiones ni FAT)`: el disco se lee y está vacío o lleva otra cosa.
+  - `ahci: puerto 0: sector 0: NO SE LEE (orden 25; PRDBC 0; del búfer
+    marcado con A5, 512 octetos de 512 siguen con la marca)`: la orden ha
+    fallado (su línea «FALLA» va justo antes). Si siguen marcados menos de
+    512, algo llegó antes del fallo.
+  - `ahci: puerto 0: sector 0: la orden 25 acaba bien pero NO HAN LLEGADO
+    DATOS (PRDBC n; ...)`: el disco dice que bien y la memoria no ha
+    cambiado: el DMA de la controladora no llega a esa memoria (culpa
+    nuestra o de la controladora, no del disco).
+  - `ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (motivo) a los 3 cs:
+    IS 40000000, TFD 00000441, SERR 00000000, CI 00000001, CMD 0000C017,
+    SSTS 00000113, PRDBC 0` y, debajo, `ahci: puerto 0: el FIS D2H recibido:
+    34 40 41 04 ...` (20 octetos): una orden que falla, con los registros
+    del puerto leídos **antes** de limpiar IS y SERR y de parar el puerto.
+    Las 8 primeras de cada puerto, enteras; luego se cuentan y sale `ya van
+    16 órdenes falladas; la última: ...` al llegar a 16, 64, 256...
+    Los **motivos**:
+    `ocupado antes de mandarla` (el disco seguía con BSY o DRQ en TFD tras
+    3 s: la orden ni sale; es lo del 20/11 y el 22/11; ahora cuenta como
+    fallo de disco, antes salía sin decir nada);
+    `vence el tiempo` (10 s y CI sigue puesto: el disco no contesta; mirar
+    TFD: 80h, ocupado, y si el FIS D2H está todo a cero, no ha mandado nada);
+    `TFES` (IS bit 30: el disco acaba la orden con error; es lo que da un
+    **disco** que no puede leer: en TFD, el octeto de abajo es su estado, 51h
+    o 41h con ERR, y el siguiente su error: 40h, UNC, sector ilegible; 10h,
+    IDNF, sector que no existe; 04h, ABRT, orden rechazada; 80h, ICRC, error
+    del cable);
+    `TFD.ERR` (la orden acaba sin TFES pero TFD tiene ERR);
+    `HBFS`, `HBDS` (IS bits 29 y 28: error del bus, la controladora no ha
+    podido usar la memoria que se le dio: culpa **nuestra**, no del disco) e
+    `IFS` (bit 27: error fatal del enlace: el cable o el conector). Con
+    estos tres ya no se esperan los 10 s: un segundo más por si la orden
+    acaba a pesar de ello (entonces vale, como antes) y si no, falla.
+    Si TFD se lee **todo a unos** (FFFFFFFF: un registro que no contesta,
+    no un estado del disco), la línea lo dice y da una segunda lectura:
+    `TFD FFFFFFFF (todo a unos; leído otra vez: 00000050)`; el veredicto no
+    cambia por eso (la orden se da por mala, como antes).
+    El **FIS D2H** es lo último que mandó el disco: `34` (su clase), las
+    marcas, **su estado**, **su error**, el sector (3 octetos), el aparato,
+    3 octetos más del sector, y la cuenta. Todo a cero: el disco no ha
+    contestado nada a esa orden (se pone a cero antes de cada una).
+    **SERR** distinto de cero es del enlace (bits 16 en adelante, DIAG; del
+    0 al 11, ERR): con `IFS` o un tiempo vencido apunta al cable o a la
+    controladora; un disco que se muere da `TFES` con SERR a cero.
+  - `disco 1: MODELO, 152627 MB, no se deja leer (SATA).` en vez de `sin
+    FAT`: el sector 0 ha dado error de lectura. `sin FAT` queda para el
+    disco que se lee y no tiene nada montable; y entonces, si su tabla tiene
+    particiones, las dice con su clase: `sin FAT; particiones: 07 (NTFS o
+    exFAT: no se pudo montar), 83 (Linux: no se lee), 05 (extendida: no se
+    miran las lógicas)` (con algo montado: `FAT32; otras particiones: ...`;
+    de una GPT: `EE (GPT: 2 de sus 3 particiones no se montan)`).
+  - PARTICIONES, Mi equipo («Particiones...») e INSTALAR dicen «El disco no
+    se deja leer (error de lectura)» en vez de «Sin tabla de particiones (no
+    se sabe lo que tiene)» (`particiones.cas`: `no_se_lee`; crear una
+    partición en él da `P_LEER`).
+  Lo que falla ya arrancado se apunta en el registro al momento, y llega a
+  `\ARRANQUE.TXT` con lo que ya había: con el escritorio, a los 30 s como
+  mucho; en la consola del núcleo (con «registro»), al segundo, durante la
+  primera media hora. En QEMU: un disco que se identifica y no lee nada
+  (`blkdebug`, EIO en cada lectura: da `TFES`, TFD 441h) y `ahci=falla` (las
+  órdenes de leer no salen y se dan por falladas, cada una con un motivo:
+  la prueba de lo que se apunta con los que QEMU no da). **Para leer el
+  ARRANQUE.TXT del NB250**: `TFES` con error 40h o 10h y SERR a cero, el
+  disco; `ocupado antes de mandarla` o `vence el tiempo` con el FIS a cero,
+  el disco no contesta (el puerto, lo nuestro); `HBFS`/`HBDS` o «NO HAN
+  LLEGADO DATOS», la memoria del DMA (lo nuestro); `IFS` o SERR distinto de
+  cero, el enlace; `TFES` con error 04h (ABRT) a la orden 25h o C8h, el
+  disco rechaza READ DMA (mirar las palabras 49, 63 y 88).
 - **USB** (`usbalm.cas`, desde la 0.6): las memorias USB (sección 11).
 
 **Una sola tabla de discos** (`discos.cas`): quien lee o escribe sectores (la FAT,
