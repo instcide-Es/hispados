@@ -345,6 +345,21 @@ S=$X/u.txt
 mira "(SONIDO-3) QEMU, el códec que deja de contestar a medias: SONIDO.BIN lo da por perdido, el núcleo deja su I2C, y el sistema sigue" \
   "^sonido: códec: 3 transferencias I2C seguidas han fallado (la última, fallo 5): se da por perdido y ya no se le habla$" \
   "^lpe: 3 transferencias seguidas con el códec no acaban (la I2C2; van [0-9]*): su I2C se deja hasta arrancar otra vez" "^sonido: NO VA: el códec no se deja programar por I2C$" "^Hispa-Pentium 0\.8"
+# (I2C-CRUCE, 25/12/2026) dos tareas con la I2C a la vez: la pantalla táctil de mentira se lee en cada tic (i2chid.cas) y,
+# con «lpesim=cruce», la controladora tarda 25 ms (más de dos tics) en encenderse cuando la transferencia va al códec. Si
+# transfiere() (i2c.cas) prepara la controladora con las interrupciones abiertas, la lectura de la pantalla se cuela en
+# medio y la del códec no acaba: «no contesta por I2C (fallo 5)» SIEMPRE (sin «cruce», una vez de cada veinte o treinta:
+# así falló esta parte la noche del 25/12, en el paso de la caja negra). Las órdenes esperan al sistema (:hasta), no al reloj.
+cp $X/e.img $X/z.img
+ESCRIBE=1 DISCO=$X/z.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim=cruce" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":hasta 120 1 C:.>" ":pausa 1" "sonido" ":hasta 120 1 sonido: NO VA: " ":pausa 1" "ver" ":hasta 60 1 Hispa-Pentium 0.8" salir apagar > $X/z.sal 2>&1
+tr -d '\r' < $X/z.sal > $X/z.txt
+S=$X/z.txt
+mira "(I2C-CRUCE) QEMU, dos tareas con la I2C a la vez (la pantalla táctil en cada tic y el códec, con la controladora tardando 25 ms en encenderse): ninguna transferencia del códec se cruza con otra" \
+  "^i2c: («lpesim=cruce») con el códec, la controladora de mentira tarda 25 ms en encenderse" "^sonido: códec: FEh (fabricante) = 10ECh, FFh (modelo) = 6231h, 00h = 0004h$" \
+  "^sonido: códec: encendido: PLL1 desde MCLK" "^sonido: PASO 10: medir a qué ritmo corre el SSP0$" "^sonido: NO VA: el SSP del LPE no corre (su cola no se vacía): sin reloj$" "^Hispa-Pentium 0\.8"
+if ! grep -q "no contesta por I2C\|Realtek desconocido\|se da por perdido\|no se deja programar\|excepción\|\*\*\*" $S; then ok "(I2C-CRUCE) (ni «no contesta por I2C», ni otro aparato en su lugar, ni una excepción del núcleo)"
+else ko "(I2C-CRUCE) una transferencia del códec se ha cruzado con otra: $(grep -m2 'no contesta por I2C\|Realtek desconocido\|se da por perdido\|no se deja programar\|excepción\|\*\*\*' $S | tr '\n' '|')"; fi
 # (CHROMEBOOK-SONIDO) en QEMU, el camino del Dell Chromebook 11: el códec de mentira del núcleo es un MAX98090 en 10h («lpesim=max»),
 # con un \LPE.TXT como el suyo (el 193C9890 y sus dos patillas); sin el firmware SOF: se dice, y el códec queda apagado
 cp $X/e.img $X/k.img
