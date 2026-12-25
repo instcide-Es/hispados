@@ -14111,6 +14111,85 @@ estado el procesador sin nadie (para la próxima medida en el ASUS).
   y `\PAPELERA\INDICE.TXT` cada 2 s, que no están: la raíz entera), que
   `\ARRANQUE.TXT` se escriba entero cada vez, y que el Termómetro escriba
   dentro de su bucle (una escritura lenta retrasa la parada de seguridad).
+  *Las dos pruebas que pidió el auditor (FATDIF, 25/12/2026, rama
+  `pentium-fatdif`)*. **F-1, la diferencial**: un primer libre equivocado se
+  corrige solo (`reserva_cluster` lo vuelve a mirar con `fat_de`), pero una
+  CUENTA equivocada no: va a «libres» (con 0, «disco lleno» en falso) y, en
+  FAT32, se escribe en el sector de información, que creen otros sistemas.
+  `Fat.prueba_trozos(v, sucio, azar, d)` (fat.cas, solo para las pruebas: no
+  la alcanza ninguna llamada al sistema) compara, **con el cerrojo de la FAT
+  tomado**, `fat_a_trozos` con el recorrido de siempre (`fat_de`, sector a
+  sector): la cuenta desde el 2 y el primer libre desde el 2, la mitad del
+  segundo sector, las dos orillas del primer trozo (y el de detrás), el
+  principio y la mitad del último sector de la FAT, el penúltimo y el último
+  cluster y la pista; con «sucio» (un cluster), cada comparación se hace con
+  su sector de la FAT cambiado en `fat_buf` y SIN guardar (como lo deja
+  `pon_fat` cuando `reserva_cluster` pide el segundo cluster de una
+  escritura), y además desde el principio de ese sector, el cluster, el de
+  detrás y el sector siguiente; con «azar», desde N puntos más. También mira
+  que `fat_a_trozos` no cambie `fat_buf`. `Fat.línea_trozos` lo da en
+  líneas; la última de cada volumen, «iguales: ...» o «DISTINTO: ...» (y, en
+  cada pareja que difiere, los dos números). Se llama de dos maneras:
+  la orden **`fatdif[:sucio=C][,azar=N]`** de `fsprueba/fatprueba.cas` (en
+  Linux, con corre32: `pruebas_hostil.sh`, la parte 84, `SOLO=hostil`) y la
+  palabra **`pruebafatdif`** de la línea del cargador (semilla.cas, como
+  «pruebasuelo»: «pruebafatdif: volumen N: ...» por el puerto serie para
+  cada volumen FAT montado, con los controladores de verdad; solo lee: sin
+  «sucio»; en un disco grande tarda, que el recorrido de siempre va sector a
+  sector diez veces). `fsprueba/fatdif.py` prepara las FAT (al azar, con
+  rachas más largas que un trozo y, en FAT32, libres con los 4 bits de
+  arriba puestos; llena; llena menos el último cluster; sin la cuenta en el
+  sector de información) y hace de **juez**: lee la imagen por su cuenta y
+  comprueba cada número que dice la diferencial. Los volúmenes: FAT16 con
+  el último sector de la FAT a medias (163 entradas de 256), sana y al azar;
+  FAT16 pequeña (la FAT en dos trozos, el segundo de 2 sectores); FAT32
+  pequeña (80 628 clusters, 20 trozos), sana y al azar; cada una con el
+  sector SUCIO en 7 sitios (el primero de la FAT, en medio de un trozo, su
+  último sector, el primero del siguiente, en medio del segundo trozo, el
+  último de la FAT); LLENA (cero libres: la cuenta de verdad dice 0 y
+  escribir dice que no cabe) y llena menos el último cluster (dice 1, se
+  escribe en él y dice 0); la cuenta que queda escrita en el sector de
+  información de una FAT32, la de la imagen; la FAT12, que no se mira a
+  trozos (NINGUNO). **La prueba de la prueba**, en cada pasada: `fat_a_trozos`
+  roto a propósito en una copia de cuatro maneras (el tope del trozo, la
+  máscara de FAT32, el sector de la memoria leído del disco, el trozo que
+  pasa por encima del sector de la memoria) y las mismas diferenciales
+  tienen que decir DISTINTO (con `FATDIF_ROMPE=tope|mascara|sucio1|sucio2`
+  se ve la batería entera en FAIL; `FATDIF_SOLO=1`, solo esta sección).
+  **F-2, el sector que no se lee**: la batería no tenía ninguna imagen con
+  sectores malos de verdad (los «discos dañados» DD-1 a DD-11 son
+  estructuras estropeadas que se leen bien), así que se hace de dos maneras.
+  En el arnés, el Discos de mentira tiene un sector «malo» (`malo:S`: toda
+  orden de leer que lo coja, él solo o dentro de varios, falla entera): un
+  sector de la FAT en medio del primer trozo, en el último de la FAT, en el
+  décimo trozo de una FAT32, delante del primer libre, donde está el primer
+  libre y detrás de él dentro del mismo trozo (aquí a trozos no se puede y,
+  por el camino de siempre, el archivo se escribe), con la cuenta sabida y
+  sin saber: `fat_a_trozos` da NINGUNO, el recorrido de siempre falla donde
+  fallaba («libres» no se sabe, y no una cuenta falsa; escribir da error, y
+  no un cluster ocupado dado por libre), nada se cuelga, fsck.fat no se
+  queja, y las respuestas y la imagen son, octeto a octeto, las del camino
+  de antes (el mismo fat.cas con `fat_a_trozos` diciendo siempre NINGUNO).
+  Y en QEMU, con un error de lectura de verdad: el disco IDE por `blkdebug`
+  (EIO en cada orden que coge el sector 10 de la FAT), con el núcleo de
+  ahora y con el del camino de antes (los dos se compilan al fondo mientras
+  corre lo de Linux: nasm tarda minutos con el núcleo). El controlador lo
+  dice («ata: una orden por DMA (sector 65, 32 sectores, leer) falla ...:
+  canal reiniciado; esa orden, por PIO» y «no se puede leer»), `pruebafatdif`
+  da «a trozos NINGUNO, sector a sector FALLO» en la cuenta y en los puntos
+  de delante del sector malo e «iguales» en los de detrás, y con los dos
+  núcleos sale lo mismo por el puerto serie para las mismas órdenes, los
+  mismos archivos (con su CRC) y las dos copias de la FAT sin tocar. Y
+  `pruebafatdif` con tres controladores a la vez: IDE (FAT16), SATA por AHCI
+  (FAT32) y una memoria USB por xHCI (FAT16), con la FAT al azar: «iguales»
+  en los tres, y el juez lee en las imágenes los mismos números.
+  *Visto de paso, y de antes (no es de fat_a_trozos: igual con el camino
+  viejo)*: con la FAT ilegible, «echo hola > c:\nuevo.txt» deja NUEVO.TXT
+  con 0 octetos y escribe «hola» en la pantalla **sin decir ningún error**.
+  Lo que NO se prueba: un disco físico con un sector malo (los reintentos y
+  las esperas de un disco de verdad), una FAT32 de varios GB, ni los
+  controladores que QEMU no tiene aquí (SD/eMMC) con una orden de 32
+  sectores.
 - *Las lecturas de RAPL* (`potencia.c`, `po_lecturas`): cuántas en la carga,
   cuántas tarde (más de 3 s) y cuántas **perdidas**: si entre dos pasa más de
   lo que tarda el contador de 32 bits del paquete en dar la vuelta a la

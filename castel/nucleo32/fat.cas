@@ -2839,6 +2839,285 @@ módulo Fat
     fin
 
     ; -------------------------------------------------------------------------
+    ;  (FATDIF, solo para las pruebas) La diferencial de fat_a_trozos
+    ; -------------------------------------------------------------------------
+    ; fat_a_trozos frente al recorrido de siempre (sector a sector, con
+    ; fat_de), con el cerrojo tomado, como el código de verdad: la CUENTA de
+    ; libres desde el 2 y el PRIMER LIBRE desde varios puntos (el 2, la mitad
+    ; de un sector, las dos orillas del primer trozo, el último sector de la
+    ; FAT, el último cluster, la pista...) y, si se pide, desde «azar» puntos
+    ; más. Por qué: un primer libre equivocado se corrige solo (reserva_cluster
+    ; lo vuelve a mirar con fat_de), pero una cuenta equivocada no: va a
+    ; «libres» y, en FAT32, al sector de información, que creen otros sistemas.
+    ; Con «sucio» (un cluster; NINGUNO: no), cada comparación se hace con el
+    ; sector de la FAT de ese cluster SUCIO en fat_buf: su entrada, cambiada en
+    ; la memoria (de libre a ocupada, o al revés) y sin guardar, que es como
+    ; está cuando reserva_cluster pide el segundo cluster de una escritura; al
+    ; acabar cada una se deja como estaba (el recorrido de siempre, al cambiar
+    ; de sector, la lleva al disco: por eso solo en un volumen que se pueda
+    ; escribir, y por eso la palabra «pruebafatdif» del núcleo no lo pide).
+    ; No cambia libres, pista ni info_sucio. La usan fsprueba/fatprueba.cas
+    ; (la orden fatdif, en Linux: pruebas_hostil.sh) y semilla.cas (con
+    ; «pruebafatdif» en la línea del cargador, con los discos de verdad).
+    público constante DIF_PUNTOS = 16
+    público tipo Fatdif = estructura
+        clase, clusters: nat32
+        por_sector: nat32                       ; las entradas de la FAT que caben en un sector
+        en_último: nat32                        ; las del último sector de la FAT que son de clusters del volumen
+        en_buf: nat32                           ; el sector de la FAT que había en fat_buf al empezar (NINGUNO: ninguno)
+        sucio: nat32                            ; el sector de la FAT que se ha tenido sucio (NINGUNO: ninguno)
+        sucio_c: nat32                          ; y el cluster cambiado
+        cuenta_trozos, cuenta_vieja: nat32      ; NINGUNO: a trozos no se puede (FAT12, o no se lee); la de siempre, el disco falla
+        puntos: nat32
+        punto: arreglo [DIF_PUNTOS] de nat32
+        libre_trozos: arreglo [DIF_PUNTOS] de nat32
+        libre_viejo: arreglo [DIF_PUNTOS] de nat32
+        azar, azar_distintas: nat32             ; los puntos al azar, y cuántos dan distinto
+        azar_desde, azar_trozos, azar_viejo: nat32  ; el primero que da distinto
+        parejas: nat32                          ; las comparadas en total
+        distintas: nat32                        ; las que no coinciden
+        sin_opinar: nat32                       ; aquellas en las que fat_a_trozos ha dicho NINGUNO
+        movido: nat32                           ; las veces que fat_a_trozos ha cambiado fat_buf (no debe)
+    fin
+    variable dif_c: nat32 = 0xFFFFFFFF          ; el cluster que se ensucia (NINGUNO: ninguno)
+    variable dif_antes: nat32                   ; lo que dice la FAT de él
+
+    ; la cuenta de siempre (la de cuenta_libres)
+    función dif_cuenta_vieja(): nat32
+        variable c, n: nat32
+        n := 0
+        para c desde 2 hasta clusters + 1 hacer
+            si fat_de(c) = 0 entonces n := n + 1 fin
+        fin
+        si fallo entonces devolver NINGUNO fin
+        devolver n
+    fin
+
+    ; el primer libre de siempre, desde c (clusters + 2: ninguno)
+    función dif_libre_viejo(c: nat32): nat32
+        mientras c < clusters + 2 hacer
+            si fat_de(c) = 0 entonces
+                si fallo entonces devolver NINGUNO fin
+                devolver c
+            fin
+            c := c + 1
+        fin
+        si fallo entonces devolver NINGUNO fin
+        devolver clusters + 2
+    fin
+
+    ; una pareja: desde c, a trozos y como siempre
+    función dif_pareja(c: nat32, contar: bool, ref nuevo: nat32, ref viejo: nat32, ref d: Fatdif)
+        variable s: nat32
+        variable su: bool
+        fallo := falso
+        si dif_c <> NINGUNO entonces
+            ; la entrada, cambiada en la memoria y sin guardar
+            si dif_antes = 0 entonces pon_fat(dif_c, FIN_CADENA) sino pon_fat(dif_c, 0) fin
+        fin
+        s := fat_buf_sector
+        su := fat_sucio
+        nuevo := fat_a_trozos(c, contar)
+        si fallo entonces nuevo := NINGUNO fin
+        si fat_buf_sector <> s o fat_sucio <> su entonces d.movido := d.movido + 1 fin
+        fallo := falso
+        si contar entonces viejo := dif_cuenta_vieja() sino viejo := dif_libre_viejo(c) fin
+        fallo := falso
+        si dif_c <> NINGUNO entonces
+            pon_fat(dif_c, dif_antes)
+            fat_guarda()
+        fin
+        d.parejas := d.parejas + 1
+        si nuevo = NINGUNO entonces
+            d.sin_opinar := d.sin_opinar + 1
+        sino si nuevo <> viejo entonces
+            d.distintas := d.distintas + 1
+        fin
+    fin
+
+    función dif_punto(c: nat32, ref d: Fatdif)
+        si c < 2 o c >= clusters + 2 o d.puntos >= DIF_PUNTOS entonces devolver fin
+        d.punto[d.puntos] := c
+        dif_pareja(c, falso, d.libre_trozos[d.puntos], d.libre_viejo[d.puntos], d)
+        d.puntos := d.puntos + 1
+    fin
+
+    ; 0, o el error: SIN_DISCO (no es un volumen FAT montado), PROTEGIDO (con
+    ; «sucio», y no se puede escribir en él), MAL («sucio» no es un cluster
+    ; del volumen, o el disco falla al mirarlo)
+    público función prueba_trozos(v: nat32, sucio: nat32, azar: nat32, ref d: Fatdif): nat32
+        variable ancho, último, i, x, c, a, b: nat32
+        si v >= VOLÚMENES entonces devolver SIN_DISCO fin
+        si no volúmenes[v].montado o volúmenes[v].iso o volúmenes[v].ext <> 0 entonces devolver SIN_DISCO fin
+        si sucio <> NINGUNO y no escribible(v) entonces devolver PROTEGIDO fin
+        tomar(cerrojo)
+        elige(v)
+        fallo := falso
+        llenar(puntero(dirección(d)), tamaño(Fatdif), 0)
+        d.clase := clase
+        d.clusters := clusters
+        ancho := 4
+        si clase = 16 entonces ancho := 2 fin
+        d.por_sector := SECTOR div ancho
+        último := ((clusters + 1) * ancho) div SECTOR
+        d.en_último := clusters + 2 - último * d.por_sector
+        si clase = 12 entonces
+            d.por_sector := 0
+            d.en_último := 0
+        fin
+        d.en_buf := NINGUNO
+        si fat_buf_sector <> NINGUNO entonces d.en_buf := fat_buf_sector - fat_inicio fin
+        d.sucio := NINGUNO
+        d.sucio_c := NINGUNO
+        dif_c := NINGUNO
+        si sucio <> NINGUNO entonces
+            si sucio < 2 o sucio >= clusters + 2 o clase = 12 entonces
+                soltar(cerrojo)
+                devolver MAL
+            fin
+            dif_antes := fat_de(sucio)
+            si fallo entonces
+                soltar(cerrojo)
+                devolver MAL
+            fin
+            dif_c := sucio
+            d.sucio_c := sucio
+            d.sucio := (sucio * ancho) div SECTOR
+        fin
+        ; la cuenta
+        dif_pareja(2, cierto, d.cuenta_trozos, d.cuenta_vieja, d)
+        ; el primer libre
+        si clase <> 12 entonces
+            dif_punto(2, d)
+            dif_punto(d.por_sector + d.por_sector div 2, d)             ; la mitad del segundo sector
+            dif_punto(TROZO_FAT * d.por_sector - 1, d)                  ; las orillas del primer trozo
+            dif_punto(TROZO_FAT * d.por_sector, d)
+            dif_punto(TROZO_FAT * d.por_sector + 1, d)
+            dif_punto(último * d.por_sector, d)                         ; el último sector de la FAT: su principio,
+            dif_punto(último * d.por_sector + d.en_último div 2, d)     ; su mitad,
+            dif_punto(clusters, d)                                      ; el penúltimo cluster
+            dif_punto(clusters + 1, d)                                  ; y el último
+            dif_punto(pista, d)                                         ; por donde busca reserva_cluster
+            si dif_c <> NINGUNO entonces
+                dif_punto(d.sucio * d.por_sector, d)                    ; el sector sucio: su principio,
+                dif_punto(dif_c, d)                                     ; el cluster cambiado,
+                dif_punto(dif_c + 1, d)                                 ; el de detrás
+                dif_punto((d.sucio + 1) * d.por_sector, d)              ; y el sector siguiente
+            fin
+            ; y al azar (siempre los mismos: la prueba se puede repetir)
+            x := 20261225
+            i := 0
+            mientras i < azar hacer
+                x := x * 1103515245 + 12345
+                c := 2 + (x >> 8) mod clusters
+                dif_pareja(c, falso, a, b, d)
+                si a <> NINGUNO y a <> b entonces
+                    si d.azar_distintas = 0 entonces
+                        d.azar_desde := c
+                        d.azar_trozos := a
+                        d.azar_viejo := b
+                    fin
+                    d.azar_distintas := d.azar_distintas + 1
+                fin
+                d.azar := d.azar + 1
+                i := i + 1
+            fin
+        fin
+        dif_c := NINGUNO
+        fallo := falso
+        soltar(cerrojo)
+        devolver 0
+    fin
+
+    ; un número de la diferencial, en letras: «NINGUNO» o «FALLO» si no lo hay
+    función dif_texto(v: nat32, viejo: bool, destino: puntero a byte)
+        variable uno: arreglo [1] de nat32
+        si v <> NINGUNO entonces
+            uno[0] := v
+            formatear(destino, 16, "%u", uno)
+        sino si viejo entonces
+            formatear(destino, 16, "FALLO", uno)
+        sino
+            formatear(destino, 16, "NINGUNO", uno)
+        fin
+    fin
+
+    ; la línea número k (desde 0) de lo que ha salido, en «destino»; falso
+    ; cuando ya no hay más. La última dice «iguales» o «DISTINTO».
+    público función línea_trozos(ref d: Fatdif, k: nat32, destino: puntero a byte, cabe: nat32): bool
+        variable t1: arreglo [16] de byte
+        variable t2: arreglo [16] de byte
+        variable t3: arreglo [16] de byte
+        variable x: arreglo [8] de nat32
+        variable igual: puntero a byte
+        si k = 0 entonces
+            x[0] := d.clase
+            x[1] := d.clusters
+            x[2] := d.en_último
+            x[3] := d.por_sector
+            dif_texto(d.en_buf, falso, t1)
+            x[4] := nat32(dirección(t1[0]))
+            dif_texto(d.sucio, falso, t2)
+            x[5] := nat32(dirección(t2[0]))
+            dif_texto(d.sucio_c, falso, t3)
+            x[6] := nat32(dirección(t3[0]))
+            formatear(destino, cabe, "FAT%u, %u clusters; el ultimo sector de su FAT, con %u entradas de %u; en la memoria, el sector %s de la FAT; sucio, el %s (cluster %s)", x)
+            devolver cierto
+        fin
+        si k = 1 entonces
+            dif_texto(d.cuenta_trozos, falso, t1)
+            dif_texto(d.cuenta_vieja, cierto, t2)
+            x[0] := nat32(dirección(t1[0]))
+            x[1] := nat32(dirección(t2[0]))
+            igual := "iguales"
+            si d.cuenta_trozos = NINGUNO entonces igual := "a trozos no se puede" sino si d.cuenta_trozos <> d.cuenta_vieja entonces igual := "DISTINTO" fin
+            x[2] := nat32(igual)
+            formatear(destino, cabe, "cuenta de libres: a trozos %s, sector a sector %s: %s", x)
+            devolver cierto
+        fin
+        si k < 2 + d.puntos entonces
+            x[0] := d.punto[k - 2]
+            dif_texto(d.libre_trozos[k - 2], falso, t1)
+            dif_texto(d.libre_viejo[k - 2], cierto, t2)
+            x[1] := nat32(dirección(t1[0]))
+            x[2] := nat32(dirección(t2[0]))
+            igual := "iguales"
+            si d.libre_trozos[k - 2] = NINGUNO entonces igual := "a trozos no se puede" sino si d.libre_trozos[k - 2] <> d.libre_viejo[k - 2] entonces igual := "DISTINTO" fin
+            x[3] := nat32(igual)
+            formatear(destino, cabe, "primer libre desde %u: a trozos %s, sector a sector %s: %s", x)
+            devolver cierto
+        fin
+        k := k - 2 - d.puntos
+        si d.azar > 0 entonces
+            si k = 0 entonces
+                x[0] := d.azar
+                x[1] := d.azar_distintas
+                x[2] := d.azar_desde
+                x[3] := d.azar_trozos
+                x[4] := d.azar_viejo
+                si d.azar_distintas = 0 entonces
+                    formatear(destino, cabe, "primer libre desde %u puntos al azar: %u distintos", x)
+                sino
+                    formatear(destino, cabe, "primer libre desde %u puntos al azar: %u DISTINTOS (el primero, desde %u: a trozos %u, sector a sector %u)", x)
+                fin
+                devolver cierto
+            fin
+            k := k - 1
+        fin
+        si k <> 0 entonces devolver falso fin
+        x[0] := d.parejas
+        x[1] := d.distintas
+        x[2] := d.sin_opinar
+        x[3] := d.movido
+        si d.distintas = 0 y d.movido = 0 entonces
+            formatear(destino, cabe, "iguales: %u parejas, %u distintas; a trozos no se puede en %u; fat_buf cambiado %u veces", x)
+        sino
+            formatear(destino, cabe, "DISTINTO: %u parejas, %u distintas; a trozos no se puede en %u; fat_buf cambiado %u veces", x)
+        fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
     ;  Montar
     ; -------------------------------------------------------------------------
     ; ¿es lo de buf el primer sector de un volumen FAT?
