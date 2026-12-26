@@ -1,0 +1,417 @@
+La firma de las actualizaciones de Hispa, fuera del servidor que publica
+=========================================================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Propuesta M4 de la revisión de seguridad del 21/11/2026: el servidor que
+publica (el VPS) NO debe tener las llaves privadas con las que se firman las
+actualizaciones. Carlos dijo que sí el 19/12/2026: las llaves viven en una
+Raspberry Pi de casa («la Pi de las firmas»), que no tiene nada abierto a
+internet y se conecta ELLA hacia fuera al VPS, por una red privada, a recoger
+lo que hay que firmar.
+
+Los nombres de máquina, direcciones, rutas de los secretos y el resto de la
+topología concreta NO van en este archivo (el repositorio es público): están
+en un archivo aparte, fuera del repositorio, «la hoja de topología»
+(firma-pi-topologia.txt), en el VPS y en la Pi (lo dice la memoria del
+proyecto). Aquí va solo el diseño.
+
+
+1. Las llaves
+-------------
+
+  familia-ed25519.key        Ed25519 de la familia (la de tools/hpq.py).
+                             Pública 3ae4b4b9447dc1c4cc04a7576337569a3059a5b9b519591009f9f6206eaf5fa3
+                             (castel/nucleo32/clave.cas = lib/clave_firma.inc).
+                             Firma: el catálogo de Hispa-Pentium (CATALOGO.FIR),
+                             versiones.txt (Hispa-386/486) y la 1.ª firma del
+                             catálogo de Hispa-64.
+  hispa64-catalogo.mldsa65   ML-DSA-65 (FIPS 204) del catálogo de Hispa-64 desde
+                             la 0.17 (2.ª firma). Huella 963e2a79cac57c6b. Creada
+                             el 19/12/2026 en la Pi (castel/nucleo64/firma/LEEME.TXT §8).
+
+  hispa-arm-principal.pem    Ed25519 PRINCIPAL de Hispa-ARM (otra clave, solo de
+                             esto): firma los núcleos de la carga por red
+                             (docs/ARM.md §1.6). Aún NO creada: apartado 8. La
+                             de RESERVA de Hispa-ARM no está ni estará en la Pi.
+
+No hay más llaves de firma: Hispa-8086 no firma; la de Secure Boot de
+Hispa-64 (hazclave.sh: db.key + gnupg) no se ha creado aún; las de HTTPS se
+quedan en el VPS, que es quien sirve la web.
+
+En la Pi, las llaves están en una carpeta de un usuario de sistema propio
+(«hispafirma», carpeta 700, cada llave 600). Hay una copia CIFRADA (gpg
+simétrico AES-256, S2K SHA-512 de 65.011.712 vueltas) en dos sitios (la hoja
+de topología dice cuáles); la frase (7 palabras) la tiene Carlos en papel.
+La copia se rehace con pi/copia_llaves.sh (root). Las rutas exactas, en la
+hoja de topología.
+
+
+2. El circuito
+--------------
+
+   VPS (publica)                               La Pi (firma)
+   -------------                               -------------
+   pide_firma.py deja un pedido   <-- sftp --  temporizador cada 2 min
+   pedidos/<ID>/                               (hispa-firma.timer, usuario hispafirma)
+                                               baja el pedido, lo COMPRUEBA,
+                                               firma (o lo deja esperando permiso)
+   respuestas/<ID>/               <-- sftp --  y deja la respuesta
+   pide_firma.py comprueba la firma con
+   las públicas y que lo firmado es lo
+   pedido; lo deja en --sal (o publica)
+   estado/ESTADO.TXT              <-- sftp --  cada ronda: hora, pedidos esperando, errores
+   cron vigía (cada 15 min): avisa por Telegram si la Pi calla > 40 min,
+   si algo espera permiso > 30 min, si la Pi da un error o un pedido no se recoge.
+
+En el VPS, el usuario hispafirma solo puede sftp, encerrado (ChrootDirectory)
+en su carpeta (/etc/ssh/hispa-firma.conf, incluido al final de sshd_config;
+su llave con from="<IP de la Pi>",restrict): lee pedidos/ (no escribe ahí),
+escribe respuestas/ y estado/; sin enlaces (internal-sftp -P symlink,hardlink).
+La Pi entra por la red privada y comprueba la llave del VPS (known_hosts fijo).
+En la Pi no se abre ningún puerto.
+
+Tipos de pedido:
+  AUTOMÁTICOS (la Pi los firma sola, con reglas estrictas)
+    pentium-escudo     parte del catálogo PUBLICADO (firma buena, serie que no
+                       baja de la última vista), abre cada ESC*.HPQ que cambia
+                       (nombre, versión que no baja, descripción y «necesita» de
+                       Escudo, SOLO sus archivos de \HISPA\ESCUDO\FIRMAS\, la
+                       SHA-256 de cada uno), rehace ELLA sus líneas y cambia solo
+                       esas y la serie. El resto del catálogo no lo puede tocar.
+    versiones-refirma  el versiones.txt publicado (firma buena) con firmado= nuevo.
+    h64-refirma        el catálogo de Hispa-64 publicado (firma buena) con
+                       caduca= nueva (90 días; dias=N) y las dos firmas; solo si
+                       su serie no es menor que la última publicada.
+  CON PERMISO (espera hasta que alguien con root en la Pi lo apruebe)
+    pentium            un catálogo de Hispa-Pentium nuevo (publicar una versión)
+    versiones          un versiones.txt nuevo
+    h64                un catálogo de Hispa-64 nuevo (serie mayor)
+  En la Pi:  sudo hispa-firma estado            (lo que espera, con su resumen)
+             sudo hispa-firma aprueba ID        (enseña el resumen, limpio)
+             sudo hispa-firma aprueba ID --si   (lo firma)
+             sudo hispa-firma rechaza ID
+  El permiso va atado a la huella del pedido (archivos y cabecera): si cambia
+  un octeto, no vale. Es de un solo uso (no se firma dos veces lo mismo), sin
+  aprobar en 24 h se rechaza solo, y un pedido con fecha de más de 48 h no se
+  acepta. Lo que se enseña en el terminal va limpio de caracteres de control.
+  Registro de todo lo firmado: estado/registro.log en la Pi y una copia de cada
+  cosa firmada en estado/firmados/ (las 200 últimas). En el VPS, lo que la Pi
+  devuelve se guarda en ultima-firma/ antes de publicar: si la publicación
+  falla a mitad, la firma buena no se pierde (se copia a mano de ahí).
+
+
+3. Publicar a mano con la firma en la Pi
+----------------------------------------
+
+Hispa-Pentium (en lugar de «hpq.py catalogo $W --clave ... --serie ...» de
+servidor.sh/junta.sh de las recetas rel08xx):
+
+    T=$(mktemp -d); cp $W/*.HPQ $T/       # (lo que va a quedar publicado)
+    python3 -I $R/tools/hpq.py catalogo $T            # sin --clave: sin firmar
+    python3 -I <pide_firma.py> pentium \
+        --catalogo $T/CATALOGO.TXT --publicada $W --sal $T --nota "Pentium 0.8.31"
+    #  -> en la Pi: sudo hispa-firma aprueba ID --si   (pide_firma dice el ID)
+    python3 -I $R/tools/hpq.py comprueba $T $R/castel/nucleo32/clave.cas
+    cp $T/CATALOGO.TXT $T/CATALOGO.FIR $W/ ; chown www:www $W/*
+    cp $W/CATALOGO.TXT $W/CATALOGO.FIR <carpeta escudo-ultimo>/
+
+  (Con la firma de Escudo también en la Pi —fase 2— el hpq.py del cron ya no
+  rehace el catálogo entero: no hace falta mover el árbol del cron a cada versión.)
+
+versiones.txt nuevo (Hispa-386/486): las sumas las pone firma_versiones.py:
+
+    python3 -I tools/firma_versiones.py sha ...   # (o pon las sha256=/octetos= a mano)
+    pide_firma.py versiones --nuevo VERSIONES.TXT --publicada <versiones.txt publicado> --sal $T
+    tools/firma_versiones.py comprueba $T/VERSIONES.TXT --paquetes <carpeta de los .paq>
+
+Hispa-64 (0.17 en adelante; catalogo64.py catalogo hace la serie):
+
+    castel/nucleo64/programas/instalar/catalogo64.py catalogo CARPETA
+    pide_firma.py h64 --catalogo CARPETA/CATALOGO.TXT --publicada <carpeta 64 publicada> --sal CARPETA
+    catalogo64.py comprueba CARPETA castel/nucleo32/clave.cas
+  y cada dos meses (antes del día 60): pide_firma.py h64-refirma --publicada
+  <carpeta 64 publicada> --sal $T (automático en la Pi; se puede poner en un cron).
+
+Las rutas de verdad (<pide_firma.py>, $R, $W, carpetas publicadas), en la hoja
+de topología.
+
+
+4. Lo que queda (riesgos)
+-------------------------
+
+  - Quien controle el VPS puede pedir firmas: lo automático solo le deja
+    cambiar los paquetes de Escudo (datos de \HISPA\ESCUDO\FIRMAS, versión que
+    no baja), versiones.txt sin cambios y caduca= de Hispa-64 (sin bajar de
+    serie); lo demás pide permiso en la Pi. Pero NO se puede llevar las llaves.
+  - Mientras el VPS pueda llegar a root en la Pi (la hoja de topología dice por
+    qué, y la fase 2 lo cierra), quien controle el VPS podría leer las llaves.
+  - Las dos llaves están juntas en la Pi (la doble firma de Hispa-64 protege
+    de romper una, no de robar la Pi).
+  - Tarjeta del sistema de la Pi: si muere, se restaura de la copia cifrada (§6).
+
+
+5. FASE 2 (cuando Carlos tenga la frase en papel)
+-------------------------------------------------
+
+El paso a paso con las rutas y órdenes exactas está en la hoja de topología
+(fuera del repositorio). En resumen:
+
+  0. Comprobar que todo va (pide_firma.py estado). Carlos prueba su PAPEL
+     descifrando la copia cifrada en la Pi; si sale, borra la frase de la Pi.
+  1. Poner vps/escudo-diario-pi.sh en lugar del guion del cron de Escudo
+     (guardando el anterior) y lanzarlo una vez.
+  2. Lo mismo con vps/refirma-versiones-pi.sh para versiones.txt semanal.
+  3. Pasar las recetas de publicar a mano (apartado 3).
+  4. Comprobar que nada más usa la llave (grep de su nombre).
+  5. Quitar la llave privada del VPS (es la única de firma que hay en él) y
+     las copias que hubiera (en el 19/12 no había ninguna más).
+  6. CERRAR el camino del VPS a root en la Pi (si no, la mejora es pequeña):
+     la hoja de topología explica cómo. Desde entonces, aprobar una publicación
+     la hace Carlos.
+  7. Al día siguiente, mirar los registros y que no haya llegado ningún aviso.
+
+  VOLVER ATRÁS: restaurar los guiones guardados (.antes-fase2); devolver la
+  llave al VPS desde la Pi (o de la copia cifrada, con la frase) y comprobar su
+  pública (3ae4b4b9...); quitar el circuito (en la Pi, systemctl disable --now
+  hispa-firma.timer; en el VPS, quitar el cron del vigía, el Include de
+  sshd_config —con sshd -t y reload—, el usuario hispafirma y su carpeta).
+  Las órdenes exactas, en la hoja de topología.
+
+
+6. Volver a montar (Pi nueva o tarjeta nueva)
+---------------------------------------------
+
+  pi/instalar_pi.sh (con FUENTES_PQ= las fuentes de FIRMAPQ), la llave SSH nueva
+  al VPS (vps/instalar_vps.sh con LLAVE_PI=...), las llaves de la copia cifrada
+  (LEEME_RESTAURAR.txt de dentro), «sudo -u hispafirma hispa-firma publicas»
+  (tienen que salir la pública y la huella de arriba) y
+  «systemctl enable --now hispa-firma.timer».
+  Pruebas:
+    pruebas/pruebas_puras.py   (F-1/2/3/4/6/7 con llaves y carpetas de pruebas, por
+                                variables de entorno: no necesita la Pi; FIRMAPQ=...)
+    pruebas/escudo_publica.py  (el firmado diario de Escudo: enlace, dos nombres,
+                                paquete de más/cambiado/quitado, .HPQ roto, >64 MB,
+                                catálogo distinto; en el VPS, con la clave y una COPIA
+                                de la carpeta publicada; ESCUDO_ULTIMO de prueba)
+    pruebas/telegram_puras.py  (aprobar por Telegram: botones, lista blanca, un solo
+                                uso, caducidad, huella que no cuadra, 2.º factor;
+                                simula la API de Telegram, no manda nada ni usa red)
+    pruebas/rechazos.py        (8 pedidos falsos contra una Pi de verdad)
+    pruebas/arm_nucleo.py      (el pedido «arm-nucleo» de punta a punta con claves de
+                                pruebas: Sí/No/caducado, serie, núcleo de QEMU, mensaje
+                                cambiado, pública que no está dentro; sin Pi ni red)
+
+
+7. Aprobar por Telegram, con un botón (FASE 2, aún SIN encender)
+----------------------------------------------------------------
+
+En vez de aprobar en la consola de la Pi (`sudo hispa-firma aprueba ID --si`),
+Carlos puede aprobar desde Telegram. La consola SIGUE existiendo de respaldo.
+
+Cómo va (pi/telegram_firma.py, servicio hispa-firma-telegram.service):
+  - cuando la ronda deja un pedido esperando permiso (pentium/versiones/h64),
+    el servicio manda a Carlos: una CABECERA en lenguaje humano («BASE 0.8.30 →
+    0.8.31, EQUIPO 0.9.19 → 0.9.20… (N cambian, M nuevos, K quitados)»), que
+    DESTACA aparte «⚠ misma versión, otro contenido» (misma versión pero otra
+    suma/tamaño: la huella de un ataque o un error); una HUELLA corta del catálogo
+    nuevo (sin la serie) para comparar por otro canal; y el resumen ENTERO YA
+    LIMPIO (limpio(), F-1), con dos botones «✅ Sí, firmar» y «✖ No»;
+  - (T-1) el resumen NUNCA se corta en silencio: si no cabe en un mensaje, va en
+    varios (el botón, solo en el último, que dice cuántas líneas y mensajes); y si
+    ni así cabe (más de 6 mensajes), NO se ofrece botón: «apruébalo en la consola»;
+  - el botón «Sí» lleva en callback_data «f:ID:huella8» (el ID del pedido y los
+    8 primeros de su huella): aprueba ESE pedido y ESE contenido, no un «sí» en
+    blanco; «No» lleva «n:ID» y RECHAZA de verdad (deja la orden en estado/, que
+    la ronda recoge y descarta el pedido): el «NO se firma» es verdad;
+  - el servicio NO escribe en pendientes/ (que no puede): la marca de «ya avisado»
+    y la orden de «No» van a estado/ (tg-avisado-ID, tg-rechaza-ID), que la ronda
+    limpia; así el aviso no se repite cada 50 s ni el «No» se queda sin efecto;
+  - la Pi lee las pulsaciones ella misma por getUpdates (long polling, hacia
+    fuera; NO abre ningún puerto). Al pulsar «Sí», deja la aprobación en
+    aprobados/ (igual que la consola) y la ronda firma; el botón se quita.
+  - el BOTÓN es solo el «adelante»: la ronda SIGUE comprobando el contenido
+    (serie que no baja, catálogo publicado con firma buena, solo las líneas que
+    toca, reloj y topes). Si el pedido no pasa, NO se firma aunque pulse «Sí».
+
+Seguridad:
+  - lista blanca: solo el chat_id de Carlos, mirando QUIEN pulsa/escribe (from.id);
+    de cualquier otro, se ignora y se apunta en estado/telegram.log (que se recorta
+    solo para que un ajeno no llene la tarjeta);
+  - de un solo uso y caduca: reusa F-3 (marca «usados/ID» y el tope de 48 h); una
+    pulsación repetida o de un ID viejo no vuelve a firmar; y cada callback_query
+    se atiende una sola vez (estado/telegram-callbacks, que se poda a los 7 días);
+  - si el pedido cambió desde el aviso (la huella del botón ya no cuadra), no firma;
+  - segundo factor OPCIONAL (conf «segundo_factor=si»): además del botón, un código
+    de 6 cifras que el Panel enseña (estado/panel-codigo.txt) y Carlos reescribe en
+    el chat. El código vive en un fichero de root (estado/.tg-codigo-ID, que
+    hispafirma no puede leer) y tras 5 intentos malos se invalida. DE FÁBRICA,
+    APAGADO (no=): hoy no hay Panel donde ver el código, así que exigirlo bloquearía
+    las firmas; se enciende cuando el Panel de Hispa-Servidor lo muestre;
+  - en los mensajes no va ningún secreto (ni token, ni rutas, ni el contenido a
+    firmar): solo la gama/versión, la huella corta y el resumen limpio;
+  - el token del bot vive SOLO en la Pi (/etc/hispa-firma-telegram.token, 600 de
+    root), nunca en el repositorio; el servicio corre como root solo para dejar la
+    aprobación, pero está muy cerrado (InaccessiblePaths tapa llaves/ y ssh/ aunque
+    sea root, escribe solo en aprobados/ y estado/, caps mínimas, memoria y tamaño
+    de fichero topados): no puede ver las llaves (eso lo hace la ronda, hispafirma).
+  - es un BOT PROPIO de las firmas, distinto del de los avisos (@ClicGest_bot):
+    si no, getUpdates chocaría con espera_telegram.sh, que ya lee ese bot.
+
+Lo que le queda a Carlos para encenderlo (parte de la fase 2):
+  1. Crear un bot nuevo en BotFather (p. ej. «Hispa Firmas»), guardar su token en
+     la Pi: /etc/hispa-firma-telegram.token (chmod 600, root). NO en el repo.
+  2. Escribirle algo al bot una vez (para que exista el chat) y poner su chat_id
+     (el de Carlos) en /etc/hispa-firma-telegram.conf (de la hoja de topología se
+     saca cuál es; es el mismo chat de los avisos).
+  3. Decidir el segundo factor (de fábrica, no) y si avisa solo o a petición:
+     avisa_auto=si (avisa en cuanto haya algo) o =no (Carlos escribe «/pendientes»
+     al bot cuando quiera ver y firmar lo que espera).
+  4. Encenderlo: «systemctl enable --now hispa-firma-telegram.service» en la Pi.
+     Comprobar: telegram_firma.py prueba-conf (sin enseñar el token) y
+     avisa-pendientes con un pedido de prueba.
+  Para volver atrás: «systemctl disable --now hispa-firma-telegram.service»; la
+  consola `hispa-firma aprueba` sigue aprobando igual.
+
+
+8. Hispa-ARM: la firma de un núcleo (pedido «arm-nucleo»)
+---------------------------------------------------------
+
+Qué es. La carga por red de Hispa-ARM (docs/ARM.md §1.6) solo acepta núcleos
+firmados con Ed25519 PURA sobre el «.mensaje» entero (etiqueta + cabecera +
+kernel8.img). Esa firma se pide a la Pi como un pedido más, de los que piden
+permiso: tipo «arm-nucleo», con UN archivo, NUCLEO.MENSAJE (el «.mensaje» de
+«make para-firmar»; tope 1 MiB + 211 octetos). Vuelve NUCLEO.FIRMA: 64 octetos.
+
+Lo que pone la Pi y NO quien pide (requisitos F-1, F-2 y F-3 de la auditoría):
+
+  F-1  LA PÚBLICA. La Pi firma con SU clave (llaves/hispa-arm-principal.pem) y la
+       pública con la que revisa el pedido la saca de esa privada en el momento
+       (lo mismo que da «openssl pkey -pubout»). En el pedido no hay sitio para
+       decir otra: un archivo de más se rechaza y las claves de la cabecera que
+       no sean tipo/hecho/nota se tiran. La huella de la clave de RESERVA sale
+       de /etc/hispa-firma.conf («arm_reserva_huella=»): esa clave no está en
+       la Pi. Con «arm_principal_huella=» la Pi además se niega si su clave no
+       es la apuntada.
+  F-2  LAS SERIES. La lista de series firmadas vive en la Pi:
+       estado/arm-series-firmadas.txt (serie, versión, SHA-256 de kernel8.img,
+       fecha, huella de la clave), y la escribe ella al firmar, ANTES de
+       entregar la firma; además guarda el número de la última (estado/serie-arm),
+       por si la lista se perdiera. La serie del pedido tiene que ser MAYOR que
+       las dos. Nunca se usa una lista que venga de fuera.
+  F-3  LO QUE SE FIRMA ES LO QUE SE REVISÓ. Al recoger el pedido la Pi guarda su
+       propia copia en estado/pendientes/ID/ (carpeta 700 y fichero 600 de
+       hispafirma; el VPS no llega ahí) y apunta en el registro la huella del
+       pedido y el SHA-256 del mensaje. El permiso (botón o consola) queda
+       atado a esa huella, que cubre el SHA-256 del archivo. Al firmar, la ronda
+       lee la copia UNA vez a memoria, comprueba que su huella es la del
+       permiso, vuelve a revisar ESOS octetos con la clave del momento (el
+       mismo «pedido») y firma esos mismos octetos, sin volver a leer nada. Si
+       la copia cambió entre la pregunta y la firma, NO se firma («el pedido no
+       es el que se aprobó») y queda en el registro. La firma recién hecha se
+       comprueba con otra implementación (la de arm_paquete.py) antes de
+       entregarla, y su SHA-256 queda en el registro y en la respuesta.
+
+Antes de preguntar, la Pi hace el «pedido» de tools/arm_paquete.py (la función
+pedido_revisa, sobre los octetos recogidos): el mensaje cuadra, el núcleo VALE
+PARA LA PLACA (un núcleo de QEMU o de pruebas no llega), lleva DENTRO como
+principal la pública de la Pi y como reserva la de la huella apuntada, y la
+serie sube. Si algo falla, NI SE PREGUNTA NI SE FIRMA: se responde «rechazado»
+con el motivo y el motivo queda en estado/registro.log. Si todo cuadra, las
+cinco líneas que dice «pedido» son, tal cual, el resumen (consola y Telegram):
+
+    Firmar Hispa-ARM 0.0.8 «0.0.8», serie 8
+    SHA-256 del mensaje (146531 octetos): …
+    SHA-256 de kernel8.img (146320 octetos): …
+    claves de dentro: principal XXXXXXXXXXXXXXXX, reserva YYYYYYYYYYYYYYYY
+    firma la clave principal (XXXXXXXXXXXXXXXX)
+
+El plazo y el caducado (para TODOS los pedidos con permiso, no solo este): el
+aviso de Telegram dice hasta cuándo se puede contestar («Tienes hasta el
+miércoles 23/12 a las 18:27 (23 h 59 min)…»: 24 h desde que la Pi lo recoge,
+o 48 h desde que se pidió, lo que llegue antes). Si caduca sin respuesta NO se
+firma nada, la ronda lo apunta y el servicio de Telegram manda un segundo
+mensaje («⌛ El pedido … ha CADUCADO sin respuesta: NO se ha firmado nada») y
+quita los botones del aviso. Caducado = no firmado; nadie lo reintenta solo.
+
+Con la clave de RESERVA la Pi no firma: no la tiene. Firmar con la de reserva
+(rotar la principal) se hace a mano, fuera de línea, donde esté esa clave
+(arm_paquete.py pedido --con-la-reserva y openssl pkeyutl -sign -rawin).
+
+INSTALACIÓN, PASO A PASO (lo hace el responsable de las firmas; nada de esto está
+hecho: ni la instalación ni las claves). Los nombres de máquina y las rutas de
+las copias, en la hoja de topología.
+
+  A. En la Pi de las firmas (root), con el repositorio en el commit AUDITADO:
+       cd tools/firma-pi/pi && sudo ./instalar_pi.sh
+     (instala el firmador 1.2, telegram_firma.py y arm_paquete.py en
+     /usr/local/lib/hispa-firma; no toca las llaves, ni /etc/hispa-firma.conf,
+     ni la conf de Telegram, que ya existen). Después:
+       sudo systemctl restart hispa-firma-telegram.service
+       sudo -u hispafirma hispa-firma publicas     (las dos líneas de siempre)
+
+  B. La clave PRINCIPAL se genera EN la Pi y no sale de ella (salvo dentro de
+     la copia cifrada de las llaves):
+       sudo -u hispafirma sh -c 'umask 077; openssl genpkey -algorithm ed25519 \
+            -out /var/lib/hispa-firma/llaves/hispa-arm-principal.pem'
+       sudo -u hispafirma hispa-firma publicas
+     La línea nueva, «arm-principal <64 cifras> huella <16 cifras>», es la
+     PÚBLICA (no es secreta): se apunta para los pasos D y E.
+       sudo /usr/local/lib/hispa-firma/copia_llaves.sh     (rehace la copia cifrada, ya con esta clave)
+
+  C. La clave de RESERVA se genera FUERA DE LÍNEA: en un equipo sin red (por
+     ejemplo un portátil arrancado desde un USB «vivo», sin cable y con el
+     Wi-Fi apagado), nunca en la Pi ni en el VPS:
+       umask 077
+       openssl genpkey -algorithm ed25519 -out hispa-arm-reserva.pem
+       openssl pkey -in hispa-arm-reserva.pem -pubout -out hispa-arm-reserva.pub.pem
+       gpg --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 \
+           --s2k-count 65011712 hispa-arm-reserva.pem
+           (frase NUEVA, distinta de la de las otras llaves, apuntada en papel)
+       gpg -d hispa-arm-reserva.pem.gpg | cmp - hispa-arm-reserva.pem   (la copia se abre y es igual)
+       shred -u hispa-arm-reserva.pem
+     El .pem.gpg, a DOS memorias USB que se guardan separadas (y no conectadas
+     a nada). De ese equipo solo sale hispa-arm-reserva.pub.pem (la pública).
+       python3 tools/arm_clave.py huella hispa-arm-reserva.pub.pem     -> 16 cifras
+
+  D. En la Pi, en /etc/hispa-firma.conf (root):
+       arm_reserva_huella=<las 16 cifras de la de reserva, paso C>
+       arm_principal_huella=<las 16 cifras de la principal, paso B>
+     Sin la primera, la Pi no firma núcleos.
+
+  E. En el PC donde se construye, las dos PÚBLICAS al núcleo:
+       python3 tools/arm_clave.py incrusta --principal <64 cifras del paso B> \
+               --reserva hispa-arm-reserva.pub.pem
+     (escribe arm/claves_placa.h; se sube al repositorio: son públicas).
+
+  F. Comprobar SIN firmar nada:
+     - en la Pi, con un usuario cualquiera (no toca ni las llaves ni el estado
+       de verdad: hace los suyos, de pruebas, en una carpeta temporal):
+         python3 -I tools/firma-pi/pruebas/arm_nucleo.py        -> «N bien, 0 mal»
+     - desde el servidor que pide, un mensaje que no es un núcleo:
+         head -c 5000 /dev/urandom > /tmp/basura.mensaje
+         pide_firma.py arm-nucleo --mensaje /tmp/basura.mensaje \
+                       --publica <64 cifras de la principal> --sal /tmp/nada --espera 300
+       tiene que volver «rechazado: Hispa-ARM: no empieza por la etiqueta…»
+       (sale 3), SIN que llegue ningún Telegram, y verse en «sudo hispa-firma
+       estado». Ese motivo y no otro quiere decir que la Pi tiene la herramienta,
+       la conf y la clave en su sitio (si faltara algo, lo diría antes).
+
+PEDIR UNA FIRMA (cuando haya un núcleo auditado):
+
+    cd arm && make para-firmar PUBLICA=<64 cifras de la principal>
+    (en el servidor que pide, como root)
+    pide_firma.py arm-nucleo --mensaje …/para-firmar/Hispa-ARM-X-RPi3.mensaje \
+                  --publica <64 cifras de la principal> --sal DIR [--nota "texto"]
+
+  pide_firma.py dice el SHA-256 del mensaje que manda: tiene que ser el del
+  Telegram, y el de kernel8.img el que saque la auditoría de «make reproducible».
+  La «--publica» de aquí NO viaja a la Pi: solo sirve para comprobar, a la
+  vuelta, que la firma es de la clave principal sobre ESTE mensaje (si no, no
+  deja nada). Espera 2 h (--espera S); el plazo de Telegram es de 24 h: si el
+  programa deja de esperar antes, la firma se recoge luego con
+    pide_firma.py arm-nucleo --recoge ID --mensaje … --publica … --sal DIR
+  En DIR queda NUCLEO.FIRMA; de vuelta en el PC:
+    python3 tools/arm_paquete.py pega Hispa-ARM-X-RPi3.sinfirma DIR/NUCLEO.FIRMA \
+            --publica <principal> --apunta
+  OJO: una firma hecha GASTA la serie aunque no se recoja: la Pi ya la apuntó.

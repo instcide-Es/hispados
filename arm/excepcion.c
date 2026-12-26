@@ -41,27 +41,29 @@ static const char *clase(u32 ec)
 	}
 }
 
-void excepcion(u64 tipo, u64 esr, u64 elr, u64 far, u64 spsr)
+void excepcion(u64 tipo, u64 esr, u64 elr, u64 far, u64 spsr, u64 lr, u64 sp)
 {
 	u32 ec = (u32)(esr >> 26) & 0x3F;
-	char l[5][160];
+	char l[6][160];
+	serie_desconecta_eco();		/* la pantalla la pinta esto, en rojo */
 	formato(l[0], 160, "EXCEPCIÓN %s %s", tipos[tipo & 3], desde[(tipo >> 2) & 3]);
 	formato(l[1], 160, "Clase 0x%02x: %s (ESR=0x%08x)", ec, clase(ec), (u32)esr);
 	formato(l[2], 160, "Dirección de la instrucción (ELR): 0x%016lx", elr);
 	formato(l[3], 160, "Dirección de memoria (FAR):        0x%016lx", far);
-	formato(l[4], 160, "Estado (SPSR): 0x%08x.  El núcleo se ha parado.", (u32)spsr);
+	formato(l[4], 160, "Vuelta (LR): 0x%016lx   pila (SP): 0x%016lx", lr, sp);
+	formato(l[5], 160, "Estado (SPSR): 0x%08x.  El núcleo se ha parado.", (u32)spsr);
 	serie_texto("\n*** ");
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) {
 		serie_texto(l[i]);
-		serie_texto(i == 4 ? "\n" : "\n    ");
+		serie_texto(i == 5 ? "\n" : "\n    ");
 	}
 	if (pantalla_lista) {
 		int e = pant.ancho >= 1280 ? 2 : 1;
-		int alto = (5 * 20 + 24) * e;
+		int alto = (6 * 20 + 24) * e;
 		int y = (int)pant.alto - alto - 8 * e;
 		u32 rojo = color(170, 20, 20), blanco = color(255, 255, 255);
 		rect(0, y, (int)pant.ancho, alto, rojo);
-		for (int i = 0; i < 5; i++)
+		for (int i = 0; i < 6; i++)
 			texto(12 * e, y + (12 + i * 20) * e, l[i], e, blanco, rojo);
 	}
 	/* parada: el LED, deprisa (5 veces por segundo), para verlo sin pantalla */

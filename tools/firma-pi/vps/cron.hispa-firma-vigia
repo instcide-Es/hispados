@@ -1,0 +1,2 @@
+# Hispa: firma en la Pi pequeña: avisa por Telegram si la Pi calla, si algo espera permiso o falla (19/12/2026)
+7,22,37,52 * * * * root /usr/bin/python3 -I /root/hispados-tareas/firma-pi/pide_firma.py vigia >> /root/hispados-tareas/firma-pi/vigia.log 2>&1

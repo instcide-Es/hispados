@@ -1,0 +1,7 @@
+# series_firmadas.txt - cada serie de Hispa-ARM firmada con la clave DE VERDAD
+# (K-8: un paquete firmado vale PARA SIEMPRE en toda placa cuya tarjeta lleve
+# una serie menor; solo se firma lo auditado y lo que podría quedarse).
+# La apunta «tools/arm_paquete.py pega … --apunta»; la misma lista, en docs/ARM.md.
+# serie  versión  SHA-256 de kernel8.img  fecha  clave (huella)
+7  0.0.7  7dd754878e4fc1e168fc2216c55e2c42335f7bf04f0c2122aec1e7d265db521a  23/12/2026  72f66fd9eaa5b51e
+8  0.0.8  95ef94b0539c670f03bdd3492be34198a8b8e59a33531ca3f20843ec686d11ab  26/12/2026  72f66fd9eaa5b51e

@@ -1,71 +1,256 @@
-HISPA-ARM 0.0.1 «DE PRUEBAS»: EL PRIMER ARRANQUE EN LA RASPBERRY PI 3B+
+HISPA-ARM 0.0.8 «DE PRUEBAS»
+PARA RASPBERRY PI 3 MODEL B
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+Código fuente: https://github.com/instcide-Es/hispados (rama hispa-arm)
 
-Para qué: ver que Hispa-ARM (la gama ARM de la familia Hispa-DOS) arranca en
-la Raspberry Pi 3 Model B+ de verdad: que sale la pantalla con los datos de la
-placa, que el reloj avanza y que el LED verde parpadea. Todavía no hace nada
-más: es la etapa 0 (no hay teclado, ni disco, ni red).
+QUÉ ES
+  Hispa-ARM es un sistema operativo propio, escrito desde cero, de la familia
+  Hispa-DOS, para la Raspberry Pi 3. No es Linux ni lleva nada de Linux: es
+  un núcleo pequeño de 64 bits (aarch64) con su propia consola en español.
+
+  Es una versión «DE PRUEBAS»: sirve para probarlo y para seguir su
+  desarrollo, no para tener la Pi trabajando en algo serio.
+
+  Se ha probado en una Raspberry Pi 3 Model B. En la 3B+ NO SE HA PROBADO, y
+  su red por cable NO FUNCIONARÁ todavía: lleva otro chip de red (LAN7515)
+  para el que Hispa-ARM aún no tiene controlador.
+
+QUÉ HACE HOY
+  - Arranca desde la micro-SD y enseña en la pantalla (HDMI) la placa, la
+    memoria, la red, el USB y un reloj que avanza.
+  - Red por CABLE (el conector Ethernet de la placa): dirección fija o
+    pedida al router (DHCP), contesta al ping y hace ping.
+  - Consola en la pantalla con un TECLADO USB de distribución española
+    (ñ, tildes, ¿ ¡ @ € \).
+  - Consola por el puerto serie del conector de la placa (patas 8 = TX,
+    10 = RX, 6 = tierra; 3,3 V; 115200 8N1).
+  - CONSOLA REMOTA por la red local, en el puerto 2323, con clave.
+  - Mensajes entre la pantalla y la consola remota, y un «diario» de lo que
+    se ha escrito en la pantalla.
+  - Carga POR LA RED de un núcleo nuevo, que solo se acepta si va FIRMADO
+    con las claves del proyecto (se explica más abajo). Lo cargado dura
+    hasta que la Pi se apague o se reinicie.
+
+QUÉ NO HACE (TODAVÍA)
+  - No lee ni escribe la tarjeta ni ningún disco desde el sistema: no hay
+    archivos. Todo lo que se cambia se pierde al apagar.
+  - No hay Wi-Fi ni Bluetooth.
+  - No hay escritorio ni ratón: solo la consola de texto.
+  - La consola remota NO VA CIFRADA (no es SSH). Es SOLO PARA SU RED LOCAL:
+    no abra el puerto 2323 en el router ni lo saque a Internet, y no use una
+    clave que use en otra parte. Además, la Pi solo deja entrar desde
+    direcciones privadas (192.168.x.x, 10.x.x.x, 172.16-31.x.x) o de su
+    propia subred.
 
 LO QUE HACE FALTA
-  - Una tarjeta micro-SD de 4 GB o más, cualquiera. SE BORRA ENTERA.
-  - Un lector de tarjetas en el PC con Windows.
-  - Un monitor o televisor con HDMI y su cable (HDMI grande en la Pi).
-  - La fuente de la Raspberry: 5 V y 2,5 A como mínimo, micro-USB.
-    (Con una floja, la pantalla lo dirá en «Alimentación».)
-  - El teclado todavía NO hace falta. Ni red, ni ratón.
+  - Una Raspberry Pi 3 Model B, su fuente de alimentación y un monitor o
+    televisor con HDMI.
+  - Una micro-SD (SE BORRA ENTERA al grabarla) y un lector de tarjetas.
+  - Un cable de red de la Pi al router.
+  - Si quiere, un teclado USB.
 
-PASO A PASO
+1. GRABAR LA MICRO-SD
+  - Descomprima Hispa-ARM-0.0.8-RPi3.zip: sale Hispa-ARM-0.0.8-RPi3.img.
+    Puede comprobarla con SHA256SUMS (en Linux: sha256sum -c SHA256SUMS).
+  - Grábela en la micro-SD con un programa que escriba imágenes «tal
+    cual»: Raspberry Pi Imager («Usar personalizada»), balenaEtcher o
+    Rufus (en Rufus, si pregunta, «Escribir en modo Imagen DD»). En Linux:
+        sudo dd if=Hispa-ARM-0.0.8-RPi3.img of=/dev/sdX bs=4M conv=fsync
+    (cambie /dev/sdX por SU tarjeta). ¡Cuidado de elegir la tarjeta y no
+    otro disco! Si Windows dice al acabar «hay que formatear el disco»,
+    diga NO.
 
-1. Descomprima Hispa-ARM-0.0.1-RPi3.zip: sale Hispa-ARM-0.0.1-RPi3.img.
-   (Raspberry Pi Imager también acepta el .zip sin descomprimir.)
+2. PONER SU CLAVE Y SU DIRECCIÓN (ANTES DE METER LA TARJETA EN LA PI)
+  - Saque y vuelva a meter la micro-SD en el ordenador. Aparece una unidad
+    llamada «HISPA-ARM». Abra en ella el archivo «cmdline.txt» con un
+    editor de texto sencillo (el Bloc de notas vale). Tiene UNA SOLA LÍNEA:
 
-2. Grábela en la micro-SD desde Windows, con UNO de estos:
-   - Raspberry Pi Imager: «Elegir sistema operativo» → baje del todo →
-     «Usar personalizada» (Use custom) → el .img. «Elegir almacenamiento» →
-     la micro-SD. Si pregunta por «personalizar ajustes», diga que NO.
-     Luego «Siguiente» / «Escribir».
-   - balenaEtcher: «Flash from file» → el .img → la micro-SD → «Flash».
-   - Rufus: Dispositivo = la micro-SD; «Seleccionar» → el .img; «Empezar».
-   ¡Cuidado de elegir la tarjeta y no otro disco!
-   Si Windows dice al acabar «hay que formatear el disco», diga que NO.
+       hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1 hispa.clave=
 
-3. Con la Pi desenchufada: meta la micro-SD, conecte el HDMI al monitor
-   (encendido) y, lo último, la alimentación.
+  - La CLAVE de la consola remota: escríbala justo detrás de «hispa.clave=»,
+    sin espacios y SIN pulsar Intro. Por ejemplo:
 
-4. Lo que tiene que ver, en unos 5 segundos:
-   - Primero el arco iris de la Raspberry (es su firmware).
-   - Luego la pantalla de Hispa-ARM: fondo azul oscuro, arriba el cuadro
-     azul con la «H» y «Hispa-ARM», «versión 0.0.1 «de pruebas»».
-   - Los datos de SU placa: «Raspberry Pi 3 Model B+», la revisión, la
-     memoria (unos 950 MiB para el ARM y 64 para la GPU), los 4 últimos
-     del número de serie, la temperatura (40-60 °C es normal), la
-     frecuencia (1400 MHz) y «Alimentación: bien».
-   - En verde, «Encendido hace 00:00:07 (7 s)», que avanza cada segundo.
-   - El LED VERDE de la placa (el de actividad, junto al rojo) parpadea una
-     vez por segundo. Aunque la pantalla no salga, si el LED parpadea así,
-     Hispa-ARM está vivo.
+       hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1 hispa.clave=Pino-Verde-47
 
-5. Para apagar: desenchufe la alimentación (no hay nada que guardar).
+    De 8 a 64 caracteres: letras y números sin tildes; valen también
+    - _ . ! # y parecidos. NO valen espacios, ni la ñ, ni las tildes.
+    Sin clave la Pi arranca igual, pero la consola remota NO se abre (la
+    pantalla dice «cerrada: falta la clave»). Use una clave inventada para
+    esto: viaja sin cifrar por su red.
+  - La DIRECCIÓN: la imagen trae 192.168.1.30 con el router en 192.168.1.1.
+      · Si su red es otra, o esa dirección ya la usa otro aparato, cambie
+        «hispa.ip=» (la dirección y /24) y «hispa.puerta=» (su router).
+      · O quite «hispa.ip=…» y «hispa.puerta=…» (dejando «hispa.clave=…»):
+        entonces pide la dirección al router (DHCP) y la pantalla dice cuál
+        le ha dado.
+  - Opcional, al final de la misma línea, separado por un espacio:
+      hispa.actualiza=no    no deja cargar núcleos por la red.
+      hispa.vigilante=si    enciende desde el arranque el «vigilante» (si
+                            Hispa-ARM se cuelga, la Pi se reinicia sola).
+  - Guarde, cierre y expulse la tarjeta.
 
-QUÉ CONTARME (con una foto de la pantalla, si puede)
-  - ¿Sale la pantalla de Hispa-ARM? ¿Se leen bien las tildes y la ñ?
-  - ¿Qué pone en «Placa», «Temperatura», «Frecuencia» y «Alimentación»?
-  - ¿Avanza el reloj? ¿Parpadea el LED verde una vez por segundo?
-  - Si sale un recuadro ROJO con «EXCEPCIÓN», una foto de él: es un fallo y
-    dice dónde (el LED parpadea entonces deprisa).
-  - Si se queda en el arco iris o en negro: ¿qué hace el LED verde?
+3. ARRANCAR
+  - Con la Pi desenchufada: meta la micro-SD, conecte el cable de red, el
+    HDMI (con el monitor encendido) y, si quiere, el teclado USB. Lo último,
+    la alimentación.
+  - En unos 5-10 segundos, tras el arco iris de la Raspberry, sale la
+    pantalla de Hispa-ARM con «versión 0.0.8 «de pruebas»». Fíjese en:
+      Red:             la dirección, de dónde sale (fija o DHCP) y la
+                       velocidad; en
+                       rojo «SIN CABLE» si no hay cable o el router está
+                       apagado. De la MAC solo se ven los dos últimos pares
+                       (a propósito; «red completa» la da entera).
+      Consola remota:  «puerto 2323, nadie conectado» si está abierta, o el
+                       motivo si está cerrada.
+      USB:             el chip del USB y lo que ha encontrado (0424:9514 es
+                       el concentrador de la placa y 0424:ec00 su red).
+    El reloj verde avanza y el LED verde parpadea.
+  - Para apagar: desenchufe (no hay nada que guardar).
 
-PARA QUIEN TENGA UN CABLE SERIE (no hace falta)
-  Un adaptador USB-serie de 3,3 V (¡no de 5 V!) a las patas 6 (tierra),
-  8 (TX de la Pi) y 10 (RX), a 115200 8N1: Hispa-ARM cuenta lo mismo que en
-  pantalla y cada 10 segundos dice que sigue vivo. Va por la mini-UART;
-  para la PL011, quite la # de «#dtoverlay=disable-bt» en config.txt.
+4. ENTRAR POR LA RED
+  - Desde otro ordenador de la misma red, primero:  ping 192.168.1.30
+    (o la dirección que diga la línea «Red:»).
+  - Con el cliente del proyecto, arm/herramientas/hispa_remoto.py (está en
+    el código fuente; Python 3, sin nada que instalar). La clave NO se
+    escribe en la línea de órdenes: se lee de la variable HISPA_CLAVE o de
+    un fichero (por omisión ~/.hispa_clave, con la clave en la primera
+    línea; hágalo solo suyo: chmod 600 ~/.hispa_clave):
+        python3 hispa_remoto.py 192.168.1.30                 (interactivo)
+        python3 hispa_remoto.py 192.168.1.30 --orden placa --orden red
+        python3 hispa_remoto.py 192.168.1.30 --mensaje "hola"
+        python3 hispa_remoto.py 192.168.1.30 --mensajes
+        python3 hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-X-RPi3.nucleo
+  - También vale un cliente telnet o PuTTY («Other: Telnet»; con «Raw» al
+    principio salen un par de letras raras: son las del telnet) al puerto
+    2323. Pide «Clave:» (no se ve al escribirla) y luego sale el indicador
+    «Hispa-ARM>». «salir» (o Ctrl+D) para acabar.
+  - Una sola conexión a la vez; se corta sola a los 10 minutos sin teclear.
+    Tras 3 claves malas no deja entrar durante un rato (5 s, 10, 20… hasta
+    5 minutos).
+  - Para cambiar la clave: apague, cambie lo que hay detrás de
+    «hispa.clave=» en cmdline.txt y vuelva a meter la tarjeta.
+
+LAS ÓRDENES (en la pantalla con el teclado USB, por el serie o por la red)
+  ayuda                  la lista de órdenes
+  placa                  el modelo, el procesador, el firmware y la serie
+  memoria                cuánta hay y qué ocupa Hispa-ARM
+  hora                   cuánto hace que se encendió
+  temperatura            la de la CPU y la alimentación
+  frecuencia [máxima|mínima]   la del procesador; o la cambia
+  pantalla               la resolución, la señal HDMI y el monitor
+  led [enciende|apaga|parpadea]   el LED verde
+  red [completa]         dirección, máscara, puerta, cable, paquetes
+  ping <IP> [veces]      un ping a una dirección (aún sin nombres)
+  usb                    los aparatos USB y el diario de su puesta en marcha
+  mensaje <texto>        un mensaje a la otra consola (también «msg»)
+  mensajes               los últimos mensajes (hasta 32), de los dos lados
+  diario [N]             lo último que se ha escrito y contestado en la
+                         consola de la pantalla (30 líneas; o N)
+  eco <texto>            repite el texto (para probar el teclado)
+  limpia                 limpia la pantalla (también Ctrl+L)
+  versión                la versión de Hispa-ARM
+  actualiza [confirma]   el estado de la carga por red; «confirma» da por
+                         bueno un núcleo en prueba
+  vigilante [sí|no]      que la Pi se reinicie sola si se cuelga (viene
+                         apagado)
+  reinicia               reinicia la Pi
+  apaga                  para Hispa-ARM, para desenchufar
+  salir                  acaba la consola remota (también Ctrl+D)
+
+LOS MENSAJES Y EL DIARIO
+  «mensaje <texto>» escrito en la pantalla de la Pi le llega al momento a
+  quien esté en la consola remota (si no hay nadie, se guarda y lo ve al
+  entrar). Escrito desde la consola remota, sale en la pantalla de la Pi en
+  un RECUADRO con marco, el título en MAYÚSCULAS y en vídeo inverso (se
+  distingue sin depender del color).
+
+  ¡OJO! En esta versión el título de ese recuadro es «MENSAJE DE CLAUDE»
+  seguido de la dirección de quien lo manda, y en el diario sale como
+  «Mensaje de Claude (dirección): …». Es solo un nombre que quedó puesto en
+  el núcleo firmado de la 0.0.8 durante su desarrollo: el mensaje es de
+  quien esté conectado a la consola remota, sea quien sea. Igual, al mandar
+  un mensaje desde la pantalla, la Pi contesta «Mensaje enviado a Claude
+  (dirección)». Se cambiará por un nombre neutro en la 0.0.9.
+
+  Los mensajes son solo texto: nunca se ejecutan. La clave NUNCA se guarda
+  en el diario (si alguien la teclea, sale como «clave»).
+
+SI ALGO FALLA
+  - Si el USB no arranca, o no encuentra ninguna red ni teclado, la pantalla
+    enseña «DIAGNÓSTICO DEL USB» con una lista de códigos del chip y, en
+    rojo, dónde se ha quedado. (En esta versión esa línea termina con
+    «mándesela a Claude»: es otro nombre que quedó en el núcleo firmado;
+    cámbielo mentalmente por «guárdela para el informe del fallo».) Espere
+    unos 20 segundos a que la lista deje de crecer y haga una foto de la
+    pantalla entera: sirve para avisar del fallo en el repositorio.
+  - Si sale un recuadro ROJO con «EXCEPCIÓN», o el reloj verde no avanza,
+    también una foto.
+  - Si se queda en el arco iris: apague, abra la tarjeta en el ordenador,
+    borre bcm2710-rpi-3-b.dtb y bcm2710-rpi-3-b-plus.dtb y pruebe otra vez.
+  - Los fallos y las fotos: en el apartado «Issues» del repositorio de
+    GitHub.
+
+LA CARGA POR LA RED Y LA FIRMA
+  Con la 0.0.7 o una más nueva en la tarjeta, se puede cargar un núcleo
+  nuevo por la consola remota sin sacar la tarjeta:
+      python3 hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-X-RPi3.nucleo
+
+  - La Pi SOLO lo acepta si va FIRMADO (Ed25519) con una de las dos claves
+    que lleva dentro su núcleo, y si es de una «serie» MÁS NUEVA que la que
+    lleva. Si no, lo rechaza y no cambia nada. Las claves de esta imagen son
+    las del proyecto:
+        principal  huella 72f66fd9eaa5b51e
+        reserva    huella ad8aee8cbeac8b71
+    («actualiza» dice cuáles lleva su Pi.)
+  - El núcleo nuevo arranca «en caliente» y se queda EN PRUEBA: en la
+    pantalla, arriba, «EN PRUEBA» con una cuenta atrás. Si nadie lo confirma
+    («actualiza confirma», en la Pi o por la red; hispa_remoto.py lo hace
+    solo si todo ha ido bien), si se cuelga o si no levanta la red, a los
+    300 segundos la Pi SE REINICIA SOLA y vuelve a la versión de la tarjeta.
+  - ¡OJO! LA TARJETA NO CAMBIA: lo cargado por la red dura HASTA QUE LA PI
+    SE APAGUE O SE REINICIE. Para quedarse con una versión nueva hay que
+    grabar la tarjeta con su imagen.
+  - Si no quiere que se pueda cargar nada por la red: «hispa.actualiza=no»
+    en cmdline.txt (punto 2).
+
+  FIRMAR SUS PROPIOS NÚCLEOS. Las claves privadas del proyecto no se
+  publican: con esta imagen, la Pi solo acepta núcleos firmados por el
+  proyecto. Si quiere cargar por la red núcleos hechos y firmados por usted,
+  tiene que construir Hispa-ARM con SUS claves y grabar SU imagen. Desde el
+  código fuente, en un PC con Linux (compilador aarch64-linux-gnu de
+  Ubuntu; los detalles, en docs/ARM.md):
+    1. Haga dos pares de claves Ed25519 (principal y reserva), por ejemplo:
+         openssl genpkey -algorithm ed25519 -out principal.pem
+         openssl pkey -in principal.pem -pubout -out principal.pub.pem
+       (y lo mismo para la de reserva). Guarde las privadas fuera del
+       repositorio; la de reserva, mejor cifrada y fuera de línea.
+    2. Ponga las dos públicas en el núcleo:
+         python3 tools/arm_clave.py incrusta --principal principal.pub.pem --reserva reserva.pub.pem
+    3. cd arm && make imagen     (la imagen de micro-SD con sus claves; con
+       otras claves dentro, el núcleo y su suma cambian).
+    4. Para cada núcleo nuevo (suba la versión y la serie en version.h):
+         make para-firmar PUBLICA=../principal.pub.pem
+         openssl pkeyutl -sign -inkey principal.pem -rawin \
+             -in construido/para-firmar/Hispa-ARM-X-RPi3.mensaje -out X.firma
+         python3 ../tools/arm_paquete.py pega construido/para-firmar/Hispa-ARM-X-RPi3.sinfirma X.firma --publica ../principal.pub.pem
+       y cárguelo con hispa_remoto.py --actualiza.
+  El núcleo de esta imagen se construye igual octeto a octeto desde el
+  código fuente con el mismo compilador («make reproducible»; ver
+  docs/ARM.md): así se puede comprobar que es el del código publicado.
 
 LO QUE LLEVA LA TARJETA
-  kernel8.img       Hispa-ARM (el núcleo, de la familia Hispa-DOS)
+  kernel8.img       Hispa-ARM 0.0.8 (el núcleo; serie 8, firmado con la
+                    clave principal del proyecto)
   config.txt        lo que lee el firmware al arrancar
+  cmdline.txt       la dirección y la clave de la consola remota (en la
+                    imagen, SIN clave: la pone usted)
   bootcode.bin, start.elf, fixup.dat
                     el firmware de la GPU de la Raspberry Pi (de Broadcom,
                     descargado de github.com/raspberrypi/firmware y
-                    comprobado; su licencia en LICENCE.broadcom)
+                    comprobado con su suma; su licencia en LICENCE.broadcom).
+                    No es parte de Hispa-ARM ni está en su repositorio: va
+                    solo en la imagen, con su licencia.
+  bcm2710-rpi-3-b.dtb, bcm2710-rpi-3-b-plus.dtb
+                    los «árboles de dispositivos» de la Pi 3B y 3B+ (del
+                    mismo sitio; son de Linux de Raspberry Pi, GPL-2.0)
   LEEME.TXT         esto

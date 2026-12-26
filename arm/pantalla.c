@@ -1,25 +1,18 @@
-/* pantalla.c - la pantalla (HDMI) por el buzón de la GPU: se le pregunta la
- * resolución del monitor (la que el firmware leyó del EDID), se pide un
- * framebuffer de 32 bits por punto de ese tamaño, y se pinta encima con la
+/* pantalla.c - la pantalla (HDMI) por el buzón de la GPU: se pide un
+ * framebuffer de 32 bits por punto del tamaño que diga monitor_lee() (la
+ * señal HDMI, la del monitor o la segura), y se pinta encima con la
  * letra de la familia (letra.h), que lleva tildes, eñes, ¿ y ¡.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "hispa.h"
 #include "letra.h"
 
 Pantalla pant;
+static u32 fb_dir;
 
-int pantalla_inicia(void)
+u32 pantalla_direccion(void) { return fb_dir; }
+
+int pantalla_inicia(u32 ancho, u32 alto)
 {
-	u32 d[2] = { 0, 0 };
-	u32 ancho = 0, alto = 0;
-	if (buzon_etiqueta(0x00040003, d, 0, 2) >= 2) {	/* tamaño del monitor */
-		ancho = d[0];
-		alto = d[1];
-	}
-	if (ancho < 320 || alto < 200 || ancho > 4096 || alto > 2160) {
-		ancho = 1024;			/* sin monitor que diga su tamaño */
-		alto = 768;
-	}
 	static volatile u32 __attribute__((aligned(16))) m[36];
 	int i = 0;
 	m[i++] = 0;			/* tamaño, al final */
@@ -45,6 +38,7 @@ int pantalla_inicia(void)
 	pant.paso = m[paso + 3] / 4;
 	pant.rgb = m[24] == 1;		/* m[21..24]: el orden de los colores */
 	pant.pix = (u32 *)(usize)dir;
+	fb_dir = dir;
 	if (!pant.ancho || !pant.alto || pant.paso < pant.ancho)
 		return 0;
 	return 1;
@@ -109,22 +103,36 @@ int texto_ancho(const char *s, int e)
 	return n * 8 * e;
 }
 
+static void pinta_codigo(int x, int y, u8 c, int e, u32 tinta, u32 fondo)
+{
+	const u8 *g = letra8x16[c];
+	if (x < 0 || x + 8 * e > (int)pant.ancho)
+		return;
+	for (int fila = 0; fila < 16 * e && y + fila < (int)pant.alto; fila++) {
+		if (y + fila < 0)
+			continue;
+		u8 bits = g[fila / e];
+		volatile u32 *p = pant.pix + (usize)(y + fila) * pant.paso + x;
+		for (int col = 0; col < 8 * e; col++)
+			p[col] = (bits & (0x80 >> (col / e))) ? tinta : fondo;
+	}
+}
+
+void letra_pinta(int x, int y, u32 unicode, int e, u32 tinta, u32 fondo)
+{
+	if (pant.pix)
+		pinta_codigo(x, y, codigo(unicode), e, tinta, fondo);
+}
+
 int texto(int x, int y, const char *s, int e, u32 tinta, u32 fondo)
 {
 	if (!pant.pix)
 		return x;
 	while (*s) {
-		const u8 *g = letra8x16[codigo(utf8(&s))];
+		u8 c = codigo(utf8(&s));
 		if (x + 8 * e > (int)pant.ancho)
 			break;
-		for (int fila = 0; fila < 16 * e && y + fila < (int)pant.alto; fila++) {
-			if (y + fila < 0)
-				continue;
-			u8 bits = g[fila / e];
-			volatile u32 *p = pant.pix + (usize)(y + fila) * pant.paso + x;
-			for (int col = 0; col < 8 * e; col++)
-				p[col] = (bits & (0x80 >> (col / e))) ? tinta : fondo;
-		}
+		pinta_codigo(x, y, c, e, tinta, fondo);
 		x += 8 * e;
 	}
 	return x;

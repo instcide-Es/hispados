@@ -5,11 +5,43 @@
  * núcleos 1, 2 y 3 se quedan dormidos (wfe); el 0 baja a EL1, pone la pila,
  * vacía el BSS, pone los vectores y llama a principal() en C.
  *
+ * 0.0.7 (carga por red firmada):
+ *  - en 0x80040 va el SELLO (la serie, la placa, la versión, lo que ocupa):
+ *    lo lee quien arma y quien comprueba un paquete, y es como el núcleo en
+ *    marcha sabe su propia serie;
+ *  - un núcleo cargado «en caliente» por otro entra aquí mismo, ya en EL1,
+ *    con x0 = árbol de dispositivos, x1 = «HISPAKEX» y x2 = el bloque de
+ *    traspaso (el firmware y QEMU entran con x1 = x2 = 0): se guardan y se
+ *    pasan a principal(), que no se los cree a ciegas (K-7);
+ *  - el TRAMPOLÍN, que el núcleo viejo copia a 0x00F01000 para que copie el
+ *    nuevo a 0x80000 y salte a él.
+ * La PILA está ENCIMA del BSS (enlace.ld: __pila_cima), nunca por debajo de
+ * 0x80000: Hispa-ARM no escribe en lo del armstub.
+ *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
+#include "version.h"
 
 	.section ".text.arranque", "ax"
 	.globl _start
 _start:
+	b	inicio
+	.balign	0x40, 0			// el sello, en un sitio fijo: 0x40
+	.globl	sello
+sello:
+	.ascii	"HISPASELLO"
+	.2byte	HISPA_ARM_PROTOCOLO_TRASPASO
+	.4byte	0x00283700		// la placa: BCM2837 (Pi 3B y 3B+)
+	.8byte	HISPA_ARM_SERIE
+	.2byte	HISPA_ARM_MAYOR, HISPA_ARM_MENOR, HISPA_ARM_PARCHE
+	.2byte	1			// arquitectura: aarch64
+	.4byte	__pila_cima - _start	// lo que ocupa en memoria (imagen + BSS + pila)
+	.4byte	__imagen_fin - _start	// lo que mide kernel8.img
+	.fill	24, 1, 0		// reservado
+inicio:
+	msr	daifset, #0xf		// S-5: nada de fiarse de cómo llegue
+	mov	x20, x0			// el árbol de dispositivos (DTB)
+	mov	x21, x1			// 0, o «HISPAKEX» si se entra en caliente
+	mov	x22, x2			// y entonces, el bloque de traspaso
 	mrs	x1, mpidr_el1
 	and	x1, x1, #0xFF		// Aff0: el número de núcleo
 	cbz	x1, 2f
@@ -64,6 +96,7 @@ prepara_el2:
 	ret
 
 en_el1:
+	msr	daifset, #0xf
 	mov	x0, #(3 << 20)			// CPACR_EL1: coma flotante sin trampas
 	msr	cpacr_el1, x0
 	ic	iallu				// la caché de instrucciones, limpia y
@@ -84,7 +117,10 @@ en_el1:
 	b.hs	4f
 	stp	xzr, xzr, [x0], #16
 	b	3b
-4:	mov	x0, x19				// principal(nivel_de_entrada)
+4:	mov	x0, x19				// principal(nivel_de_entrada, dtb, magia, bloque)
+	mov	x1, x20
+	mov	x2, x21
+	mov	x3, x22
 	bl	principal
 5:	wfe
 	b	5b
@@ -146,6 +182,8 @@ vector_comun:
 	mrs	x2, elr_el1
 	mrs	x3, far_el1
 	mrs	x4, spsr_el1
+	ldr	x5, [sp, #16 * 10]	// x30: a dónde iba a volver
+	add	x6, sp, #(18 * 16)	// la pila de antes
 	bl	excepcion		// no vuelve
 6:	wfe
 	b	6b
@@ -168,3 +206,66 @@ vector_irq:
 	ldp	x18, x29, [sp, #16 * 9]
 	add	sp, sp, #(18 * 16)
 	eret
+
+/* ---- El trampolín (0.0.7) ----
+ * El núcleo viejo, con todo parado (interrupciones, reloj, el DMA del USB),
+ * el paquete comprobado otra vez y el vigilante ya armado, copia esto a
+ * 0x00F01000 y salta ahí con:
+ *   x0 = de dónde (la imagen, en el búfer de recepción)
+ *   x1 = a dónde (0x80000)          x2 = octetos de la imagen
+ *   x3 = lo que ocupa en memoria    x4 = el árbol de dispositivos
+ *   x5 = «HISPAKEX»                 x6 = el bloque de traspaso
+ * Es independiente de la posición, no usa pila ni datos de fuera. Aunque todo
+ * venga de un paquete firmado, VUELVE A MIRAR (K-6) que el destino es 0x80000,
+ * que destino + tamaño en memoria no pasa de 0x00880000 y que la imagen cabe
+ * en ese tamaño; si no cuadra, no copia nada y se queda aquí: el vigilante
+ * reinicia la placa y arranca la versión de la tarjeta. Copia la imagen, pone
+ * a cero el resto, limpia la caché de instrucciones y entra en el núcleo nuevo
+ * en EL1 con todo tapado, como dice el protocolo de traspaso 1.
+ *
+ * OJO (A-6 de la auditoría): aquí NO hay mantenimiento de la caché de datos
+ * porque hoy el núcleo corre sin MMU y sin caché de datos (SCTLR_EL1.M = 0 y
+ * .C = 0): lo copiado ya está en la memoria. El día que se enciendan, ANTES
+ * del «ic iallu» hay que vaciar la caché de datos de lo copiado (dc cvau/civac
+ * por líneas, o apagarla y vaciarla entera) y entregar el núcleo nuevo con
+ * la MMU y la caché apagadas. Mientras eso no esté hecho, «actualiza arranca»
+ * (actualiza.c, o_arranca) SE NIEGA a saltar si ve M o C encendidas. */
+	.section ".text.trampolin", "ax"
+	.balign	8
+	.globl	trampolin, trampolin_fin
+trampolin:
+	msr	daifset, #0xf
+	mov	x9, #0x80000			// MAPA_NUCLEO
+	cmp	x1, x9
+	b.ne	9f
+	mov	x10, #0x880000			// MAPA_NUCLEO_FIN
+	adds	x11, x1, x3			// x11 = hasta dónde ocupa
+	b.cs	9f
+	cmp	x11, x10
+	b.hi	9f
+	cmp	x2, x3
+	b.hi	9f
+	cbz	x2, 9f
+	mov	x12, x1
+	mov	x13, x0
+	mov	x14, x2
+1:	ldrb	w15, [x13], #1			// la imagen
+	strb	w15, [x12], #1
+	subs	x14, x14, #1
+	b.ne	1b
+2:	cmp	x12, x11			// y ceros hasta el final de lo suyo
+	b.hs	3f
+	strb	wzr, [x12], #1
+	b	2b
+3:	dsb	sy
+	ic	iallu
+	dsb	ish
+	isb
+	mov	x0, x4
+	mov	x1, x5
+	mov	x2, x6
+	mov	x3, xzr
+	br	x9
+9:	wfe					// no cuadra: el vigilante reinicia
+	b	9b
+trampolin_fin:

@@ -1,0 +1,6 @@
+# CLAVE PRIVADA **DE PRUEBAS** de Hispa-ARM (reserva). NO ES SECRETA: está en el repositorio.
+# Solo firma los paquetes de las pruebas de QEMU (pruebas_qemu.py). Los núcleos que la
+# aceptan dicen «CLAVES DE PRUEBAS» y «make imagen» SE NIEGA a meterlos en una imagen
+# para la placa. La clave de verdad no está (ni estará nunca) en el repositorio.
+DE-PRUEBAS ed25519 semilla ffc790e0db613dc6c8cc65a5f5d7de147c9d018c6fbbe039bef7a6f7b7ea6d2f
+DE-PRUEBAS ed25519 publica 77ca944e762ecf411d09792b2815ac15ce9b047c5972244521ce441ce75d039b

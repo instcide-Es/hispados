@@ -1,0 +1,4 @@
+#!/bin/sh
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# hispa-firma estado | aprueba ID [--si] | rechaza ID | publicas   (tools/firma-pi/LEEME.TXT)
+exec /usr/bin/python3 -I /usr/local/lib/hispa-firma/hispa_firma.py "$@"

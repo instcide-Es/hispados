@@ -1,0 +1,41 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa: firma de las actualizaciones (la Pi recoge los pedidos del VPS por sftp,
+# los comprueba, firma y responde). tools/firma-pi/LEEME.TXT
+[Unit]
+Description=Hispa: firma de las actualizaciones (pedidos del VPS)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hispafirma
+Group=hispafirma
+ExecStart=/usr/bin/python3 -I /usr/local/lib/hispa-firma/hispa_firma.py ronda
+TimeoutStartSec=30min
+Nice=5
+UMask=0077
+# (F-5) topes: ningún archivo que baje por sftp puede pasar de 64 MB (LimitFSIZE,
+# en octetos) y el proceso no pasa de 512 MB de memoria, pase lo que pase con el VPS.
+LimitFSIZE=67108864
+MemoryMax=512M
+MemoryHigh=384M
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/hispa-firma
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
