@@ -1033,7 +1033,7 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
     contestado nada a esa orden (se pone a cero antes de cada una).
     Entre las dos, **lo que se mandó** (de la memoria propia; solo se
     lee): `ahci: puerto 0: lo mandado: FIS 27 80 25 00 00 00 00 40 00 00 00
-    00 01 00 00 00; cabecera 00010005; PRD 00000000:0012A000, DBC 511`. El
+    00 01 00 00 00; cabecera 00010005; PRD 00000000:01000000, DBC 511`. El
     **FIS** son los 16 primeros octetos del H2D de la tabla de la orden:
     `27` (su clase), `80` (es una orden), la orden (25h, READ DMA EXT), el
     rasgo, el sector (3 octetos), el aparato (40h: con LBA), 3 octetos más
@@ -1045,10 +1045,11 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
     datos (FLUSH CACHE): `sin PRD`. Con `ocupado antes de mandarla` (y con
     `ahci=falla`) termina en `(no ha llegado a salir)`: se montó y no salió.
     Y una vez por controladora, ya buscados los discos: `ahci: tras buscar
-    los discos: CAP 40141F05, GHC 80000000; puerto 0: SCTL 00000300` (de
-    cada puerto con disco, PxSCTL: abajo DET, el reinicio, 0 al acabar; SPD,
-    la velocidad más alta que se deja, 0 sin límite; IPM, 3, sin estados de
-    ahorro).
+    los discos: CAP C0141F05, GHC 80000000; puerto 0: SCTL 00000000` (de
+    cada puerto con disco, PxSCTL, de derecha a izquierda: DET, el
+    reinicio, 0 al acabar; SPD, la velocidad más alta que se deja, 0 sin
+    límite; IPM, los estados de ahorro que no se dejan, 3 ninguno, 0 todos;
+    así sale en QEMU; tras el COMRESET de la segunda vuelta, 300).
     **SERR** distinto de cero es del enlace (bits 16 en adelante, DIAG; del
     0 al 11, ERR): con `IFS` o un tiempo vencido apunta al cable o a la
     controladora; un disco que se muere da `TFES` con SERR a cero.
