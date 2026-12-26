@@ -318,8 +318,8 @@ módulo Ahci
     ; que ha dado el veredicto).
     función apunta_fallo(s: nat32, orden: nat32, lba: nat32, n: nat32, motivo: nat32, cs: nat32, tfd: nat32)
         variable p, k, i, is, serr, ci, cmd, ssts, otro: nat32
-        variable cab: puntero a nat32
-        variable d2h: puntero a byte
+        variable cab, prd: puntero a nat32
+        variable d2h, h2d: puntero a byte
         p := satas[s].puerto
         ; lo primero, los registros (antes de formatear nada)
         is := lee(del_puerto(p, P_IS))
@@ -347,6 +347,32 @@ módulo Ahci
         si tfd = 0xFFFFFFFF entonces di(" (todo a unos; leído otra vez: %08X)", otro, 0, 0, 0, 0) fin
         cab := puntero(satas[s].tablas)
         di(", SERR %08X, CI %08X, CMD %08X, SSTS %08X, PRDBC %u\n", serr, ci, cmd, ssts, cab[1])
+        ; (TRAZA, T-1) lo que se le mandó (de la memoria propia, sin tocar
+        ; nada): los 16 primeros octetos del FIS de la orden (el H2D de la
+        ; tabla de la orden: 27, 80 si es una orden, la orden, el rasgo, el
+        ; sector, el aparato, más sector, la cuenta...), la primera palabra
+        ; de su cabecera (abajo, CFL, lo que mide el FIS en palabras; el bit
+        ; 6, que se escribe; arriba, PRDTL, las entradas de la lista de
+        ; trozos) y el trozo (PRD: su dirección física y DBC, los octetos
+        ; menos uno). Con «ocupado antes de mandarla» o «ahci=falla» se
+        ; montó pero no salió
+        h2d := puntero(satas[s].tablas + 0x500)
+        di("ahci: puerto %u: lo mandado: FIS", p, 0, 0, 0, 0)
+        para i desde 0 hasta 3 hacer
+            di(" %02X %02X %02X %02X", h2d[i * 4], h2d[i * 4 + 1], h2d[i * 4 + 2], h2d[i * 4 + 3], 0)
+        fin
+        di("; cabecera %08X", cab[0], 0, 0, 0, 0)
+        si (cab[0] >> 16) = 0 entonces
+            di("; sin PRD", 0, 0, 0, 0, 0)
+        sino
+            prd := puntero(satas[s].tablas + 0x580)
+            di("; PRD %08X:%08X, DBC %u", prd[1], prd[0], prd[3] yb 0x3FFFFF, 0, 0)
+        fin
+        si motivo = M_OCUPADO o (falla_adrede y (orden = ORDEN_LEER o orden = ORDEN_LEER48)) entonces
+            di(" (no ha llegado a salir)\n", 0, 0, 0, 0, 0)
+        sino
+            di("\n", 0, 0, 0, 0, 0)
+        fin
         ; el FIS que ha mandado el disco (del disco al núcleo, D2H: en los FIS
         ; recibidos, desde 40h): la clase (34), las marcas, su estado y su
         ; error, el sector y la cuenta. Todo a cero: no ha llegado ninguno
@@ -363,36 +389,15 @@ módulo Ahci
         fin
     fin
 
-    ; manda al disco s la orden «orden» con el sector «lba» y la cuenta «n»;
-    ; «octetos» de datos van (escribe) o vienen por su página de datos.
-    función manda(s: nat32, orden: nat32, lba: nat32, n: nat32, octetos: nat32, escribe: bool): bool
+    ; monta en la tabla del disco s la orden «orden» (sector «lba», cuenta
+    ; «n», «octetos» de datos que van, si escribe, o vienen): su cabecera,
+    ; su FIS y su trozo de memoria. Solo memoria: no la manda (manda)
+    función monta_orden(s: nat32, orden: nat32, lba: nat32, n: nat32, octetos: nat32, escribe: bool)
         variable cab, prd: puntero a nat32
         variable fis: puntero a byte
-        variable p, b, t0, tope, vueltas, is, tfd, motivo: nat32
-        variable con_bus: bool
-        p := satas[s].puerto
+        variable b: nat32
         b := satas[s].tablas
-        t0 := tics
-        ; (TRAZA) «ahci=falla»: la prueba de lo que se apunta (ver falla_adrede)
-        si falla_adrede y (orden = ORDEN_LEER o orden = ORDEN_LEER48) entonces
-            motivo := falladas_adrede mod 7 + 1
-            falladas_adrede := falladas_adrede + 1
-            tfd := lee(del_puerto(p, P_TFD))
-            si motivo = M_TFD_ERR entonces tfd := 0xFFFFFFFF fin
-            apunta_fallo(s, orden, lba, n, motivo, 0, tfd)
-            devolver falso
-        fin
-        ; el disco, libre (ni ocupado ni pidiendo datos). (TRAZA) Si no, es
-        ; un fallo del disco como los demás: se cuenta y se apunta (antes
-        ; salía de aquí sin decir nada). El puerto se deja como está (como antes)
-        si no espera(del_puerto(p, P_TFD), 0x88, 0, 300) entonces
-            apunta_fallo(s, orden, lba, n, M_OCUPADO, tics - t0, lee(del_puerto(p, P_TFD)))
-            devolver falso
-        fin
         llenar(puntero(b + 0x500), 0x80 + 16, 0)
-        ; (TRAZA) el sitio del FIS D2H, a cero: si la orden falla, lo que
-        ; haya ahí es de esta orden y no de la anterior
-        llenar(puntero(b + 0x440), 20, 0)
         ; la cabecera de la orden 0: el FIS mide 5 palabras; si se escribe,
         ; el bit 6; una entrada en la lista de trozos si hay datos
         cab := puntero(b)
@@ -430,6 +435,39 @@ módulo Ahci
             prd[2] := 0
             prd[3] := octetos - 1
         fin
+    fin
+
+    ; manda al disco s la orden «orden» con el sector «lba» y la cuenta «n»;
+    ; «octetos» de datos van (escribe) o vienen por su página de datos.
+    función manda(s: nat32, orden: nat32, lba: nat32, n: nat32, octetos: nat32, escribe: bool): bool
+        variable p, b, t0, tope, vueltas, is, tfd, motivo: nat32
+        variable con_bus: bool
+        p := satas[s].puerto
+        b := satas[s].tablas
+        t0 := tics
+        ; (TRAZA, T-1) la orden se monta lo primero (solo en la memoria
+        ; propia: la controladora no la mira hasta que se pone CI), para que
+        ; si falla, aun sin salir, apunta_fallo diga lo que se iba a mandar
+        monta_orden(s, orden, lba, n, octetos, escribe)
+        ; (TRAZA) «ahci=falla»: la prueba de lo que se apunta (ver falla_adrede)
+        si falla_adrede y (orden = ORDEN_LEER o orden = ORDEN_LEER48) entonces
+            motivo := falladas_adrede mod 7 + 1
+            falladas_adrede := falladas_adrede + 1
+            tfd := lee(del_puerto(p, P_TFD))
+            si motivo = M_TFD_ERR entonces tfd := 0xFFFFFFFF fin
+            apunta_fallo(s, orden, lba, n, motivo, 0, tfd)
+            devolver falso
+        fin
+        ; el disco, libre (ni ocupado ni pidiendo datos). (TRAZA) Si no, es
+        ; un fallo del disco como los demás: se cuenta y se apunta (antes
+        ; salía de aquí sin decir nada). El puerto se deja como está (como antes)
+        si no espera(del_puerto(p, P_TFD), 0x88, 0, 300) entonces
+            apunta_fallo(s, orden, lba, n, M_OCUPADO, tics - t0, lee(del_puerto(p, P_TFD)))
+            devolver falso
+        fin
+        ; (TRAZA) el sitio del FIS D2H, a cero: si la orden falla, lo que
+        ; haya ahí es de esta orden y no de la anterior
+        llenar(puntero(b + 0x440), 20, 0)
         pon(del_puerto(p, P_IS), 0xFFFFFFFF)
         pon(del_puerto(p, P_CI), 1)
         ; hasta que la orden sale de la lista, o el disco da un error (TFES,
@@ -899,6 +937,16 @@ módulo Ahci
             fin
             vuelta := vuelta + 1
         fin
+        ; (TRAZA, T-1) una vez por controladora, ya buscados los discos: CAP,
+        ; GHC y, de cada puerto con disco, PxSCTL (lo que se le pide al
+        ; enlace: abajo DET, el reinicio; luego SPD, la velocidad máxima, 0
+        ; sin límite; luego IPM, los estados de ahorro que no se dejan)
+        di("ahci: tras buscar los discos: CAP %08X, GHC %08X", lee(CAP), lee(GHC), 0, 0, 0)
+        para p desde 0 hasta MAX_SATA - 1 hacer
+            si p < cuántos y satas[p].hay entonces di("; puerto %u: SCTL %08X", satas[p].puerto, lee(del_puerto(satas[p].puerto, P_SCTL)), 0, 0, 0) fin
+        fin
+        si cuántos = 0 entonces di("; ningún puerto con disco", 0, 0, 0, 0, 0) fin
+        di("\n", 0, 0, 0, 0, 0)
         soltar(cerrojo)
         si cuántos = 0 entonces di("ahci: ningún disco (puertos con algo: %u)\n", puertos_con_algo, 0, 0, 0, 0) fin
         apunta_solo(informe)

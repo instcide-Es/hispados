@@ -2587,9 +2587,10 @@ else ko "AHCI: la segunda vuelta del ICH7 no va como debe:"; grep "^ahci:" $S | 
 S=$N/sata.sal
 if grep -q "^ahci: puerto 0: IDENTIFY: palabra 49 [0-9A-F]\{4\}, 63 [0-9A-F]\{4\}, 83 [0-9A-F]\{4\}, 88 [0-9A-F]\{4\}, 93 [0-9A-F]\{4\}$" $S \
   && grep -q "^ahci: puerto 0: sector 0: leído (orden 25, PRDBC 512): EB 3C 90 [0-9A-F ]*; firma (510-511) 55 AA; particiones (clase): 00 00 00 00$" $S \
-  && ! cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a -q "FALLA (\|NO SE LEE\|NO HAN LLEGADO\|órdenes falladas\|MB, no se deja leer"; then
-  ok "AHCI, la traza con un disco sano: tras IDENTIFY, sus palabras 49, 63, 83, 88 y 93, y el sector 0 leído sobre un búfer marcado (sus primeros octetos, la firma 55 AA y PRDBC 512); ninguna línea de fallo en ninguno de los cuatro arranques"
-else ko "AHCI, la traza con un disco sano no sale como debe (o sale un fallo que no hay):"; cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a "IDENTIFY: palabra\|sector 0: \|FALLA (\|órdenes falladas\|MB, no se deja leer" | sed 's/^/        /' | head -8; fi
+  && grep -q "^ahci: tras buscar los discos: CAP [0-9A-F]\{8\}, GHC [0-9A-F]\{8\}; puerto 0: SCTL [0-9A-F]\{8\}$" $S \
+  && ! cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a -q "FALLA (\|NO SE LEE\|NO HAN LLEGADO\|órdenes falladas\|MB, no se deja leer\|: lo mandado: "; then
+  ok "AHCI, la traza con un disco sano: tras IDENTIFY, sus palabras 49, 63, 83, 88 y 93, y el sector 0 leído sobre un búfer marcado (sus primeros octetos, la firma 55 AA y PRDBC 512); una vez, CAP, GHC y el SCTL del puerto con disco; ninguna línea de fallo (ni de lo mandado) en ninguno de los cuatro arranques"
+else ko "AHCI, la traza con un disco sano no sale como debe (o sale un fallo que no hay):"; cat $N/sata.sal $N/sataav.sal $N/sataoc.sal $N/sataich7.sal | grep -a "IDENTIFY: palabra\|sector 0: \|FALLA (\|órdenes falladas\|MB, no se deja leer\|lo mandado\|tras buscar los discos" | sed 's/^/        /' | head -8; fi
 # ...y con un disco que se identifica y no deja leer nada (blkdebug de QEMU: EIO en
 # cada lectura, como en pruebas_hostil.sh), en el puerto 0; en el 1, uno sano con tres
 # particiones que no se montan; el sistema, en un disco IDE con PARTICIO.BIN y «registro»
@@ -2607,10 +2608,12 @@ open(sys.argv[1], 'wb').write(d)" $N/traro.img
 ESCRIBE=1 DISCO=$N/tsis.img MODULOS= ARRANQUE=registro QEMU_MAS="-device ahci,id=sata -drive id=dmalo,if=none,driver=raw,file.driver=blkdebug,file.image.driver=file,file.image.filename=$N/tmalo.img,file.inject-error.0.event=read_aio,file.inject-error.0.errno=5,file.inject-error.0.once=off -device ide-hd,drive=dmalo,bus=sata.0 -drive id=draro,if=none,format=raw,file=$N/traro.img -device ide-hd,drive=draro,bus=sata.1" \
   $AQUI/nucleo32/probar.sh "" disco ordenes ":pausa 2" particiones ":pausa 2" salir disco ":pausa 3" apagar > $N/satamalo.sal 2>&1
 S=$N/satamalo.sal
-mira "AHCI, un disco que se identifica y no deja leer (blkdebug): la orden que falla queda apuntada antes de limpiar nada (orden, LBA, cuenta, motivo, IS, TFD, SERR, CI, CMD, SSTS, PRDBC y el FIS D2H), y el sector 0, «NO SE LEE» con el búfer aún marcado" \
+mira "AHCI, un disco que se identifica y no deja leer (blkdebug): la orden que falla queda apuntada antes de limpiar nada (orden, LBA, cuenta, motivo, IS, TFD, SERR, CI, CMD, SSTS, PRDBC y el FIS D2H), con lo mandado (el FIS H2D 27 80 25, READ DMA EXT; la cabecera, CFL 5 y un PRD; el PRD, de 512 octetos: DBC 511); una vez, CAP, GHC y el SCTL de los dos puertos con disco; y el sector 0, «NO SE LEE» con el búfer aún marcado" \
   "^ahci: puerto 0: IDENTIFY: palabra 49 0B00, 63 " "^ahci: puerto 0: disco QEMU HARDDISK, 16 MB$" \
   "^ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (TFES) a los [0-9]* cs: IS 40000000, TFD 00000441, SERR 00000000, CI 00000001, CMD [0-9A-F]\{8\}, SSTS 00000113, PRDBC 0$" \
+  "^ahci: puerto 0: lo mandado: FIS 27 80 25 00 00 00 00 40 00 00 00 00 01 00 00 00; cabecera 00010005; PRD 00000000:[0-9A-F]\{8\}, DBC 511$" \
   "^ahci: puerto 0: el FIS D2H recibido: 34 40 41 04 00 00 00 40 00 00 00 00 01 00 00 00 00 00 00 00$" \
+  "^ahci: tras buscar los discos: CAP [0-9A-F]\{8\}, GHC [0-9A-F]\{8\}; puerto 0: SCTL [0-9A-F]\{8\}; puerto 1: SCTL [0-9A-F]\{8\}$" \
   "^ahci: puerto 0: sector 0: NO SE LEE (orden 25; PRDBC 0; del búfer marcado con A5, 512 octetos de 512 siguen con la marca)$"
 mira "y el informe de los discos dice «no se deja leer» (no «sin FAT»); del sano del otro puerto, las particiones que ve y no monta, con su clase; y PARTICIONES, «El disco no se deja leer (error de lectura)» (no «Sin tabla de particiones»)" \
   "^disco 1: QEMU HARDDISK, 16 MB, no se deja leer (SATA)\.$" \
@@ -2641,6 +2644,7 @@ mira "AHCI, lo que se apunta con cada motivo («ahci=falla»): ocupado antes de 
   "^ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (TFD.ERR) a los 0 cs: IS [0-9A-F]\{8\}, TFD FFFFFFFF (todo a unos; leído otra vez: 00000050), SERR [0-9A-F]\{8\}, CI [0-9A-F]\{8\}, CMD [0-9A-F]\{8\}, SSTS 00000113, PRDBC [0-9]*$" \
   "^ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (HBFS) a los " "^ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (HBDS) a los " "^ahci: puerto 0: orden 25, LBA 0, cuenta 1: FALLA (IFS) a los " \
   "^ahci: puerto 0: el FIS D2H recibido:\( [0-9A-F][0-9A-F]\)\{20\} (y las siguientes de este puerto ya solo se cuentan)$" \
+  "^ahci: puerto 0: lo mandado: FIS 27 80 25 00 [0-9A-F ]*; cabecera 00010005; PRD 00000000:[0-9A-F]\{8\}, DBC [0-9]* (no ha llegado a salir)$" \
   "^ahci: puerto 0: ya van 16 órdenes falladas; la última: orden 25, LBA 0 ([a-zA-Z. ]*), IS [0-9A-F]\{8\}, TFD 00000050, SERR [0-9A-F]\{8\}$" \
   "^disco 1: QEMU HARDDISK, 16 MB, no se deja leer (SATA)\.$"
 # 2. escribir en él (FAT32 y la FAT16 de una partición), y que quede sano

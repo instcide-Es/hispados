@@ -1031,6 +1031,24 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
     marcas, **su estado**, **su error**, el sector (3 octetos), el aparato,
     3 octetos más del sector, y la cuenta. Todo a cero: el disco no ha
     contestado nada a esa orden (se pone a cero antes de cada una).
+    Entre las dos, **lo que se mandó** (de la memoria propia; solo se
+    lee): `ahci: puerto 0: lo mandado: FIS 27 80 25 00 00 00 00 40 00 00 00
+    00 01 00 00 00; cabecera 00010005; PRD 00000000:0012A000, DBC 511`. El
+    **FIS** son los 16 primeros octetos del H2D de la tabla de la orden:
+    `27` (su clase), `80` (es una orden), la orden (25h, READ DMA EXT), el
+    rasgo, el sector (3 octetos), el aparato (40h: con LBA), 3 octetos más
+    del sector, el rasgo alto y la cuenta (01 00). La **cabecera** es su
+    primera palabra: abajo, CFL (lo que mide el FIS, 5 palabras); el bit 6
+    (40h), que se escribe; arriba, PRDTL (las entradas de la lista de
+    trozos: 1). El **PRD**, el único trozo: su dirección física (alta:baja)
+    y DBC, los octetos menos uno (511 para un sector; 65535 para 128). Sin
+    datos (FLUSH CACHE): `sin PRD`. Con `ocupado antes de mandarla` (y con
+    `ahci=falla`) termina en `(no ha llegado a salir)`: se montó y no salió.
+    Y una vez por controladora, ya buscados los discos: `ahci: tras buscar
+    los discos: CAP 40141F05, GHC 80000000; puerto 0: SCTL 00000300` (de
+    cada puerto con disco, PxSCTL: abajo DET, el reinicio, 0 al acabar; SPD,
+    la velocidad más alta que se deja, 0 sin límite; IPM, 3, sin estados de
+    ahorro).
     **SERR** distinto de cero es del enlace (bits 16 en adelante, DIAG; del
     0 al 11, ERR): con `IFS` o un tiempo vencido apunta al cable o a la
     controladora; un disco que se muere da `TFES` con SERR a cero.
