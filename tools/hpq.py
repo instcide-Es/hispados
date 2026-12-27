@@ -1320,7 +1320,7 @@ def firma(carpeta, privada, serie=None):
         s.write(b'ed25519 ' + f.hex().encode() + b'\r\n')
 
 
-def comprueba_firma(carpeta, publica):
+def comprueba_firma(carpeta, publica, texto='CATALOGO.TXT', firma_='CATALOGO.FIR'):
     ed25519, _ = _ed()
     if os.path.isfile(publica):
         t = open(publica, encoding='utf-8').read()
@@ -1328,13 +1328,187 @@ def comprueba_firma(carpeta, publica):
         pub = bytes(int(x, 16) for x in b)
     else:
         pub = bytes.fromhex(publica)
-    datos = open(os.path.join(carpeta, 'CATALOGO.TXT'), 'rb').read()
-    l = open(os.path.join(carpeta, 'CATALOGO.FIR'), 'rb').read().split()
+    datos = open(os.path.join(carpeta, texto), 'rb').read()
+    l = open(os.path.join(carpeta, firma_), 'rb').read().split()
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(pub).verify(bytes.fromhex(l[1].decode()), datos)
         return True
     except Exception:
         return False
+
+
+# ------------------------------------------- (AJENOS) lo de otros fabricantes
+# El catálogo de lo que NO es de Hispa-Pentium (castel/nucleo32/ajenos/AJENOS.TXT:
+# su cabecera dice el formato), que lee AJENOS.BIN (nucleo32/uajenos.cas). Aquí:
+#   hpq.py ajenos FUENTE.TXT SALIDA.TXT [--suma ajesuma.cas | --escribe-suma ajesuma.cas]
+#       lo comprueba (las mismas reglas que AJENOS.BIN) y lo deja en SALIDA en la
+#       página 437 con CR LF; con --suma, falla si su SHA-256 no es la de
+#       ajesuma.cas (la que AJENOS.BIN da por buena sin firma: lo que va en las
+#       imágenes); con --escribe-suma, la pone (al cambiar el catálogo)
+#   hpq.py ajenos-firma SALIDA.TXT PRIVADA     (AJENOS.FIR al lado: Ed25519)
+#   hpq.py ajenos-comprueba SALIDA.TXT PUBLICA (la firma)
+#   hpq.py ajenos-prohibidos FUENTE.TXT        (para sinajenos.sh: «nombre octetos
+#       sha256» de cada archivo de lo ajeno que se baja; nada de eso puede ir en
+#       una imagen ni en un paquete)
+AJ_MAGIA = 'HISPA-AJENOS 1'
+AJ_TOPE = 65536                 # lo más que lee AJENOS.BIN
+AJ_MAX_ENTRADAS = 32
+AJ_MAX_ARCHIVOS = 4
+AJ_TOPE_ARCHIVO = 4 * 1024 * 1024
+AJ_TOPE_LICENCIA = 64000
+AJ_ID = re.compile(r'^[a-z0-9-]{1,31}$')
+AJ_NOMBRE = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9._-]{0,38}$')
+AJ_SHA = re.compile(r'^[0-9a-f]{64}$')
+AJ_URL = re.compile(r'^https://[A-Za-z0-9.-]+(/[!-~]*)?$')
+AJ_EQUIPO = re.compile(r'^(pci:[0-9a-f]{4}:[0-9a-f]{4}|usb:[0-9a-f]{4}:[0-9a-f]{4}|acpi:[A-Z0-9]{4,8})$')
+AJ_TIPOS = ('firmware', 'controlador', 'programa', 'fuentes')
+AJ_RESERVADOS = ('CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'LPT1', 'LPT2', 'LPT3', 'CLOCK$')
+AJ_NUESTROS = ('hispados.es', 'clicgest.es')     # lo no libre NUNCA se baja de aquí
+
+
+def aj_nombre_vale(n):
+    return bool(AJ_NOMBRE.match(n)) and '..' not in n and n.split('.')[0].upper() not in AJ_RESERVADOS
+
+
+def aj_url_vale(u, libre):
+    if len(u) > 200 or not AJ_URL.match(u):
+        return False
+    host = u[8:].split('/', 1)[0].lower()
+    if not libre and any(host == x or host.endswith('.' + x) for x in AJ_NUESTROS):
+        return False
+    return True
+
+
+def ajenos_lee(texto):
+    """Comprueba el catálogo (texto: str) y da (serie, [entradas]). Cada
+    entrada, un dict. Falla (falla()) con lo primero que no vale: aquí se es
+    más estricto que AJENOS.BIN (que salta la entrada mala y sigue)."""
+    lineas = texto.replace('\r\n', '\n').split('\n')
+    if not lineas or lineas[0] != AJ_MAGIA:
+        falla('el catálogo de lo ajeno no empieza por «%s»' % AJ_MAGIA)
+    serie, entradas, e = 0, [], None
+    for k, l in enumerate(lineas[1:], 2):
+        if len(l) > 400:
+            falla('línea %d: más de 400 letras' % k)
+        if not l.strip() or l.startswith(';'):
+            continue
+        if l.startswith('['):
+            if not l.endswith(']') or not AJ_ID.match(l[1:-1]):
+                falla('línea %d: «%s» no es un id de entrada ([a-z0-9-], hasta 31)' % (k, l))
+            if any(x['id'] == l[1:-1] for x in entradas):
+                falla('línea %d: «%s» repetida' % (k, l))
+            e = {'id': l[1:-1], 'archivo': [], 'fuente': [], 'equipo': []}
+            entradas.append(e)
+            if len(entradas) > AJ_MAX_ENTRADAS:
+                falla('más de %d entradas' % AJ_MAX_ENTRADAS)
+            continue
+        c, sep, v = l.partition('=')
+        if not sep:
+            falla('línea %d: sin «=»' % k)
+        if e is None:
+            if c == 'serie':
+                if not v.isdigit() or not 0 < int(v) < 1 << 32:
+                    falla('línea %d: la serie no vale' % k)
+                serie = int(v)
+            continue
+        if c in ('archivo', 'fuente'):
+            e[c].append(v)
+        elif c == 'equipo':
+            e['equipo'] += v.split()
+        else:
+            e[c] = v
+    for e in entradas:
+        q = 'la entrada [%s]' % e['id']
+        for c, tope in (('nombre', 60), ('para', 100), ('version', 60), ('licencia', 60), ('incluido', 160)):
+            if len(e.get(c, '')) > tope:
+                falla('%s: «%s» pasa de %d letras' % (q, c, tope))
+        for c in ('nombre', 'tipo', 'libre', 'para', 'version', 'licencia', 'licencia_url', 'licencia_tam', 'licencia_sha256'):
+            if not e.get(c):
+                falla('%s: falta «%s»' % (q, c))
+        if e['tipo'] not in AJ_TIPOS:
+            falla('%s: el tipo «%s» no es de %s' % (q, e['tipo'], ', '.join(AJ_TIPOS)))
+        if e['libre'] not in ('si', 'no'):
+            falla('%s: libre= «si» o «no»' % q)
+        libre = e['libre'] == 'si'
+        if not aj_url_vale(e['licencia_url'], libre):
+            falla('%s: la dirección de la licencia no vale (https://, sin espacios, hasta 200; lo no libre, nunca de nuestros servidores)' % q)
+        if not e['licencia_tam'].isdigit() or not 0 < int(e['licencia_tam']) <= AJ_TOPE_LICENCIA:
+            falla('%s: licencia_tam no vale (hasta %d)' % (q, AJ_TOPE_LICENCIA))
+        if not AJ_SHA.match(e['licencia_sha256']):
+            falla('%s: licencia_sha256 no vale' % q)
+        for x in e['equipo']:
+            if not AJ_EQUIPO.match(x):
+                falla('%s: «%s» no es un id de aparato (pci:vvvv:dddd, usb:vvvv:pppp, acpi:HID)' % (q, x))
+        if len(e['equipo']) > 16:
+            falla('%s: más de 16 aparatos' % q)
+        if e['tipo'] == 'fuentes':
+            if e['archivo'] or not e['fuente'] or len(e['fuente']) > AJ_MAX_ARCHIVOS:
+                falla('%s: las fuentes llevan de 1 a %d «fuente=» y ningún «archivo=»' % (q, AJ_MAX_ARCHIVOS))
+            for f in e['fuente']:
+                t = f.split()
+                if len(t) != 3 or not aj_url_vale(t[0], True) or not t[1].isdigit() or not AJ_SHA.match(t[2]):
+                    falla('%s: «fuente=%s» no vale (URL OCTETOS SHA-256)' % (q, f))
+            continue
+        if not e['archivo'] or len(e['archivo']) > AJ_MAX_ARCHIVOS:
+            falla('%s: de 1 a %d «archivo=»' % (q, AJ_MAX_ARCHIVOS))
+        if e.get('destino') != 'FIRMWARE':
+            falla('%s: destino=FIRMWARE (el único que hay)' % q)
+        if e.get('marcar', 'no') not in ('equipo', 'aviso', 'no'):
+            falla('%s: marcar= equipo, aviso o no' % q)
+        if not aj_nombre_vale(e.get('licencia_archivo', '')):
+            falla('%s: licencia_archivo no vale' % q)
+        nombres = [e['licencia_archivo'].upper()]
+        for a in e['archivo']:
+            t = a.split()
+            if len(t) not in (4, 5) or not aj_nombre_vale(t[0]) or not t[1].isdigit() or not AJ_SHA.match(t[2]) \
+                    or not aj_url_vale(t[3], libre) or (len(t) == 5 and not aj_nombre_vale(t[4])):
+                falla('%s: «archivo=%s» no vale (NOMBRE OCTETOS SHA-256 URL [CORTO])' % (q, a))
+            if not 0 < int(t[1]) <= AJ_TOPE_ARCHIVO:
+                falla('%s: %s pasa del tope (%d octetos)' % (q, t[0], AJ_TOPE_ARCHIVO))
+            if t[0].upper() in nombres:
+                falla('%s: %s repetido' % (q, t[0]))
+            nombres.append(t[0].upper())
+    return serie, entradas
+
+
+def ajenos(fuente, salida, suma_cas=None, escribe=False):
+    texto = open(fuente, encoding='utf-8').read()
+    serie, entradas = ajenos_lee(texto)
+    datos = '\r\n'.join(texto.replace('\r\n', '\n').split('\n')).encode('cp437')
+    if len(datos) > AJ_TOPE:
+        falla('el catálogo de lo ajeno pasa de %d octetos' % AJ_TOPE)
+    with open(salida, 'wb') as f:
+        f.write(datos)
+    h = sha(datos)
+    if suma_cas and escribe:
+        with open(suma_cas, 'w', encoding='utf-8') as f:
+            f.write('; =============================================================================\n'
+                    ';  ajesuma.cas - (AJENOS) la SHA-256 y la serie del catálogo de lo ajeno\n'
+                    ';  (AJENOS.TXT, en la página 437 con CR LF) que va con este AJENOS.BIN: ese\n'
+                    ';  se da por bueno sin firma. La hace «tools/hpq.py ajenos FUENTE SALIDA\n'
+                    ';  --escribe-suma ajesuma.cas»; las imágenes fallan si no cuadra (--suma).\n'
+                    ';  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n'
+                    '; =============================================================================\n'
+                    'módulo Ajesuma\n\n'
+                    '    público constante SUMA = "%s"\n'
+                    '    público constante SERIE = %d\n\n'
+                    'fin Ajesuma.\n' % (h, serie))
+    elif suma_cas:
+        t = open(suma_cas, encoding='utf-8').read()
+        m = re.search(r'SUMA = "([0-9a-f]{64})"', t)
+        s = re.search(r'SERIE = ([0-9]+)', t)
+        if not m or m.group(1) != h or not s or int(s.group(1)) != serie:
+            falla('el catálogo de lo ajeno (%s) ha cambiado y %s no: hágalo con «tools/hpq.py ajenos %s SALIDA '
+                  '--escribe-suma %s» (y suba la serie si ya se ha publicado)' % (fuente, suma_cas, fuente, suma_cas))
+    return serie, entradas, h
+
+
+def ajenos_firma(salida, privada):
+    k = lee_privada(privada)
+    datos = open(salida, 'rb').read()
+    ajenos_lee(datos.decode('cp437'))
+    with open(os.path.join(os.path.dirname(salida) or '.', 'AJENOS.FIR'), 'wb') as s:
+        s.write(b'ed25519 ' + k.sign(datos).hex().encode() + b'\r\n')
 
 
 def principal(a):
@@ -1395,6 +1569,30 @@ def principal(a):
         bien = comprueba_firma(a[2], a[3])
         print('hpq: la firma de %s es %s' % (os.path.join(a[2], 'CATALOGO.TXT'), 'buena' if bien else 'MALA'))
         return 0 if bien else 1
+    if orden == 'ajenos':
+        suma = escribe = None
+        if len(a) > 5 and a[4] in ('--suma', '--escribe-suma'):
+            suma, escribe = a[5], a[4] == '--escribe-suma'
+        serie, entradas, h = ajenos(a[2], a[3], suma, escribe)
+        print('hpq: %s: lo ajeno, serie %d, %d entradas, SHA-256 %s' % (a[3], serie, len(entradas), h))
+        return 0
+    if orden == 'ajenos-firma':
+        ajenos_firma(a[2], a[3])
+        print('hpq: %s, firmado' % os.path.join(os.path.dirname(a[2]) or '.', 'AJENOS.FIR'))
+        return 0
+    if orden == 'ajenos-comprueba':
+        bien = comprueba_firma(os.path.dirname(a[2]) or '.', a[3], os.path.basename(a[2]), 'AJENOS.FIR')
+        print('hpq: la firma de %s es %s' % (a[2], 'buena' if bien else 'MALA'))
+        return 0 if bien else 1
+    if orden == 'ajenos-prohibidos':
+        _, entradas = ajenos_lee(open(a[2], encoding='utf-8').read())
+        for e in entradas:
+            for x in e['archivo']:
+                t = x.split()
+                print('%s %s %s' % (t[0], t[1], t[2]))
+                if len(t) == 5:
+                    print('%s %s %s' % (t[4], t[1], t[2]))
+        return 0
     if orden == 'mira':
         return mira(a[2])
     if orden == 'registro':

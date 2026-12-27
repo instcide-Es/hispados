@@ -1,0 +1,13 @@
+; =============================================================================
+;  ajesuma.cas - (AJENOS) la SHA-256 y la serie del catálogo de lo ajeno
+;  (AJENOS.TXT, en la página 437 con CR LF) que va con este AJENOS.BIN: ese
+;  se da por bueno sin firma. La hace «tools/hpq.py ajenos FUENTE SALIDA
+;  --escribe-suma ajesuma.cas»; las imágenes fallan si no cuadra (--suma).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Ajesuma
+
+    público constante SUMA = "a965d7a6af3a675686013486e1a06feeeb3786125e69e3e3a398c0d3da8d7ff9"
+    público constante SERIE = 1
+
+fin Ajesuma.

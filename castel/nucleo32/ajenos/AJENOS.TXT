@@ -1,0 +1,262 @@
+HISPA-AJENOS 1
+serie=1
+; =============================================================================
+;  AJENOS.TXT - lo que NO es de Hispa-Pentium: controladores y firmware de
+;  otros fabricantes, programas de terceros y las fuentes de los programas
+;  libres que van dentro de las imágenes. Lo lee AJENOS.BIN («Controladores y
+;  programas de otros fabricantes»: nucleo32/uajenos.cas).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (este
+;  catálogo; lo que describe es de sus dueños, con sus licencias).
+;
+;  Este es el FUENTE (UTF-8). Lo que va en las imágenes es su copia en la
+;  página 437 con CR LF (tools/hpq.py ajenos), y AJENOS.BIN la reconoce por
+;  su SHA-256 (nucleo32/ajesuma.cas, que hace «hpq.py ajenos ... --suma») o,
+;  si llega después (un paquete), por su firma Ed25519 (AJENOS.FIR, «hpq.py
+;  ajenos-firma») con una serie no menor que la de ajesuma.cas.
+;
+;  Formato: líneas «clave=valor»; «;» empieza un comentario; cada entrada
+;  empieza por «[id]» (a-z, 0-9 y «-», hasta 31). Claves de cada entrada:
+;    nombre=      lo que ve el usuario (hasta 60)
+;    tipo=        firmware | controlador | programa | fuentes
+;    libre=       si | no (lo no libre NUNCA se baja de nuestros servidores)
+;    para=        para qué sirve, en llano (hasta 100)
+;    equipo=      ids del aparato que lo usa: pci:VVVV:DDDD usb:VVVV:PPPP acpi:HID
+;    marcar=      equipo (marcado si está el aparato y falta) | aviso (solo si
+;                 el servicio dice que falta) | no
+;    version=     la versión o el commit fijo (hasta 60)
+;    licencia=    el nombre de la licencia (hasta 60)
+;    licencia_url=, licencia_tam=, licencia_sha256= el texto de la licencia,
+;                 comprobado antes de enseñarlo
+;    licencia_archivo= con qué nombre se guarda al lado
+;    archivo=     NOMBRE OCTETOS SHA-256 URL [NOMBRE-CORTO] (hasta 4)
+;    destino=     FIRMWARE (\HISPA\FIRMWARE; sin \HISPA, \FIRMWARE)
+;    fuente=      URL OCTETOS SHA-256 (las fuentes; hasta 4)
+;    incluido=    (fuentes) qué va dentro de las imágenes (hasta 160)
+;  Todo comprobado el 27/12/2026 contra los orígenes oficiales (kernel.org,
+;  GitHub de sof-bin, Launchpad y ftp.gnu.org), con curl, sin guardar nada.
+; =============================================================================
+
+; ---- el Wi-Fi de Intel (linux-firmware, commit fijo; lo pide WIFI.BIN) ----
+[intel-7260]
+nombre=Firmware del Wi-Fi Intel Wireless-AC 7260
+tipo=firmware
+libre=no
+para=La tarjeta Wi-Fi Intel Wireless-AC 7260 no funciona sin él
+equipo=pci:8086:08b1 pci:8086:08b2
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.iwlwifi-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2046
+licencia_sha256=16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
+licencia_archivo=LICENCE.iwlwifi_firmware
+archivo=iwlwifi-7260-17.ucode 1049340 5d81a6003df0228a497ad27f916ba2c979614b4c439b0f45a5f2873dc0607fe8 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/iwlwifi-7260-17.ucode?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1 IWLWIFI.UCO
+destino=FIRMWARE
+
+[intel-3160]
+nombre=Firmware del Wi-Fi Intel Wireless-AC 3160
+tipo=firmware
+libre=no
+para=La tarjeta Wi-Fi Intel Wireless-AC 3160 no funciona sin él
+equipo=pci:8086:08b3 pci:8086:08b4
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.iwlwifi-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2046
+licencia_sha256=16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
+licencia_archivo=LICENCE.iwlwifi_firmware
+archivo=iwlwifi-3160-17.ucode 918268 0e893c1ed74c3186047508e93442b2d71a07dd5fac00d9dbdb68f34407d7be14 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/iwlwifi-3160-17.ucode?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1 IWLWIFI.UCO
+destino=FIRMWARE
+
+; (la 7265 lleva el 7265-17 o el 7265D-29 según la revisión del chip: lo
+; dice WIFI.BIN, por eso «marcar=aviso»)
+[intel-7265]
+nombre=Firmware del Wi-Fi Intel Wireless-AC 7265
+tipo=firmware
+libre=no
+para=La tarjeta Wi-Fi Intel Wireless-AC 7265 (sin «D») no funciona sin él
+equipo=pci:8086:095a pci:8086:095b
+marcar=aviso
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.iwlwifi-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2046
+licencia_sha256=16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
+licencia_archivo=LICENCE.iwlwifi_firmware
+archivo=iwlwifi-7265-17.ucode 1180412 91f699308f102a9ed90217d813bfdb355464ece958a4f8ac96bba5e9d77fe870 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/iwlwifi-7265-17.ucode?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1 IWLWIFI.UCO
+destino=FIRMWARE
+
+[intel-7265d]
+nombre=Firmware del Wi-Fi Intel Wireless-AC 7265 «D» y 3165
+tipo=firmware
+libre=no
+para=Las tarjetas Wi-Fi Intel Wireless-AC 7265 «D» y 3165 no funcionan sin él
+equipo=pci:8086:095a pci:8086:095b pci:8086:3165 pci:8086:3166
+marcar=aviso
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.iwlwifi-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2046
+licencia_sha256=16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
+licencia_archivo=LICENCE.iwlwifi_firmware
+archivo=iwlwifi-7265D-29.ucode 1036312 c52bcaa0595f64d5fb32b7db3dd4b832ea7bf78f1037bcafc19d9c0f5c5c617e https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/iwlwifi-7265D-29.ucode?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1 IWLWIFI.UCO
+destino=FIRMWARE
+
+[intel-3168]
+nombre=Firmware del Wi-Fi Intel Wireless-AC 3168
+tipo=firmware
+libre=no
+para=La tarjeta Wi-Fi Intel Wireless-AC 3168 no funciona sin él
+equipo=pci:8086:24fb
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.iwlwifi-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2046
+licencia_sha256=16d5040c7cf851fc693b7542e20870935b99802533ea1bfd231c377a2305e5c5
+licencia_archivo=LICENCE.iwlwifi_firmware
+archivo=iwlwifi-3168-29.ucode 1036288 3afae7bf4bb5fbb83a895ec7ad097b9fd20b7d8794f405c2823cbea5284e65c3 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/iwlwifi/iwlwifi-3168-29.ucode?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1 IWLWIFI.UCO
+destino=FIRMWARE
+
+; ---- el Wi-Fi de Broadcom (hasta la 0.8.31 iba en las imágenes; ya no) ----
+[broadcom-bcm43xx]
+nombre=Microcódigo del Wi-Fi Broadcom BCM4322x y BCM4313
+tipo=firmware
+libre=no
+para=Las tarjetas Wi-Fi Broadcom BCM4322x y BCM4313 (brcmsmac) no funcionan sin él
+equipo=pci:14e4:4353 pci:14e4:4357 pci:14e4:4727 pci:14e4:0576 pci:14e4:a8d8
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Broadcom (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.broadcom-bcm43xx?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=4178
+licencia_sha256=b16056fc91b82a0e3e8de8f86c2dac98201aa9dc3cbd33e8d38f1b087fcec30d
+licencia_archivo=BCM43XX.TXT
+archivo=BCM43XX.FW 96224 24668c702e723d2b1caebda047ee975ce16d7edf23788bc447dc12bcaf246b0f https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/brcm/bcm43xx-0.fw?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+archivo=BCM43XXH.FW 180 4aaa2ba62983d64b65f351908c59062a8a7c99100d190904c0e780d7c30f0dd0 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/brcm/bcm43xx_hdr-0.fw?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+destino=FIRMWARE
+
+; ---- la Realtek RTL8723BS de las tabletas Bay Trail (el Acer One 10) ----
+[realtek-8723bs-wifi]
+nombre=Firmware del Wi-Fi Realtek RTL8723BS
+tipo=firmware
+libre=no
+para=El Wi-Fi de las tabletas Bay Trail con la Realtek RTL8723BS (por SDIO) no funciona sin él
+equipo=acpi:OBDA8723
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Realtek (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.rtlwifi-firmware.txt?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2115
+licencia_sha256=a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e
+licencia_archivo=LICENCE.rtlwifi_firmware.txt
+archivo=rtl8723bs_nic.bin 32108 a52b5a7be4841b4b2839eddf5122b3300a3610866abe4bb3c3c9e444c8ab7969 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtlwifi/rtl8723bu_nic.bin?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+destino=FIRMWARE
+
+[realtek-8723bs-bt]
+nombre=Firmware del Bluetooth Realtek RTL8723BS
+tipo=firmware
+libre=no
+para=El Bluetooth de las tabletas Bay Trail con la Realtek RTL8723BS (por la UART) no funciona sin él
+equipo=acpi:OBDA8723
+marcar=equipo
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Realtek (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.rtlwifi-firmware.txt?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2115
+licencia_sha256=a61351665b4f264f6c631364f85b907d8f8f41f8b369533ef4021765f9f3b62e
+licencia_archivo=LICENCE.rtlwifi_firmware.txt
+archivo=rtl8723bs_fw.bin 52116 580b240cac28ff0f47bcbf5e32c1ada9c82541707732d4d78a6bce6540a9c2b3 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtl_bt/rtl8723bs_fw.bin?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+archivo=rtl8723bs_config-OBDA8723.bin 64 a6319ce368257b45820fcf11f8821b6eea7ddcc649f59a282498bf7a33210103 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtl_bt/rtl8723bs_config.bin?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+destino=FIRMWARE
+
+; ---- el Bluetooth de Intel (los de la 7265 no lo necesitan) ----
+; (el nombre exacto lo dice BT.BIN según la revisión: «marcar=aviso»)
+[intel-bt-17-16-1]
+nombre=Firmware del Bluetooth Intel (Wireless-AC 9560/9462)
+tipo=firmware
+libre=no
+para=Los adaptadores Bluetooth Intel 8087:0AAA lo cargan al arrancar
+equipo=usb:8087:0aaa
+marcar=aviso
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.ibt-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2040
+licencia_sha256=5181b0b51efc79d5acb2c9bb92042878fdbad97a92114d4ab5e32e2b5b52fce4
+licencia_archivo=LICENCE.ibt_firmware
+archivo=ibt-17-16-1.sfi 675500 a0604a0685a322e0ab2c3bd019bf862498c7b2b440ca6f515e0c8d7f849ac517 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/ibt-17-16-1.sfi?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+archivo=ibt-17-16-1.ddc 9 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/ibt-17-16-1.ddc?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+destino=FIRMWARE
+
+[intel-bt-19-0-4]
+nombre=Firmware del Bluetooth Intel (Wi-Fi 6 AX201)
+tipo=firmware
+libre=no
+para=Los adaptadores Bluetooth Intel 8087:0026 lo cargan al arrancar
+equipo=usb:8087:0026
+marcar=aviso
+version=linux-firmware 69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia=Licencia de Intel (se puede repartir; no es libre)
+licencia_url=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.ibt-firmware?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+licencia_tam=2040
+licencia_sha256=5181b0b51efc79d5acb2c9bb92042878fdbad97a92114d4ab5e32e2b5b52fce4
+licencia_archivo=LICENCE.ibt_firmware
+archivo=ibt-19-0-4.sfi 801412 2e6a2027b9eeb3aa94255f10752bb828077739104b8be6769c7500322edddfd6 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/ibt-19-0-4.sfi?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+archivo=ibt-19-0-4.ddc 9 fe272982577efdc289cfe3e8bedafca607c0b7d6c9df1aab1880e22ef930d077 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/ibt-19-0-4.ddc?id=69bc1ab24120d05e10f9a223f7ef49a517d0cbf1
+destino=FIRMWARE
+
+; ---- el sonido de las tabletas Bay Trail: Sound Open Firmware (libre) ----
+[sof-byt]
+nombre=Firmware del sonido de las tabletas Bay Trail (SOF 2.2)
+tipo=firmware
+libre=si
+para=El sonido de las tabletas Atom Bay Trail (el DSP «LPE» de Intel: Acer One 10, Dell Chromebook 11)
+equipo=acpi:80860F28 pci:8086:0f28
+marcar=equipo
+version=SOF 2.2 (sof-bin 512d219a840b39a8655d24c9568882bda1a9ab71)
+licencia=BSD de 3 cláusulas (Intel) y MIT (Cadence): software libre
+licencia_url=https://raw.githubusercontent.com/thesofproject/sof-bin/512d219a840b39a8655d24c9568882bda1a9ab71/LICENCE.Intel
+licencia_tam=52982
+licencia_sha256=80169325f69cf8288ff225b590ca4bf2e8e2a15759076616fae0bfe2610427c9
+licencia_archivo=SOF-BYT.LIC
+archivo=SOF-BYT.RI 210464 48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12 https://raw.githubusercontent.com/thesofproject/sof-bin/512d219a840b39a8655d24c9568882bda1a9ab71/v2.2.x/sof-v2.2/sof-byt.ri
+destino=FIRMWARE
+
+; ---- las fuentes de los programas libres que van dentro de las imágenes ----
+; (GRUB: el arranque de las imágenes de Hispa-Pentium; lo pone el equipo que
+; las hace, de los paquetes de Ubuntu 26.04: grub-pc-bin y grub-efi-ia32-bin
+; de «grub2», grub-efi-amd64-bin de «grub2-unsigned». Su licencia, la GPL-3,
+; va en las imágenes: GRUB.TXT. Lo que Hispa le cambia está en el repositorio
+; de Hispa-DOS: castel/nucleo32/grubmods.py y uefi.sh)
+[fuentes-grub2]
+nombre=GRUB 2.14 (el arranque de BIOS y de UEFI de 32 bits)
+tipo=fuentes
+libre=si
+para=Las fuentes exactas del GRUB que llevan las imágenes de Hispa-Pentium
+version=grub2 2.14-2ubuntu2.1 (Ubuntu 26.04)
+licencia=GNU GPL versión 3 o posterior
+licencia_url=https://www.gnu.org/licenses/gpl-3.0.txt
+licencia_tam=35149
+licencia_sha256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+incluido=BOOT.IMG y CORE.IMG del disco, el arranque de la memoria USB y del CD y el GRUB de UEFI de 32 bits
+fuente=https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grub2/2.14-2ubuntu2.1/grub2_2.14.orig.tar.xz 7725668 bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43
+fuente=https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grub2/2.14-2ubuntu2.1/grub2_2.14-2ubuntu2.1.debian.tar.xz 1140304 7bfc1a378230c266b1c1995ccdc42c32d5af6dd73ae2ab2d30dd346b3ff36b34
+fuente=https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grub2/2.14-2ubuntu2.1/grub2_2.14-2ubuntu2.1.dsc 7380 a422cc2b335c0344faed3a133d616bf653a98993429cdc8cd6fe5dc658c8cc52
+fuente=https://ftp.gnu.org/gnu/grub/grub-2.14.tar.xz 7725668 bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43
+
+[fuentes-grub2-unsigned]
+nombre=GRUB 2.14 (el arranque de UEFI de 64 bits)
+tipo=fuentes
+libre=si
+para=Las fuentes exactas del GRUB de UEFI de 64 bits que llevan las imágenes de Hispa-Pentium
+version=grub2-unsigned 2.14-2ubuntu1 (Ubuntu 26.04)
+licencia=GNU GPL versión 3 o posterior
+licencia_url=https://www.gnu.org/licenses/gpl-3.0.txt
+licencia_tam=35149
+licencia_sha256=3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+incluido=El GRUB de UEFI de 64 bits de la memoria USB y del CD (BOOTX64.EFI)
+fuente=https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grub2-unsigned/2.14-2ubuntu1/grub2-unsigned_2.14-2ubuntu1.debian.tar.xz 1137908 85368e1eacd1f6d72e54fa0c6169549f81b6cb237bc70c86fba44683a4c7b84f
+fuente=https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grub2-unsigned/2.14-2ubuntu1/grub2-unsigned_2.14-2ubuntu1.dsc 3662 498520b62691b92cd2d3a0ad45691a85d823aaeb9ac8739f29fc14a558f43e6c
+fuente=https://ftp.gnu.org/gnu/grub/grub-2.14.tar.xz 7725668 bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43
