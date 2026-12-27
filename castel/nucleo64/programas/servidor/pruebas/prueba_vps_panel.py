@@ -304,14 +304,14 @@ if MODO in ('completo', 'entra'):
     def sube_bien(r):
         return r[0] in (200, 422) and r[1].get('estado') in ('bien', 'mal') and r[0] != 429
     time.sleep(5)    # (la ráfaga de la API, llena otra vez: a 10 por segundo)
-    rs = [solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=y%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789') for i in range(20)]
+    rs = [solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%%2Fpublico&nombre=y%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789') for i in range(20)]
     mira(all(sube_bien(r) for r in rs),
          'subidas: 20 pequeñas seguidas con sesión y CSRF, todas pasan a PANELD (ningún 429 del tope de la API: %s)' % sorted(set(r[0] for r in rs)), [r[:1] for r in rs])
     time.sleep(5)
     rr, cerrojo = [], threading.Lock()
     def hilo(k):
         for i in range(k * 5, k * 5 + 5):
-            r = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=z%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+            r = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%%2Fpublico&nombre=z%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
             with cerrojo:
                 rr.append(r)
     t0 = time.time()
