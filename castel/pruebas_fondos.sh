@@ -21,7 +21,9 @@
 #     atribución y elegir La familia; luego, la pantalla a 1024 x 768 en
 #     marcha (el fondo se rehace a la medida nueva);
 #  4. al arrancar a 1280 x 800: el fondo, rehecho con el de 16:10; y sin la
-#     lista del paquete, el Panel lo dice y lleva a Programas y actualizaciones.
+#     lista del paquete, el Panel lo dice y lleva a Programas y actualizaciones;
+#  5. FONDOS.HPQ instalado con el actualizador de verdad (PAQUETES INSTALA),
+#     desde una memoria USB con el catálogo firmado (con una clave de prueba).
 
 parte_fondos() {
 echo "== Hispa-Pentium: los Fondos de Hispa-DOS (el paquete «fondos», MINIAT /TAPIZ y el Panel de control) =="
@@ -120,4 +122,38 @@ mirabuscas "Personalización a 1280 x 800"
 miracap "sin el paquete (sin su lista), el Panel lo dice y lleva a Programas y actualizaciones" f6 \
   texto15 0 0 1280 800 "No están instalados (el paquete «fondos»):" texto15 0 0 1280 800 "se instalan en Programas y actualizaciones." negrita15 0 0 1280 800 "Programas y actualizaciones..."
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "ni una excepción ni una queja del núcleo a 1280 x 800"; else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
+
+# 5. FONDOS.HPQ con el actualizador de verdad (PAQUETES INSTALA), servido
+# desde una carpeta: una memoria USB con \PAQUETES (el paquete y su catálogo,
+# firmado con una clave de prueba, como la parte de los paquetes) y el
+# sistema instalado con la base de ahora (los fondos piden base >= 0.8.6)
+local Q=$F/inst HPQ="python3 -I $AQUI/../tools/hpq.py" hechos=1 x
+rm -rf $Q; mkdir -p $Q/f $Q/paq
+$HPQ clave $Q/prueba.key > /dev/null && $HPQ publica $Q/prueba.key $Q/clave.cas > /dev/null || hechos=0
+cp $AQUI/nucleo32/upaquete.cas $Q/upaquete.cas
+for x in uordenes:ORDENES upaquete:PAQUETES; do
+  fu=$AQUI/nucleo32/${x%%:*}.cas; [ ${x%%:*} = upaquete ] && fu=$Q/upaquete.cas
+  python3 -I $AQUI/ccastel.py $fu -o $Q/${x%%:*}.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Q/${x%%:*}.asm -o $Q/f/${x##*:}.BIN || hechos=0
+done
+( cd $Q/f && $HPQ crea BASE.HPQ --nombre base --version 0.8.31 --descripcion 'El sistema base (de prueba)' ORDENES.BIN='\HISPA\ORDENES.BIN' PAQUETES.BIN='\HISPA\PAQUETES.BIN' \
+  && $HPQ registro BASE.HPQ BASE.PQI ) > $Q/hpq.txt 2>&1 || hechos=0
+cp $F/paq/FONDOS.HPQ $Q/paq/ && $HPQ catalogo $Q/paq --clave $Q/prueba.key >> $Q/hpq.txt 2>&1 || hechos=0
+mkfs.fat -F 32 -s 1 -n HISPA -C $Q/sis.img 65536 > /dev/null && mmd -i $Q/sis.img ::HISPA ::HISPA/PAQUETES \
+  && mcopy -i $Q/sis.img $Q/f/ORDENES.BIN $Q/f/PAQUETES.BIN ::HISPA/ && mcopy -i $Q/sis.img $Q/f/BASE.PQI ::HISPA/PAQUETES/ || hechos=0
+mkfs.fat -F 16 -n MEMORIA -C $Q/usb.img 16384 > /dev/null && mmd -i $Q/usb.img ::PAQUETES && mcopy -i $Q/usb.img $Q/paq/* ::PAQUETES/ || hechos=0
+if [ $hechos = 1 ]; then
+  ESCRIBE=1 SATA=$Q/sis.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$Q/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
+    $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 2" "paquetes instala fondos" ":pausa 25" "paquetes lista /tipo" ":pausa 2" ":pausa 1" > $Q/inst.sal 2>&1
+  S=$Q/inst.sal
+  mira "PAQUETES INSTALA fondos (el actualizador de verdad, de la memoria USB con el catálogo firmado): instalado, de tipo multimedia" \
+    "^Se va a instalar: fondos 1\.0$" "^  instalado fondos 1\.0$" "^Multimedia:$" "^  fondos  *1\.0 "
+  x=0
+  for r in 169/BRASA.JPG 1610/CONSOLA.JPG 43/FAMILIA.JPG 54/RESCOLDO.JPG FONDOS.LST LEEME.TXT; do
+    rm -f $Q/x.bin; mcopy -n -i $Q/sis.img "::HISPA/FONDOS/$r" $Q/x.bin > /dev/null 2>&1 && cmp -s $Q/x.bin $F/hispa/FONDOS/$r && x=$((x + 1))
+  done
+  n=$(mdir -/ -b -i $Q/sis.img ::HISPA/FONDOS 2> /dev/null | grep -c '\.JPG$')
+  if [ $x = 6 ] && [ "$n" = 24 ] && mdir -b -i $Q/sis.img ::HISPA/PAQUETES 2> /dev/null | grep -qi 'FONDOS.PQI' && fsck.fat -n $Q/sis.img > $Q/fsck.txt 2>&1; then
+    ok "y en el disco: los 24 JPEG en \\HISPA\\FONDOS\\{169,1610,43,54}, FONDOS.LST y LEEME.TXT, iguales a los del paquete, su registro (FONDOS.PQI) y el disco sano"
+  else ko "lo instalado no es lo del paquete: $x de 6 iguales, $n JPEG; $(mdir -b -i $Q/sis.img ::HISPA/PAQUETES 2>&1 | tr '\n' ' ')"; fi
+else ko "no se ha podido preparar la instalación de prueba (PAQUETES.BIN con la clave de prueba, el catálogo o los discos): $(tail -n 3 $Q/hpq.txt | tr '\n' ' ')"; fi
 }
