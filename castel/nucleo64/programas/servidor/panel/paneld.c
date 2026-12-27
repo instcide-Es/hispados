@@ -274,7 +274,10 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 		codigo = 403;
 	if (m.v[3][0] && strlen(m.v[3]) == 64)
 		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=%s; Path=/; Secure; HttpOnly; SameSite=Strict\r\n", m.v[3]);
-	else if (!strcmp(acc, "sal") || codigo == 401)
+	else if ((!strcmp(acc, "sal") && !strcmp(m.v[0], "bien")) || codigo == 401)
+		/* (VPS, 27/12/2026) al salir, solo si el ayudante ha cerrado la sesión:
+		 * antes, un «sal» rechazado (sin el CSRF) borraba la galleta del
+		 * navegador y la sesión seguía viva en el ayudante */
 		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0\r\n");
 	jb_ini(&j);
 	jb_txt(&j, "{\"estado\":");

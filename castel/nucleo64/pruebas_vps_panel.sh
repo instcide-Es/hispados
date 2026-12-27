@@ -202,6 +202,14 @@ hcb=$(huella_servida)
 if grep -q "^panel_vps: bien: el Panel en https://127.0.0.1:8443/ (desde todos)" <<< "$pv" && grep -q "reiniciando" <<< "$pv" && [ -n "$hub" ] && [ "$hub" = "$hcb" ]; then
   ok "[B] panel_vps.sh evasin@EQUIPO todos: nginx (y acme) del CD, reinicio, ADMIN PANEL nginx, ADMIN PANEL desde todos; la huella que da es la del certificado que sirve nginx (${hub:0:23}…)"
 else ko "[B] panel_vps.sh: «$(grep -E '^panel_vps' <<< "$pv" | tail -3 | paste -sd '|' | cut -c1-500)»; huella «$hub» / servida «$hcb»"; fi
+# «ADMIN PANEL nginx» otra vez, con el Panel ya abierto a todos: lo deja como está
+# (antes, la orden de la consola no leía panel.txt y lo dejaba «solo por Tailscale»)
+sleep 61
+o=$(adm "$T/khB" evasin@127.0.0.1 PANEL nginx)
+cfb=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
+if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "desde cualquier sitio" <<< "$o"; then
+  ok "[B] «ADMIN PANEL nginx» otra vez, con el Panel abierto a todos: sigue «abrir=8443/tcp:todos» («…$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)…»)"
+else ko "[B] «ADMIN PANEL nginx» otra vez: «$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)»; cortafuegos «$(grep -o '[^ ]*8443[^ ]*' <<< "$cfb" | paste -sd ' ')»"; fi
 python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SECB" "$CL" evasin > "$T/pyB.txt" 2>&1
 sed 's/^  bien: /  bien: [B] /; s/^  MAL:  /  MAL:  [B] /' "$T/pyB.txt" | grep -E "^  (bien|MAL)"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB.txt")))

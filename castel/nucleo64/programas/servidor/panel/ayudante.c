@@ -2248,6 +2248,11 @@ int ayudante_consola(int argc, char **argv)
 		printf("PANEL: hace falta ser administrador: «ADMIN PANEL %s%s%s»\n", argv[0], argc > 1 ? " " : "", argc > 1 ? argv[1] : "");
 		return 1;
 	}
+	/* (VPS, 27/12/2026) los ajustes guardados, antes de todo: sin ellos,
+	 * «PANEL nginx» dejaba el puerto «solo por Tailscale» aunque estuviera
+	 * desde=todos, y «PANEL desde» guardaba alta_web y sesion_min de por
+	 * omisión */
+	lee_ajustes();
 	/* [fase 3] las de la edición servidor */
 	if (argc >= 1 && !strcmp(argv[0], "primera"))
 		return primera_main(argc - 1, argv + 1);
