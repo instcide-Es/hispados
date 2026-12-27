@@ -7,7 +7,7 @@
 # virtio solo de hoy detrás de puertos raíz de PCIe), como en pruebas_vps64.sh.
 #   A. La primera entrada guiada por SSH con el Panel «desde cualquier sitio»
 #      (la 3 y «SI»); tras reiniciar: nginx-panel en marcha, la configuración
-#      con los topes, el puerto del panel abierto a todos, TLS 1.3 con
+#      con los plazos y sin memoria compartida, el puerto del panel abierto a todos, TLS 1.3 con
 #      X25519MLKEM768, la huella con «PANEL huella» SIN ADMIN (la misma que da
 #      el certificado que sirve nginx), y desde fuera (prueba_vps_panel.py
 #      completo): las cabeceras, entrar con contraseña y 2FA, la galleta, otro
@@ -21,7 +21,8 @@
 #      Tailscale, sin nginx: desde fuera, el 8443 ni contesta); después,
 #      panel_vps.sh CUENTA@EQUIPO todos (instala nginx del CD, reinicia,
 #      ADMIN PANEL nginx, ADMIN PANEL desde todos, la huella) y se entra con
-#      la contraseña y el 2FA.
+#      la contraseña y el 2FA; con tráfico, «ADMIN PANEL nginx» otra vez (una
+#      recarga): sigue abierto a todos, nadie se cae (K-1) y se sigue entrando.
 # Última línea: «vps-panel: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -125,9 +126,9 @@ if esperan "$T/sA.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; th
   else ko "[A] tras reiniciar: $(paste -sd '|' <<< "$st" | cut -c1-400) | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
 else ko "[A] no vuelve a arrancar tras la guía: $(SQ "$T/sA.txt" | grep -aE '^Línea|Reinici|MAL|parado' | tail -4 | paste -sd '|')"; fi
 conf=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
-if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
+if grep -q "ssl_session_cache off;" <<< "$conf" && ! grep -qE "shared:|_zone " <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
    && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -qF 'location ~ ^/api/(archivo-sube|importa)$ {' <<< "$conf"; then
-  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de las entradas, plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
+  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): sin zonas de memoria compartida (ssl_session_cache off; K-1), plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
 else ko "[A] la configuración del nginx del panel: $(grep -cE 'limit_|timeout|client_max' <<< "$conf") líneas de topes; $(head -c 300 <<< "$conf" | paste -sd ' ')"; fi
 adm() { HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$1" "$2" "${@:3}" 2>&1 | tr -d '\r'; }
 cfo=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
@@ -150,9 +151,10 @@ grep -q "^vps-panel:" "$T/pyA.txt" || ko "[A] prueba_vps_panel.py no acaba: $(ta
 para
 
 # ---------- A2. una configuración de antes; y el veto, solo del puerto del panel ----------
-# (en la casa, apagada: el nginx.conf de antes, sin los topes, como el de un servidor que se actualiza)
+# (en la casa, apagada: el nginx.conf de antes, como el de un servidor que se actualiza)
 mcopy -o -i "$(casa_de "$D1")" ::.conf/nginx-panel/nginx.conf "$T/nginx-nuevo.conf"
-grep -vE "limit_|_timeout|keepalive_|client_header_buffer|large_client|^ *# \(VPS|^ *# conexiones|^ *# 64 KB|^ *# entrar|^ *# las dos subidas" "$T/nginx-nuevo.conf" > "$T/nginx-viejo.conf"
+# (la de antes: con la caché de sesiones compartida y sin los plazos)
+grep -vE "_timeout|keepalive_|reset_timedout|client_header_buffer|large_client|^ *#" "$T/nginx-nuevo.conf" | sed 's/ssl_session_cache off;/ssl_session_cache shared:PANEL:1m;/' > "$T/nginx-viejo.conf"
 mcopy -o -i "$(casa_de "$D1")" "$T/nginx-viejo.conf" ::.conf/nginx-panel/nginx.conf
 maquina "$T/sA2.txt" "$D1"
 esperaq "$T/sA2.txt" "^Línea de órdenes: servidor rapido sistema=" 300
@@ -161,9 +163,9 @@ sleep 61
 conf2=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
 rg=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX grep -a arrancar:.la.configuraci /casa/.hispa/registro/panel-ayudante.log | grep -a "al arrancar: la configuración" | tail -1)
 [ -n "$rg" ] || rg=$(SQ "$T/sA2.txt" | grep -a "al arrancar: la configuración del nginx del panel" | tail -1)
-if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf2" && cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && grep -q "al día" <<< "$rg"; then
-  ok "[A2] con la configuración de antes (sin topes) en la casa, al arrancar el ayudante la rehace igual que la nueva y recarga nginx-panel: «$(sed 's/^.*al arrancar: //' <<< "$rg" | cut -c1-140)»"
-else ko "[A2] la configuración de antes: topes $(grep -c 'limit_' <<< "$conf2"); igual a la nueva: $(cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && echo si || echo no); registro «$rg»; $(grep -E '^(panel|nginx-panel)' <<< "$st" | paste -sd '|')"; fi
+if grep -q "ssl_session_cache off;" <<< "$conf2" && cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && grep -q "al día" <<< "$rg"; then
+  ok "[A2] con la configuración de antes (caché de sesiones compartida, sin plazos) en la casa, al arrancar el ayudante la rehace igual que la nueva y recarga nginx-panel: «$(sed 's/^.*al arrancar: //' <<< "$rg" | cut -c1-140)»"
+else ko "[A2] la configuración de antes: caché «$(grep -o 'ssl_session_cache [^;]*' <<< "$conf2")»; igual a la nueva: $(cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && echo si || echo no); registro «$rg»; $(grep -E '^(panel|nginx-panel)' <<< "$st" | paste -sd '|')"; fi
 python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SEC" "$CL" anamaria > "$T/pyA2.txt" 2>&1
 sed 's/^  bien: /  bien: [A2] /; s/^  MAL:  /  MAL:  [A2] /' "$T/pyA2.txt" | grep -E "^  (bien|MAL)"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA2.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyA2.txt")))
@@ -202,16 +204,25 @@ hcb=$(huella_servida)
 if grep -q "^panel_vps: bien: el Panel en https://127.0.0.1:8443/ (desde todos)" <<< "$pv" && grep -q "reiniciando" <<< "$pv" && [ -n "$hub" ] && [ "$hub" = "$hcb" ]; then
   ok "[B] panel_vps.sh evasin@EQUIPO todos: nginx (y acme) del CD, reinicio, ADMIN PANEL nginx, ADMIN PANEL desde todos; la huella que da es la del certificado que sirve nginx (${hub:0:23}…)"
 else ko "[B] panel_vps.sh: «$(grep -E '^panel_vps' <<< "$pv" | tail -3 | paste -sd '|' | cut -c1-500)»; huella «$hub» / servida «$hcb»"; fi
-# «ADMIN PANEL nginx» otra vez, con el Panel ya abierto a todos: lo deja como está
-# (antes, la orden de la consola no leía panel.txt y lo dejaba «solo por Tailscale»)
+# tráfico por HTTPS antes de recargar (con él, la recarga tumbaba el nginx del panel: K-1)
+python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SECB" "$CL" evasin > "$T/pyB0.txt" 2>&1
+for _ in $(seq 1 20); do curl -sk -m 8 -o /dev/null "https://127.0.0.1:$P84/"; done
+# «ADMIN PANEL nginx» otra vez (recarga nginx-panel), con el Panel ya abierto a todos: lo
+# deja como está (antes, la orden de la consola no leía panel.txt y lo dejaba «solo por
+# Tailscale»)
 sleep 61
 o=$(adm "$T/khB" evasin@127.0.0.1 PANEL nginx)
 cfb=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
-if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "desde cualquier sitio" <<< "$o"; then
+if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "en el puerto 8443 (abierto a Internet)" <<< "$o"; then
   ok "[B] «ADMIN PANEL nginx» otra vez, con el Panel abierto a todos: sigue «abrir=8443/tcp:todos» («…$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)…»)"
 else ko "[B] «ADMIN PANEL nginx» otra vez: «$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)»; cortafuegos «$(grep -o '[^ ]*8443[^ ]*' <<< "$cfb" | paste -sd ' ')»"; fi
+sleep 3
 python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SECB" "$CL" evasin > "$T/pyB.txt" 2>&1
-sed 's/^  bien: /  bien: [B] /; s/^  MAL:  /  MAL:  [B] /' "$T/pyB.txt" | grep -E "^  (bien|MAL)"
-BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB.txt")))
+sed 's/^  bien: /  bien: [B] /; s/^  MAL:  /  MAL:  [B] /' "$T/pyB0.txt" | grep -E "^  (bien|MAL)"
+sed 's/^  bien: /  bien: [B, tras recargar] /; s/^  MAL:  /  MAL:  [B, tras recargar] /' "$T/pyB.txt" | grep -E "^  (bien|MAL)"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB0.txt") + $(grep -c "^  bien:" "$T/pyB.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB0.txt") + $(grep -c "^  MAL:" "$T/pyB.txt")))
+if [ "$(SQ "$T/sB.txt" | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
+  ok "[B] con tráfico por HTTPS y una recarga del nginx del panel, ningún proceso de NGINX se cae (antes, SIGSEGV en el proceso nuevo y el panel mudo: K-1)"
+else ko "[B] NGINX se cae: $(SQ "$T/sB.txt" | grep -a 'NGINX (proceso' | tail -2 | paste -sd '|')"; fi
 para
 echo "vps-panel: $BIEN bien, $MAL mal"

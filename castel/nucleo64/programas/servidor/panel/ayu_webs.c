@@ -1268,31 +1268,28 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    client_body_temp_path tmp/cuerpos;\n    proxy_temp_path tmp/proxy;\n    fastcgi_temp_path tmp/fastcgi;\n"
 		  "    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\n"
 		  "    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\n"
-		  "    ssl_prefer_server_ciphers off;\n    ssl_session_cache shared:PANEL:1m;\n    ssl_session_timeout 1h;\n    ssl_session_tickets off;\n\n"
-		  "    # (VPS, 27/12/2026) a la vista de Internet: plazos cortos (nadie retiene\n"
-		  "    # conexiones a medias; el saludo de TLS va con client_header_timeout: este\n"
-		  "    # nginx no sabe ssl_handshake_timeout), conexiones y peticiones por IP con\n"
-		  "    # tope, y el cuerpo, 64 KB (lo mismo que PANELD) salvo las dos subidas\n"
+		  "    ssl_prefer_server_ciphers off;\n    ssl_session_timeout 1h;\n    ssl_session_tickets off;\n"
+		  "    # (VPS, 27/12/2026) sin zonas de memoria compartida (ni la caché de sesiones\n"
+		  "    # de TLS ni limit_conn/limit_req): en Hispa-64 las páginas de MAP_SHARED que\n"
+		  "    # se tocan después de fork no se comparten (SERVIDOR.md §20.10, K-1) y, al\n"
+		  "    # recargar, el proceso nuevo se caía (SIGSEGV) y el panel dejaba de contestar\n"
+		  "    ssl_session_cache off;\n\n"
+		  "    # a la vista de Internet: plazos cortos (nadie retiene conexiones a medias;\n"
+		  "    # el saludo de TLS va con client_header_timeout: este nginx no sabe\n"
+		  "    # ssl_handshake_timeout) y el cuerpo, 64 KB (lo mismo que PANELD) salvo las\n"
+		  "    # dos subidas\n"
 		  "    client_header_timeout 10s;\n    client_body_timeout 20s;\n"
-		  "    send_timeout 30s;\n    keepalive_timeout 30s;\n    keepalive_requests 200;\n"
-		  "    client_header_buffer_size 1k;\n    large_client_header_buffers 4 8k;\n"
-		  "    limit_conn_zone $binary_remote_addr zone=hispa_panel_con:1m;\n"
-		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_api:1m rate=10r/s;\n"
-		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_entra:1m rate=12r/m;\n"
-		  "    limit_conn_status 429;\n    limit_req_status 429;\n    limit_conn_log_level warn;\n    limit_req_log_level warn;\n\n"
+		  "    send_timeout 30s;\n    keepalive_timeout 30s;\n    keepalive_requests 200;\n    reset_timedout_connection on;\n"
+		  "    client_header_buffer_size 1k;\n    large_client_header_buffers 4 8k;\n\n"
 		  "    map $http_upgrade $hispa_panel_upgrade {\n        default upgrade;\n        ''      close;\n    }\n\n"
 		  "    # el panel: TLS aquí, y a PANELD por su socket de Unix (la IP, en X-Real-IP)\n"
 		  "    server {\n        listen %d ssl;\n        listen [::]:%d ssl;\n        http2 on;\n        server_name _;\n"
 		  "        ssl_certificate     %s/fullchain.pem;\n        ssl_certificate_key %s/clave.pem;\n"
 		  "        client_max_body_size 64k;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
-		  "        limit_conn hispa_panel_con 20;\n        limit_req zone=hispa_panel_api burst=40 nodelay;\n"
 		  "        proxy_http_version 1.1;\n        proxy_set_header Host $http_host;\n        proxy_set_header X-Real-IP $remote_addr;\n"
 		  "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $hispa_panel_upgrade;\n"
 		  "        proxy_read_timeout 300s;\n        proxy_request_buffering on;\n"
 		  "        location / {\n            proxy_pass http://unix:%s:;\n        }\n"
-		  "        # entrar (contraseña, 2FA, alta): pocas por minuto y por IP (los vetos, en el ayudante)\n"
-		  "        location ~ ^/api/(entra|entra-2fa|alta-2fa)$ {\n            limit_req zone=hispa_panel_entra burst=6 nodelay;\n"
-		  "            proxy_pass http://unix:%s:;\n        }\n"
 		  "        # las dos subidas (con sesión, CSRF y, la de importar, el 2FA reciente: lo mira el ayudante)\n"
 		  "        location ~ ^/api/(archivo-sube|importa)$ {\n            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
 		  "            proxy_pass http://unix:%s:;\n        }\n    }\n\n"
@@ -1301,7 +1298,7 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    server {\n        listen 127.0.0.1:%d;\n        server_name _;\n"
 		  "        location ^~ /.well-known/acme-challenge/ {\n            root %s/reto;\n            default_type text/plain;\n"
 		  "            try_files $uri =404;\n        }\n        location / {\n            return 404;\n        }\n    }\n}\n",
-		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
+		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
 }
 
 static void hex32(const uint8_t h[32], char *d)
@@ -1514,7 +1511,7 @@ void panel_conf_al_arrancar(void)
 		}
 		p_apunta("al arrancar: la configuración nueva del nginx del panel no vale (%s): se queda la de antes", m);
 	} else
-		p_apunta("al arrancar: la configuración del nginx del panel, al día (los topes de conexiones, peticiones y plazos); %s", m);
+		p_apunta("al arrancar: la configuración del nginx del panel, al día (plazos, cuerpo y sin memoria compartida); %s", m);
 	free(t);
 }
 

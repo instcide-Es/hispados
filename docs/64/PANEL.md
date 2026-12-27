@@ -672,7 +672,7 @@ No es un fallo: es lo que se eligió.
    abajo).
 3. **Desde Internet** (`ADMIN PANEL desde todos`, o la 3 y «SI» en la guía):
    contraseña (Argon2id) + 2FA TOTP siempre, vetos por IP en el cortafuegos,
-   y desde ahora los **topes de nginx** de abajo.
+   y desde ahora los **plazos y el tope de cuerpo** de nginx de abajo.
 
 **`panel_vps.sh CUENTA@EQUIPO tunel|local|todos`** (nuevo, desde fuera, por
 SSH, como `actualiza_vps.sh`; la contraseña en `HISPA_CLAVE`): si faltan,
@@ -682,16 +682,20 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
 
 ### 15.1 Lo que cambia en el código
 
-- **El nginx del panel, con topes** (`panel_conf_texto`, `ayu_webs.c`):
-  `client_header_timeout` 10 s (también el saludo de TLS: este nginx no
-  sabe `ssl_handshake_timeout`), `client_body_timeout` 20 s, `send_timeout` 30 s, `keepalive_timeout` 30 s; cabeceras de 1 KB (4 ×
-  8 KB las grandes); **20 conexiones a la vez por IP** (`limit_conn`), **10
-  peticiones por segundo** a la API (ráfaga 40) y **12 entradas por minuto**
-  (`/api/entra`, `entra-2fa`, `alta-2fa`; ráfaga 6), con **429**; el cuerpo,
-  **64 KB** (lo mismo que ya cortaba PANELD) salvo `/api/archivo-sube` y
-  `/api/importa` (33 MB). Antes: sin topes, plazos de 60 s y 33 MB de cuerpo
-  en cualquier ruta, sin sesión (nginx lo escribe en `tmp/` de la casa antes
-  de que PANELD lo vea).
+- **El nginx del panel, con plazos y sin memoria compartida**
+  (`panel_conf_texto`, `ayu_webs.c`): `client_header_timeout` 10 s (también
+  el saludo de TLS: este nginx no sabe `ssl_handshake_timeout`),
+  `client_body_timeout` 20 s, `send_timeout` 30 s, `keepalive_timeout` 30 s,
+  `reset_timedout_connection`; cabeceras de 1 KB (4 × 8 KB las grandes); el
+  cuerpo, **64 KB** (lo mismo que ya cortaba PANELD) salvo `/api/archivo-sube`
+  y `/api/importa` (33 MB). Y **`ssl_session_cache off`** (antes,
+  `shared:PANEL:1m`). Antes: plazos de 60 s y 33 MB de cuerpo en cualquier
+  ruta, sin sesión (nginx lo escribe en `tmp/` de la casa antes de que PANELD
+  lo vea). **Los topes por IP (`limit_conn`, `limit_req`) se probaron y se
+  han quitado**: necesitan zonas de memoria compartida, y en Hispa-64 esas
+  zonas se rompen al recargar nginx (K-1, SERVIDOR.md §20.10). Vuelven cuando
+  se arregle K-1 (la prueba de 26 conexiones —6 con 429— y de 15 entradas
+  seguidas —8 con 429— salió bien antes de quitarlos).
 - **Al arrancar el ayudante** (`panel_conf_al_arrancar`): si hay nginx delante
   del panel y su configuración no es la que escribiría ahora (un servidor que
   se actualiza), se rehace, `nginx -t` y se recarga; queda en el registro.
@@ -755,12 +759,13 @@ Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
 
 | # | Gravedad | Qué | Estado |
 |---|---|---|---|
-| V-1 | MEDIA | nginx del panel sin topes: 1 worker, 256 conexiones, plazos de 60 s: una sola IP lo dejaba sin servicio (conexiones a medias, saludos de TLS sin acabar) | **arreglado** (límites por IP y plazos de 10–30 s; probado) |
+| V-1 | MEDIA | nginx del panel sin topes: 1 worker, 256 conexiones, plazos de 60 s: una sola IP lo dejaba sin servicio (conexiones a medias, saludos de TLS sin acabar) | **a medias**: plazos de 10–30 s (probado: lo que se queda a medias se cierra a los 10 s); los topes por IP, fuera hasta K-1 (con 256 conexiones que se renuevan cada 10 s, una IP aún puede llenarlo) |
+| V-13 | ALTA (disponibilidad) | **K-1**: cualquier recarga del nginx del panel tras haber servido conexiones (otro `ADMIN PANEL nginx`, el certificado de `panel.DOMINIO`, cambiar el puerto) tumbaba el panel: el proceso nuevo se cae (SIGSEGV, «shared memory zone "PANEL" was locked») y el 8443 deja de contestar. De antes de esta rama; la causa, en el núcleo (SERVIDOR.md §20.10) | **esquivado** en el panel (`ssl_session_cache off`, sin zonas compartidas; probado: recarga tras tráfico, sin caídas); **el nginx de las webs sigue con `shared:TLS:2m`**: le pasa lo mismo al recargar tras pedir un certificado |
 | V-2 | MEDIA | 33 MB de cuerpo sin sesión en cualquier ruta: nginx lo escribe en la casa antes de PANELD (256 × 33 MB) | **arreglado** a 64 KB salvo las dos subidas (probado); en esas dos sigue antes de la sesión (≤ 20 × 33 MB por IP): propuesto `auth_request` a una ruta de PANELD que mire la sesión antes de leer el cuerpo |
-| V-3 | MEDIA (disponibilidad) | muchas IP a la vez contra la contraseña: el ayudante es de un hilo y cada intento es un Argon2id: con una red de miles de IP se atasca el Panel (no se entra: falta el 2FA) | mitigado (12 por minuto y IP, veto a los 5 fallos, el /64); de fondo: Tailscale o el certificado de cliente |
+| V-3 | MEDIA (disponibilidad) | muchas IP a la vez contra la contraseña: el ayudante es de un hilo y cada intento es un Argon2id: con una red de miles de IP se atasca el Panel (no se entra: falta el 2FA) | mitigado solo por el veto a los 5 fallos y el /64 (el tope de 12 por minuto y IP, fuera hasta K-1); de fondo: Tailscale o el certificado de cliente |
 | V-4 | BAJA | el veto del panel cortaba también SSH a esa IP | **arreglado** (solo el 8443; probado) |
 | V-5 | BAJA | PANELD reservaba 32 MB para `/api/importaXYZ` (prefijo) | **arreglado** |
-| V-6 | BAJA | IPv6: los topes de nginx van por dirección; dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); propuesto agrupar por /64 en `limit_*` |
+| V-6 | BAJA | IPv6: los vetos van por dirección y dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); cuando vuelvan los `limit_*` (K-1), agruparlos por /64 |
 | V-7 | BAJA | la terminal web (la cuenta, con el grupo de administradores) queda a la vista de Internet con `desde=todos` (con 2FA reciente) | queda; propuesto: una casilla para apagarla cuando el Panel está abierto a Internet |
 | V-8 | BAJA | el certificado propio, sin la IP en el nombre y de 10 años | queda (propuesto arriba); al ser fijado por la huella, los 10 años no restan |
 | V-11 | BAJA | PANELD borraba la galleta con cualquier «sal», también uno rechazado (sin CSRF): el navegador «salía» y la sesión seguía viva en el ayudante hasta caducar | **arreglado** (salió en `pruebas_vps_panel.sh`) |
@@ -790,12 +795,12 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   a la del certificado servido, TLS 1.3 con X25519MLKEM768; las cabeceras,
   entrar (un código malo, no; el bueno, sí), la galleta, otro Origin y sin
   CSRF no, el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
-  cierran a los ~10 s), 26 peticiones a la vez (6 con 429) y 15 entradas
-  seguidas (429).
+  cierran a los ~10 s).
 - **A2**: con un `nginx.conf` de antes (sin topes) en la casa, al arrancar
   queda igual que el nuevo; se entra; contraseñas malas vetan la IP **solo en
   el 8443** (SSH sigue).
 - **B**: como el cx23 (guía sin paquetes, «solo por Tailscale»: el 8443 ni
   contesta) y luego `panel_vps.sh … todos`: nginx y acme del CD, reinicio, el
   nginx del panel, abierto a todos; la huella que da es la servida; se entra
-  con contraseña y 2FA.
+  con contraseña y 2FA; con tráfico, otro `ADMIN PANEL nginx` (recarga): sigue
+  abierto a todos, ningún NGINX se cae (K-1) y se sigue entrando.

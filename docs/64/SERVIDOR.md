@@ -2720,6 +2720,32 @@ Lo nuevo (el Panel a la vista de Internet: topes de nginx, la huella por SSH
 sin ADMIN, el veto solo del 8443, `panel_vps.sh`, `pruebas_vps_panel.sh`),
 en **PANEL.md §15**.
 
+**K-1 (núcleo, de antes de esta rama): MAP_SHARED anónima no se comparte en
+las páginas que se tocan después de `fork`.** `copia_nivel` (espacios.cas)
+solo comparte con el hijo las páginas **ya puestas** de una región
+R_COMPARTIDA; las que se tocan después las pone `pon_página` (procesos.cas)
+**en cada proceso por su lado** (una página a cero nueva con COMPARTIDA). Así,
+lo que el padre y el hijo escriben en esas páginas no lo ve el otro. nginx
+(zonas `ssl_session_cache shared:`, `limit_conn_zone`, `limit_req_zone`): el
+maestro prepara la cabecera de la zona antes de `fork`; el worker llena el
+resto (sus páginas, solo suyas). Al **recargar**, el maestro reutiliza la zona
+(en su vista, solo la cabecera, con punteros a páginas que para él están a
+cero) y el worker nuevo se cae con SIGSEGV en la primera conexión (visto en
+QEMU: «worker process 90 exited on signal 11», «shared memory zone "PANEL" was
+locked by 90», «El programa NGINX … puntero nulo»; y en el anfitrión, Linux,
+el mismo NGINX recarga tres veces sin nada). Lo mismo le pasaría a
+cualquier programa que reparta memoria `MAP_SHARED|MAP_ANONYMOUS` entre
+padre e hijos después de bifurcar (PHP-FPM con opcache: a revisar).
+**Esquivado en el nginx del panel** (sin zonas compartidas). **Sin tocar**:
+el nginx de las webs (`paquetes/nginx/nginx.conf`, `shared:TLS:2m`: tras
+pedir un certificado, la recarga lo tumba) y el núcleo. **Plan propuesto**
+(núcleo, para Claude 1 y Fable): al bifurcar, poner antes en el padre las
+páginas que falten de cada región R_COMPARTIDA (o ponerlas todas al hacer el
+`mmap` compartido anónimo), con su tope por RLIMIT_AS; una prueba con un
+padre y un hijo que escriben después de `fork` y se leen; luego volver a
+poner `limit_conn`/`limit_req` en el panel y la caché compartida en las
+webs.
+
 **Llevarlo al cx23** (con el BIEN de Claude 1; no hecho):
 
 1. `actualiza_vps.sh sistema hispa-servidor-vps-ENSAYO.img SISTEMA-NUEVO.H64`
