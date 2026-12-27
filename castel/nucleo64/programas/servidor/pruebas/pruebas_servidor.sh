@@ -693,7 +693,9 @@ exec 5<>/dev/tcp/127.0.0.1/2222; exec 6<>/dev/tcp/127.0.0.1/2222; sleep 1
 t0=$(date +%s%N)
 for i in $(seq 1 24); do timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/2222; head -c 8 <&3" > /dev/null 2>&1; done
 t1=$(date +%s%N); echo "ms=$(( (t1 - t0) / 1000000 ))" > "$Q1/t.txt"
-timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.9/2222; head -c 8 <&3" > "$Q1/otra.txt" 2> /dev/null
+# (la otra IP: con 127.0.0.9 de ORIGEN; antes se llamaba A 127.0.0.9 y Linux
+# ponía de origen 127.0.0.1, la ya ocupada: SSHD, bien, no la atendía)
+timeout 10 python3 -I -c "import socket, sys; s = socket.socket(); s.bind((\"127.0.0.9\", 0)); s.settimeout(8); s.connect((\"127.0.0.1\", 2222)); sys.stdout.write(s.recv(8).decode(\"latin1\"))" > "$Q1/otra.txt" 2> /dev/null
 exec 5>&- 6>&-
 sleep 1; kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$Q1" "$T/prog/SSHD"
   ms=$(sed -n 's/^ms=//p' "$Q1/t.txt" 2> /dev/null)
@@ -1081,7 +1083,11 @@ open('p3m', 'wb').write(b)" ) > "$L/certs.txt" 2>&1
   lanza "$L/a6.txt" sh -c "(sleep 1.5; cat '$L/p3m'; sleep 5) | openssl s_server -accept $PB -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet"; SG=$PG; sleep 0.8
   o1=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -r 3000000 -u 2>&1); kill -- -"$SG" 2> /dev/null
   lanza "$L/a7.err" sh -c "sleep 40 | openssl s_server -accept $PB -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet > '$L/a7.txt'"; SG=$PG; sleep 0.8
-  o2=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -e 3000000 -u 2>&1); sleep 1; kill -- -"$SG" 2> /dev/null
+  o2=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -e 3000000 -u 2>&1)
+  # (s_server puede ir por detrás del cliente con el equipo cargado: se espera a
+  # que haya escrito los 3 MB, hasta 20 s, antes de pararlo; antes, 1 s fijo)
+  for _ in $(seq 1 100); do [ "$(stat -c %s "$L/a7.txt" 2> /dev/null || echo 0)" -ge 3000000 ] && break; sleep 0.2; done
+  sleep 0.3; kill -- -"$SG" 2> /dev/null
   h2=$(sha256sum "$L/a7.txt" | cut -d' ' -f1)
   if grep -q "^MTLS: recibidos 3000000 octetos, sha256 $P3 (1 KeyUpdate del otro)" <<< "$o1" && grep -q "^MTLS: mandados 3000000 octetos, sha256 $P3" <<< "$o2" && [ "$h2" = "$P3" ]; then
     ok "[tls] 3 MB de s_server al cliente de Hispa (pide KeyUpdate y llega el de OpenSSL) y 3 MB a s_server con un KeyUpdate cada MB: el mismo sha256"
