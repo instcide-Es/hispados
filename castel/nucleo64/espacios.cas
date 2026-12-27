@@ -40,6 +40,24 @@
 ;  COMPARTIDA, el bit 10) se comparten de verdad, de escribir, en el padre y
 ;  en el hijo. Cambiar los permisos (remarca) nunca da permiso de escribir a
 ;  una página con COPIAR: se rompe la copia al escribir.
+;
+;  [K-1] La memoria común (Común): lo que respalda una región MAP_SHARED
+;  anónima. Hasta aquí, sus páginas solo se compartían al bifurcar si ya
+;  estaban puestas (copia_nivel); las que se tocaban después las ponía cada
+;  proceso por su lado (una página a cero para cada uno): dejaban de ser la
+;  misma memoria. Ahora la región tiene un objeto común a todos los que la
+;  heredan (uno por mmap; cada proceso que la tiene guarda una referencia, en
+;  su registro del mmap: Procesos.mapas): una tabla de sus páginas (un árbol
+;  de 1 a 4 niveles de 512, según su tamaño; las ramas se hacen al usarlas),
+;  que se llenan AL TOCARLAS (común_marco: la primera vez, un marco a cero;
+;  después, el mismo para todos), no al pedir la región: una región grande sin
+;  tocar no gasta más que su raíz. Los marcos se cuentan como los de /dev/shm
+;  (el objeto tiene una cuenta; cada página puesta en un espacio, otra): al
+;  soltar la última referencia (munmap de todo, execve o el final de todos
+;  los que la tenían) el objeto suelta los suyos, y cada marco queda libre
+;  cuando ya no lo tiene puesto nadie. Dos que tocan a la vez la misma página
+;  por primera vez (en dos procesadores) se quedan con el mismo marco: lo
+;  decide el cerrojo del objeto.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Espacios
@@ -683,6 +701,159 @@ módulo Espacios
         suma_atómica(dirección(tablas_usuario), nob (tab - 1))     ; (restar tab)
         suma_atómica(dirección(n_espacios), nob nat64(0))
         libera(puntero(nat64(e)))
+    fin
+
+    ; ---- [K-1] la memoria común (MAP_SHARED anónima) ----
+    público tipo Común = estructura
+        refs: nat64                 ; los registros de mmap que la tienen (uno por proceso que la hereda)
+        cerrojo: nat64              ; el de su tabla
+        n: nat64                    ; las páginas que cubre
+        niveles: nat64              ; los de su tabla (1 a 4, de 512 entradas)
+        raíz: nat64                 ; la tabla de arriba (física)
+        puestas: nat64              ; sus páginas con marco
+    fin
+    público variable comunes_vivas, comunes_páginas, comunes_tablas: nat64
+    público variable comunes_hechas: nat64
+
+    ; una memoria común de n páginas, sin ninguna puesta, con una referencia
+    ; (la de quien la pide); nulo si no hay memoria
+    público función común_nueva(n: nat64): puntero a Común
+        variable c: puntero a Común
+        variable t: nat64
+        si n = 0 o n > nat64(1) << 36 entonces devolver nulo fin
+        c := puntero(nat64(reserva(tamaño(Común))))
+        si c = nulo entonces devolver nulo fin
+        c.raíz := tabla_nueva()
+        si c.raíz = 0 entonces
+            libera(puntero(nat64(c)))
+            devolver nulo
+        fin
+        c.refs := 1
+        c.cerrojo := 0
+        c.n := n
+        c.puestas := 0
+        c.niveles := 1
+        t := 512
+        mientras t < n hacer
+            c.niveles := c.niveles + 1
+            t := t << 9
+        fin
+        suma_atómica(dirección(comunes_vivas), 1)
+        suma_atómica(dirección(comunes_tablas), 1)
+        suma_atómica(dirección(comunes_hechas), 1)
+        devolver c
+    fin
+
+    ; una referencia más (fork: el registro del mmap, copiado al hijo; quien
+    ; llama tiene ya una, así que el objeto está vivo)
+    público función común_otra(c: puntero a Común)
+        suma_atómica(dirección(c.refs), 1)
+    fin
+
+    ; (con su cerrojo) la entrada de la página i (con «crea», con las ramas
+    ; que falten); nulo si no está o no hay memoria
+    función común_entrada(c: puntero a Común, i: nat64, crea_: bool): puntero a nat64
+        variable t: puntero a nat64
+        variable n: nat32
+        variable x, k: nat64
+        t := tabla(c.raíz)
+        n := nat32(c.niveles)
+        mientras n > 1 hacer
+            k := (i >> (9 * (n - 1))) yb 511
+            x := t[k]
+            si x = 0 entonces
+                si no crea_ entonces devolver nulo fin
+                x := tabla_nueva()
+                si x = 0 entonces devolver nulo fin
+                t[k] := x
+                suma_atómica(dirección(comunes_tablas), 1)
+            fin
+            t := tabla(x)
+            n := n - 1
+        fin
+        devolver dirección(t[i yb 511])
+    fin
+
+    ; el marco de la página i de c, con una cuenta más para quien lo va a
+    ; poner en su espacio (si al final no lo pone: suelta_marco_u). La primera
+    ; vez que alguien la pide, un marco nuevo a cero; después, ese mismo para
+    ; todos (dos a la vez: el cerrojo decide cuál se queda; el otro marco se
+    ; devuelve sin haber salido de aquí). 0 si no hay memoria o i no es suya.
+    público función común_marco(c: puntero a Común, i: nat64): nat64
+        variable p: puntero a nat64
+        variable f, nuevo, b: nat64
+        si i >= c.n entonces devolver 0 fin
+        nuevo := 0
+        mientras cierto hacer
+            b := toma(dirección(c.cerrojo))
+            p := común_entrada(c, i, cierto)
+            f := 0
+            si p <> nulo entonces
+                f := valor(p)
+                si f = 0 y nuevo <> 0 entonces
+                    f := nuevo
+                    nuevo := 0
+                    valor(p) := f
+                    c.puestas := c.puestas + 1
+                    suma_atómica(dirección(comunes_páginas), 1)
+                fin
+                ; (la cuenta, con el cerrojo: mientras, el objeto no lo puede soltar)
+                si f <> 0 entonces comparte_marco(f) fin
+            fin
+            suelta(dirección(c.cerrojo), b)
+            si p = nulo o f <> 0 entonces
+                si nuevo <> 0 entonces devuelve(nuevo) fin
+                devolver f
+            fin
+            ; el marco nuevo, a cero y sin el cerrojo; y otra vuelta, por si
+            ; mientras la ha puesto otro
+            nuevo := pide()
+            si nuevo = 0 entonces devolver 0 fin
+            ceros_k(virt(nuevo), 4096)
+        fin
+        devolver 0
+    fin
+
+    función común_suelta_nivel(f: nat64, nivel: nat32, ref pág: nat64, ref tab: nat64)
+        variable t: puntero a nat64
+        variable i: nat32
+        variable x: nat64
+        t := tabla(f)
+        i := 0
+        mientras i < 512 hacer
+            x := t[i]
+            si x <> 0 entonces
+                si nivel = 1 entonces
+                    suelta_marco_u(x)
+                    pág := pág + 1
+                sino
+                    común_suelta_nivel(x, nivel - 1, pág, tab)
+                fin
+            fin
+            i := i + 1
+        fin
+        devuelve(f)
+        tab := tab + 1
+    fin
+
+    ; una referencia menos; con la última, fuera: sus marcos (cada uno, libre
+    ; de verdad cuando ya no lo tenga puesto nadie) y su tabla. Quien llama
+    ; deja de usar c: sin referencias nadie más puede llegar a ella.
+    público función común_suelta(c: puntero a Común)
+        variable pág, tab: nat64
+        si suma_atómica(dirección(c.refs), nob nat64(0)) <> 1 entonces devolver fin
+        pág := 0
+        tab := 0
+        común_suelta_nivel(c.raíz, nat32(c.niveles), pág, tab)
+        suma_atómica(dirección(comunes_páginas), nob (pág - 1))    ; (restar pág)
+        suma_atómica(dirección(comunes_tablas), nob (tab - 1))
+        suma_atómica(dirección(comunes_vivas), nob nat64(0))
+        libera(puntero(nat64(c)))
+    fin
+
+    ; las páginas que cubre (lo que pesa en RLIMIT_AS a cada uno que la tiene)
+    público función común_páginas(c: puntero a Común): nat64
+        devolver c.n
     fin
 
 fin Espacios.

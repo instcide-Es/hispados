@@ -142,6 +142,7 @@ módulo Disp64
         nombre: arreglo [64] de byte
         pos: nat64                              ; [etapa 10 g] la posición de read, write y lseek
         dueño: nat64                            ; [etapa 13] el euid del que la ha hecho (U2/F2)
+        mapas: nat64                            ; [K-1] los mmap que la tienen (los registros de Procesos.mapas: uno por proceso y mmap)
     fin
     variable shms: arreglo [MAX_SHM] de nat64
     variable shm_mutex: Mutex
@@ -1322,7 +1323,9 @@ módulo Disp64
     ; (con shm_mutex) lo suelta todo si ya no tiene nombre ni descriptores
     función quizá_fuera(s: puntero a Shm)
         variable i: nat32
-        si s.refs <> 0 o s.borrado = 0 entonces devolver fin
+        ; ([K-1] ni mmap: mientras alguien la tenga puesta sigue viva, para
+        ; que las páginas que le salgan con ftruncate sean las de todos)
+        si s.refs <> 0 o s.borrado = 0 o s.mapas <> 0 entonces devolver fin
         s.sellos := 0
         trunca_shm_(s, 0)
         si s.marcos <> 0 entonces libera(puntero(s.marcos)) fin
@@ -1340,6 +1343,47 @@ módulo Disp64
         si s.refs > 0 entonces s.refs := s.refs - 1 fin
         quizá_fuera(s)
         abre_mutex(dirección(shm_mutex))
+    fin
+
+    ; [K-1] (Procesos, por al_shm_otro y al_shm_suelta) un mmap más, o uno
+    ; menos, que tiene esta memoria (el registro de su región)
+    función shm_otro_mapa(d: nat64, nada: nat64)
+        variable s: puntero a Shm
+        s := puntero(d)
+        cierra_mutex(dirección(shm_mutex))
+        s.mapas := s.mapas + 1
+        abre_mutex(dirección(shm_mutex))
+    fin
+
+    función shm_suelta_mapa(d: nat64, nada: nat64)
+        variable s: puntero a Shm
+        s := puntero(d)
+        cierra_mutex(dirección(shm_mutex))
+        si s.mapas > 0 entonces s.mapas := s.mapas - 1 fin
+        quizá_fuera(s)
+        abre_mutex(dirección(shm_mutex))
+    fin
+
+    ; [K-1] (Procesos.pon_página, por al_shm_marco, con el mutex de la memoria
+    ; del proceso) el marco de la página «pág» de esta memoria, con una cuenta
+    ; más para quien lo va a poner en su espacio; 0 si no la tiene (más allá
+    ; de su tamaño de ahora) o si está sellada para escribir y la región no
+    ; es de las de nunca escribir (solo = 0: mprotect podría ponerla de
+    ; escribir; se queda como antes, sin la página del objeto)
+    función shm_marco(d: nat64, pág: nat64, solo: nat64): nat64
+        variable s: puntero a Shm
+        variable pm: puntero a nat64
+        variable f: nat64
+        s := puntero(d)
+        f := 0
+        cierra_mutex(dirección(shm_mutex))
+        si pág < s.n y (solo <> 0 o s.sellos yb (F_SEAL_WRITE ob F_SEAL_FUTURE_WRITE) = 0) entonces
+            pm := puntero(s.marcos + pág * 8)
+            f := valor(pm)
+            comparte_marco(f)
+        fin
+        abre_mutex(dirección(shm_mutex))
+        devolver f
     fin
 
     ; [etapa 10 d] memfd_create: una memoria compartida sin nombre (como las
@@ -1380,26 +1424,40 @@ módulo Disp64
     ; memfd es la de su única descripción (la comparten dup y fork, como en
     ; Linux); la de uno de /dev/shm abierto dos veces, la misma para los dos (lo
     ; de siempre con ellos es mmap). pos: -1, la del objeto.
+    ; [K-1] La memoria del programa se toca SIN shm_mutex (cada página del
+    ; objeto, sujeta mientras con una cuenta más): el orden de los cerrojos es
+    ; siempre el mutex de la memoria del proceso y, dentro, shm_mutex (mmap:
+    ; mapea_dispo; un fallo de página: shm_marco). Antes, aquí era al revés
+    ; (shm_mutex y, dentro, el de la memoria, en copia_a): dos hilos, uno con
+    ; read y otro con mmap, podían quedarse esperándose; y leer de un memfd a
+    ; una página suya aún sin poner se habría esperado a sí mismo.
     público función lee_shm(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, pos: ent64): ent64
         variable s: puntero a Shm
-        variable a, hecho, t, off: nat64
+        variable a, hecho, t, off, f: nat64
         variable pm: puntero a nat64
+        variable mal_: bool
         s := puntero(d)
         cierra_mutex(dirección(shm_mutex))
         si pos < 0 entonces a := s.pos sino a := nat64(pos) fin
         hecho := 0
-        mientras hecho < n y a + hecho < s.tamaño hacer
+        mal_ := falso
+        mientras hecho < n y a + hecho < s.tamaño y no mal_ hacer
             off := (a + hecho) yb 4095
             t := 4096 - off
             si t > n - hecho entonces t := n - hecho fin
             si t > s.tamaño - (a + hecho) entonces t := s.tamaño - (a + hecho) fin
             pm := puntero(s.marcos + ((a + hecho) >> 12) * 8)
-            si no copia_a(p, v + hecho, virt(valor(pm)) + off, t) entonces
-                abre_mutex(dirección(shm_mutex))
-                si hecho = 0 entonces devolver EFAULT fin
-                devolver ent64(hecho)
-            fin
-            hecho := hecho + t
+            f := valor(pm)
+            comparte_marco(f)
+            abre_mutex(dirección(shm_mutex))
+            si copia_a(p, v + hecho, virt(f) + off, t) entonces hecho := hecho + t sino mal_ := cierto fin
+            suelta_marco_u(f)
+            cierra_mutex(dirección(shm_mutex))
+        fin
+        si mal_ entonces
+            abre_mutex(dirección(shm_mutex))
+            si hecho = 0 entonces devolver EFAULT fin
+            devolver ent64(hecho)
         fin
         si pos < 0 entonces s.pos := a + hecho fin
         abre_mutex(dirección(shm_mutex))
@@ -1408,9 +1466,10 @@ módulo Disp64
 
     público función escribe_shm(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, pos: ent64): ent64
         variable s: puntero a Shm
-        variable a, hecho, t, off: nat64
+        variable a, hecho, t, off, f: nat64
         variable r: ent64
         variable pm: puntero a nat64
+        variable mal_: bool
         s := puntero(d)
         si n = 0 entonces devolver 0 fin
         cierra_mutex(dirección(shm_mutex))
@@ -1431,17 +1490,25 @@ módulo Disp64
             fin
         fin
         hecho := 0
-        mientras hecho < n hacer
+        mal_ := falso
+        ; ([K-1] como en lee_shm: la memoria del programa, sin shm_mutex; si
+        ; mientras otro lo achica, lo escrito llega hasta donde llegue)
+        mientras hecho < n y (a + hecho) >> 12 < s.n y no mal_ hacer
             off := (a + hecho) yb 4095
             t := 4096 - off
             si t > n - hecho entonces t := n - hecho fin
             pm := puntero(s.marcos + ((a + hecho) >> 12) * 8)
-            si no copia_de(p, virt(valor(pm)) + off, v + hecho, t) entonces
-                abre_mutex(dirección(shm_mutex))
-                si hecho = 0 entonces devolver EFAULT fin
-                devolver ent64(hecho)
-            fin
-            hecho := hecho + t
+            f := valor(pm)
+            comparte_marco(f)
+            abre_mutex(dirección(shm_mutex))
+            si copia_de(p, virt(f) + off, v + hecho, t) entonces hecho := hecho + t sino mal_ := cierto fin
+            suelta_marco_u(f)
+            cierra_mutex(dirección(shm_mutex))
+        fin
+        si mal_ entonces
+            abre_mutex(dirección(shm_mutex))
+            si hecho = 0 entonces devolver EFAULT fin
+            devolver ent64(hecho)
         fin
         si pos < 0 entonces s.pos := a + hecho fin
         abre_mutex(dirección(shm_mutex))
@@ -1551,6 +1618,9 @@ módulo Disp64
         fb_física := física
         si hay() entonces fb_l := (nat64(pant_salto()) * alto_puntos() + 4095) yb (nob nat64(4095)) fin
         al_acabar_proc := nat64(dirección(acaba_proc))
+        al_shm_otro := nat64(dirección(shm_otro_mapa))          ; [K-1]
+        al_shm_suelta := nat64(dirección(shm_suelta_mapa))
+        al_shm_marco := nat64(dirección(shm_marco))
     fin
 
     público función escribe_disp_resumen()

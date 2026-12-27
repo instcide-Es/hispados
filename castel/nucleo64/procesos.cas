@@ -78,6 +78,7 @@ módulo Procesos
     público constante R_ARCHIVO = 2             ; [etapa 7] (reg_ext) de un archivo
     público constante R_NUNCA_ESCRIBE = 5       ; [etapa 10 h] (reg_ext) un memfd sellado para escribir, puesto de solo leer: mprotect no lo sube (EACCES, como Linux)
     público constante R_COMPARCH = 4            ; [etapa 10 h] (reg_ext) MAP_SHARED de escribir de un archivo: sus páginas compartidas (Vfs64.Comp)
+    constante R_DISP_ = 3                       ; (reg_ext) lo de un dispositivo puesto con mmap (Disp64.R_DISP: la pantalla, /dev/shm, un memfd)
     público constante F_CONSOLA = 1             ; las clases de archivo abierto
     público constante F_ARCHIVO = 2             ; [etapa 5] uno del VFS (Vfs64.Abierto)
     público constante MAX_APL = 32              ; [etapa 10 c] los cierres aplazados a la vez (toma_fd)
@@ -205,7 +206,9 @@ módulo Procesos
         ; vuelve a leer, como Linux): reg_arch, su registro (más 1; 0: no es de
         ; un archivo) en «mapas» (del montón: mapas_cap de MAPA_LARGO octetos:
         ; lo abierto, con una referencia, la dirección y el desplazamiento en el
-        ; archivo); los que ya no usa ninguna región se sueltan al quitar
+        ; archivo); los que ya no usa ninguna región se sueltan al quitar.
+        ; [K-1] También los de MAP_SHARED anónima: su registro guarda la
+        ; memoria común de la región (Espacios.Común, con una referencia)
         reg_arch: puntero a nat32
         mapas, mapas_cap: nat64
         reg_cap: nat64
@@ -500,24 +503,35 @@ módulo Procesos
     fin
 
     ; ---- [etapa 10 g] lo de los mmap de un archivo ----
-    constante MAPA_LARGO = 24                   ; lo abierto, la dirección y el desplazamiento
+    ; [K-1] cada registro: el objeto (lo abierto de un archivo, o la memoria
+    ; común de una región MAP_SHARED anónima), la dirección donde se puso, el
+    ; desplazamiento en el objeto de esa dirección, y la clase del objeto
+    constante MAPA_LARGO = 32
+    constante M_ARCHIVO = 0                     ; el objeto es un Vfs64.Abierto
+    constante M_COMÚN = 1                       ; [K-1] el objeto es un Espacios.Común
+    constante M_SHM = 2                         ; [K-1] el objeto es una memoria de /dev/shm o un memfd (Disp64.Shm)
+    ; [K-1] lo de Disp64 para los registros de /dev/shm y memfd (Procesos no
+    ; lo importa: los pone Disp64.prepara_disp): f(objeto, 0), una referencia
+    ; más del registro de un mmap; f(objeto, 0), una menos; y f(objeto,
+    ; página, solo_leer): el marco de esa página con una cuenta más, o 0 (no
+    ; la tiene: más allá de su tamaño; o está sellado y la región no es de solo leer)
+    público variable al_shm_otro, al_shm_suelta, al_shm_marco: nat64
 
     función mapa_(p: puntero a Proceso, k: nat64): puntero a nat64
         devolver puntero(p.mapas + k * MAPA_LARGO)
     fin
 
-    ; (con el mutex de la memoria) un registro para el mmap de «ab» en a, desde
-    ; desp en el archivo (con una referencia a lo abierto): su número más 1, o 0
-    público función pon_mapa(p: puntero a Proceso, ab: nat64, a: nat64, desp: nat64): nat32
+    ; (con el mutex de la memoria) un registro libre (los demás, donde estaban:
+    ; la tabla crece): su número, o nob 0 si no hay memoria
+    función mapa_libre(p: puntero a Proceso): nat64
         variable k, n, nm: nat64
-        variable m: puntero a nat64
         k := 0
         mientras k < p.mapas_cap y mapa_(p, k)[0] <> 0 hacer k := k + 1 fin
         si k >= p.mapas_cap entonces
             n := p.mapas_cap * 2
             si n < 8 entonces n := 8 fin
             nm := nat64(reserva(n * MAPA_LARGO))
-            si nm = 0 entonces devolver 0 fin
+            si nm = 0 entonces devolver nob nat64(0) fin
             ceros_mem(nm, n * MAPA_LARGO)
             si p.mapas <> 0 entonces
                 copia_mem(nm, p.mapas, p.mapas_cap * MAPA_LARGO)
@@ -526,12 +540,81 @@ módulo Procesos
             p.mapas := nm
             p.mapas_cap := n
         fin
+        devolver k
+    fin
+
+    ; (con el mutex de la memoria) un registro para el mmap de «ab» en a, desde
+    ; desp en el archivo (con una referencia a lo abierto): su número más 1, o 0
+    público función pon_mapa(p: puntero a Proceso, ab: nat64, a: nat64, desp: nat64): nat32
+        variable k: nat64
+        variable m: puntero a nat64
+        k := mapa_libre(p)
+        si k = nob nat64(0) entonces devolver 0 fin
         vfs_otro(puntero(ab))
         m := mapa_(p, k)
         m[0] := ab
         m[1] := a
         m[2] := desp
+        m[3] := M_ARCHIVO
         devolver nat32(k) + 1
+    fin
+
+    ; [K-1] (con el mutex de la memoria) un registro para una región
+    ; MAP_SHARED anónima de «largo» octetos puesta en a, con su memoria común
+    ; recién hecha (sin ninguna página: se ponen al tocarlas, pon_página):
+    ; su número más 1, o 0 si no hay memoria
+    público función pon_mapa_común(p: puntero a Proceso, a: nat64, largo: nat64): nat32
+        variable k: nat64
+        variable m: puntero a nat64
+        variable c: puntero a Común
+        k := mapa_libre(p)
+        si k = nob nat64(0) entonces devolver 0 fin
+        c := común_nueva(largo >> 12)
+        si c = nulo entonces devolver 0 fin
+        m := mapa_(p, k)
+        m[0] := nat64(c)
+        m[1] := a
+        m[2] := 0
+        m[3] := M_COMÚN
+        devolver nat32(k) + 1
+    fin
+
+    ; [K-1] (con el mutex de la memoria) un registro para el mmap de una
+    ; memoria de /dev/shm o un memfd (Disp64.Shm) en a, desde desp: sus
+    ; páginas de después (las que aún no tenía al ponerla: ftruncate la
+    ; agranda) se ponen al tocarlas, las mismas para todos (pon_página). Su
+    ; número más 1, o 0 si no hay memoria
+    público función pon_mapa_shm(p: puntero a Proceso, obj: nat64, a: nat64, desp: nat64): nat32
+        variable k: nat64
+        variable m: puntero a nat64
+        si al_shm_otro = 0 entonces devolver 0 fin
+        k := mapa_libre(p)
+        si k = nob nat64(0) entonces devolver 0 fin
+        llama2_(al_shm_otro, obj, 0)
+        m := mapa_(p, k)
+        m[0] := obj
+        m[1] := a
+        m[2] := desp
+        m[3] := M_SHM
+        devolver nat32(k) + 1
+    fin
+
+    ; (lo que tiene un registro, soltado: la referencia a lo abierto, a la
+    ; memoria común o a la de /dev/shm)
+    función suelta_mapa(m: puntero a nat64)
+        si m[3] = M_COMÚN entonces común_suelta(puntero(m[0]))
+        sino si m[3] = M_SHM entonces llama2_(al_shm_suelta, m[0], 0)
+        sino vfs_cierra(puntero(m[0]))
+        fin
+        m[0] := 0
+    fin
+
+    ; (bifurcar) una referencia más a lo que tiene un registro
+    función otro_mapa(m: puntero a nat64)
+        si m[3] = M_COMÚN entonces común_otra(puntero(m[0]))
+        sino si m[3] = M_SHM entonces llama2_(al_shm_otro, m[0], 0)
+        sino vfs_otro(puntero(m[0]))
+        fin
     fin
 
     ; (con el mutex de la memoria) el registro de la región i: lo abierto (0:
@@ -540,7 +623,20 @@ módulo Procesos
         variable m: puntero a nat64
         si p.reg_arch[i] = 0 o nat64(p.reg_arch[i]) > p.mapas_cap entonces devolver 0 fin
         m := mapa_(p, nat64(p.reg_arch[i]) - 1)
+        si m[3] <> M_ARCHIVO entonces devolver 0 fin
         desp := m[2] + (v - m[1])
+        devolver m[0]
+    fin
+
+    ; [K-1] (con el mutex de la memoria) el objeto de esa clase (M_COMÚN,
+    ; M_SHM) de la región i (0: no lo tiene) y, en «pág», la página de él que
+    ; toca a la dirección v
+    función objeto_de(p: puntero a Proceso, i: nat32, v: nat64, clase: nat64, ref pág: nat64): nat64
+        variable m: puntero a nat64
+        si p.reg_arch[i] = 0 o nat64(p.reg_arch[i]) > p.mapas_cap entonces devolver 0 fin
+        m := mapa_(p, nat64(p.reg_arch[i]) - 1)
+        si m[3] <> clase o m[0] = 0 o v < m[1] entonces devolver 0 fin
+        pág := (m[2] + (v - m[1])) >> 12
         devolver m[0]
     fin
 
@@ -560,10 +656,7 @@ módulo Procesos
                     si nat64(p.reg_arch[i]) = k + 1 entonces usado := cierto fin
                     i := i + 1
                 fin
-                si no usado entonces
-                    vfs_cierra(puntero(m[0]))
-                    m[0] := 0
-                fin
+                si no usado entonces suelta_mapa(m) fin
             fin
             k := k + 1
         fin
@@ -577,7 +670,7 @@ módulo Procesos
         k := 0
         mientras k < p.mapas_cap hacer
             m := mapa_(p, k)
-            si m[0] <> 0 entonces vfs_cierra(puntero(m[0])) fin
+            si m[0] <> 0 entonces suelta_mapa(m) fin
             k := k + 1
         fin
         libera(puntero(p.mapas))
@@ -607,7 +700,7 @@ módulo Procesos
         k := 0
         mientras k < q.mapas_cap hacer
             m := mapa_(q, k)
-            si m[0] <> 0 entonces vfs_otro(puntero(m[0])) fin
+            si m[0] <> 0 entonces otro_mapa(m) fin
             k := k + 1
         fin
         devolver cierto
@@ -681,38 +774,112 @@ módulo Procesos
         devolver 0
     fin
 
+    ; [K-1] (con el mutex de la memoria) quién tiene el registro del mmap de
+    ; la región de v, que en p es la i: p; o, si p va con el espacio de su
+    ; padre (vfork, posix_spawn: CLONE_VM y CLONE_VFORK) y la región no es
+    ; suya sino de su padre (su copia de las regiones no lleva los registros:
+    ; bifurca_), su padre, con i la región en el padre (-1: allí ya no está).
+    ; El mutex de la memoria del hijo es el del padre (mutex_mem).
+    función dueño_del_mapa(p: puntero a Proceso, v: nat64, ref i: ent32): puntero a Proceso
+        variable q: puntero a Proceso
+        variable ext: nat32
+        si p.reg_arch[nat32(i)] <> 0 o p.prestado = 0 o p.vfork_padre = 0 entonces devolver p fin
+        ext := p.reg_ext[nat32(i)]
+        q := puntero(p.vfork_padre)
+        i := región_de(q, v)
+        si i >= 0 entonces
+            si q.reg_ext[nat32(i)] <> ext entonces i := -1 fin
+        fin
+        devolver q
+    fin
+
+    ; f(a, b, c), una función de Castel de otro módulo, con lo que devuelve
+    función llama3_n(f: nat64, a: nat64, b: nat64, c: nat64): nat64
+        ensamblador
+            push qword {c}
+            push qword {b}
+            push qword {a}
+            mov rax, {f}
+            call rax
+        fin
+    fin
+
     ; ---- la memoria del programa, desde el núcleo ----
     ; una página a cero en v (que no está), con los permisos prot; falso si no hay memoria
     función pon_página(p: puntero a Proceso, v: nat64, prot: nat32): bool
-        variable f, fl, ab, desp: nat64
+        variable f, fl, ab, desp, c, pág, solo: nat64
         variable i: ent32
+        variable ext: nat32
+        variable d: puntero a Proceso
+        ; lo compartido de verdad tiene un objeto detrás, el mismo para todos
+        ; los que tienen la región: su página es la del objeto, no una nueva
+        i := región_de(p, v)
+        ext := 0
+        d := p
+        si i >= 0 entonces
+            ext := p.reg_ext[nat32(i)]
+            si ext = R_COMPARTIDA o ext = R_COMPARCH o ext = R_DISP_ o ext = R_NUNCA_ESCRIBE entonces d := dueño_del_mapa(p, v, i) fin
+        fin
+        ; [K-1] de MAP_SHARED anónima: la página de la memoria común de la
+        ; región (Espacios.Común). La pone a cero el primero que la toca, sea
+        ; quien sea; los demás, y los que nazcan después, ese mismo marco.
+        ; (Antes: una página nueva para cada proceso que la tocaba después de
+        ; fork, y dejaban de ver lo mismo.)
+        si ext = R_COMPARTIDA entonces
+            si i < 0 entonces devolver falso fin
+            c := objeto_de(d, nat32(i), abajo(v), M_COMÚN, pág)
+            si c = 0 entonces devolver falso fin
+            f := común_marco(puntero(c), pág)
+            si f = 0 entonces devolver falso fin
+            si no mapea_u(espacio_de(p), abajo(v), f, marcas(prot) ob COMPARTIDA) entonces
+                suelta_marco_u(f)
+                ; (ya la había puesto otro hilo)
+                devolver pte(espacio_de(p), v) yb PRESENTE <> 0
+            fin
+            suma_atómica(dirección(páginas_al_tocar), 1)
+            devolver cierto
+        fin
         ; [etapa 10 h] de MAP_SHARED de escribir de un archivo: la página
         ; compartida del archivo (Vfs64.Comp), la misma para todos
-        i := región_de(p, v)
-        si i >= 0 entonces
-            si p.reg_ext[nat32(i)] = R_COMPARCH entonces
-                ab := mapa_de(p, nat32(i), abajo(v), desp)
-                si ab = 0 entonces devolver falso fin
-                si vfs_comp_prepara(puntero(ab), (desp >> 12) + 1) < 0 entonces devolver falso fin
-                f := vfs_comp_marco(puntero(ab), desp >> 12)
-                si f = 0 entonces devolver falso fin
-                si no mapea_u(espacio_de(p), abajo(v), f, marcas(prot) ob COMPARTIDA) entonces
-                    suelta_marco_u(f)
-                    devolver pte(espacio_de(p), v) yb PRESENTE <> 0
+        si ext = R_COMPARCH entonces
+            si i < 0 entonces devolver falso fin
+            ab := mapa_de(d, nat32(i), abajo(v), desp)
+            si ab = 0 entonces devolver falso fin
+            si vfs_comp_prepara(puntero(ab), (desp >> 12) + 1) < 0 entonces devolver falso fin
+            f := vfs_comp_marco(puntero(ab), desp >> 12)
+            si f = 0 entonces devolver falso fin
+            si no mapea_u(espacio_de(p), abajo(v), f, marcas(prot) ob COMPARTIDA) entonces
+                suelta_marco_u(f)
+                devolver pte(espacio_de(p), v) yb PRESENTE <> 0
+            fin
+            suma_atómica(dirección(páginas_al_tocar), 1)
+            devolver cierto
+        fin
+        ; [K-1] de /dev/shm o de un memfd: la página que el objeto tiene ahora
+        ; y no tenía cuando se puso con mmap (ftruncate lo ha agrandado
+        ; después), la misma para todos. Si no la tiene (más allá de su
+        ; tamaño; en Linux, SIGBUS), como hasta ahora: una página a cero de
+        ; este proceso
+        si (ext = R_DISP_ o ext = R_NUNCA_ESCRIBE) y i >= 0 y al_shm_marco <> 0 entonces
+            c := objeto_de(d, nat32(i), abajo(v), M_SHM, pág)
+            si c <> 0 entonces
+                solo := 0
+                si ext = R_NUNCA_ESCRIBE entonces solo := 1 fin
+                f := llama3_n(al_shm_marco, c, pág, solo)
+                si f <> 0 entonces
+                    si no mapea_u(espacio_de(p), abajo(v), f, marcas(prot) ob COMPARTIDA) entonces
+                        suelta_marco_u(f)
+                        devolver pte(espacio_de(p), v) yb PRESENTE <> 0
+                    fin
+                    suma_atómica(dirección(páginas_al_tocar), 1)
+                    devolver cierto
                 fin
-                suma_atómica(dirección(páginas_al_tocar), 1)
-                devolver cierto
             fin
         fin
         f := pide()
         si f = 0 entonces devolver falso fin
         ceros_mem(virt(f), 4096)
         fl := marcas(prot)
-        ; [etapa 7] las de MAP_SHARED, con COMPARTIDA (se comparten al bifurcar)
-        i := región_de(p, v)
-        si i >= 0 entonces
-            si p.reg_ext[nat32(i)] = R_COMPARTIDA entonces fl := fl ob COMPARTIDA fin
-        fin
         si no mapea_u(espacio_de(p), abajo(v), f, fl) entonces
             devuelve(f)
             ; (ya la había puesto otro hilo)
@@ -3187,14 +3354,25 @@ módulo Procesos
 
     ; [servidor] lo que suman las regiones de p (RLIMIT_AS; las tablas no se
     ; mueven al crecer: se puede leer sin el mutex de la memoria)
+    ; [K-1] Una región MAP_SHARED anónima pesa entera mientras el proceso
+    ; tenga algo de ella, aunque haya quitado trozos (munmap): las páginas de
+    ; su memoria común siguen ocupando memoria hasta que la sueltan todos, y
+    ; así nadie se salta su límite pidiendo, tocando y quitando casi todo.
     público función as_total(p: puntero a Proceso): nat64
-        variable i: nat64
+        variable i, k: nat64
         variable t: nat64
+        variable m: puntero a nat64
         t := 0
         i := 0
         mientras i < p.n_reg hacer
-            t := t + (p.reg_fin[nat32(i)] - p.reg_ini[nat32(i)])
+            si p.reg_ext[nat32(i)] <> R_COMPARTIDA o p.reg_arch[nat32(i)] = 0 entonces t := t + (p.reg_fin[nat32(i)] - p.reg_ini[nat32(i)]) fin
             i := i + 1
+        fin
+        k := 0
+        mientras k < p.mapas_cap hacer
+            m := mapa_(p, k)
+            si m[0] <> 0 y m[3] = M_COMÚN entonces t := t + (común_páginas(puntero(m[0])) << 12) fin
+            k := k + 1
         fin
         devolver t
     fin
@@ -3594,6 +3772,15 @@ módulo Procesos
         si presta entonces
             q.espacio := p.espacio
             q.prestado := 1
+            ; [K-1] las regiones copiadas son de su padre, y sus registros
+            ; también (q no tiene ninguno: los números del padre no valen en
+            ; su tabla, que empieza vacía); lo de ellas se busca en el padre
+            ; (dueño_del_mapa). Las que ponga él llevarán los suyos.
+            i := 0
+            mientras nat64(i) < q.reg_cap hacer
+                q.reg_arch[i] := 0
+                i := i + 1
+            fin
         sino
             e := crea_espacio()
             si e = nulo entonces
@@ -3605,7 +3792,9 @@ módulo Procesos
             cierra_mem(p)
             bien := copia_regiones(q, p)                ; ([etapa 10 g] otra vez, ya con el mutex: lo que haya ahora)
             si bien entonces bien := copia_espacio(espacio_de(p), e) fin
-            si bien entonces copia_mapas(q, p) fin          ; ([etapa 10 g] sin ellos, madvise deja lo que hay)
+            ; ([etapa 10 g] los registros de los mmap; [K-1] sin ellos no hay
+            ; hijo: sus regiones compartidas anónimas se quedarían sin su memoria)
+            si bien entonces bien := copia_mapas(q, p) fin
             abre_mem(p)
             si no bien entonces
                 destruye_espacio(e)
@@ -3617,6 +3806,7 @@ módulo Procesos
         q.ini_fpu := nuevo_fpu(fpu)
         si q.ini_fpu = 0 entonces
             si q.prestado = 0 entonces destruye_espacio(espacio_de(q)) fin
+            suelta_mapas(q)             ; ([K-1] los registros ya copiados, con sus referencias)
             fds_deja(q, p)
             libera_proceso(q)
             devolver -12

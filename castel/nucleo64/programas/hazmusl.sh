@@ -8,6 +8,7 @@
 #   MHOLA, MHOLAP, MHOLAD       estático, estático de posición libre y
 #                               dinámico (con libsaludo.so)
 #   MHILOS(D), MSENALES(D), MPROCESOS(D), MMAPA(D)   estático y dinámico
+#   MCOMUN(D)                   [K-1] la memoria compartida anónima tocada después de fork
 #   MRELOJ(D)                   [etapa 10 f] el vDSO y la hora, estático y dinámico
 #   MCANDADOS                   [etapa 10 f] los cerrojos de fcntl (y sqlite con ellos)
 #   MBUCLE                      da vueltas sin llamar al sistema (Ctrl+C)
@@ -56,7 +57,7 @@ T=$(mktemp -d "$S/.musl.XXXXXX")
     "$B/musl/lib/rcrt1.o" "$B/musl/lib/crti.o" "$(gcc -print-file-name=crtbeginS.o)" "$P/mhola.c" \
     "$(gcc -print-file-name=crtendS.o)" "$B/musl/lib/crtn.o"
 "$M" $CF -DCON_LIB -o "$S/MHOLAD" "$P/mhola.c" -L"$T" -lsaludo $DIN
-for p in mhilos msenales mprocesos mmapa mreloj; do
+for p in mhilos msenales mprocesos mmapa mcomun mreloj; do
   N=$(echo $p | tr a-z A-Z)
   "$M" $CF -static -pthread -o "$S/$N" "$P/$p.c"
   "$M" $CF -pthread -o "$S/${N}D" "$P/$p.c" $DIN
@@ -77,7 +78,7 @@ cp "$B/musl/lib/libc.so" "$S/ld-musl-x86_64.so.1"
 cp "$B/lua-obj/lua" "$S/LUA"
 cp "$P/prueba.lua" "$S/PRUEBA.LUA"
 rm -rf "$T"
-for f in MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA LUA libsaludo.so ld-musl-x86_64.so.1; do
+for f in MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MCOMUN MCOMUND MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA LUA libsaludo.so ld-musl-x86_64.so.1; do
   strip --strip-unneeded "$S/$f"
 done
 RED=$("$AQUI/hazred.sh" "$S"); RED=${RED##*hechos: }   # [etapa 9] los programas de red (programas/red/)
@@ -104,4 +105,4 @@ if [ -f "$B/bearssl64-obj/libbearssl.a" ]; then
   strip --strip-unneeded "$S/MCRIPTO"
   CRIP=" MCRIPTO"
 fi
-echo "hechos: MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA ld-musl-x86_64.so.1 libsaludo.so LUA PRUEBA.LUA $RED $CURLS $CXX$CAND$CRIP"
+echo "hechos: MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MCOMUN MCOMUND MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA ld-musl-x86_64.so.1 libsaludo.so LUA PRUEBA.LUA $RED $CURLS $CXX$CAND$CRIP"

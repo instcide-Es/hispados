@@ -1619,6 +1619,17 @@ módulo Sistema
             devolver ENOMEM
         fin
         si marcas_ yb 0x50 = 0 entonces p.mmap_próx := a + l fin
+        ; [K-1] MAP_SHARED anónima: su memoria común (Espacios.Común), sin
+        ; ninguna página (se ponen al tocarlas, Procesos.pon_página): la misma
+        ; para este y para los que salgan de él con fork
+        si ext = R_COMPARTIDA entonces
+            p.reg_arch[nat32(región_de(p, a))] := pon_mapa_común(p, a, l)
+            si p.reg_arch[nat32(región_de(p, a))] = 0 entonces
+                quita_de(p, a, a + l)
+                abre_mem(p)
+                devolver ENOMEM
+            fin
+        fin
         si dc = F_TEXTO entonces
             r := llena_de_texto(p, a, l, dob, desp, nat32(prot))
             si r < 0 entonces
@@ -1628,6 +1639,13 @@ módulo Sistema
             fin
         sino si dc <> 0 entonces
             r := mapea_dispo(p, dc, dob, a, l, desp, nat32(prot))
+            ; [K-1] de /dev/shm o un memfd: su registro (las páginas que le
+            ; salgan después, con ftruncate, se ponen al tocarlas: las mismas
+            ; para todos, Procesos.pon_página)
+            si r = 0 y dc = F_SHM entonces
+                p.reg_arch[nat32(región_de(p, a))] := pon_mapa_shm(p, dob, a, desp)
+                si p.reg_arch[nat32(región_de(p, a))] = 0 entonces r := ENOMEM fin
+            fin
             si r < 0 entonces
                 quita_de(p, a, a + l)
                 abre_mem(p)

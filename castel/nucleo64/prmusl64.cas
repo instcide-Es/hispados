@@ -197,6 +197,8 @@ módulo PrMusl64
         si busca_archivo("MPROCESOSD") >= 0 entonces corre("MPROCESOSD", 0) fin
         si busca_archivo("MMAPA") >= 0 entonces corre("MMAPA", 0) fin
         si busca_archivo("MMAPAD") >= 0 entonces corre("MMAPAD", 0) fin
+        si busca_archivo("MCOMUN") >= 0 entonces corre("MCOMUN", 0) fin        ; [K-1] la memoria compartida anónima, tocada después de fork
+        si busca_archivo("MCOMUND") >= 0 entonces corre("MCOMUND", 0) fin
         si busca_archivo("MDISP") >= 0 entonces corre("MDISP", 0) fin          ; [etapa 8] los dispositivos
         si busca_archivo("MRED") >= 0 entonces corre("MRED", 0) fin            ; [etapa 9] los sockets por 127.0.0.1, eventfd, timerfd, el azar
         si busca_archivo("MRED6") >= 0 entonces corre("MRED6", 0) fin          ; [etapa 10 c] IPv6 por ::1
@@ -279,6 +281,7 @@ módulo PrMusl64
         si memoria_ahora() <> mem0 entonces mal("se ha perdido memoria") fin
         si en_uso <> montón0 entonces mal("se han perdido bloques del montón") fin
         si shm_vivos <> 0 o shm_páginas <> 0 entonces mal("queda memoria compartida (/dev/shm)") fin
+        si comunes_vivas <> 0 o comunes_páginas <> 0 o comunes_tablas <> 0 entonces mal("queda memoria común (MAP_SHARED anónima)") fin        ; [K-1]
         si unix_vivos <> 0 entonces mal("quedan sockets de Unix") fin
         si unix_en_colas <> 0 entonces mal("quedan octetos contados en las colas de Unix") fin      ; (auditoría 02/12/2026: la cuenta de todos, a cero)
         si nat64(n_pilas) <> pilas0 entonces mal("se han perdido pilas") fin
