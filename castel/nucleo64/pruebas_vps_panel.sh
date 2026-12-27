@@ -158,7 +158,7 @@ hum=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r')
 mm=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/huella.txt" | tr -d '\r' | head -1)
 adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cp /casa/anamaria/huella-bien.txt /casa/.conf/nginx-panel/huella.txt > /dev/null
 hu0=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r' | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1)
-if [ "${lee:-1}" = 0 ] && grep -q "${hc:3:5}" <<< "$(tr 'A-F' 'a-f' <<< "$mm")" && ! grep -qiE '([0-9a-f]{2}:){31}' <<< "$hum" && grep -q "no es de fiar" <<< "$hum" && [ "$hu0" = "$hc" ]; then
+if [ "${lee:-1}" = 0 ] && grep -q "$(tr 'A-F' 'a-f' <<< "${hc:3:5}")" <<< "$mm" && ! grep -qiE '([0-9a-f]{2}:){31}' <<< "$hum" && grep -q "no es de fiar" <<< "$hum" && [ "$hu0" = "$hc" ]; then
   ok "[A] PV-3: la cuenta no puede leer el certificado (la carpeta del uid 150) y «PANEL huella» sale de huella.txt; con una huella mal escrita dentro (en minúsculas), «no es de fiar»; la buena otra vez, sí"
 else ko "[A] PV-3: lee el certificado: $lee; dentro «$mm» → «$(head -c 200 <<< "$hum" | paste -sd ' ')»; la buena otra vez «$hu0»"; fi
 sleep 61
