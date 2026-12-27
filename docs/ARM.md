@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5) y los mensajes (0.0.6), 21/12/2026; la carga por red firmada (0.0.7), 22/12/2026; el USB, más firme (0.0.8), 26/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5) y los mensajes (0.0.6), 21/12/2026; la carga por red firmada (0.0.7), 22/12/2026; el USB, más firme (0.0.8), y la micro-SD con dos copias (0.0.9), 26/12/2026; la 0.0.10, 27/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -469,8 +469,8 @@ que valen desde las dos consolas:
 - **`mensaje <texto>`** (o **`msg`**). Desde la pantalla, si hay alguien en
   la remota le llega al momento un recuadro «MENSAJE DE LA PANTALLA»; si no,
   se guarda y al entrar la remota dice «Hay N mensajes de la pantalla sin
-  leer». Desde la remota, el recuadro «MENSAJE DE CLAUDE (IP)» (ese título lo lleva
-  el núcleo firmado de la 0.0.8; cambiará en la 0.0.9) sale en la
+  leer». Desde la remota, el recuadro «MENSAJE REMOTO (IP)» (hasta la 0.0.8 su título
+  era «MENSAJE DE CLAUDE (IP)»; desde la 0.0.9, neutro) sale en la
   pantalla de la Pi (sin romper la línea que se esté escribiendo). El
   texto va tal cual (mayúsculas, tildes, espacios: `ordenes.c` guarda la
   línea cruda antes de partirla y normalizarla), en UTF-8 y sin controles
@@ -932,6 +932,24 @@ Claves de verdad (generadas el 22/12/2026; en `arm/claves_placa.h`):
 |---|---|---|---|---|
 | 7 | 0.0.7 | `7dd754878e4fc1e168fc2216c55e2c42335f7bf04f0c2122aec1e7d265db521a` | 23/12/2026 | principal `72f66fd9eaa5b51e` |
 | 8 | 0.0.8 | `95ef94b0539c670f03bdd3492be34198a8b8e59a33531ca3f20843ec686d11ab` | 26/12/2026 | principal `72f66fd9eaa5b51e` |
+| 9 | 0.0.9 | `3eef24c9786cd285ba1fb36d9dbf604db6dba18f3f44473c427abbbea1841c77` | 27/12/2026 | principal `72f66fd9eaa5b51e` |
+| 10 | 0.0.10 | `970f1d2f58eec8d2e74cbd15815e77af31a294ab7b5db858f8d1e961f0b48912` | 27/12/2026 | principal `72f66fd9eaa5b51e` |
+
+**Historial de versiones publicadas** (por qué se salta de la 0.0.8 a la
+0.0.10):
+
+- **0.0.7**: firmada (serie 7), sin publicar: la 0.0.8 la sustituyó.
+- **0.0.8**: pública (la primera publicada).
+- **0.0.9**: interna, de puente, **sin publicar**: la primera con las dos
+  copias del núcleo en la micro-SD (sección 1.8), la base para probar en
+  la placa el paso a ellas. Está **firmada** (serie 9, apuntada en
+  `series_firmadas.txt`) pero no se distribuye: por eso la serie 9 está en
+  esta lista sin archivos publicados. No falta ningún archivo ni hay
+  ninguna firma perdida.
+- **0.0.10**: pública: la primera distribuida con las dos copias, probada
+  en la placa con una actualización firmada sobre la 0.0.9 (cargada por la
+  red, guardada en la tarjeta, reiniciada en prueba y confirmada; sección
+  1.9).
 
 ### Construcción reproducible (S-1)
 
@@ -1180,7 +1198,7 @@ probado en la placa.
   caliente no podrá suponerlas apagadas. Está apuntado aquí, junto al
   trampolín (`arranque.S`) y, para que no se olvide, **en el código**: con
   la MMU o la caché de datos encendidas «actualiza arranca» no salta (A-6).
-- **Las siguientes**: escribir en la micro-SD (el controlador SDHOST/EMMC, FAT) y,
+- **Las siguientes** (hecho en la 0.0.9, sección 1.8): escribir en la micro-SD (el controlador SDHOST/EMMC, FAT) y,
   con eso, la **actualización que se queda** (A/B en la tarjeta, con la
   serie mínima guardada donde un reinicio no la pierda), que es lo que cierra
   de verdad lo de S-2; el vigilante permanente encendido por omisión cuando
@@ -1257,6 +1275,467 @@ encender arranca la 0.0.7 de la tarjeta. Para que se quede, la imagen de la
 
 ---
 
+## 1.8. La 0.0.9 «de pruebas»: la micro-SD y el arranque con dos copias (serie 9)
+
+`version.h`: 0.0.9, **serie 9**; la etapa que dice la pantalla no cambia
+(«la red (etapa 4 adelantada)»). Los nombres que enseña el núcleo pasan a
+ser neutros («MENSAJE REMOTO (IP)», «Mensaje remoto (IP): …», «Mensaje
+enviado a la consola remota (IP)», «…haga una FOTO de esta pantalla para
+pedir ayuda»). La etapa 2 de la tabla de la sección 3: la placa **lee y escribe
+su propia micro-SD**, y una actualización firmada y **confirmada** se puede
+**guardar en la tarjeta** de forma segura, con **dos copias** del sistema y
+**aviso** cuando arranca la de respaldo.
+
+### El lector: EMMC (SDHCI), no SDHOST
+
+La Pi 3 tiene dos lectores y el firmware de la GPU puede llevar la tarjeta
+a cualquiera de los dos (las patas 48-53):
+
+- **SDHOST** (0x3F202000): el que usa el firmware para arrancar. **No tiene
+  hoja pública**: lo que se sabe de él sale de leer controladores de otros
+  (Linux, U-Boot, Circle), y eso no se puede hacer aquí (no se copia código
+  de nadie).
+- **EMMC** (0x3F300000): un **Arasan SDHCI 3.00**, documentado en la hoja
+  pública del BCM2835 (capítulo 5, «External Mass Media Controller») y en la
+  especificación pública *SD Host Controller Simplified* de la SD
+  Association. Es el que elegimos.
+
+En la Pi 3B el EMMC lleva normalmente el **Wi-Fi** (SDIO, patas 34-39).
+Hispa-ARM pone las patas 48-53 en ALT3 (la tarjeta al EMMC) y, si las 34-39
+estaban en ALT3, las deja de entrada: **mientras la tarjeta vaya por el
+EMMC no hay Wi-Fi**. Cuando venga el Wi-Fi, la tarjeta tendrá que pasar al
+SDHOST (y para eso hará falta su documentación, o medirlo en la placa).
+
+`sd.c` (el hierro) y `sdpura.c` (lo que no lo toca, probado en el
+anfitrión): reinicio del lector, energía a 3,3 V, reloj a 400 kHz para
+identificar y 25 MHz después (el divisor de 10 bits de SDHCI 3.00 o el de
+potencias de 2 de 2.00; el reloj base, por el buzón, reloj 1), CMD0, CMD8,
+ACMD41 (SDHC/SDXC o SDSC; la SDSC con direcciones en octetos y CMD16),
+CMD2/3/9/7, ACMD6 (4 hilos); leer (CMD17) y escribir (CMD24, y CMD13 hasta
+que la tarjeta ha acabado de grabar) **sector a sector, por PIO**, sin DMA
+ni interrupciones. **Todas las esperas tienen tope** y cada fallo dice el
+motivo en español (sin tarjeta, tiempo agotado en qué orden, error de R1
+como «protegida contra escritura»…). La errata del BCM2835 (dos ciclos del
+reloj de la tarjeta entre escrituras de registros) se respeta con una pausa.
+
+QEMU (`-M raspi3b`) emula los dos lectores; con las patas en ALT3 la
+tarjeta queda en el SDHCI, que es lo que prueba `pruebas_qemu.py`.
+
+### El FAT (`fat.c`)
+
+FAT32 y FAT16 de la **primera partición MBR** (tipos 0x04, 0x06, 0x0B,
+0x0C, 0x0E); FAT12 no. Lista la raíz, lee archivos (nombre 8.3 o largo, sin
+distinguir mayúsculas), **escribe uno nuevo**, **sustituye** uno que ya está
+y borra; nombres 8.3 para escribir. Al escribir pone las **dos FAT** (o solo
+la activa si FAT32 dice que no hay espejo) y **FSInfo** (a «no se sabe» al
+empezar y la cuenta buena al acabar). Sustituir es: la cadena nueva entera
+(datos, FAT), **una escritura del sector de la entrada** (el cambio), y
+luego se libera la vieja. Cada sector escrito se vuelve a leer y se
+compara.
+
+**Lo del disco es hostil**: cada número se mira antes de usarlo; una cadena
+no da más vueltas que grupos hay (los ciclos se ven); un archivo cuyo
+tamaño no cuadra exactamente con su cadena no se lee (ni se libera a
+ciegas); FAT32 con menos de 65 525 grupos (fuera de la especificación de
+Microsoft) se niega con su motivo.
+
+Lo que añadió la segunda vuelta (auditoría, `pruebas_fat.c`,
+un disco disperso hecho a mano para cada caso): **H1** FAT32 con más de
+0x0FFFFFF5 grupos (no caben en 28 bits) no se monta; **H2** si el grupo
+de la raíz figura **libre o malo** en la FAT, no se monta (si no, se le
+daría a un archivo nuevo); **H3** sustituir o borrar **no libera** una
+cadena rota, la de un archivo de **tamaño 0 con grupos**, ni una que
+**se cruza con la de otro archivo** (se miran todas las de la raíz): se
+sustituye igual y esos grupos se quedan ocupados (se pierde sitio, no
+datos); **H4** los ciclos se ven enseguida (Brent): un tamaño de 4 GiB
+con la cadena en ciclo cuesta un par de lecturas, no 8 millones;
+`ARRANQUE.EST` tiene que medir **exactamente** 1024 octetos y `ver` no
+mira archivos de más de 1 MiB; **H5** la cuenta de libres de FSInfo
+**no se cree**: se cuenta la FAT al primer cambio (y en `tarjeta`), y es
+la que se escribe; **H6** un archivo de **solo lectura** no se borra, y si
+la FAT falla a medias al hacer una cadena no queda ningún grupo huérfano.
+Lo que no se hace: la marca de «volumen sucio» de FAT[1] no se pone ni se
+quita (el orden de escrituras no la necesita y Windows y `fsck` miran la
+tarjeta igual).
+
+### Las órdenes
+
+- `tarjeta`: la tarjeta (tipo, tamaño, fabricante), el lector y su reloj,
+  la partición (FAT, etiqueta, libre), la raíz y **el arranque con dos
+  copias** (qué hay en cada ranura, cuál es la estable, si hay una por
+  probar y el aviso).
+- `ver <archivo>`: un archivo de texto de la raíz (`ver config.txt`),
+  hasta 16 KiB; lo que no es texto se dice y no se vuelca, y **ni ESC ni
+  controles** llegan a la consola.
+- `actualiza guarda` (solo la remota): guarda en la tarjeta el núcleo
+  cargado en caliente y ya confirmado (abajo).
+- `actualiza confirma`, si se ha arrancado EN PRUEBA desde la tarjeta: la
+  ranura pasa a ser la estable.
+- `actualiza aviso` / `actualiza aviso visto` (la segunda, solo la remota):
+  cómo va el aviso al vigía y quitarlo de la tarjeta.
+
+Las dos primeras, desde la consola de la placa y desde la remota.
+
+### Arranque con dos copias
+
+Lo que se pedía: al menos **dos copias** (la nueva y la estable de
+antes); que una actualización fallida o la tarjeta estropeada **no dejen la
+placa parada** (arranca sola la estable); que, si arranca la de respaldo,
+**se avise**; y, más adelante, que la placa pueda mirar la última versión y
+cargarla.
+
+**El firmware de la Pi 3 no sabe volver atrás.** La documentación de
+`config.txt` (raspberrypi.com) habla de `tryboot`, `autoboot.txt` y
+`os_prefix`, pero no dice que la Pi 3 tenga lo de `tryboot` (el arranque
+«de prueba una vez» va con el cargador de la EEPROM de la Pi 4 y la 5; la
+Pi 3 arranca con `bootcode.bin`), y si falta el `kernel=` el firmware no
+prueba otro: se queda parpadeando. No se ha dado por supuesto lo contrario:
+por eso **un primer eslabón propio**.
+
+**La tarjeta**:
+
+| archivo | qué es |
+|---|---|
+| `kernel8.img` | **el primer eslabón** (`eslabon.c`, ~64 KiB). No se actualiza nunca por la red |
+| `NUCLEO_A.PAQ`, `NUCLEO_B.PAQ` | las dos ranuras: un **paquete entero** (cabecera de 256 + kernel8.img del núcleo) |
+| `ARRANQUE.EST` | el estado: 1024 octetos = **dos copias** de un sector (magia, secuencia, cuál es la estable, cuál la nueva y sus intentos, el aviso y su suceso, y de cada ranura la serie, la versión, el tamaño y el SHA-512; CRC-32) |
+
+Vale la copia buena de **secuencia mayor** (con vuelta, como TCP); cada
+cambio de estado se escribe **en la otra copia**: **un sector**, y si la luz
+se va a mitad, la copia de antes sigue entera y vale.
+
+**El eslabón** (cada arranque): monta la tarjeta, lee el estado y decide
+(`ranuras.c`, `ranura_decide`, probado en el anfitrión):
+
+1. Si hay una **nueva con intentos**: comprueba su paquete (cabecera,
+   **SHA-512** de la imagen contra el de la cabecera y contra el apuntado en
+   el estado, sello, protocolo de traspaso); si está sana, **apunta el
+   intento ANTES de saltar** (el estado con un intento menos) y la arranca
+   **EN PRUEBA, con el vigilante armado**. Si no se puede apuntar el intento,
+   no se prueba (aviso «no se pudo apuntar»).
+2. Si la nueva **ya gastó su intento** (arrancó y nadie la confirmó, o se
+   colgó y el vigilante reinició): arranca la **estable** con el aviso «la
+   nueva no se confirmó».
+3. Si la nueva **está estropeada**: la estable, con el aviso «la nueva está
+   estropeada».
+4. Si **la estable** está estropeada: la otra copia (la que el estado
+   conoce), con el aviso «la estable está estropeada».
+5. Si **el estado no vale** (las dos copias): rehace el estado con lo que
+   hay sano; si las dos ranuras están sanas, la de serie **menor** queda de
+   estable y la **mayor se prueba** (así nunca arranca sin vigilante una
+   versión que quizá nunca arrancó bien).
+6. Si **no hay ninguna sana**: lo dice por la serie y en la pantalla (en
+   rojo) y vuelve a probar en 30 s.
+
+Deja al núcleo un bloque «HISPAESL» (en 0xF00000, con CRC) con la ranura,
+el modo (normal, prueba, la otra), el aviso y su suceso, y salta con el
+trampolín de siempre (el de la carga en caliente). El núcleo **sabe** así de
+dónde viene y si está en la copia de respaldo, y por qué.
+
+**Guardar** (`actualiza guarda`, solo la remota; `hispa_remoto.py
+--actualiza X.nucleo --guarda` lo hace todo):
+
+1. Solo un núcleo **cargado en caliente y ya confirmado**, con **su
+   paquete firmado** aún en el búfer: se vuelve a comprobar la **firma**
+   (las claves de dentro), que la serie es la suya y que el código del
+   paquete es **el que está corriendo** (comparado con la memoria).
+2. La tarjeta tiene que tener ya el arranque con dos copias; la serie tiene
+   que ser **mayor que la de la estable**.
+3. Se escribe en la ranura que **NO es la estable** (si estaba apuntada en
+   el estado, primero se apunta vacía: un corte a mitad no se toma por «la
+   nueva está estropeada»). **La estable no se toca.**
+4. Se vuelve a **montar la tarjeta y leer** el archivo: octeto a octeto
+   contra el paquete y su **SHA-512 contra el de la cabecera firmada**.
+5. **El cambio**: UNA escritura de UN sector, el estado, con la ranura
+   «nueva, 1 intento».
+
+**G-1 (segunda vuelta): la estable, mirada en la tarjeta.** «La ranura que
+no es la estable» se decide con el estado, y el estado puede no saber que
+la estable se ha roto (se rompió en silencio, o el eslabón arrancó «la
+otra» y aún no se ha confirmado nada). Por eso `guarda`, **antes de tocar
+nada**, lee la estable **de la tarjeta** y le exige que esté sana (cabecera,
+sello, SHA-512, sin búfer: por trozos) y que sea **la misma** que dice el
+estado. Si no lo está y la otra sí, primero **apunta la otra como estable**
+(una escritura del estado) y escribe **encima de la rota**; si ninguna está
+sana, **no escribe nada** y lo dice. Y **después** de escribir la nueva
+vuelve a mirar la estable: si ya no está sana, **el estado no se cambia**
+(lo dice bien alto) y al reiniciar el eslabón coge la que haya sana.
+Probado en el anfitrión cortando la luz en **cada** escritura (enteras y a
+medias) desde «estable rota y la otra sana», «estable corrompida en
+silencio» y «la otra sana sin estar en el estado»: siempre arranca algo y
+se puede volver a guardar.
+
+**Arrancada como «la otra» (MODO_OTRA).** Si la estable estaba rota y el
+eslabón arrancó la otra, `actualiza confirma` (sin carga en caliente de por
+medio) quiere decir «esta se queda»: si está sana en la tarjeta, **pasa a
+ser la estable**, se quita el aviso y la rota queda libre para la próxima
+`guarda`. `actualiza aviso visto` solo quita el aviso (el estado sigue
+igual; `guarda` lo arregla igual, por G-1).
+6. Al reiniciar, el eslabón la arranca **EN PRUEBA**; `actualiza
+   confirma` (la hace `--guarda`) la pone de **estable** (otra escritura de
+   un sector). Sin confirmar, colgada o estropeada: vuelve la estable, y
+   avisa.
+
+**Qué garantiza un corte de luz**: en **cualquier** punto de la secuencia
+(probado en el anfitrión cortando en **cada una** de las escrituras de
+`guarda`, enteras y a medias, y del intento y de `confirma`) queda siempre
+algo que arrancar: la estable de antes o la nueva **en prueba**; nunca la
+nueva sin vigilante antes de confirmarla, y se puede volver a guardar. Lo
+que **no** garantiza: grupos de un archivo a medio escribir pueden quedar
+**perdidos** (ocupados en la FAT sin archivo: espacio, no datos; `fsck`
+los recupera); si se va la luz justo mientras la tarjeta graba el sector
+del estado, la tarjeta puede estropear ese sector (por eso hay dos copias),
+pero **una tarjeta que miente o que estropea otros sectores al cortarse
+la luz** (las hay baratas) no se puede arreglar desde aquí. Y si se
+estropea `kernel8.img` (el eslabón), no arranca nada: arreglo, en el PC,
+poner en `config.txt` `kernel=` apuntando a un núcleo bueno (o volver a
+grabar la imagen).
+
+**Serie y firma, también en la copia de respaldo.** La copia de respaldo
+tiene **serie menor** que la nueva. La regla «solo sube» es **de la carga
+por red** (`actualiza recibe`: serie mayor que la que corre) y de **guardar**
+(serie mayor que la estable de la tarjeta); el eslabón **no** la aplica al
+volver atrás, porque volver a la estable es justo lo que tiene que hacer.
+Tras volver a la de serie menor, la carga por red sigue aceptando solo
+series mayores que **la que corre**: la nueva que falló se puede volver a
+mandar (es mayor), una vieja firmada que no subiera, no.
+
+**El eslabón no mira la firma, solo el SHA-512 (decidido; se apunta para más
+adelante una mejora).** Quien tiene la tarjeta en
+la mano puede cambiar `kernel8.img` por lo que quiera, así que la firma en
+el eslabón no protege de nada más; y así las claves (y su cambio, «Si roban
+la clave») siguen siendo cosa de los núcleos. **Lo que puede hacer alguien
+con la tarjeta**: cambiar lo que quiera (también arrancar una versión vieja
+de las que hay en las ranuras, o cualquier otra cosa); eso no lo para
+ningún software en una Pi 3 sin arranque seguro. **Lo que no puede hacer
+por la red**: guardar algo sin la clave de la consola remota, guardar algo
+sin firma buena, o bajar la serie de la estable. **Para más adelante (a)**:
+que el eslabón compruebe la firma y **lo diga** en el bloque HISPAESL
+(«buena / no la conozco / mala») para que el núcleo avise, **sin negarse a
+arrancar** (arrancar algo es lo primero).
+
+**El aviso** (`aviso.c`): con el bloque del eslabón en «copia de respaldo»
+el núcleo lo dice al arrancar, lo pone en la **pantalla** (versión en rojo,
+«COPIA DE RESPALDO»), en el **diario**, en `actualiza` y en `versión`, y lo
+manda al **vigía**: `hispa.vigia=IP[:puerto]` en cmdline.txt (solo IP
+privadas; puerto 7300). Un datagrama UDP de texto, **sin secretos** («placa»,
+«suceso», «estado», «versión», «motivo»), desde el puerto 7301, cada 10 s
+hasta que el vigía contesta «HISPA-ARM ACUSE <placa> <suceso>»; luego, cada
+hora («sigue»). El **suceso** sube en la tarjeta solo cuando cambia el
+aviso: reiniciar no lo repite. `actualiza confirma` de una versión buena o
+`actualiza aviso visto` lo quitan.
+
+**El vigía** (`tools/hispa_vigia.py`, Python de serie, para otro ordenador
+de la red como servicio de un usuario sin privilegios; instalación en
+`tools/LEEME-VIGIA.txt`, con la unidad de systemd): escucha en la LAN,
+acusa recibo, **un aviso por suceso** y, si sigue en la copia de respaldo,
+**un recordatorio al día como mucho**. Manda con una **orden externa
+configurable** (el texto, como último argumento; **sin shell**): el guion
+no lleva fichas ni contraseñas. Lo de la red es hostil: tope de 1024
+octetos, UTF-8, solo campos conocidos, solo redes permitidas, sin
+controles; nada se ejecuta ni se usa como ruta. **V-1**: topes globales
+(10 avisos por hora y 64 placas recordadas, configurables) y `placas =`
+para atender solo a las conocidas: lo demás se cuenta y se tira sin
+disparar nada. **V-2**: un fallo al atender o al guardar el estado no tira
+el servicio, y el estado.json se valida al cargarlo. **V-4**: las placas
+no oídas en 7 días (`caducidad_dias`) se olvidan, para que un cupo lleno de
+placas falsas no deje fuera a la de verdad para siempre; y se recomienda
+poner **siempre** `placas =` (con la lista, el cupo falso no se llena). **Límite conocido
+(V-3)**: ni el aviso ni el **acuse** van firmados; alguien de la red local
+puede acusar en nombre del vigía y la placa dejaría de repetir (lo sigue
+enseñando en pantalla y en `actualiza estado`). Pruebas:
+`tools/pruebas_vigia.py` y QEMU (sección 20); con una placa de verdad, todavía no.
+
+**(d) La última versión, más adelante.** Encaja así: hoy, el vigía (o el
+PC) manda el paquete firmado con `hispa_remoto.py --actualiza X --guarda`
+(la placa lo recibe, lo comprueba, lo arranca en prueba, se confirma, se
+guarda en la ranura que no es la estable, se prueba desde la tarjeta y se
+confirma). Más adelante, el vigía puede tener la última versión firmada y
+decirla en su acuse; y la placa, pedirla ella (`actualiza recibe` por un
+TCP que abre ella hacia el vigía). La firma y la regla de la serie **son
+las mismas** venga de donde venga: el vigía no es de confianza para eso. No
+se ha hecho aquí (no era barato hacerlo bien: un cliente TCP en la placa).
+
+**Pasar a las dos copias**: una placa con la tarjeta de antes (kernel8.img
+= el núcleo) **no puede guardar** («grábela una vez con la imagen de la 0.0.9 o
+una más nueva»): la primera vez se graba la imagen nueva (`make
+imagen`, `Hispa-ARM-0.0.9-RPi3.zip`: kernel8.img = el eslabón, `NUCLEO_A.PAQ`, `NUCLEO_B.PAQ`,
+`ARRANQUE.EST`), y desde ahí todo va por la red. `tools/arm_tarjeta.py`
+hace a mano las ranuras y el estado (`ranura`, `estado`, `fabrica`, `mira`).
+Una placa con la 0.0.8 (o la 0.0.7) en la tarjeta sí puede **cargar** la
+0.0.9 por la red y probarla en caliente (serie 9, mayor que 8: los pasos de
+la sección 1.7 con los nombres `Hispa-ARM-0.0.9-RPi3.*`), pero no
+guardarla: al reiniciar vuelve la de la tarjeta.
+
+**I-1 (tercera vuelta): dos copias desde el primer día.** La tarjeta
+recién grabada lleva **el mismo paquete en las dos ranuras** y las dos
+apuntadas en el estado (estable A; la B, la misma): `arm_tarjeta.py
+fabrica`, que es lo que usa `haz_imagen.sh`. Si la A se estropea, el
+eslabón arranca la B como «la otra» (sin prueba: es la misma versión) y
+avisa; si se estropea la B, arranca la A sin aviso y `tarjeta` lo dice.
+Con las dos iguales, el primer `guarda` escribe en la B (G-1); con el
+estado perdido y las dos de la misma serie, arranca la A sin «prueba»
+(ranuras.c solo prueba cuando las series son distintas). **I-2**:
+`tarjeta` dice de cada ranura si está **sana o ESTROPEADA en la tarjeta**
+(la mira de verdad, con su SHA-512) y si la cabecera lleva **firma** («vino
+por la red») o va a cero («de la imagen grabada»); la firma no se comprueba
+ahí, solo se dice si la hay.
+
+**R-1 (tercera vuelta): la «otra» que nunca se confirmó, UNA prueba.** Si
+la estable está rota, el eslabón arranca la otra sin más (MODO_OTRA) **solo
+si el estado la conoce**: la estable de antes, o la misma que la estable
+(I-1). Si no la conoce (nunca se confirmó arrancando de la tarjeta: la que
+`guarda` acababa de escribir cuando se estropeó la estable, o una nueva que
+falló, que ahora **se borra del estado** al volver la estable), la arranca
+**EN PRUEBA con el vigilante, una vez** (un plazo), con aviso; `actualiza
+confirma` la adopta. **Si nadie la confirma** y sigue siendo lo único sano,
+tras ese único reinicio se arranca **sin prueba y se queda**, con el aviso
+«no se confirmó en su prueba» (pantalla, diario y vigía; un suceso). Es la
+condición de la auditoría: una placa sin nadie delante acaba
+funcionando sola; como mucho **un** reinicio y **nunca** un bucle «prueba →
+plazo → reinicio → prueba». Que el equipo no se pare va antes que el
+vigilante, y ese núcleo no es desconocido: `guarda` solo guarda uno cargado
+en caliente y confirmado por una persona. Si se cuelga también sin prueba,
+se queda colgado (sin vigilante): es lo único que hay. `actualiza confirma`
+en ese estado (MODO_OTRA) la hace estable. **T-1**: las órdenes que leen
+la tarjeta (`tarjeta`, `ver`, confirmar, adoptar, el aviso) refrescan el
+vigilante cada 32 sectores, como ya hacía `guarda`, si está armado
+(permanente o EN PRUEBA): con una partición grande, `tarjeta` (toda la FAT
+y dos SHA-512) podría pasar de los 16 s. **R-2**: el eslabón, cuando no arranca en prueba,
+**para el vigilante** antes de saltar al núcleo: no depende de lo que
+deje el chip tras un reinicio.
+
+### Lo que se ha probado (y lo que no)
+
+- **Anfitrión** (ASan y UBSan): `sdpura.c` (CSD 1.0/2.0, CID, divisores,
+  R1); `pruebas_tarjeta.c` + `pruebas_tarjeta.py` con imágenes de
+  **mkfs.vfat**, leídas y escritas con **mtools** y miradas con
+  **fsck.vfat**: FAT32 de 512 y de 2048 por grupo y FAT16, nombres largos,
+  la raíz de varios sectores, escribir, sustituir más grande, más pequeño y
+  a cero, borrar, hasta llenarla, nombres que no valen; **discos
+  estropeados** a propósito (al azar y a mano: ciclos, grupos fuera,
+  tamaños de 4 GiB, BPB absurdos, particiones fuera, nombres largos rotos)
+  sin romperse ni colgarse; el estado (cada bit cambiado no vale), el
+  bloque del eslabón; el arranque con dos copias entero y **el corte de luz
+  en cada escritura**.
+- **QEMU** (secciones 18 a 22): `tarjeta` y `ver` por las dos consolas,
+  sin tarjeta (no se cuelga), SDHC de 4 GiB, FAT16; el eslabón,
+  `--actualiza --guarda` de punta a punta (luego `fsck` limpio, la A
+  intacta, la B = el paquete firmado); la nueva estropeada → la estable y
+  **el aviso hasta el vigía** (el `hispa_vigia.py` de verdad, por UDP) con
+  un solo aviso aunque se reinicie; la nueva que **se cuelga** → el
+  vigilante → la estable con aviso; y **cortes de luz** en varias
+  escrituras de `guarda` con el núcleo `qemu/corte` (`hispa.corte=N`).
+  Tercera vuelta: 21c (la tarjeta de `fabrica` con la A y luego la B
+  estropeadas; `tarjeta` dice cuál y si tiene firma) y 21d (la única sana
+  nunca confirmada: EN PRUEBA, `actualiza confirma` la adopta; **sin nadie
+  delante**: vence el plazo, un reinicio, arranca sin prueba con aviso y
+  sigue funcionando 100 s después; y si se cuelga, un solo reinicio). `haz_imagen.sh` entero no se prueba aquí (necesita el
+  firmware descargado y las claves de verdad): se prueba `arm_tarjeta.py
+  fabrica`, que es lo que llama.
+- **No probado en la placa** hasta la 0.0.9 (lo visto con ella, en la
+  sección 1.9). En la Pi 3 de verdad quedaba por ver: que el EMMC lee la tarjeta tras el firmware (las patas, el
+  reloj base, la errata, tarjetas de varias marcas y tamaños, SDXC/exFAT
+  no: solo FAT32), los tiempos de escritura, que el vigilante de verdad
+  reinicia al eslabón, que una tarjeta real aguanta el corte de luz como
+  dice (eso solo lo dice la placa, y cada marca de tarjeta), y que el Wi-Fi
+  quede sin usar no molesta.
+
+## 1.9. La 0.0.10 «de pruebas»: arreglos pequeños de la tarjeta (serie 10)
+
+`version.h`: 0.0.10, **serie 10** (la etapa de la pantalla no cambia). Sin
+funciones nuevas. Sirve, sobre todo, para probar en la placa **guardar en
+la tarjeta**: la 0.0.9 ya está firmada y en la tarjeta (serie 9), y
+`guarda` solo acepta una serie **mayor** que la estable.
+
+**Lo visto en la placa con la 0.0.9** (27/12/2026, arrancada de la tarjeta
+por el eslabón): el lector EMMC a la primera con una SDXC, a 25000 kHz y
+4 hilos; `tarjeta`, `ver` y `reinicia`, bien.
+
+**Lo que trae:**
+
+- **T-2**: la regla, escrita junto a K-1 (`actualiza.c`) y junto a `paso()`
+  (`fat.c`): **todo bucle que lea o escriba la tarjeta tiene que tener
+  tope**, porque desde T-1 el vigilante se refresca dentro de las lecturas
+  y un bucle sin tope dejaría la placa ocupada para siempre sin que nadie
+  la reiniciara. Repasados todos (tabla de abajo); el único sin tope en la
+  práctica era la búsqueda de cadenas cruzadas al sustituir o borrar
+  (H3): ahora, **f->grupos pasos entre todas las cadenas** (las sanas de
+  archivos distintos no comparten grupos); pasado el tope, la vieja no se
+  libera. Prueba: `pruebas_fat.c` T-2.
+- **L-1**: `fat_lee` del principio de un archivo ya no lee todos sus datos
+  (`tarjeta` leía cada paquete dos veces, y `ver` hasta 1 MiB para enseñar
+  16 KiB); la cadena se sigue comprobando entera. Prueba: `pruebas_fat.c`
+  L-1.
+- El comentario de cabecera de `aviso.c`, arreglado.
+- Comprobado que la versión de dos cifras (0.0.10, serie 10) no rompe
+  nada: los números se escriben y se leen como números (`%u`, `\d+`) en
+  el núcleo, el eslabón, `hispa_remoto.py`, `arm_paquete.py`,
+  `arm_tarjeta.py`, el vigía (la versión es texto libre) y las pruebas
+  (que la sacan de `version.h`); la línea de la versión en la pantalla
+  cabe en su búfer (96) y, en 640 x 480, `texto()` recorta en el borde.
+
+**Los bucles que leen o escriben la tarjeta y su tope** (T-2):
+
+| Dónde | Bucle | Tope |
+|---|---|---|
+| `fat.c` `fat_monta` | — | lecturas fijas (MBR, BPB, FSInfo, la FAT de la raíz) |
+| `fat.c` `fc_vacia` | las copias de la FAT | `nfats` ≤ 2 (comprobado al montar) |
+| `fat.c` `raiz_recorre` (`fat_lista`, `fat_busca`) | los sectores de la raíz | `DIR_MAX_SECTORES` = 4096 (65536 entradas), 16 por sector |
+| `fat.c` `crea_entrada` | la raíz; y poner a cero un grupo nuevo | 4096 sectores; `spc` ≤ 128 |
+| `fat.c` `cadena_vale` | la cadena de un archivo | `falta` ≤ `f->grupos` (comprobado), y los ciclos se ven pronto (Brent) |
+| `fat.c` `recorre` (`fat_recorre`, `fat_lee`) | los grupos y sectores del archivo | los grupos de `cadena_vale` × `spc`, y el tamaño (o `desde + n`) |
+| `fat.c` `fat_sector_de` | hasta el grupo del sector k | k / spc < los grupos del archivo (k × 512 < tamaño, comprobado) |
+| `fat.c` `fat_cuenta_libres` | la FAT entera | `f->grupos` |
+| `fat.c` `busca_libre` | la FAT | `f->grupos` |
+| `fat.c` `libera_cadena` | la cadena vieja | `f->grupos` + 1 |
+| `fat.c` `cadena_nueva` | los grupos y sectores nuevos | `falta` (del tamaño que se escribe: un paquete, ≤ 1 MiB + 256) × `spc` |
+| `fat.c` `liberable` | la cadena vieja (y ordenarla) | `LIB_MAX` = 8192 grupos |
+| `fat.c` `mira_cruce` | las cadenas de los demás | **`f->grupos` pasos entre todas** (T-2; antes, por cada una) |
+| `fat.c` `fat_borra` | las entradas del nombre largo | `n_lfn` ≤ 20 |
+| `tarjeta.c` | (ninguno propio que lea; `ver` recorre ≤ 16 KiB en memoria) | el archivo de `ver`, ≤ 1 MiB (H4) |
+| `copias.c` | (ninguno propio que lea: todo por `fat_*`) | paquetes de `PAQ_IMAGEN_MIN` a `PAQ_IMAGEN_MAX` (+ 256), el estado de 1024 justos |
+| `ranuras.c` | (no lee la tarjeta: decide con lo leído) | `RANURAS` = 2, 64 octetos |
+| `sd.c` | las esperas al lector | por tiempo: orden 100 ms, reinicio 100 ms, arranque de la tarjeta 1,5 s, leer 0,5 s, grabar 1,5 s; reintentos 3 o 4 |
+
+`f->grupos` va como mucho hasta 0x0FFFFFF5 (H1) y hasta los sectores de la
+partición: el tope peor (`tarjeta` en una tarjeta enorme formateada con
+grupos de 512 octetos) es largo, pero se acaba. Con una tarjeta normal
+(SDXC de 64 GB en FAT32, grupos de 32 KiB) la FAT entera son unos 16000
+sectores.
+
+**Probar «guarda» en la placa** (la 0.0.9 en la tarjeta): con el paquete
+firmado de la 0.0.10, `hispa_remoto.py IP --actualiza
+Hispa-ARM-0.0.10-RPi3.nucleo --guarda`. Lo esperado: «FIRMA BUENA»,
+arranca en caliente, CONFIRMADA, «GUARDADA en la ranura B
+(NUCLEO_B.PAQ)…», reinicio, el eslabón la arranca **EN PRUEBA** («ranura
+B, versión nueva»), y la confirma: «La ranura B pasa a ser la copia
+ESTABLE». Después, `tarjeta`: la B, 0.0.10, serie 10, ESTABLE, sana,
+firmada; la A, 0.0.9, sana, sin firma. Si algo falla por el camino, la
+0.0.9 de la A sigue siendo la estable y arranca sola (sección 1.8).
+
+**Visto en la placa con la 0.0.10** (27/12/2026; la tarjeta SDXC de la
+0.0.9, que había pasado por Windows y llevaba la carpeta «System Volume
+Information»): `hispa_remoto.py --actualiza Hispa-ARM-0.0.10-RPi3.nucleo
+--guarda` de punta a punta: «FIRMA BUENA… comprobada en 1167 ms», arranca
+en caliente y se confirma, «GUARDADA en la ranura B (NUCLEO_B.PAQ),
+releída y comparada con el paquete firmado (SHA-512), en 2966 ms», el
+reinicio en prueba, «La ranura B pasa a ser la copia ESTABLE de la
+tarjeta»; los libres, iguales antes y después (58 MiB de 62), y otro
+reinicio arranca de la B. `tarjeta`: la A, 0.0.9 sin firma; la B, 0.0.10
+ESTABLE y firmada.
+
+**Sin probar en la placa**: guardar sin confirmar (la vuelta atrás), el
+corte de luz a mitad de guardar, una copia estropeada (arranca la otra), el
+aviso al vigía, tarjetas SDHC y SDSC, la 3B+ y arrancar de la imagen de la
+0.0.10 recién grabada. Todo eso está probado en QEMU y en el anfitrión.
+**Límite conocido**: Hispa no marca el bit de «volumen sucio» de la FAT
+mientras escribe (ni lo quita): tras un corte de luz a mitad de `guarda`,
+Windows no haría chkdsk por su cuenta; lo peor serían grupos perdidos
+(espacio, no datos).
+
+---
+
 ## 2. Una nota importante: el núcleo de Hispa-64 está en Castel
 
 El núcleo de Hispa-64 (`castel/nucleo64/`, unas 94 piezas y 75.000 líneas) está
@@ -1296,7 +1775,7 @@ serie primero y por SSH después**. Por eso **la red va antes que el teclado**.
 |---|---|---|
 | **0** | **El arranque** (hecho, 0.0.1; bien en la placa el 21/12) | pantalla con datos, reloj, LED, serie |
 | **1** | **Consola por la serie** con el intérprete de órdenes (hecho, 0.0.2; sección 1.1): leer de la UART con su interrupción (la mini-UART en la Pi 3B, por el controlador de la GPU, 0x3F00B200), una línea con edición, órdenes (`ayuda`, `placa`, `memoria`, `hora`, `reinicia` por el vigilante PM_RSTC…); y el ARM a 1200 MHz y la pantalla a la resolución del monitor | se escribe por el cable USB-serie de 3,3 V y contesta; la pantalla lo repite |
-| **2** | **La tarjeta SD** (SDHOST, el lector que usa el firmware, y EMMC/SDHCI, el de SDIO del Wi-Fi) y **FAT** (y ext después); leer `config.txt` y los archivos de la propia tarjeta | lista los archivos de la tarjeta |
+| **2** | **La tarjeta SD** (hecho, 0.0.9; sección 1.8: el EMMC/SDHCI, documentado; el SDHOST, sin hoja pública, queda para cuando venga el Wi-Fi) y **FAT32/FAT16** (ext después); leer y escribir la tarjeta, `tarjeta`, `ver config.txt` y **el arranque con dos copias** con `actualiza guarda` y el aviso al vigía | lista los archivos de la tarjeta; guarda una versión y vuelve sola a la estable si falla |
 | **3** | **El núcleo de Hispa-64 en aarch64** (camino A de la sección 2): MMU con tablas de 4 KiB y el núcleo en la mitad alta, cachés, excepciones de EL0, `svc` con las llamadas de Linux para aarch64 (las de asm-generic: otros números que x86-64), planificador, **los 4 núcleos** (despertarlos por las «spin tables» 0xD8/0xE0/0xE8/0xF0 que deja el armstub), musl y los programas de Hispa-64 compilados para aarch64 | ORDENES de Hispa-64 por la serie, programas en EL0 |
 | **4** | **USB (DWC2) y la red por el LAN9514** (el Ethernet de la 3B va por USB). **Adelantada en la 0.0.3** (sección 1.2) como capa de la placa: el DWC2 con divididas, los concentradores, el LAN9514, CDC-ECM, un teclado USB español, IPv4 mínima (ARP, ICMP, UDP, DHCP o fija, TCP de servidor) y la **consola remota** (puerto 2323, con clave). Falta: el LAN7515 de la 3B+, y con el núcleo de la etapa 3, la **pila de red de Hispa-64** (TCP completo, DNS, IPv6) | ping, DHCP, la consola remota; luego `curl https://hispados.es/` |
 | **5** | **SSHD, HTTPS y el Panel** de Hispa-Servidor: Hispa-Server-ARM | entrar por SSH; el Panel en https://…:8443 |

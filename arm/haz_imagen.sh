@@ -12,6 +12,15 @@
 #
 #   ./haz_imagen.sh [carpeta [kernel8.img]]     (por omisión, construido/)
 #
+# (Etapa 2) La tarjeta lleva el ARRANQUE CON DOS COPIAS: kernel8.img es el
+# primer eslabón (eslabon.img, que no se actualiza nunca por la red), el
+# núcleo va en NUCLEO_A.PAQ y, el MISMO, en NUCLEO_B.PAQ (I-1: dos copias
+# desde el primer arranque; cabecera de paquete + kernel8.img; la firma a
+# cero: el eslabón mira la cabecera, el SHA-512 y el sello, no la firma) y
+# ARRANQUE.EST dice que la A es la estable y la B, la misma. Si la A se
+# estropea, el eslabón arranca la B y avisa. «actualiza guarda» escribe las
+# siguientes en la otra ranura. Ver docs/ARM.md, «Arranque con dos copias».
+#
 # (N-b) El núcleo que va a la tarjeta es el de «para-firmar» (el que deja la
 # construcción reproducible, el MISMO del que sale el .mensaje que se firma):
 # por omisión, carpeta/para-firmar/kernel8.img; «make imagen» lo da entero.
@@ -36,6 +45,15 @@ case "$KERNEL" in /*) ;; *) KERNEL="$PWD/$KERNEL" ;; esac	# SHA256SUMS se hace d
 # kernel8.img lleva las claves de pruebas (o ninguna), no hay imagen.
 python3 -I "$AQUI/../tools/arm_clave.py" comprueba-imagen "$KERNEL" || exit 1
 
+# (etapa 2) y el primer eslabón, que va de kernel8.img: el de la misma
+# construcción, y no uno de QEMU
+ESLABON=$(dirname "$KERNEL")/eslabon.img
+[ -s "$ESLABON" ] || { echo "Falta $ESLABON (el primer eslabón, de «make reproducible»)." >&2; exit 1; }
+if grep -q "HISPA-NO-PLACA:" "$ESLABON"; then
+	echo "El eslabón $ESLABON es de QEMU o de pruebas (lleva «HISPA-NO-PLACA:»): no hago la imagen." >&2
+	exit 1
+fi
+
 # 1. El firmware: descargar lo que falte y comprobar las sumas.
 mkdir -p "$FW"
 COMMIT=$(awk '$1 == "commit" { print $2 }' "$AQUI/firmware.lst")
@@ -59,7 +77,9 @@ PART="$OUT/particion.fat"
 rm -f "$PART" "$IMG"
 truncate -s 63M "$PART"
 mkfs.vfat -F 32 -s 1 -n HISPA-ARM -i 48495341 --invariant "$PART" >/dev/null
-for f in "$AQUI/config.txt" "$AQUI/cmdline.txt" "$AQUI/LEEME.TXT" "$KERNEL" \
+# las dos copias (I-1): el mismo núcleo en las ranuras A y B, y el estado
+python3 -I "$AQUI/../tools/arm_tarjeta.py" fabrica "$KERNEL" "$OUT" >/dev/null
+for f in "$AQUI/config.txt" "$AQUI/cmdline.txt" "$AQUI/LEEME.TXT" "$ESLABON" "$OUT/NUCLEO_A.PAQ" "$OUT/NUCLEO_B.PAQ" "$OUT/ARRANQUE.EST" \
 	 "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" "$FW/LICENCE.broadcom" \
 	 "$FW/bcm2710-rpi-3-b.dtb" "$FW/bcm2710-rpi-3-b-plus.dtb"; do
 	case "$f" in
@@ -67,10 +87,10 @@ for f in "$AQUI/config.txt" "$AQUI/cmdline.txt" "$AQUI/LEEME.TXT" "$KERNEL" \
 	*) cp "$f" "$OUT/.copia" ;;
 	esac
 	touch -d "@$SOURCE_DATE_EPOCH" "$OUT/.copia"
-	case "$f" in "$KERNEL") n=kernel8.img ;; *) n=$(basename "$f") ;; esac
+	case "$f" in "$ESLABON") n=kernel8.img ;; *) n=$(basename "$f") ;; esac
 	MTOOLS_SKIP_CHECK=1 mcopy -m -i "$PART" "$OUT/.copia" "::$n"
 done
-rm -f "$OUT/.copia"
+rm -f "$OUT/.copia" "$OUT/NUCLEO_A.PAQ" "$OUT/NUCLEO_B.PAQ" "$OUT/ARRANQUE.EST"
 
 # 3. La imagen: 1 MiB para la tabla MBR y la partición detrás.
 truncate -s 64M "$IMG"
@@ -80,9 +100,11 @@ rm -f "$PART"
 echo "Imagen: $IMG ($(stat -c %s "$IMG") octetos)"
 MTOOLS_SKIP_CHECK=1 mdir -i "$IMG@@1M" :: | sed -n '/^[A-Za-z]/p' || true
 
+# (SHA256SUMS: «nucleo.img» es el núcleo que va en NUCLEO_A.PAQ y NUCLEO_B.PAQ, detrás de su
+# cabecera de 256; «kernel8.img», el eslabón, que es el kernel8.img de la tarjeta.)
 # 4. El zip (con la fecha fija, sin los datos del usuario: -X) y las sumas.
 ZIP="$OUT/Hispa-ARM-$VERSION-RPi3.zip"
 rm -f "$ZIP"
 touch -d "@$SOURCE_DATE_EPOCH" "$IMG"
 ( cd "$OUT" && zip -X -q -9 "$(basename "$ZIP")" "$(basename "$IMG")" )
-( cd "$OUT" && { sha256sum "$(basename "$ZIP")" "$(basename "$IMG")" && sha256sum < "$KERNEL" | sed 's/-$/kernel8.img/'; } > SHA256SUMS && cat SHA256SUMS )
+( cd "$OUT" && { sha256sum "$(basename "$ZIP")" "$(basename "$IMG")" && sha256sum < "$KERNEL" | sed 's/-$/nucleo.img/' && sha256sum < "$ESLABON" | sed 's/-$/kernel8.img/'; } > SHA256SUMS && cat SHA256SUMS )

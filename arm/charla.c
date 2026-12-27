@@ -10,8 +10,8 @@
  *  - «diario [N]»: las últimas N líneas (30, hasta 200) de lo que ha pasado
  *    en la consola de la pantalla: lo escrito, lo contestado y los avisos.
  *
- * Lo destacado no va solo por el color (Carlos es daltónico): va en un
- * marco, con «MENSAJE DE …» en mayúsculas, y en vídeo inverso (la tinta de
+ * Lo destacado no va solo por el color (hay usuarios daltónicos): va en un
+ * marco, con «MENSAJE …» en mayúsculas, y en vídeo inverso (la tinta de
  * la consola de fondo y el fondo de tinta: el mismo contraste, 13,6:1, que
  * el texto normal). Lo que llega por mensaje es solo texto: se quitan los
  * controles (ESC incluido, para que no pueda mover el cursor ni pintar) y
@@ -318,10 +318,10 @@ void charla_mensaje(const char *crudo)
 	if (con_actual->remota) {
 		remoto_ip(ip, sizeof ip);
 		guarda(t, 1, ip);
-		formato(tit, sizeof tit, "MENSAJE DE CLAUDE (%s)", ip);
+		formato(tit, sizeof tit, "MENSAJE REMOTO (%s)", ip);
 		recuadro(b, sizeof b, tit, t, "para contestar: mensaje <texto>");
 		consola_aviso_crudo(&con_serie, b);
-		formato(b, sizeof b, "Mensaje de Claude (%s): %s", ip, t);
+		formato(b, sizeof b, "Mensaje remoto (%s): %s", ip, t);
 		diario_apunta(b);
 		terminal_refresca();
 		con_dice("Mensaje puesto en la pantalla de la Pi (y guardado: «mensajes»).");
@@ -333,7 +333,7 @@ void charla_mensaje(const char *crudo)
 		recuadro(b, sizeof b, "MENSAJE DE LA PANTALLA", t, "para contestar: mensaje <texto>");
 		remoto_aviso(b);
 		m->entregado = 1;
-		con_dice("Mensaje enviado a Claude (%s), y guardado («mensajes»).", ip);
+		con_dice("Mensaje enviado a la consola remota (%s), y guardado («mensajes»).", ip);
 	} else
 		con_dice("Guardado: no hay nadie en la consola remota; lo verá al entrar («mensajes»).");
 	memset(b, 0, sizeof b);

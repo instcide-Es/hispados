@@ -77,7 +77,7 @@ static void pinta_version(void)
 	actualiza_linea(v, sizeof v);
 	formato(b, sizeof b, "%s; EL%d, ahora EL1", v, placa.nivel_entrada);
 	linea(3, "Versión y nivel:", b,
-	      actualiza_en_prueba(0) || actualiza_claves_de_pruebas() ? c_mal : c_tinta);
+	      actualiza_en_prueba(0) || actualiza_respaldo() || actualiza_claves_de_pruebas() ? c_mal : c_tinta);
 }
 
 static void pinta_fijo(void)
@@ -246,7 +246,7 @@ static void pinta_panel(u64 segundos)
 		panel_cambios = usb_diario_cambios();
 		terminal_tapa(modo == 2);
 		rect(0, Y_DATOS, (int)pant.ancho, (modo == 2 ? Y_PIE - 4 : Y_CONSOLA) - Y_DATOS, c_fondo);
-		texto(X0, Y_DATOS, "DIAGNÓSTICO DEL USB: haga una FOTO de esta pantalla y mándesela a Claude",
+		texto(X0, Y_DATOS, "DIAGNÓSTICO DEL USB: haga una FOTO de esta pantalla para pedir ayuda",
 		      e, c_titulo, c_fondo);
 		int f = 1;
 		const char *p = usb_diario();
@@ -307,7 +307,7 @@ static void pinta_vivo(u64 segundos)
 	} else
 		formato(b, 128, "%s", t);
 	linea(10, "Temperatura de la CPU:", b, vivo.temp >= CALOR_FRENA ? c_mal : c_tinta);
-	if (actualiza_en_caliente())
+	if (actualiza_en_caliente() || actualiza_en_prueba(0))
 		pinta_version();	/* lo que queda de la prueba */
 	megahercios(t, 32, vivo.arm);
 	megahercios(m, 32, vivo.arm_max);
@@ -374,7 +374,7 @@ void principal(u64 nivel, u64 dtb, u64 magia, u64 bloque)
 	actualiza_configura();
 #ifdef PRUEBA_CUELGUE
 	MARCA_NO_PLACA(marca_prueba_cuelgue, "PRUEBA_CUELGUE");
-	if (actualiza_en_caliente()) {
+	if (actualiza_en_caliente() || actualiza_en_prueba(0)) {	/* (etapa 2) o EN PRUEBA desde la tarjeta */
 		serie_dice("Prueba: cargado en caliente, me cuelgo antes de llegar al bucle (el vigilante tiene que reiniciar).");
 		for (;;)
 			;

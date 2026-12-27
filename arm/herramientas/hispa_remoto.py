@@ -15,7 +15,7 @@
 #   hispa_remoto.py 192.168.1.30 --mensajes          lee los mensajes y sale
 #   hispa_remoto.py 192.168.1.30 --mensaje "hola, ¿me ves?"   uno a la pantalla
 #   hispa_remoto.py 192.168.1.30 --orden "diario 50"  lo que se hizo en la Pi
-#   hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-0.0.8-RPi3.nucleo
+#   hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-0.0.10-RPi3.nucleo
 #       (0.0.7) manda un núcleo FIRMADO, lo arranca en caliente, vuelve a
 #       entrar, comprueba que ha arrancado esa versión y la confirma. Si algo
 #       falla lo dice y NO confirma (a los pocos minutos vuelve sola la
@@ -301,7 +301,7 @@ def actualiza(ip, puerto, clave, a):
             di("Ha arrancado Hispa-ARM %s (serie %d) en caliente y se entra con la clave (intento %d)." % (v_es, e[1], intento))
             if not e[3]:
                 di("Ya estaba confirmada.")
-                return 0
+                return guarda(ip, puerto, clave, a, r, version, serie) if a.guarda else 0
             if a.sin_confirmar:
                 di("Queda EN PRUEBA y SIN CONFIRMAR (--sin-confirmar): si nadie escribe «actualiza confirma», "
                    "vuelve sola la versión de la tarjeta.")
@@ -314,8 +314,11 @@ def actualiza(ip, puerto, clave, a):
             if "Arranque bueno confirmado" not in texto or not e or e[3]:
                 sys.stderr.write("NO se ha podido confirmar: la placa volverá sola a la versión de la tarjeta.\n")
                 return 5
+            if a.guarda:
+                di("CONFIRMADA en memoria: ahora se guarda en la tarjeta (--guarda).")
+                return guarda(ip, puerto, clave, a, r, version, serie)
             di("CONFIRMADA: la placa se queda con Hispa-ARM %s hasta el próximo apagado o reinicio "
-               "(la tarjeta sigue con la %s: para dejarla del todo, grabar la tarjeta)." % (v_es, v_de))
+               "(la tarjeta sigue con la %s: para dejarla, --guarda o «actualiza guarda»)." % (v_es, v_de))
             try:
                 r.manda("salir\r")
                 r.hasta(b"Hasta luego", tope=2)
@@ -329,6 +332,72 @@ def actualiza(ip, puerto, clave, a):
             r.s.close()
     sys.stderr.write("La placa no ha vuelto en %d s (%s). NO se ha confirmado nada: si el núcleo nuevo no va, "
                      "la placa vuelve sola a la versión de la tarjeta (el vigilante).\n" % (a.espera, ultimo))
+    return 5
+
+
+def guarda(ip, puerto, clave, a, r, version, serie):
+    """(etapa 2) «actualiza guarda»: la versión confirmada se escribe en la
+    ranura de la tarjeta que NO es la estable; luego se reinicia, el eslabón
+    la arranca EN PRUEBA desde la tarjeta, se vuelve a entrar, se comprueba y
+    se confirma (y pasa a ser la estable). Si algo falla, la estable sigue."""
+    v = "%d.%d.%d" % version
+    texto, bien = r.orden("actualiza guarda")
+    for l in texto.split("\n"):
+        if l.strip():
+            di("  " + l.strip())
+    if "GUARDADA en la ranura" not in texto:
+        sys.stderr.write("NO se ha guardado en la tarjeta (la copia estable sigue como estaba).\n")
+        return 6
+    try:
+        r.manda("reinicia\r")
+    except OSError:
+        pass
+    di("Reinicio: el eslabón tiene que arrancar la %s EN PRUEBA desde la tarjeta..." % v)
+    time.sleep(5)
+    fin, ultimo = time.time() + a.espera, "no ha vuelto"
+    while time.time() < fin:
+        try:
+            r2 = Remoto(ip, puerto, min(a.tope, 8))
+        except OSError as e:
+            ultimo = "no se puede conectar (%s)" % e
+            time.sleep(2)
+            continue
+        try:
+            if not r2.entra(clave):
+                ultimo = "no deja entrar"
+                time.sleep(3)
+                continue
+            e = estado(r2)
+            if not e:
+                ultimo = "no contesta a «actualiza»"
+                time.sleep(2)
+                continue
+            if (e[0], e[1]) != (version, serie) or e[2] or not e[3] or "por el eslabón" not in e[4]:
+                sys.stderr.write("Tras reiniciar NO está la %s de la tarjeta EN PRUEBA (está la %d.%d.%d, serie %d%s): "
+                                 "NO se confirma nada; si la nueva no va, el eslabón vuelve solo a la estable.\n" %
+                                 ((v,) + e[0] + (e[1], ", en prueba" if e[3] else "")))
+                return 5
+            texto, bien = r2.orden("actualiza confirma")
+            for l in texto.split("\n"):
+                if l.strip():
+                    di("  " + l.strip())
+            if "pasa a ser la copia ESTABLE" not in texto:
+                sys.stderr.write("NO se ha podido apuntar como estable: al reiniciar volverá la estable anterior.\n")
+                return 5
+            di("GUARDADA Y CONFIRMADA: la tarjeta arranca ya Hispa-ARM %s (serie %d); la anterior queda de respaldo." % (v, serie))
+            try:
+                r2.manda("salir\r")
+                r2.hasta(b"Hasta luego", tope=2)
+            except OSError:
+                pass
+            return 0
+        except OSError as x:
+            ultimo = "se cortó (%s)" % x
+            time.sleep(2)
+        finally:
+            r2.s.close()
+    sys.stderr.write("La placa no ha vuelto en %d s (%s). Sin confirmar, el eslabón vuelve solo a la copia estable.\n"
+                     % (a.espera, ultimo))
     return 5
 
 
@@ -379,9 +448,14 @@ def main():
                    help="con --actualiza: no confirma (el núcleo queda en prueba y, si nadie confirma, vuelve el de la tarjeta)")
     p.add_argument("--solo-manda", action="store_true",
                    help="con --actualiza: manda y deja que la placa lo compruebe, pero no lo arranca")
+    p.add_argument("--guarda", action="store_true",
+                   help="con --actualiza: tras confirmar, la guarda en la tarjeta (la ranura que no es la estable), "
+                        "reinicia, la prueba desde la tarjeta y la confirma (etapa 2)")
     p.add_argument("--espera", type=int, default=120,
                    help="con --actualiza: segundos que se espera a que la placa vuelva (por omisión 120)")
     a = p.parse_args()
+    if a.guarda and (not a.actualiza or a.sin_confirmar or a.solo_manda):
+        p.error("--guarda va con --actualiza (y sin --sin-confirmar ni --solo-manda)")
     if a.actualiza and (a.orden or a.mensaje or a.mensajes):
         p.error("--actualiza va solo (sin --orden ni mensajes)")
     for t in a.mensaje:

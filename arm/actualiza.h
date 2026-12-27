@@ -150,6 +150,7 @@ void actualiza_orden(int narg, char **arg);		/* «actualiza …» */
 void actualiza_vigilante_orden(int narg, char **arg);	/* «vigilante [sí|no]» */
 void actualiza_segundo(u64 seg);	/* cada segundo, DESDE EL BUCLE PRINCIPAL: el vigilante y los plazos */
 void actualiza_paso_arranque(const char *donde);	/* los puntos FIJOS del arranque (K-1) */
+void actualiza_paso_tarjeta(void);		/* mientras se lee la tarjeta (K-1, T-1) */
 int  actualiza_binario(void);		/* 1: lo que llega por la remota va al receptor */
 int  actualiza_octetos(const u8 *d, int n);	/* lo llegado en modo binario; devuelve lo gastado */
 int  actualiza_por_rematar(void);	/* han llegado los t octetos justos: falta comprobar */
@@ -159,6 +160,7 @@ void actualiza_antes_de_parar(void);	/* «apaga»: parar el vigilante (K-10) */
 int  actualiza_en_prueba(u32 *quedan);
 int  actualiza_en_caliente(void);
 int  actualiza_claves_de_pruebas(void);
+int  actualiza_respaldo(void);		/* (etapa 2) arrancada en la copia de respaldo: hay aviso */
 
 /* claves.c: las dos claves públicas, juntas detrás de su marca (A-1) */
 #define N_CLAVES 2

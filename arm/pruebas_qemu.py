@@ -43,10 +43,22 @@
 #     llevan por eso el vigilante SIMULADO: dejan marcas «#VIG» por la PL011 y
 #     este guion hace de vigilante (si pasan 16 s sin marca, system_reset).
 #
+# (etapa 2) 18 a 22) la micro-SD: QEMU -M raspi3b emula los DOS lectores de
+#     la Pi 3 (el SDHCI/EMMC y el SDHOST; la tarjeta va a uno u otro según las
+#     patas 48-53) y Hispa-ARM usa el SDHCI (ALT3), que es el que se prueba
+#     aquí (-drive if=sd). «tarjeta» y «ver», sin tarjeta, SDHC de 4 GiB y
+#     FAT16; el ARRANQUE CON DOS COPIAS con el primer eslabón (eslabon.img de
+#     -kernel: cada reinicio lo vuelve a arrancar, como en la placa):
+#     --actualiza --guarda, la nueva estropeada (y el aviso al vigía de
+#     verdad, tools/hispa_vigia.py, por UDP), la nueva que se cuelga, y cortes
+#     de luz mientras se guarda (núcleo qemu/corte, hispa.corte=N).
+#
 # Cada QEMU va en su propia sesión (setsid) con «timeout», y al acabar se
 # mata su grupo entero (kill -- -PGID): nunca nada de más arriba.
 #
 #   python3 -I pruebas_qemu.py [carpeta]        (por omisión, construido/)
+import contextlib
+import io
 import os
 import re
 import signal
@@ -641,9 +653,9 @@ def mensajes_slirp(q, cli, env):
     hay(b, "Mensaje puesto en la pantalla de la Pi", "remota: «mensaje» dice que ha salido en la pantalla")
     q.espera("para contestar", desde, 5)
     r = q.texto(desde)
-    hay(r, "MENSAJE DE CLAUDE (10.0.2.2)", "pantalla: el recuadro «MENSAJE DE CLAUDE (IP)»")
+    hay(r, "MENSAJE REMOTO (10.0.2.2)", "pantalla: el recuadro «MENSAJE REMOTO (IP)»")
     hay(r, "¿Me ves, Pi? Soy yo: ñ €", "pantalla: el texto del mensaje, sin el control C1")
-    hay(r, "\x1b[7m+- MENSAJE DE CLAUDE", "pantalla: en vídeo inverso y con marco (no solo color)")
+    hay(r, "\x1b[7m+- MENSAJE REMOTO", "pantalla: en vídeo inverso y con marco (no solo color)")
     if "\u0085" in r:
         mal("el control C1 llega a la pantalla")
     else:
@@ -668,16 +680,16 @@ def mensajes_slirp(q, cli, env):
 
     desde = q.largo()
     ok, r = q.orden("mensaje Sí, te veo: ¡olé! ñ €", "Mensaje enviado")
-    hay(r, "Mensaje enviado a Claude (10.0.2.2)", "pantalla: «mensaje» llega a la remota")
+    hay(r, "Mensaje enviado a la consola remota (10.0.2.2)", "pantalla: «mensaje» llega a la remota")
     b = lee_hasta(s, "para contestar").decode("utf-8", "replace") + lee_indicador(s, 2)
     hay(b, "MENSAJE DE LA PANTALLA", "remota: el recuadro «MENSAJE DE LA PANTALLA» al momento")
     hay(b, "Sí, te veo: ¡olé! ñ €", "remota: el texto, en UTF-8")
 
     s.sendall(b"diario 60\r\n")
-    b = lee_hasta(s, "Mensaje enviado a Claude").decode("utf-8", "replace") + lee_indicador(s, 3)
+    b = lee_hasta(s, "Mensaje enviado a la consola remota").decode("utf-8", "replace") + lee_indicador(s, 3)
     hay(b, "Diario de la consola de la pantalla", "remota: «diario 60»")
     hay(b, "Hispa-ARM> mensaje Sí, te veo: ¡olé! ñ €", "diario: lo que se escribió en la pantalla")
-    hay(b, "Mensaje de Claude (10.0.2.2): ¿Me ves, Pi? Soy yo: ñ €", "diario: el mensaje de la remota")
+    hay(b, "Mensaje remoto (10.0.2.2): ¿Me ves, Pi? Soy yo: ñ €", "diario: el mensaje de la remota")
     hay(b, "Hispa-ARM> eco «clave»", "diario: la clave tecleada sale como «clave»")
     hay(b, "Consola remota: entra 10.0.2.2.", "diario: los avisos")
     if CLAVE in b:
@@ -714,7 +726,7 @@ def mensajes_slirp(q, cli, env):
             mal("hispa_remoto.py --mensajes: código %d, «%s» «%s»" % (p.returncode, o[-300:], p.stderr[:200]))
     except subprocess.TimeoutExpired:
         mal("hispa_remoto.py --mensajes no acaba")
-    hay(q.texto(), "MENSAJE DE CLAUDE (10.0.2.2)", "el mensaje del cliente sale en la pantalla")
+    hay(q.texto(), "MENSAJE REMOTO (10.0.2.2)", "el mensaje del cliente sale en la pantalla")
     try:
         p = subprocess.run([sys.executable, "-I", cli, "127.0.0.1:%d" % PUERTO, "--mensaje", "x" * 80],
                            env=env, capture_output=True, timeout=10)
@@ -2097,9 +2109,734 @@ def actualiza_todo():
     actualiza_auditoria(P)
 
 
+# ---------------------------------------------------------------------------
+# (etapa 2) La micro-SD y el arranque con DOS COPIAS.
+# QEMU -M raspi3b emula los dos lectores de la Pi 3: el SDHCI (EMMC, el que
+# usa Hispa-ARM) y el SDHOST; la tarjeta va a uno u otro según las patas
+# 48-53 (ALT3: EMMC). La tarjeta es «-drive if=sd»: una imagen de tamaño
+# potencia de 2 (64 MiB: SDSC; 4 GiB: SDHC). El primer eslabón (eslabon.img)
+# va de «-kernel» y, como en la placa, cada reinicio lo vuelve a arrancar y
+# él lee la tarjeta.
+# ---------------------------------------------------------------------------
+sys.path.insert(0, os.path.join(AQUI, "..", "tools"))
+import arm_tarjeta as TAR  # noqa: E402
+import hispa_vigia as VIG  # noqa: E402
+
+TARJETAS = os.path.join(OUT, "tarjetas")
+
+
+def mtools_env():
+    return dict(os.environ, MTOOLS_SKIP_CHECK="1")
+
+
+def haz_tarjeta(nombre, archivos, mib=64, fat=32, spc=1, tipo="c"):
+    """una tarjeta: MBR + una partición FAT desde 1 MiB, con «archivos»
+    ({nombre: bytes}); devuelve la ruta"""
+    os.makedirs(TARJETAS, exist_ok=True)
+    ruta = os.path.join(TARJETAS, nombre)
+    if os.path.exists(ruta):
+        os.unlink(ruta)
+    with open(ruta, "wb") as f:
+        f.truncate(mib << 20)
+    subprocess.run(["sfdisk", "-q", ruta], input=("start=2048, type=%s\n" % tipo).encode(), check=True,
+                   capture_output=True)
+    subprocess.run(["mkfs.vfat", "-F", str(fat), "-s", str(spc), "--offset", "2048", "-n", "HISPA-ARM",
+                    ruta, str((mib << 10) - 1024)], check=True, capture_output=True)
+    tmp = os.path.join(TARJETAS, ".copia")
+    for n, d in archivos.items():
+        with open(tmp, "wb") as f:
+            f.write(d)
+        subprocess.run(["mcopy", "-o", "-i", ruta + "@@1M", tmp, "::" + n], check=True, env=mtools_env(),
+                       capture_output=True)
+    os.unlink(tmp)
+    return ruta
+
+
+def saca(ruta, nombre):
+    tmp = os.path.join(TARJETAS, ".saca")
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    r = subprocess.run(["mcopy", "-n", "-i", ruta + "@@1M", "::" + nombre, tmp], env=mtools_env(), capture_output=True)
+    if r.returncode or not os.path.exists(tmp):
+        return None
+    with open(tmp, "rb") as f:
+        d = f.read()
+    os.unlink(tmp)
+    return d
+
+
+def estado_de(ruta):
+    """el estado que vale de ARRANQUE.EST (el de secuencia mayor) o None"""
+    d = saca(ruta, "ARRANQUE.EST")
+    if not d or len(d) < 1024:
+        return None
+    es = [e for e in (TAR.lee_sector(d[:512]), TAR.lee_sector(d[512:1024])) if e]
+    return max(es, key=lambda e: e["secuencia"]) if es else None
+
+
+def fsck_tarjeta(ruta):
+    part = os.path.join(TARJETAS, ".part")
+    with open(ruta, "rb") as f, open(part, "wb") as o:
+        f.seek(1 << 20)
+        shutil.copyfileobj(f, o)
+    r = subprocess.run(["fsck.vfat", "-n", part], capture_output=True)
+    os.unlink(part)
+    t = (r.stdout + r.stderr).decode("utf-8", "replace")
+    return r.returncode == 0 and "wrong" not in t, t
+
+
+CONFIG = b"# config.txt de la tarjeta de pruebas\r\nkernel=kernel8.img\r\narm_64bit=1\r\nenable_uart=1\r\n"
+
+
+def ranura(ruta_kernel):
+    with open(ruta_kernel, "rb") as f:
+        return TAR.paquete_ranura(f.read())
+
+
+def tarjeta_dos(nombre, a, b=None, estable="A", nueva=None, intentos=1, extra=None, estropea_b=None):
+    """la tarjeta del arranque con dos copias: kernel8.img = el eslabón"""
+    with open(os.path.join(OUT, "eslabon.img"), "rb") as f:
+        esl = f.read()
+    est_dir = os.path.join(TARJETAS, "paq")
+    os.makedirs(est_dir, exist_ok=True)
+    rutas = []
+    for n, p in (("A", a), ("B", b)):
+        if p is None:
+            rutas.append(None)
+            continue
+        r = os.path.join(est_dir, n + ".paq")
+        with open(r, "wb") as f:
+            f.write(p)
+        rutas.append(r)
+    est = os.path.join(est_dir, "ARRANQUE.EST")
+    args = ["estado", est, rutas[0]] + ([rutas[1]] if rutas[1] else []) + ["--estable", estable]
+    if nueva:
+        args += ["--nueva", nueva, "--intentos", str(intentos)]
+    with open(os.devnull, "w") as nada, contextlib.redirect_stdout(nada):
+        assert TAR.main(args) == 0
+    with open(est, "rb") as f:
+        estado = f.read()
+    archivos = {"config.txt": CONFIG, "kernel8.img": esl, "NUCLEO_A.PAQ": a, "ARRANQUE.EST": estado}
+    if b is not None:
+        if estropea_b is not None:		# DESPUÉS de apuntarla en el estado: un octeto que cambia en la tarjeta
+            b = bytearray(b)
+            b[256 + estropea_b] ^= 0x20
+            b = bytes(b)
+        archivos["NUCLEO_B.PAQ"] = b
+    archivos.update(extra or {})
+    return haz_tarjeta(nombre, archivos)
+
+
+def con_tarjeta(ruta):
+    return ["-drive", "file=%s,if=sd,format=raw" % ruta]
+
+
+def tarjeta_ordenes(k8):
+    print("== 18. La micro-SD: «tarjeta» y «ver» (EMMC/SDHCI de QEMU) ==", flush=True)
+    with open(k8, "rb") as f:
+        nucleo = f.read()
+    largo = "linea %03d " + "x" * 60 + "\r\n"
+    t = haz_tarjeta("sdsc.img", {"config.txt": CONFIG, "kernel8.img": nucleo, "cmdline.txt": b"hispa.ip=dhcp\r\n",
+                                 "LARGO.TXT": "".join(largo % i for i in range(400)).encode(),
+                                 "RARO.TXT": b"hola\x1b[2J\x1b]0;titulo\x07 \x9b31m adios\r\n",
+                                 "GRANDE.TXT": b"texto\r\n" * (300 * 1024)})
+    q = Qemu(k8, "tarjeta", EXTRA_RED + con_tarjeta(t) + ["-append", "hispa.clave=%s hispa.inactividad=120" % CLAVE])
+    try:
+        if not arranca_red(q, "tarjeta"):
+            return
+        ok, r = q.orden("tarjeta", "archivos.", tope=30)
+        hay(r, "Tarjeta: SDSC", "«tarjeta»: QEMU da una SDSC de 64 MiB (direcciones en octetos)")
+        hay(r, "Lector: EMMC (SDHCI 3.00", "«tarjeta»: por el lector EMMC (SDHCI 3.00 en QEMU)")
+        hay(r, "Partición 1: FAT32 «HISPA-ARM", "«tarjeta»: la partición FAT32 y su etiqueta")
+        hay(r, "  config.txt            87", "«tarjeta»: lista la raíz (config.txt, en minúsculas como lo dejó mtools)")
+        if re.search(r"kernel8\.img +%d" % len(nucleo), r):
+            bien("«tarjeta»: kernel8.img con su tamaño justo (%d)" % len(nucleo))
+        else:
+            mal("«tarjeta»: el tamaño de kernel8.img: %r" % r[-600:])
+        hay(r, "Arranque con dos copias: NO", "«tarjeta»: sin ARRANQUE.EST lo dice (kernel8.img arranca directamente)")
+        # T-1: con el vigilante armado, «tarjeta» (cuenta toda la FAT) lo
+        # refresca MIENTRAS lee, no solo el bucle principal (una vez por
+        # segundo): con una partición grande pasaría de los 16 s
+        def refrescos():
+            with open(q.pl011, "rb") as f:
+                return f.read().count(b"#VIG refresca")
+        ok, r = q.orden("vigilante sí", "Refrescos")
+        n0, t0 = refrescos(), time.time()
+        ok, r = q.orden("tarjeta", "archivos.", tope=30)
+        dt = time.time() - t0
+        time.sleep(0.3)
+        n = refrescos() - n0
+        ok2, r2 = q.orden("vigilante no", "Refrescos")
+        if ok and n >= 10 and n > dt + 3:
+            bien("T-1: «tarjeta» refresca el vigilante mientras lee la tarjeta (%d veces en %.1f s)" % (n, dt))
+        else:
+            mal("T-1: «tarjeta» con el vigilante armado: %d refrescos en %.1f s (solo los del bucle)" % (n, dt))
+        hay(r2, "parado.", "T-1: «vigilante no» lo vuelve a parar")
+        ok, r = q.orden("ver config.txt", "---- fin ----", tope=20)
+        hay(r, "---- config.txt (%d octetos) ----" % len(CONFIG), "«ver config.txt»: cabecera con el tamaño")
+        hay(r, "kernel=kernel8.img\r\narm_64bit=1", "«ver config.txt»: el contenido (los CRLF de Windows bien)")
+        ok, r = q.orden("ver LARGO.TXT", "----", tope=20)
+        q.espera("primeros 16384", 0, 10)
+        r = q.texto(q.largo() - 3000)
+        hay(r, "(solo los primeros 16384 octetos de", "«ver» de un archivo grande: solo el principio, y lo dice")
+        ok, r = q.orden("ver RARO.TXT", "---- fin ----", tope=20)
+        if "\x1b[2J" not in r and "\x1b]0" not in r and "\x07" not in r and "hola" in r and "adios" in r:
+            bien("«ver»: lo de la tarjeta es hostil: ni ESC ni BEL ni controles C1 llegan a la consola")
+        else:
+            mal("«ver» deja pasar controles: %r" % r[-200:])
+        ok, r = q.orden("ver GRANDE.TXT", "Hispa-ARM> ", tope=20)
+        hay(r, "demasiado para «ver» (hasta 1048576)", "(H4) «ver» de un archivo de más de 1 MiB: se niega sin recorrerlo")
+        ok, r = q.orden("ver kernel8.img", "texto", tope=20)
+        hay(r, "no es de texto", "«ver kernel8.img»: no es de texto, no lo vuelca")
+        ok, r = q.orden("ver nada.txt", "raíz", tope=20)
+        hay(r, "«nada.txt» no está en la raíz de la tarjeta", "«ver» de uno que no está")
+        ok, r = q.orden("ver", "Escriba", tope=10)
+        hay(r, "Escriba «ver config.txt»", "«ver» sin nombre dice cómo")
+        s = sesion()
+        r = ordena(s, "tarjeta", 30) if s else ""
+        hay(r, "  config.txt", "«tarjeta» desde la consola remota")
+        r = ordena(s, "ver config.txt", 20) if s else ""
+        hay(r, "arm_64bit=1", "«ver config.txt» desde la consola remota")
+        r = ordena(s, "actualiza guarda", 20) if s else ""
+        hay(r, "No hay nada que guardar: este núcleo ha arrancado de la tarjeta.", "«actualiza guarda» sin núcleo cargado en caliente: se niega")
+        sale(s)
+        hay(q.texto(), "por DHCP", "con la tarjeta, la red sigue igual")
+        if "EXCEPCI" in q.texto():
+            mal("salió una EXCEPCIÓN")
+    finally:
+        q.para()
+
+    print("  -- sin tarjeta --", flush=True)
+    q = Qemu(k8, "sin-tarjeta")
+    try:
+        q.espera("Hispa-ARM> ", 0, 20)
+        t0 = time.time()
+        ok, r = q.orden("tarjeta", "Tarjeta:", tope=20)
+        dt = time.time() - t0
+        if "la tarjeta no está lista" in r and dt < 8:
+            bien("sin tarjeta: «tarjeta» dice que no está lista y por qué, en %.1f s (todas las esperas con tope)" % dt)
+        else:
+            mal("sin tarjeta: %r (%.1f s)" % (r[-300:], dt))
+        ok, r = q.orden("hora", "reloj con pila")
+        hay(r, "Encendido hace", "sin tarjeta: la consola sigue bien")
+    finally:
+        q.para()
+
+    print("  -- SDHC de 4 GiB y FAT16 --", flush=True)
+    t = haz_tarjeta("sdhc.img", {"config.txt": CONFIG}, mib=4096, spc=8)
+    t16 = haz_tarjeta("fat16.img", {"config.txt": CONFIG, "LEEME.TXT": b"FAT16\r\n"}, mib=32, fat=16, spc=4, tipo="6")
+    for ruta, nombre, espera in ((t, "SDHC de 4 GiB", "Tarjeta: SDHC (hasta 32 GB), 4096 MiB"), (t16, "FAT16", "Partición 1: FAT16")):
+        q = Qemu(k8, "tarjeta-" + os.path.basename(ruta), con_tarjeta(ruta))
+        try:
+            q.espera("Hispa-ARM> ", 0, 20)
+            ok, r = q.orden("tarjeta", "archivos.", tope=30)
+            hay(r, espera, "«tarjeta» con una %s" % nombre)
+            ok, r = q.orden("ver config.txt", "---- fin ----", tope=20)
+            hay(r, "arm_64bit=1", "«ver config.txt» en la %s" % nombre)
+        finally:
+            q.para()
+    try:
+        os.unlink(t)
+    except OSError:
+        pass
+
+
+def arranca_esl(q, nombre, tope=60):
+    ok = q.espera("Hispa-ARM> ", 0, tope)
+    if not ok:
+        mal("%s: no llega al indicador" % nombre)
+    return ok
+
+
+class VigiaDePruebas:
+    """el vigía, en este proceso, en 127.0.0.1 (la placa lo ve en 10.0.2.2)"""
+    def __init__(self):
+        self.recibidos = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(0.5)
+        self.puerto = self.sock.getsockname()[1]
+        self.ruta = os.path.join(TARJETAS, "vigia-%d.json" % os.getpid())
+        orden = os.path.join(TARJETAS, "orden-vigia")
+        self.apunte = os.path.join(TARJETAS, "vigia-recibido-%d.txt" % os.getpid())
+        for r in (self.ruta, self.apunte):
+            if os.path.exists(r):
+                os.unlink(r)
+        with open(orden, "w") as f:
+            f.write("#!%s\nimport sys\nopen(%r, 'a', encoding='utf-8').write(sys.argv[-1].replace(chr(10), ' | ') + chr(10))\n"
+                    % (sys.executable, self.apunte))
+        os.chmod(orden, 0o700)
+        self.v = VIG.Vigia([orden], ["127.0.0.0/8"], self.ruta, 24, registro=lambda t: None)
+        self.datagramas = 0
+        self.fin = False
+        self.hilo = threading.Thread(target=self._sirve, daemon=True)
+        self.hilo.start()
+
+    def _sirve(self):
+        while not self.fin:
+            try:
+                d, de = self.sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            self.datagramas += 1
+            r = self.v.recibe(d, de[0])
+            if r:
+                try:
+                    self.sock.sendto(r, de)
+                except OSError:
+                    pass
+
+    def avisos(self):
+        if not os.path.exists(self.apunte):
+            return []
+        with open(self.apunte, encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def para(self):
+        self.fin = True
+        self.hilo.join(2)
+        self.sock.close()
+
+
+def tarjeta_dos_copias(P):
+    print("== 19. Arranque con dos copias: el eslabón, «actualiza guarda» y confirmar ==", flush=True)
+    a = ranura(os.path.join(OUT, "kernel8.img"))
+    t = tarjeta_dos("dos.img", a)
+    esl = os.path.join(OUT, "eslabon.img")
+    q = Qemu(esl, "dos-copias", EXTRA_RED + con_tarjeta(t) +
+             ["-append", "hispa.clave=%s hispa.inactividad=120 hispa.prueba=90" % CLAVE], reinicia=True, tope=600)
+    try:
+        if not arranca_esl(q, "dos copias"):
+            return
+        pl = open(q.pl011, "rb").read().decode("utf-8", "replace")
+        hay(pl, "Hispa-ARM: primer eslabón", "el eslabón arranca y se presenta (PL011)")
+        hay(q.texto(), "Arrancada por el primer eslabón (1) desde la ranura A (NUCLEO_A.PAQ)", "el núcleo sabe que lo ha arrancado el eslabón, ranura A")
+        q.espera("por DHCP", 0, 40)
+        ok, r = q.orden("versión", "Copyright")
+        hay(r, "(de la tarjeta, ranura A)", "«versión»: de la tarjeta, ranura A")
+        desde = q.largo()
+        c, o, e = cliente(["--actualiza", P["sig1"], "--guarda", "--espera", "150"], tope=400)
+        if c == 0 and "GUARDADA en la ranura B" in o and "GUARDADA Y CONFIRMADA" in o:
+            bien("hispa_remoto.py --actualiza --guarda: carga la %s, la guarda en la ranura B, reinicia, la prueba desde la tarjeta y la confirma" % VER1)
+        else:
+            mal("--guarda: código %d, %r %r" % (c, o[-700:], e[-400:]))
+        tx = q.texto(desde)
+        hay(o, "releída y comparada con el paquete firmado (SHA-512)", "guarda: relee lo escrito y lo compara")
+        hay(tx, "desde la ranura B (NUCLEO_B.PAQ): VERSIÓN NUEVA, EN PRUEBA", "tras reiniciar, el eslabón arranca la B EN PRUEBA")
+        hay(o, "La ranura B pasa a ser la copia ESTABLE de la tarjeta.", "al confirmar, la B pasa a ser la estable")
+        if q.vig_cuenta("arma", 0) >= 1:
+            bien("en prueba desde la tarjeta el vigilante va armado")
+        else:
+            mal("en prueba desde la tarjeta el vigilante no se arma")
+        ok, r = q.orden("tarjeta", "dos copias", tope=30)
+        q.espera("ranura B (NUCLEO_B.PAQ)", desde, 10)
+        r = q.texto(q.largo() - 1500)
+        if re.search(r"ranura A \(NUCLEO_A\.PAQ\): Hispa-ARM %s, serie %d, \d+ octetos; sana, sin firma \(de la imagen grabada\)\r" % (re.escape(VERSION), SERIE), r) and \
+           re.search(r"ranura B \(NUCLEO_B\.PAQ\): Hispa-ARM %s, serie %d, \d+ octetos: ESTABLE; sana, firmada \(vino por la red\)" % (re.escape(VER1), SERIE1), r):
+            bien("«tarjeta»: B (%s) ESTABLE, sana y firmada (vino por la red); A (%s) de respaldo, sana y sin firma (I-2)" % (VER1, VERSION))
+        else:
+            mal("«tarjeta» tras guardar: %r" % r[-700:])
+        s = sesion()
+        r = ordena(s, "actualiza guarda") if s else ""
+        hay(r, "No hay nada que guardar", "otra vez «guarda»: ya es la de la tarjeta")
+        sale(s)
+    finally:
+        q.para()
+    est = estado_de(t)
+    if est and est["estable"] == 1 and est["nueva"] == 0xFF and est["ranuras"][1]["serie"] == SERIE1 and est["ranuras"][0]["serie"] == SERIE:
+        bien("ARRANQUE.EST (leído en el PC con mtools): estable B (serie %d), la A (serie %d) intacta de respaldo" % (SERIE1, SERIE))
+    else:
+        mal("ARRANQUE.EST tras guardar: %r" % est)
+    if saca(t, "NUCLEO_A.PAQ") == a:
+        bien("NUCLEO_A.PAQ (la estable de antes) no ha cambiado ni un octeto")
+    else:
+        mal("NUCLEO_A.PAQ ha cambiado")
+    with open(P["sig1"], "rb") as f:
+        firmado = f.read()
+    if saca(t, "NUCLEO_B.PAQ") == firmado:
+        bien("NUCLEO_B.PAQ es el paquete FIRMADO tal cual (lo que se recibió por la red)")
+    else:
+        mal("NUCLEO_B.PAQ no es el paquete firmado")
+    limpio, txt = fsck_tarjeta(t)
+    if limpio:
+        bien("fsck.vfat: la tarjeta queda limpia (FAT, FSInfo, raíz)")
+    else:
+        mal("fsck.vfat tras guardar: %s" % txt[-500:])
+
+
+def tarjeta_respaldo(P):
+    print("== 20. La nueva estropeada en la tarjeta: arranca la estable y AVISA al vigía ==", flush=True)
+    a = ranura(os.path.join(OUT, "kernel8.img"))
+    b = ranura(os.path.join(OUT, "sig1", "kernel8.img"))
+    t = tarjeta_dos("rota.img", a, b, estable="A", nueva="B", estropea_b=50000)
+    vig = VigiaDePruebas()
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "respaldo", EXTRA_RED + con_tarjeta(t) +
+             ["-append", "hispa.clave=%s hispa.vigia=10.0.2.2:%d" % (CLAVE, vig.puerto)], reinicia=True, tope=300)
+    try:
+        if not arranca_esl(q, "respaldo"):
+            return
+        pl = open(q.pl011, "rb").read().decode("utf-8", "replace")
+        hay(pl, "Ranura B: la suma (SHA-512) de la imagen no cuadra: está estropeada", "el eslabón ve la B estropeada (y dice por qué)")
+        tx = q.texto()
+        hay(tx, "desde la ranura A (NUCLEO_A.PAQ)", "arranca la A (la estable)")
+        hay(tx, "AVISO: COPIA DE RESPALDO. la versión nueva está estropeada en la tarjeta", "el núcleo SABE que está en la copia de respaldo y por qué")
+        hay(tx, "Vigía: 10.0.2.2, puerto %d" % vig.puerto, "lee el vigía de cmdline.txt")
+        if q.espera("Vigía: ha acusado recibo del aviso", 0, 60):
+            bien("el aviso llega al vigía y el vigía acusa recibo (UDP por la red de QEMU)")
+        else:
+            mal("el vigía no acusa recibo (datagramas recibidos: %d)" % vig.datagramas)
+        av = vig.avisos()
+        if len(av) == 1 and "COPIA DE RESPALDO" in av[0] and "estropeada" in av[0] and "Versión: %s, serie %d" % (VERSION, SERIE) in av[0]:
+            bien("el vigía pasa UN aviso a la orden externa (correo/Telegram): %s" % av[0][:110])
+        else:
+            mal("lo que llega a la orden del vigía: %r" % av)
+        ok, r = q.orden("versión", "Copyright")
+        hay(r, "COPIA DE RESPALDO", "«versión» lo dice (en letras)")
+        ok, r = q.orden("actualiza", "Protocolo de traspaso", tope=15)
+        hay(r, "COPIA DE RESPALDO (suceso", "«actualiza» dice la copia de respaldo y el suceso")
+        hay(r, "Aviso al vigía: suceso", "«actualiza» dice cómo va el aviso al vigía")
+        ok, r = q.orden("diario 40", "Hispa-ARM> ", tope=10)
+        time.sleep(0.5)
+        hay(q.texto(q.largo() - 6000), "AVISO: la placa está en la COPIA DE RESPALDO.", "queda en el diario")
+        q.captura("pantalla-respaldo.png")
+        n = vig.datagramas
+        time.sleep(25)
+        if vig.datagramas == n:
+            bien("tras el acuse, la placa deja de repetir (25 s sin datagramas)")
+        else:
+            mal("tras el acuse sigue mandando (%d más)" % (vig.datagramas - n))
+        # al reiniciar: el mismo suceso, el vigía no lo repite
+        desde = q.largo()
+        q.teclea("reinicia\r")
+        q.espera("Vigía: ha acusado recibo del aviso", desde, 90)
+        time.sleep(2)
+        if len(vig.avisos()) == 1:
+            bien("tras reiniciar la placa (mismo suceso) el vigía acusa pero NO repite el aviso")
+        else:
+            mal("tras reiniciar, el vigía repite: %r" % vig.avisos())
+        s = sesion()
+        r = ordena(s, "actualiza aviso visto", 20) if s else ""
+        hay(r, "Aviso quitado de la tarjeta", "«actualiza aviso visto» (remota) quita el aviso de la tarjeta")
+        sale(s)
+    finally:
+        q.para()
+        vig.para()
+    est = estado_de(t)
+    if est and est["aviso"] == 0 and est["estable"] == 0 and est["nueva"] == 0xFF:
+        bien("ARRANQUE.EST: estable A, sin nueva y sin aviso")
+    else:
+        mal("ARRANQUE.EST tras el aviso: %r" % est)
+
+
+def tarjeta_cuelgue(P):
+    print("== 21. La nueva se cuelga al arrancar de la tarjeta: el vigilante y vuelve la estable ==", flush=True)
+    a = ranura(os.path.join(OUT, "kernel8.img"))
+    b = ranura(os.path.join(OUT, "cuelgue", "kernel8.img"))
+    t = tarjeta_dos("cuelga.img", a, b, estable="A", nueva="B")
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "tarjeta-cuelgue", con_tarjeta(t), reinicia=True, tope=300)
+    try:
+        ok = q.espera("me cuelgo antes de llegar al bucle", 0, 40)
+        if ok:
+            bien("el eslabón arranca la B (nueva) EN PRUEBA y se cuelga")
+        else:
+            mal("la B no llega a colgarse")
+        if q.espera("Arrancada por el primer eslabón (1) desde la ranura A", 0, 60):
+            bien("el vigilante reinicia (%d) y el eslabón arranca la A (la estable)" % q.vig_reinicios)
+        else:
+            mal("tras colgarse no vuelve la A (reinicios del vigilante: %d)" % q.vig_reinicios)
+        hay(q.texto(), "AVISO: COPIA DE RESPALDO. la versión nueva arrancó en prueba y no se confirmó", "y avisa: la nueva no se confirmó")
+        if q.vig_reinicios == 1:
+            bien("un solo reinicio del vigilante (no prueba la nueva otra vez)")
+        else:
+            mal("reinicios del vigilante: %d" % q.vig_reinicios)
+    finally:
+        q.para()
+
+
+def tarjeta_otra(P):
+    print("== 21b. La estable rota: arranca «la otra» y «actualiza confirma» la deja de estable (G-1) ==", flush=True)
+    a = ranura(os.path.join(OUT, "kernel8.img"))
+    b = ranura(os.path.join(OUT, "sig1", "kernel8.img"))
+    t = tarjeta_dos("otra.img", a, b, estable="B", estropea_b=40000)
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "otra", EXTRA_RED + con_tarjeta(t) +
+             ["-append", "hispa.clave=%s hispa.inactividad=120" % CLAVE], tope=300)
+    try:
+        if not arranca_esl(q, "la otra"):
+            return
+        hay(q.texto(), "desde la ranura A (NUCLEO_A.PAQ)", "la estable (B) rota: el eslabón arranca la A")
+        hay(q.texto(), "AVISO: COPIA DE RESPALDO.", "y avisa")
+        if not q.espera("por DHCP", 0, 40):
+            mal("la otra: sin red")
+            return
+        s = sesion()
+        r = ordena(s, "actualiza confirma", 20) if s else ""
+        hay(r, "pasa a ser la copia ESTABLE de la tarjeta; la otra queda para la próxima", "«actualiza confirma» en MODO_OTRA: la A pasa a estable")
+        sale(s)
+    finally:
+        q.para()
+    est = estado_de(t)
+    if est and est["estable"] == 0 and est["aviso"] == 0 and est["nueva"] == 0xFF:
+        bien("ARRANQUE.EST: estable A, sin nueva y sin aviso")
+    else:
+        mal("ARRANQUE.EST tras confirmar en MODO_OTRA: %r" % est)
+
+
+def tarjeta_fabrica(P):
+    print("== 21c. La tarjeta recién grabada lleva DOS copias iguales (I-1) ==", flush=True)
+    d = os.path.join(TARJETAS, "fabrica")
+    os.makedirs(d, exist_ok=True)
+    with open(os.devnull, "w") as nada, contextlib.redirect_stdout(nada):
+        ok = TAR.main(["fabrica", os.path.join(OUT, "kernel8.img"), d]) == 0
+    lee = lambda n: open(os.path.join(d, n), "rb").read()
+    a, b, est = lee("NUCLEO_A.PAQ"), lee("NUCLEO_B.PAQ"), lee("ARRANQUE.EST")
+    e = [x for x in (TAR.lee_sector(est[:512]), TAR.lee_sector(est[512:])) if x]
+    if ok and a == b and e and e[0]["estable"] == 0 and e[0]["nueva"] == 0xFF and e[0]["ranuras"][0] == e[0]["ranuras"][1] \
+       and e[0]["ranuras"][0]["serie"] == SERIE:
+        bien("arm_tarjeta.py fabrica (lo que usa haz_imagen.sh): el mismo paquete en A y B, estable A y la B apuntada")
+    else:
+        mal("arm_tarjeta.py fabrica: %r" % (e,))
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        TAR.main(["mira", os.path.join(d, "ARRANQUE.EST")])
+    hay(salida.getvalue(), "las dos ranuras son la MISMA versión", "arm_tarjeta.py mira entiende la tarjeta de dos copias iguales")
+    with open(os.path.join(OUT, "eslabon.img"), "rb") as f:
+        esl = f.read()
+
+    def tarjeta(nombre, estropea):
+        x = {"NUCLEO_A.PAQ": bytearray(a), "NUCLEO_B.PAQ": bytearray(b)}
+        if estropea:
+            x[estropea][256 + 30000] ^= 0x20
+        return haz_tarjeta(nombre, {"config.txt": CONFIG, "kernel8.img": esl, "NUCLEO_A.PAQ": bytes(x["NUCLEO_A.PAQ"]),
+                                    "NUCLEO_B.PAQ": bytes(x["NUCLEO_B.PAQ"]), "ARRANQUE.EST": est})
+    # la A estropeada: arranca la B (la otra) y avisa
+    t = tarjeta("fabrica-a.img", "NUCLEO_A.PAQ")
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "fabrica-a", con_tarjeta(t), tope=200)
+    try:
+        if arranca_esl(q, "fábrica, A rota"):
+            tx = q.texto()
+            hay(tx, "desde la ranura B (NUCLEO_B.PAQ)", "recién grabada y la A estropeada: el eslabón arranca la B")
+            hay(tx, "AVISO: COPIA DE RESPALDO. la versión estable está estropeada", "y avisa (copia de respaldo)")
+            if "EN PRUEBA" not in tx:
+                bien("la B es la misma que la estable: arranca sin prueba (MODO_OTRA)")
+            else:
+                mal("la B igual que la estable arranca EN PRUEBA")
+            ok, r = q.orden("tarjeta", "dos copias", tope=30)
+            q.espera("ranura B (NUCLEO_B.PAQ)", 0, 10)
+            r = q.texto(q.largo() - 1500)
+            hay(r, "ranura A (NUCLEO_A.PAQ): Hispa-ARM %s, serie %d" % (VERSION, SERIE), "«tarjeta» enseña la A")
+            hay(r, "ESTROPEADA en la tarjeta (la suma (SHA-512) de la imagen no cuadra", "«tarjeta» dice que la A está ESTROPEADA")
+    finally:
+        q.para()
+    # la B estropeada: arranca la A sin drama y «tarjeta» lo dice
+    t = tarjeta("fabrica-b.img", "NUCLEO_B.PAQ")
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "fabrica-b", con_tarjeta(t), tope=200)
+    try:
+        if arranca_esl(q, "fábrica, B rota"):
+            tx = q.texto()
+            hay(tx, "desde la ranura A (NUCLEO_A.PAQ)", "recién grabada y la B estropeada: arranca la A")
+            if "COPIA DE RESPALDO" not in tx:
+                bien("sin aviso (la estable está sana)")
+            else:
+                mal("la B rota da aviso de copia de respaldo")
+            ok, r = q.orden("tarjeta", "dos copias", tope=30)
+            q.espera("ranura B (NUCLEO_B.PAQ)", 0, 10)
+            r = q.texto(q.largo() - 1500)
+            if re.search(r"ranura B \(NUCLEO_B\.PAQ\): Hispa-ARM [^\r]*ESTROPEADA en la tarjeta", r) and \
+               "ranura A (NUCLEO_A.PAQ): Hispa-ARM %s, serie %d" % (VERSION, SERIE) in r and "sin firma (de la imagen grabada)" in r:
+                bien("«tarjeta»: la B ESTROPEADA y la A sana, sin firma (de la imagen grabada)")
+            else:
+                mal("«tarjeta» con la B rota: %r" % r[-700:])
+    finally:
+        q.para()
+
+
+def tarjeta_r1(P):
+    print("== 21d. La estable rota y la única sana NUNCA confirmada: EN PRUEBA con el vigilante (R-1) ==", flush=True)
+    a = bytearray(ranura(os.path.join(OUT, "kernel8.img")))
+    a_rota = bytes(a[:256 + 20000]) + bytes([a[256 + 20000] ^ 0x20]) + bytes(a[256 + 20001:])
+    b = ranura(os.path.join(OUT, "sig1", "kernel8.img"))
+    # la B en la tarjeta pero NO en el estado (como tras un «guarda» que acabó estropeando la estable)
+    t = tarjeta_dos("r1.img", bytes(a), estable="A", extra={"NUCLEO_A.PAQ": a_rota, "NUCLEO_B.PAQ": b})
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "r1", EXTRA_RED + con_tarjeta(t) +
+             ["-append", "hispa.clave=%s hispa.inactividad=120 hispa.prueba=90" % CLAVE], reinicia=True, tope=300)
+    try:
+        if not arranca_esl(q, "R-1"):
+            return
+        tx = q.texto()
+        hay(tx, "desde la ranura B (NUCLEO_B.PAQ): VERSIÓN NUEVA, EN PRUEBA", "R-1: la estable rota y la B nunca confirmada: el eslabón la arranca EN PRUEBA")
+        hay(tx, "AVISO: COPIA DE RESPALDO. la versión estable está estropeada", "R-1: con aviso")
+        if q.vig_cuenta("arma", 0) >= 1:
+            bien("R-1: con el vigilante armado")
+        else:
+            mal("R-1: el vigilante no se arma")
+        q.espera("por DHCP", 0, 40)
+        s_ = sesion()
+        r = ordena(s_, "actualiza confirma", 20) if s_ else ""
+        hay(r, "La ranura B pasa a ser la copia ESTABLE de la tarjeta.", "R-1: «actualiza confirma» la adopta")
+        sale(s_)
+    finally:
+        q.para()
+    est = estado_de(t)
+    if est and est["estable"] == 1 and est["nueva"] == 0xFF and est["aviso"] == 0 and est["ranuras"][1]["serie"] == SERIE1:
+        bien("R-1: ARRANQUE.EST: estable B (serie %d), sin nueva y sin aviso" % SERIE1)
+    else:
+        mal("R-1: ARRANQUE.EST tras confirmar: %r" % est)
+    # SIN NADIE DELANTE (la condición de la auditoría): la única sana, sin
+    # confirmar; nadie la confirma: vence el plazo, UN reinicio, y la misma
+    # copia arranca SIN prueba, con aviso, y SE QUEDA
+    t = tarjeta_dos("r1-sola.img", bytes(a), estable="A", extra={"NUCLEO_A.PAQ": a_rota, "NUCLEO_B.PAQ": b})
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "r1-sola", con_tarjeta(t) + ["-append", "hispa.prueba=60"],
+             reinicia=True, tope=400)
+    try:
+        arranques = lambda: open(q.pl011, "rb").read().decode("utf-8", "replace").count("Hispa-ARM: primer eslabón")
+        ok = q.espera("desde la ranura B (NUCLEO_B.PAQ): LA OTRA COPIA", 0, 200)
+        if ok:
+            tx = q.texto()
+            if arranques() == 2 and "EN PRUEBA y sin confirmar en 60 s" in tx:
+                bien("R-1 sin nadie: la B EN PRUEBA, vence el plazo, UN reinicio y la B arranca sin prueba («la otra»)")
+            else:
+                mal("R-1 sin nadie: arranques del eslabón %d" % arranques())
+            hay(tx, "no se confirmó en su prueba: se arranca igual (sin prueba) y se queda", "R-1 sin nadie: con el aviso (pantalla, diario y vigía)")
+            q.captura("pantalla-r1.png")
+            desde = q.largo()
+            time.sleep(100)		# más que el plazo de prueba y que el vigilante
+            pl = open(q.pl011, "rb").read().decode("utf-8", "replace")
+            if "#VIG para" in pl[pl.rfind("Hispa-ARM: primer eslabón"):]:
+                bien("R-2: el eslabón, al arrancar sin prueba, para el vigilante (que la prueba anterior dejó armado)")
+            else:
+                mal("R-2: el eslabón arranca sin prueba con el vigilante sin parar")
+            if arranques() == 2 and "Arrancada por el primer eslabón" not in q.texto(desde):
+                bien("R-1 sin nadie: 100 s después sigue funcionando: se queda (ni pruebas ni reinicios en bucle)")
+            else:
+                mal("R-1 sin nadie: no se queda (arranques del eslabón %d)" % arranques())
+            ok2, r = q.orden("versión", "Copyright")
+            hay(r, "COPIA DE RESPALDO", "R-1 sin nadie: «versión» dice que está en la copia de respaldo")
+        else:
+            mal("R-1 sin nadie: no llega a arrancar la B sin prueba (reinicios %d)" % q.vig_reinicios)
+    finally:
+        q.para()
+    est = estado_de(t)
+    if est and est["aviso"] == 6 and est["nueva"] == 1 and est["intentos"] == 0:
+        bien("R-1 sin nadie: ARRANQUE.EST lleva el aviso «no se confirmó en su prueba» (para el vigía)")
+    else:
+        mal("R-1 sin nadie: ARRANQUE.EST: %r" % est)
+    # y si la única sana se CUELGA: un reinicio y luego arranca igual (sin bucle de reinicios)
+    c = ranura(os.path.join(OUT, "cuelgue", "kernel8.img"))
+    t = tarjeta_dos("r1-cuelga.img", bytes(a), estable="A", extra={"NUCLEO_A.PAQ": a_rota, "NUCLEO_B.PAQ": c})
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "r1-cuelga", con_tarjeta(t), reinicia=True, tope=300)
+    try:
+        fin = time.time() + 120
+        while time.time() < fin and ": LA OTRA COPIA" not in open(q.pl011, "rb").read().decode("utf-8", "replace"):
+            time.sleep(1)
+        time.sleep(40)
+        pl = open(q.pl011, "rb").read().decode("utf-8", "replace")
+        n = pl.count("Arranco la ranura B")
+        if q.vig_reinicios == 1 and n == 2 and pl.count("EN PRUEBA, con el vigilante armado") == 1 and \
+           pl.count("Hispa-ARM: primer eslabón") == 2:
+            bien("R-1 la única sana se cuelga: una prueba con el vigilante, UN reinicio, y luego arranca sin prueba (sin bucle de reinicios)")
+        else:
+            mal("R-1 colgándose: %d arranques de la B, %d reinicios" % (n, q.vig_reinicios))
+    finally:
+        q.para()
+
+
+def tarjeta_cortes(P):
+    print("== 22. Corte de luz mientras se guarda (núcleo «corte»): siempre arranca algo ==", flush=True)
+    a = ranura(os.path.join(OUT, "kernel8.img"))
+    paq_corte = os.path.join(P["dir"], "corte.nucleo")
+    with open(os.path.join(OUT, "corte", "kernel8.img"), "rb") as f:
+        im = f.read()
+    with open(paq_corte, "wb") as f:
+        f.write(PAQ.empaqueta(im, P["sem"], "corte de QEMU"))
+
+    def una(n):
+        t = tarjeta_dos("corte-%d.img" % n, a)
+        q = Qemu(os.path.join(OUT, "eslabon.img"), "corte-%d" % n, EXTRA_RED + con_tarjeta(t) +
+                 ["-append", "hispa.clave=%s hispa.inactividad=120 hispa.corte=%d" % (CLAVE, n)], tope=300)
+        total = None
+        try:
+            if not arranca_esl(q, "corte %d" % n) or not q.espera("por DHCP", 0, 40):
+                return None, None
+            c, o, e = cliente(["--actualiza", paq_corte, "--espera", "100"], tope=250)
+            if c != 0:
+                mal("corte %d: no se carga el núcleo «corte» (%d %r)" % (n, c, e[-200:]))
+                return None, None
+            s = sesion()
+            if s:
+                s.sendall(b"actualiza guarda\r")
+                lee_hasta(s, "Hispa-ARM> ", 60)
+                s.close()
+            fin = time.time() + 60
+            while time.time() < fin:
+                pl = open(q.pl011, "rb").read().decode("utf-8", "replace")
+                m = re.search(r"#CORTE (fin )?(\d+)", pl)
+                if m:
+                    total = int(m.group(2)) if m.group(1) else None
+                    break
+                time.sleep(0.3)
+        finally:
+            q.para()		# el corte de luz: QEMU muerto de golpe
+        # vuelve la luz: el eslabón con la tarjeta tal como ha quedado
+        q = Qemu(os.path.join(OUT, "eslabon.img"), "tras-corte-%d" % n, con_tarjeta(t), reinicia=True, tope=120)
+        try:
+            ok = q.espera("Hispa-ARM> ", 0, 60)
+            tx = q.texto()
+        finally:
+            q.para()
+        m = re.search(r"Hispa-ARM (\S+) «de pruebas»", tx)
+        # (c) lo que no es de Hispa, igual octeto a octeto
+        with open(os.path.join(OUT, "eslabon.img"), "rb") as f:
+            esl = f.read()
+        if saca(t, "kernel8.img") != esl or saca(t, "config.txt") != CONFIG:
+            intocables_mal.append(n)
+        return (ok, m.group(1) if m else None, "EN PRUEBA" in tx), total
+
+    intocables_mal = []
+
+    r, total = una(0)		# sin corte: cuántas escrituras hay
+    if not total:
+        mal("el núcleo «corte» no dice cuántas escrituras hace «guarda»")
+        return
+    bien("«guarda» hace %d escrituras en la tarjeta (el paquete, la FAT, la raíz, FSInfo y el estado)" % total)
+    malos = []
+    puntos = sorted(set([1, 2, total // 4, total // 2, total - 3, total - 1, total]))
+    for n in puntos:
+        res, _ = una(n)
+        if not res or not res[0] or not (res[1] == VERSION or (res[1] == VER1 and res[2])):
+            malos.append((n, res))
+    if not malos:
+        bien("corte de luz en las escrituras %s de %d: al volver la luz arranca siempre la %s o la %s EN PRUEBA" %
+             (", ".join(map(str, puntos)), total, VERSION, VER1))
+    else:
+        mal("cortes que dejan la tarjeta sin arrancar bien: %r" % malos)
+    if not intocables_mal:
+        bien("(c) tras cada corte, kernel8.img (el eslabón) y config.txt siguen igual octeto a octeto")
+    else:
+        mal("(c) cortes tras los que kernel8.img o config.txt han cambiado: %r" % intocables_mal)
+
+
+def tarjeta_todo():
+    P = paquetes()
+    k8 = os.path.join(OUT, "kernel8.img")
+    tarjeta_ordenes(k8)
+    tarjeta_dos_copias(P)
+    tarjeta_respaldo(P)
+    tarjeta_cuelgue(P)
+    tarjeta_otra(P)
+    tarjeta_fabrica(P)
+    tarjeta_r1(P)
+    tarjeta_cortes(P)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     k8 = os.path.join(OUT, "kernel8.img")
+    if len(sys.argv) > 2 and sys.argv[2] == "tarjeta":	# solo lo de la etapa 2
+        tarjeta_todo()
+        print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
+        return 0 if MAL == 0 else 1
     if len(sys.argv) > 2 and sys.argv[2] == "actualiza":	# solo lo de la 0.0.7
         actualiza_todo()
         print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
@@ -2355,6 +3092,7 @@ def main():
     red_atasco(k8)
     usb_fallos()
     actualiza_todo()
+    tarjeta_todo()
 
     print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
     return 0 if MAL == 0 else 1

@@ -6,6 +6,7 @@
 #include "red.h"
 #include "usb.h"
 #include "actualiza.h"
+#include "ranuras.h"
 
 typedef struct {
 	const char *nombre;	/* en minúsculas y sin tildes: con lo que se compara */
@@ -20,7 +21,7 @@ ORDEN(o_temperatura); ORDEN(o_frecuencia); ORDEN(o_pantalla); ORDEN(o_led);
 ORDEN(o_eco); ORDEN(o_limpia); ORDEN(o_version); ORDEN(o_reinicia); ORDEN(o_apaga);
 ORDEN(o_red); ORDEN(o_ping); ORDEN(o_usb); ORDEN(o_salir);
 ORDEN(o_mensaje); ORDEN(o_mensajes); ORDEN(o_diario);
-ORDEN(o_actualiza); ORDEN(o_vigilante);
+ORDEN(o_actualiza); ORDEN(o_vigilante); ORDEN(o_tarjeta); ORDEN(o_ver);
 
 static const Orden ordenes[] = {
 	{ "ayuda", "ayuda", "esta lista", o_ayuda },
@@ -34,6 +35,8 @@ static const Orden ordenes[] = {
 	{ "red", "red [completa]", "la red: IP, MAC, cable, puerta, paquetes", o_red },
 	{ "ping", "ping <IP> [veces]", "manda un ping a una dirección", o_ping },
 	{ "usb", "usb", "los aparatos USB", o_usb },
+	{ "tarjeta", "tarjeta", "la micro-SD: su FAT, los archivos y las dos copias", o_tarjeta },
+	{ "ver", "ver <archivo>", "un archivo de texto de la tarjeta (config.txt…)", o_ver },
 	{ "mensaje", "mensaje <texto>", "a la otra consola (pantalla <-> red); también «msg»", o_mensaje },
 	{ "mensajes", "mensajes", "los últimos mensajes, de las dos partes", o_mensajes },
 	{ "diario", "diario [N]", "lo último de la consola de la pantalla (30 líneas)", o_diario },
@@ -295,6 +298,8 @@ static void o_limpia(int narg, char **arg)
 
 static void o_actualiza(int narg, char **arg) { actualiza_orden(narg, arg); }
 static void o_vigilante(int narg, char **arg) { actualiza_vigilante_orden(narg, arg); }
+static void o_tarjeta(int narg, char **arg) { tarjeta_orden(narg, arg); }
+static void o_ver(int narg, char **arg) { tarjeta_ver(narg, arg); }
 
 static void o_reinicia(int narg, char **arg)
 {

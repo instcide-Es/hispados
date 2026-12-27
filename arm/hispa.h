@@ -27,7 +27,7 @@ typedef int                i32;
  * quedó en la carpeta. */
 #if (defined(VIGILANTE_SIMULADO) || defined(DWC2_DE_QEMU) || defined(PRUEBA_CUELGUE) || \
      defined(PRUEBA_SIN_CMDLINE) || defined(PRUEBA_EXCEPCION) || defined(PRUEBA_FIRMA_LENTA) || \
-     defined(PRUEBA_USB_FALLOS)) && \
+     defined(PRUEBA_USB_FALLOS) || defined(PRUEBA_CORTE)) && \
     !defined(CLAVES_PRUEBAS)
 #error "el vigilante simulado, el DWC2 de QEMU y las construcciones de prueba, solo con CLAVES_PRUEBAS (K-8)"
 #endif

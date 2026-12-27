@@ -1,4 +1,4 @@
-HISPA-ARM 0.0.8 «DE PRUEBAS»
+HISPA-ARM 0.0.10 «DE PRUEBAS»
 PARA RASPBERRY PI 3 MODEL B
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 Código fuente: https://github.com/instcide-Es/hispados (rama hispa-arm)
@@ -28,12 +28,26 @@ QUÉ HACE HOY
   - Mensajes entre la pantalla y la consola remota, y un «diario» de lo que
     se ha escrito en la pantalla.
   - Carga POR LA RED de un núcleo nuevo, que solo se acepta si va FIRMADO
-    con las claves del proyecto (se explica más abajo). Lo cargado dura
-    hasta que la Pi se apague o se reinicie.
+    con las claves del proyecto (se explica más abajo).
+  - NUEVO EN LA 0.0.9: LEE Y ESCRIBE SU MICRO-SD. Lo cargado por la red se
+    puede GUARDAR EN LA TARJETA, que lleva DOS COPIAS del sistema: si la
+    versión nueva falla, la Pi VUELVE SOLA A LA ANTERIOR y avisa (en la
+    pantalla y, si se quiere, por la red a un «vigía») (probado en el
+    emulador; en la placa, todavía no). Se explica en «LA TARJETA Y LAS
+    DOS COPIAS».
+  - NUEVO EN LA 0.0.10: arreglos pequeños de la lectura de la tarjeta
+    (más rápida al mirar las copias, y con tope ante una tarjeta rota).
+  - DE LA 0.0.8 A LA 0.0.10: la 0.0.9 fue una versión interna, de puente,
+    sin publicar (la primera con las dos copias; está firmada, serie 9,
+    pero no se distribuye). No falta ningún archivo: la 0.0.10 es la
+    primera publicada con las dos copias, probada en la placa con una
+    actualización firmada sobre la 0.0.9.
 
 QUÉ NO HACE (TODAVÍA)
-  - No lee ni escribe la tarjeta ni ningún disco desde el sistema: no hay
-    archivos. Todo lo que se cambia se pierde al apagar.
+  - De la micro-SD solo usa su primera partición (FAT32 o FAT16) y solo la
+    carpeta raíz; no lee otros discos (memorias USB…). Lo que se cambia con
+    las órdenes (la frecuencia, el LED, los mensajes…) se pierde al apagar:
+    en la tarjeta solo se guardan las versiones del sistema.
   - No hay Wi-Fi ni Bluetooth.
   - No hay escritorio ni ratón: solo la consola de texto.
   - La consola remota NO VA CIFRADA (no es SSH). Es SOLO PARA SU RED LOCAL:
@@ -50,12 +64,12 @@ LO QUE HACE FALTA
   - Si quiere, un teclado USB.
 
 1. GRABAR LA MICRO-SD
-  - Descomprima Hispa-ARM-0.0.8-RPi3.zip: sale Hispa-ARM-0.0.8-RPi3.img.
+  - Descomprima Hispa-ARM-0.0.10-RPi3.zip: sale Hispa-ARM-0.0.10-RPi3.img.
     Puede comprobarla con SHA256SUMS (en Linux: sha256sum -c SHA256SUMS).
   - Grábela en la micro-SD con un programa que escriba imágenes «tal
     cual»: Raspberry Pi Imager («Usar personalizada»), balenaEtcher o
     Rufus (en Rufus, si pregunta, «Escribir en modo Imagen DD»). En Linux:
-        sudo dd if=Hispa-ARM-0.0.8-RPi3.img of=/dev/sdX bs=4M conv=fsync
+        sudo dd if=Hispa-ARM-0.0.10-RPi3.img of=/dev/sdX bs=4M conv=fsync
     (cambie /dev/sdX por SU tarjeta). ¡Cuidado de elegir la tarjeta y no
     otro disco! Si Windows dice al acabar «hay que formatear el disco»,
     diga NO.
@@ -87,6 +101,8 @@ LO QUE HACE FALTA
       hispa.actualiza=no    no deja cargar núcleos por la red.
       hispa.vigilante=si    enciende desde el arranque el «vigilante» (si
                             Hispa-ARM se cuelga, la Pi se reinicia sola).
+      hispa.vigia=IP        la dirección del «vigía» (opcional; se explica
+                            en «LA TARJETA Y LAS DOS COPIAS»).
   - Guarde, cierre y expulse la tarjeta.
 
 3. ARRANCAR
@@ -94,7 +110,7 @@ LO QUE HACE FALTA
     HDMI (con el monitor encendido) y, si quiere, el teclado USB. Lo último,
     la alimentación.
   - En unos 5-10 segundos, tras el arco iris de la Raspberry, sale la
-    pantalla de Hispa-ARM con «versión 0.0.8 «de pruebas»». Fíjese en:
+    pantalla de Hispa-ARM con «versión 0.0.10 «de pruebas»». Fíjese en:
       Red:             la dirección, de dónde sale (fija o DHCP) y la
                        velocidad; en
                        rojo «SIN CABLE» si no hay cable o el router está
@@ -105,7 +121,10 @@ LO QUE HACE FALTA
       USB:             el chip del USB y lo que ha encontrado (0424:9514 es
                        el concentrador de la placa y 0424:ec00 su red).
     El reloj verde avanza y el LED verde parpadea.
-  - Para apagar: desenchufe (no hay nada que guardar).
+  - Para apagar: «apaga» y desenchufe (o desenchufe sin más). Si la luz se
+    va mientras guarda una versión en la tarjeta, no se pierde la que había:
+    al volver arranca la buena (probado en el emulador; en la placa,
+    todavía no).
 
 4. ENTRAR POR LA RED
   - Desde otro ordenador de la misma red, primero:  ping 192.168.1.30
@@ -149,8 +168,16 @@ LAS ÓRDENES (en la pantalla con el teclado USB, por el serie o por la red)
   eco <texto>            repite el texto (para probar el teclado)
   limpia                 limpia la pantalla (también Ctrl+L)
   versión                la versión de Hispa-ARM
-  actualiza [confirma]   el estado de la carga por red; «confirma» da por
-                         bueno un núcleo en prueba
+  tarjeta                la micro-SD: su partición, los archivos de la
+                         raíz y las dos copias del sistema
+  ver <archivo>          enseña un archivo de texto de la tarjeta (por
+                         ejemplo: ver config.txt)
+  actualiza [confirma]   el estado de la carga por red y de las copias;
+                         «confirma» da por buena una versión en prueba
+  actualiza guarda       (solo por la red) guarda en la tarjeta el núcleo
+                         cargado por la red y ya confirmado
+  actualiza aviso visto  (solo por la red) quita el aviso de la copia de
+                         respaldo
   vigilante [sí|no]      que la Pi se reinicie sola si se cuelga (viene
                          apagado)
   reinicia               reinicia la Pi
@@ -164,13 +191,10 @@ LOS MENSAJES Y EL DIARIO
   un RECUADRO con marco, el título en MAYÚSCULAS y en vídeo inverso (se
   distingue sin depender del color).
 
-  ¡OJO! En esta versión el título de ese recuadro es «MENSAJE DE CLAUDE»
-  seguido de la dirección de quien lo manda, y en el diario sale como
-  «Mensaje de Claude (dirección): …». Es solo un nombre que quedó puesto en
-  el núcleo firmado de la 0.0.8 durante su desarrollo: el mensaje es de
-  quien esté conectado a la consola remota, sea quien sea. Igual, al mandar
-  un mensaje desde la pantalla, la Pi contesta «Mensaje enviado a Claude
-  (dirección)». Se cambiará por un nombre neutro en la 0.0.9.
+  El título del recuadro es «MENSAJE REMOTO» y la dirección de quien lo
+  manda; en el diario sale como «Mensaje remoto (dirección): …». (En la
+  0.0.8 esos textos decían «Claude», el nombre que llevaban durante el
+  desarrollo; desde la 0.0.9 son neutros.)
 
   Los mensajes son solo texto: nunca se ejecutan. La clave NUNCA se guarda
   en el diario (si alguien la teclea, sale como «clave»).
@@ -178,9 +202,7 @@ LOS MENSAJES Y EL DIARIO
 SI ALGO FALLA
   - Si el USB no arranca, o no encuentra ninguna red ni teclado, la pantalla
     enseña «DIAGNÓSTICO DEL USB» con una lista de códigos del chip y, en
-    rojo, dónde se ha quedado. (En esta versión esa línea termina con
-    «mándesela a Claude»: es otro nombre que quedó en el núcleo firmado;
-    cámbielo mentalmente por «guárdela para el informe del fallo».) Espere
+    rojo, dónde se ha quedado. Espere
     unos 20 segundos a que la lista deje de crecer y haga una foto de la
     pantalla entera: sirve para avisar del fallo en el repositorio.
   - Si sale un recuadro ROJO con «EXCEPCIÓN», o el reloj verde no avanza,
@@ -192,7 +214,8 @@ SI ALGO FALLA
 
 LA CARGA POR LA RED Y LA FIRMA
   Con la 0.0.7 o una más nueva en la tarjeta, se puede cargar un núcleo
-  nuevo por la consola remota sin sacar la tarjeta:
+  nuevo por la consola remota sin sacar la tarjeta (la versión que sea,
+  pongamos X):
       python3 hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-X-RPi3.nucleo
 
   - La Pi SOLO lo acepta si va FIRMADO (Ed25519) con una de las dos claves
@@ -207,11 +230,62 @@ LA CARGA POR LA RED Y LA FIRMA
     («actualiza confirma», en la Pi o por la red; hispa_remoto.py lo hace
     solo si todo ha ido bien), si se cuelga o si no levanta la red, a los
     300 segundos la Pi SE REINICIA SOLA y vuelve a la versión de la tarjeta.
-  - ¡OJO! LA TARJETA NO CAMBIA: lo cargado por la red dura HASTA QUE LA PI
-    SE APAGUE O SE REINICIE. Para quedarse con una versión nueva hay que
-    grabar la tarjeta con su imagen.
+  - Así, lo cargado por la red dura HASTA QUE LA PI SE APAGUE O SE
+    REINICIE. Para que se QUEDE, con la 0.0.9 o una más nueva en la tarjeta
+    añada --guarda (lo explica el apartado siguiente). Con la 0.0.8 o
+    anteriores en la tarjeta no se puede guardar: hay que grabarla una vez
+    con la imagen de la 0.0.9.
   - Si no quiere que se pueda cargar nada por la red: «hispa.actualiza=no»
     en cmdline.txt (punto 2).
+
+LA TARJETA Y LAS DOS COPIAS (NUEVO EN LA 0.0.9)
+  - La tarjeta recién grabada lleva DOS COPIAS IGUALES del sistema
+    (NUCLEO_A.PAQ y NUCLEO_B.PAQ) y un archivo de estado (ARRANQUE.EST)
+    que dice cuál es «la estable». El kernel8.img de la tarjeta ya no es
+    el sistema: es un «primer eslabón» pequeño que, en cada arranque, mira
+    las copias (su suma SHA-512) y arranca la buena. Ese eslabón no se
+    cambia nunca por la red.
+  - GUARDAR UNA VERSIÓN NUEVA, todo de una vez:
+        python3 hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-X-RPi3.nucleo --guarda
+    Carga el núcleo firmado, lo arranca, lo confirma, lo guarda en la copia
+    que NO es la estable (la estable no se toca), lo vuelve a leer y a
+    comparar, reinicia la Pi, la versión nueva arranca de la tarjeta EN
+    PRUEBA y, si va bien, la confirma: desde ahí es la estable. A mano, lo
+    mismo es «actualiza guarda» por la red y, tras reiniciar, «actualiza
+    confirma». Solo se guarda un núcleo cargado por la red, firmado, ya
+    confirmado y de una serie MAYOR que la estable.
+  - LA VUELTA ATRÁS: si la versión nueva no se confirma en su prueba (300
+    segundos), si se cuelga (el vigilante reinicia la Pi a los 16 segundos)
+    o si su copia está estropeada, la Pi ARRANCA SOLA LA ESTABLE. Si la que
+    se estropea es la estable, arranca la otra copia. (Probado en el
+    emulador, con cortes de luz simulados; en la placa, todavía no. Si
+    fallara, lo peor es tener que volver a grabar la tarjeta.)
+  - Y LO DICE: en la pantalla, la línea de la versión en rojo con «COPIA
+    DE RESPALDO»; «versión» también lo dice y «actualiza» dice por qué.
+    «actualiza aviso visto» quita el aviso; confirmar una versión buena,
+    también.
+  - «tarjeta» dice de cada copia qué versión es, cuál es la estable, si
+    está sana o ESTROPEADA y si vino por la red («firmada») o es la de la
+    imagen grabada («sin firma»: en la tarjeta grabada el núcleo va sin la
+    firma; el eslabón comprueba su suma).
+  - Si la estable se estropea y la única copia sana es una que nunca se ha
+    confirmado, la Pi la arranca EN PRUEBA una vez (con el vigilante) y
+    avisa; «actualiza confirma» la deja de estable. Si nadie la confirma,
+    la Pi se reinicia UNA vez y después la arranca sin prueba y SE QUEDA
+    funcionando, con el aviso. Nunca se queda reiniciando en bucle.
+  - Si no arranca nada (la tarjeta muy estropeada, o el propio
+    kernel8.img): vuelva a grabar la imagen.
+  - EL VIGÍA (opcional): un programa pequeño para otro ordenador de su red
+    que esté siempre encendido (otra Raspberry con Raspberry Pi OS, un PC
+    con Linux…): tools/hispa_vigia.py, en el código fuente, con sus
+    instrucciones en tools/LEEME-VIGIA.txt. Con «hispa.vigia=IP» en
+    cmdline.txt (la IP de ese ordenador, de su red local; puerto UDP 7300),
+    la Pi le manda un aviso corto y sin secretos cuando arranca la copia de
+    respaldo, y el vigía se lo hace llegar a usted con la orden que usted
+    configure (un correo, un Telegram…): un aviso por suceso y, mientras
+    siga así, como mucho un recordatorio al día. El aviso no va firmado:
+    alguien de su red local podría callarlo, pero la pantalla lo sigue
+    diciendo.
 
   FIRMAR SUS PROPIOS NÚCLEOS. Las claves privadas del proyecto no se
   publican: con esta imagen, la Pi solo acepta núcleos firmados por el
@@ -233,14 +307,20 @@ LA CARGA POR LA RED Y LA FIRMA
          openssl pkeyutl -sign -inkey principal.pem -rawin \
              -in construido/para-firmar/Hispa-ARM-X-RPi3.mensaje -out X.firma
          python3 ../tools/arm_paquete.py pega construido/para-firmar/Hispa-ARM-X-RPi3.sinfirma X.firma --publica ../principal.pub.pem
-       y cárguelo con hispa_remoto.py --actualiza.
-  El núcleo de esta imagen se construye igual octeto a octeto desde el
-  código fuente con el mismo compilador («make reproducible»; ver
-  docs/ARM.md): así se puede comprobar que es el del código publicado.
+       y cárguelo con hispa_remoto.py --actualiza (y --guarda, para que
+       se quede en la tarjeta).
+  El núcleo y el eslabón de esta imagen se construyen igual octeto a octeto
+  desde el código fuente con el mismo compilador («make reproducible»; ver
+  docs/ARM.md): así se puede comprobar que son los del código publicado
+  (sus sumas, «nucleo.img» y «kernel8.img», van en SHA256SUMS).
 
 LO QUE LLEVA LA TARJETA
-  kernel8.img       Hispa-ARM 0.0.8 (el núcleo; serie 8, firmado con la
-                    clave principal del proyecto)
+  kernel8.img       el primer eslabón: elige cuál de las dos copias
+                    arrancar (no se cambia por la red)
+  NUCLEO_A.PAQ, NUCLEO_B.PAQ
+                    las dos copias del sistema; en la imagen, las dos son
+                    Hispa-ARM 0.0.10 (serie 10)
+  ARRANQUE.EST      el estado de las dos copias (cuál es la estable)
   config.txt        lo que lee el firmware al arrancar
   cmdline.txt       la dirección y la clave de la consola remota (en la
                     imagen, SIN clave: la pone usted)

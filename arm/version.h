@@ -20,10 +20,10 @@
 #define HISPA_ARM_MENOR  0
 #endif
 #ifndef HISPA_ARM_PARCHE
-#define HISPA_ARM_PARCHE 8
+#define HISPA_ARM_PARCHE 10
 #endif
 #ifndef HISPA_ARM_SERIE
-#define HISPA_ARM_SERIE  8
+#define HISPA_ARM_SERIE  10
 #endif
 
 /* el «protocolo de traspaso»: cómo entra un núcleo cargado en caliente (en

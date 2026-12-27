@@ -23,12 +23,18 @@
  *     levanta la red o si nadie confirma, el vigilante reinicia la placa y
  *     arranca otra vez el kernel8.img de la tarjeta. Fallar es volver.
  *
- * Las condiciones de la auditoría (Claude 1), dónde está cada una:
+ * Las condiciones de la auditoría, dónde está cada una:
  *  K-1  el vigilante SOLO se refresca en refresca(), que SOLO se llama desde
  *       actualiza_segundo() (el bucle principal), actualiza_paso_arranque()
- *       (los puntos FIJOS del arranque) y una vez al empezar «actualiza
- *       arranca» (una orden: también es el bucle). Nunca desde la
- *       interrupción del reloj.
+ *       (los puntos FIJOS del arranque), una vez al empezar «actualiza
+ *       arranca» (una orden: también es el bucle) y, mientras una orden lee
+ *       o escribe la tarjeta, cada 32 sectores (actualiza_paso_tarjeta, T-1).
+ *       Nunca desde la interrupción del reloj.
+ *       REGLA (T-2): todo bucle que lea o escriba la tarjeta (y así llame a
+ *       paso() de fat.c y a actualiza_paso_tarjeta) TIENE QUE TENER TOPE: con
+ *       el vigilante refrescado dentro, uno sin tope deja la placa ocupada
+ *       para siempre sin que nadie la reinicie. Los topes de cada bucle, en
+ *       docs/ARM.md (sección 1.9).
  *  K-2  en modo binario, cualquier fallo CIERRA LA SESIÓN (rechaza_y_cierra).
  *  K-3  en prueba no se encadena: «recibe» y «arranca» se niegan.
  *  K-4  lo que se enseña antes de la firma se dice «sin comprobar».
@@ -42,6 +48,7 @@
 #include "actualiza.h"
 #include "firma.h"
 #include "red.h"
+#include "ranuras.h"
 
 /* ---- Las claves públicas fijas ----
  * Están en claves.c (bloque_claves): las de VERDAD (claves_placa.h) o las de
@@ -78,6 +85,12 @@ static u32 plazo = PLAZO_OMISION;	/* el de este núcleo si está en prueba */
 static u32 plazo_mio = PLAZO_OMISION;	/* el que se le da al que arranque yo (hispa.prueba=) */
 static int vuelta;			/* arrancada en frío con un núcleo de prueba sin confirmar */
 static Traspaso vuelta_t;
+
+/* (etapa 2) arrancada por el primer eslabón desde una ranura de la tarjeta */
+static int de_eslabon, esl_bueno;
+static EslBloque esl;
+static int guardada = -1;		/* la ranura en que se ha guardado este núcleo (o -1) */
+extern char __datos_inicio[];
 
 static u64 dtb_vale;			/* el árbol de dispositivos que se usa */
 static u32 dtb_tam;
@@ -136,6 +149,7 @@ static void huella_texto(char *b, int n, const u8 *h)
 }
 
 int actualiza_en_caliente(void) { return en_caliente; }
+int actualiza_respaldo(void) { return de_eslabon && esl_bueno && esl.aviso != AV_NADA; }
 u64 actualiza_dtb(void) { return dtb_vale; }
 
 int actualiza_claves_de_pruebas(void)
@@ -157,9 +171,14 @@ void actualiza_linea(char *b, int n)
 	u32 q;
 	int k = formato(b, n, "%s, serie %u ", HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
 	if (actualiza_en_prueba(&q))
-		k += formato(b + k, n - k, "(en caliente, EN PRUEBA %u:%02u)", q / 60, q % 60);
+		k += formato(b + k, n - k, de_eslabon ? "(de la tarjeta, ranura %c, EN PRUEBA %u:%02u)" : "(en caliente, EN PRUEBA %u:%02u)",
+			     de_eslabon ? (u32)ranura_letra(esl.ranura) : q / 60, de_eslabon ? q / 60 : q % 60, q % 60);
 	else if (en_caliente)
-		k += formato(b + k, n - k, "(en caliente)");
+		k += formato(b + k, n - k, guardada >= 0 ? "(en caliente; guardada en la ranura %c)" : "(en caliente)",
+			     ranura_letra(guardada));
+	else if (de_eslabon && esl_bueno)
+		k += formato(b + k, n - k, "(de la tarjeta, ranura %c%s)", ranura_letra(esl.ranura),
+			     actualiza_respaldo() ? ": COPIA DE RESPALDO" : "");
 	else
 		k += formato(b + k, n - k, "(de la tarjeta)");
 	if (actualiza_claves_de_pruebas())
@@ -181,6 +200,16 @@ static void refresca(void)
 void actualiza_paso_arranque(const char *donde)
 {
 	(void)donde;
+	refresca();
+}
+
+/* (T-1) las órdenes de la tarjeta («tarjeta», «ver», confirmar, adoptar, el
+ * aviso) son del bucle principal, pero con una partición grande «tarjeta»
+ * (toda la FAT y dos SHA-512) puede pasar de los 16 s del vigilante: el FAT
+ * llama a esto cada 32 sectores, como hace ya «actualiza guarda». Solo
+ * refresca si el vigilante está armado (permanente o EN PRUEBA). */
+void actualiza_paso_tarjeta(void)
+{
 	refresca();
 }
 
@@ -207,6 +236,18 @@ void actualiza_inicia(u64 magia, u64 bloque, u64 dtb)
 		plazo = tras.plazo;
 		/* el árbol: el del bloque comprobado, y solo si es el mismo de x0 */
 		dtb_vale = traspaso_bueno && tras.dtb == dtb ? tras.dtb : 0;
+	} else if (magia == ESL_MAGIA) {
+		/* (etapa 2) lo ha arrancado el primer eslabón desde una ranura de la
+		 * tarjeta. Como con el traspaso (K-7): el bloque no se cree a ciegas
+		 * y, si no vale, se está EN PRUEBA (el vigilante puede estar armado). */
+		de_eslabon = 1;
+		esl_bueno = bloque == MAPA_TRASPASO && esl_lee((const u8 *)(usize)MAPA_TRASPASO, &esl) && esl.dtb == dtb;
+		if (!esl_bueno || esl.modo == MODO_PRUEBA) {
+			en_prueba = 1;
+			vig_armado = 1;
+			refresca();	/* punto fijo 1 del arranque */
+		}
+		dtb_vale = dtb;
 	} else {
 		dtb_vale = dtb;
 		/* ¿se vuelve de un núcleo de prueba que no se confirmó? El bloque
@@ -298,6 +339,29 @@ void actualiza_configura(void)
 		serie_dice("El núcleo de prueba (%s, serie %u) NO SE CONFIRMÓ: se ha vuelto a la %s de la tarjeta.",
 			   v, (u32)vuelta_t.serie_a, HISPA_ARM_VERSION);
 	}
+	aviso_configura();
+	if (de_eslabon) {
+		if (!esl_bueno)
+			serie_dice("Arrancada por el eslabón, pero su bloque NO VALE: se está EN PRUEBA por si acaso (confirme con «actualiza confirma»).");
+		else {
+			serie_dice("Arrancada por el primer eslabón (%u) desde la ranura %c (%s)%s.", esl.eslabon_version,
+				   ranura_letra(esl.ranura), ranura_archivo[esl.ranura],
+				   esl.modo == MODO_PRUEBA ? ": VERSIÓN NUEVA, EN PRUEBA" : esl.modo == MODO_OTRA ? ": LA OTRA COPIA" : "");
+			if (esl.modo == MODO_PRUEBA)
+				serie_dice("EN PRUEBA: el vigilante está armado. Confirme con «actualiza confirma» antes de %u s o volverá la copia estable.",
+					   plazo_mio);
+		}
+		if (en_prueba)
+			plazo = plazo_mio;
+		if (actualiza_respaldo()) {
+			char t[300];
+			formato(t, sizeof t, "%s (serie %u)", aviso_texto(esl.aviso), (u32)esl.aviso_serie);
+			serie_dice("AVISO: COPIA DE RESPALDO. %s. Suceso %u.", t, esl.suceso);
+			diario_apunta("AVISO: la placa está en la COPIA DE RESPALDO.");
+			diario_apunta(t);
+			aviso_pon(esl.suceso, t);
+		}
+	}
 	if (!en_caliente && (placa.rsts & 0x20))
 		serie_dice("PM_RSTS 0x%x: el último reinicio fue por el vigilante («reinicia» o un núcleo de prueba sin confirmar).",
 			   placa.rsts);
@@ -358,6 +422,7 @@ void actualiza_segundo(u64 seg)
 			apunta("Vigilante permanente: NO SE ARMA (PM_RSTS 0x%x no queda con la partición a 0).", vigilante_rsts());
 		}
 	}
+	aviso_segundo(seg);
 	refresca();	/* K-1: el vigilante, aquí (el bucle principal) */
 }
 
@@ -409,14 +474,14 @@ static int busca_clave(const u8 *h)
  * cabecera otra vez, la clave, el SHA-512 de la imagen, el sello y la firma
  * sobre etiqueta + cabecera[0..192) + imagen. Devuelve 0 si es bueno (y
  * rellena *p y *clave) o el motivo (en m). */
-static int comprueba_bufer(Paquete *p, int *clave, char *m, int n)
+static int comprueba_bufer_ref(Paquete *p, int *clave, char *m, int n, u64 serie_ref, u8 *sha)
 {
 	u8 h[64];
 	Sha512 s;
 	Sello sello;
-	int r = paquete_cabecera(BUFER, HISPA_ARM_SERIE, p);
+	int r = paquete_cabecera(BUFER, serie_ref, p);
 	if (r != PAQ_BIEN) {
-		paquete_motivo(m, n, r, BUFER, HISPA_ARM_SERIE, HISPA_ARM_VERSION);
+		paquete_motivo(m, n, r, BUFER, serie_ref, HISPA_ARM_VERSION);
 		return 1;
 	}
 	*clave = busca_clave(p->huella);
@@ -434,7 +499,7 @@ static int comprueba_bufer(Paquete *p, int *clave, char *m, int n)
 		formato(m, n, "ha llegado dañado (el SHA-512 de la imagen no cuadra). Mándelo otra vez.");
 		return 2;
 	}
-	memcpy(paq_sha, h, 64);
+	memcpy(sha, h, 64);
 	/* A-3: sin caché de datos esto tarda; a mitad (hecho el SHA-512 de la
 	 * imagen, falta la firma) se refresca el vigilante. Es código en línea
 	 * recta, llamado desde el bucle principal o desde salta(): no rompe K-1. */
@@ -464,6 +529,11 @@ static int comprueba_bufer(Paquete *p, int *clave, char *m, int n)
 		return 2;
 	}
 	return 0;
+}
+
+static int comprueba_bufer(Paquete *p, int *clave, char *m, int n)
+{
+	return comprueba_bufer_ref(p, clave, m, n, HISPA_ARM_SERIE, paq_sha);
 }
 
 static void freno_sube(void)
@@ -691,6 +761,21 @@ static void o_olvida(void)
 static void o_confirma(void)
 {
 	char v[24];
+	if (!en_prueba && !en_caliente && de_eslabon && esl_bueno && esl.modo == MODO_OTRA) {
+		/* G-1: la estable estaba rota y el eslabón arrancó la otra. Confirmar
+		 * es decir «esta se queda»: pasa a ser la estable (si está sana en la
+		 * tarjeta) y la rota queda libre para la próxima «guarda» */
+		char m[200];
+		if (tarjeta_adopta(esl.ranura, m, sizeof m)) {
+			con_dice("La ranura %c (la que ha arrancado) pasa a ser la copia ESTABLE de la tarjeta; la otra queda para la próxima «guarda».",
+				 ranura_letra(esl.ranura));
+			esl.aviso = AV_NADA;
+			esl.modo = MODO_NORMAL;
+			aviso_resuelto();
+		} else
+			con_dice("OJO: NO SE HA PODIDO APUNTAR EN LA TARJETA (%s).", m);
+		return;
+	}
 	if (!en_prueba) {
 		con_dice("Este núcleo no está en prueba: no hay nada que confirmar.");
 		return;
@@ -705,7 +790,19 @@ static void o_confirma(void)
 	memset((void *)(usize)MAPA_TRASPASO, 0, TRASPASO_LARGO);	/* ya no «vuelve de una prueba» */
 	con_dice("Arranque bueno confirmado: Hispa-ARM %s (serie %u) se queda y se para el vigilante%s.",
 		 HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE, vig_permanente ? " de la prueba (el permanente sigue)" : "");
-	if (traspaso_bueno) {
+	if (de_eslabon) {
+		/* (etapa 2) arrancada de la tarjeta en prueba: pasa a ser la ESTABLE
+		 * (una escritura del sector de estado) */
+		char m[200];
+		if (esl_bueno && tarjeta_confirma(esl.ranura, m, sizeof m)) {
+			con_dice("La ranura %c pasa a ser la copia ESTABLE de la tarjeta.", ranura_letra(esl.ranura));
+			esl.aviso = AV_NADA;
+			esl.modo = MODO_NORMAL;
+			aviso_resuelto();
+		} else
+			con_dice("OJO: NO SE HA PODIDO APUNTAR EN LA TARJETA (%s): al reiniciar volverá la copia estable anterior.",
+				 esl_bueno ? m : "el bloque del eslabón no valía");
+	} else if (traspaso_bueno) {
 		version_texto(v, sizeof v, tras.de_mayor, tras.de_menor, tras.de_parche);
 		con_dice("Hasta el próximo apagado o reinicio: la tarjeta sigue con la %s.", v);
 	} else
@@ -717,6 +814,103 @@ static void o_confirma(void)
 		apunta("%s", b);
 	else
 		diario_apunta(b);
+}
+
+
+/* (etapa 2) «actualiza guarda»: que la versión cargada en caliente SE QUEDE.
+ * Solo desde la remota, solo un núcleo cargado en caliente y ya CONFIRMADO,
+ * y solo si en memoria sigue SU paquete con firma buena (el mismo código que
+ * está corriendo). Se escribe en la ranura que NO es la estable (tarjeta.c)
+ * y queda «por probar»: el eslabón la arrancará en prueba al reiniciar. */
+static void o_guarda(void)
+{
+	char m[220], h[20];
+	Paquete p;
+	int clave = -1;
+	u8 sha[64];
+	if (!con_actual->remota) {
+		con_dice("«actualiza guarda» solo desde la consola remota, con la clave.");
+		return;
+	}
+	if (sin_funcion) {
+		con_dice("No se puede: la carga por red %s.", sin_funcion);
+		return;
+	}
+	if (!en_caliente) {
+		con_dice("No hay nada que guardar: este núcleo ha arrancado de la tarjeta.");
+		return;
+	}
+	if (en_prueba) {
+		con_dice("No se guarda: este núcleo está EN PRUEBA. Confírmelo antes («actualiza confirma»).");
+		return;
+	}
+	if (rx_fase != RX_NADA) {
+		con_dice("Se está recibiendo un paquete: espere a que acabe.");
+		return;
+	}
+	if (guardada >= 0) {
+		con_dice("Ya está guardada en la ranura %c de la tarjeta.", ranura_letra(guardada));
+		return;
+	}
+	if (!autoprueba_hace()) {
+		con_dice("No se puede: la autocomprobación de la firma FALLA en esta placa (RFC 8032, TEST 1).");
+		return;
+	}
+	refresca();
+	if (comprueba_bufer_ref(&p, &clave, m, sizeof m, HISPA_ARM_SERIE - 1, sha)) {
+		con_dice("No se guarda: el paquete de este núcleo ya no está bien en memoria: %s", m);
+		return;
+	}
+	usize codigo = (usize)(__datos_inicio - _start);
+	if (p.serie != HISPA_ARM_SERIE || p.mayor != HISPA_ARM_MAYOR || p.menor != HISPA_ARM_MENOR ||
+	    p.parche != HISPA_ARM_PARCHE || codigo > p.tam ||
+	    !iguales(BUFER + PAQ_CABECERA, (const void *)(usize)MAPA_NUCLEO, codigo)) {
+		con_dice("No se guarda: el paquete que hay en memoria (serie %u) no es el código que está en marcha.", (u32)p.serie);
+		return;
+	}
+	huella_texto(h, sizeof h, huellas[clave]);
+	con_dice("Paquete de este núcleo: FIRMA BUENA (clave %s %s) y es el código en marcha. Guardando en la tarjeta...",
+		 nombre_clave[clave], h);
+	remoto_vacia();
+	int ranura;
+	u64 t0 = red_ms();
+	int ok = tarjeta_guarda(BUFER, PAQ_CABECERA + p.tam, refresca, m, sizeof m, &ranura);
+	u32 ms = (u32)(red_ms() - t0);
+	if (!ok) {
+		con_dice("NO GUARDADA: %s. La copia estable de la tarjeta no se ha tocado.", m);
+		apunta("Actualización: NO se ha podido guardar Hispa-ARM %s (serie %u) en la tarjeta: %s", HISPA_ARM_VERSION,
+		       (u32)HISPA_ARM_SERIE, m);
+		return;
+	}
+	guardada = ranura;
+	con_dice("GUARDADA en la ranura %c (%s), releída y comparada con el paquete firmado (SHA-512), en %u ms.",
+		 ranura_letra(ranura), ranura_archivo[ranura], ms);
+	con_dice("Al próximo arranque el eslabón la arrancará EN PRUEBA: confírmela entonces con «actualiza confirma»;");
+	con_dice("si no se confirma, se cuelga o está estropeada, arrancará sola la copia estable (y avisará).");
+	apunta("Actualización: Hispa-ARM %s (serie %u) GUARDADA en la ranura %c de la tarjeta (por probar al reiniciar).",
+	       HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE, ranura_letra(ranura));
+}
+
+static void o_aviso(int narg, char **arg)
+{
+	char m[200];
+	if (narg >= 3 && igual(arg[2], "visto")) {
+		if (!con_actual->remota) {
+			con_dice("«actualiza aviso visto» solo desde la consola remota.");
+			return;
+		}
+		if (!tarjeta_aviso_visto(m, sizeof m)) {
+			con_dice("No se puede quitar el aviso de la tarjeta: %s.", m);
+			return;
+		}
+		esl.aviso = AV_NADA;
+		aviso_resuelto();
+		con_dice("Aviso quitado de la tarjeta: el vigía deja de recibirlo.");
+		return;
+	}
+	if (actualiza_respaldo())
+		con_dice("COPIA DE RESPALDO (suceso %u): %s (serie %u).", esl.suceso, aviso_texto(esl.aviso), (u32)esl.aviso_serie);
+	aviso_estado();
 }
 
 static void salta(u32 ip) __attribute__((noreturn));
@@ -860,12 +1054,25 @@ static void o_estado(void)
 	} else if (en_caliente)
 		con_dice("Hispa-ARM %s, serie %u: arrancada EN CALIENTE (el bloque de traspaso no valía).",
 			 HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
+	else if (de_eslabon && esl_bueno)
+		con_dice("Hispa-ARM %s, serie %u: arrancada de la tarjeta por el eslabón, ranura %c (%s)%s.", HISPA_ARM_VERSION,
+			 (u32)HISPA_ARM_SERIE, ranura_letra(esl.ranura), ranura_archivo[esl.ranura],
+			 esl.modo == MODO_PRUEBA ? ", versión nueva" : esl.modo == MODO_OTRA ? ", LA OTRA COPIA" : "");
+	else if (de_eslabon)
+		con_dice("Hispa-ARM %s, serie %u: arrancada de la tarjeta por el eslabón (su bloque no valía).",
+			 HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
 	else
 		con_dice("Hispa-ARM %s, serie %u: arrancada de la tarjeta.", HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
+	if (actualiza_respaldo())
+		con_dice("COPIA DE RESPALDO (suceso %u): %s (serie %u).", esl.suceso, aviso_texto(esl.aviso), (u32)esl.aviso_serie);
+	if (de_eslabon)
+		aviso_estado();
+	if (guardada >= 0)
+		con_dice("Guardada en la ranura %c de la tarjeta: se probará al próximo arranque.", ranura_letra(guardada));
 	if (actualiza_en_prueba(&q))
-		con_dice("EN PRUEBA: confirme con «actualiza confirma» antes de %u min %02u s o volverá la versión de la tarjeta.",
-			 q / 60, q % 60);
-	else if (en_caliente)
+		con_dice("EN PRUEBA: confirme con «actualiza confirma» antes de %u min %02u s o volverá la %s.",
+			 q / 60, q % 60, de_eslabon ? "copia estable" : "versión de la tarjeta");
+	else if (en_caliente && guardada < 0)
 		con_dice("Arranque confirmado: se queda hasta el próximo apagado o reinicio (la tarjeta no ha cambiado).");
 	if (vuelta) {
 		version_texto(v, sizeof v, vuelta_t.a_mayor, vuelta_t.a_menor, vuelta_t.a_parche);
@@ -934,10 +1141,14 @@ void actualiza_orden(int narg, char **arg)
 		o_olvida();
 	else if (igual(q, "estado"))
 		o_estado();
+	else if (igual(q, "guarda"))
+		o_guarda();
+	else if (igual(q, "aviso"))
+		o_aviso(narg, arg);
 	else {
 		con_dice("Escriba «actualiza» (el estado), «actualiza comprueba», «actualiza confirma» o");
-		con_dice("«actualiza olvida»; «actualiza recibe» y «actualiza arranca» son solo para la");
-		con_dice("consola remota (los usa hispa_remoto.py --actualiza FICHERO).");
+		con_dice("«actualiza olvida», «actualiza aviso»; «actualiza recibe», «arranca», «guarda» y");
+		con_dice("«aviso visto» son solo para la consola remota (los usa hispa_remoto.py --actualiza FICHERO).");
 	}
 }
 

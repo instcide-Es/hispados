@@ -1,0 +1,113 @@
+EL VIGÍA DE HISPA-ARM (tools/hispa_vigia.py)
+============================================
+
+Qué hace
+--------
+Cuando una placa Hispa-ARM arranca su COPIA DE RESPALDO (la versión nueva
+no se confirmó, se colgó o está estropeada en la tarjeta, la estable está
+estropeada, o el estado de la tarjeta se perdió), manda un aviso UDP corto y
+sin secretos a «el vigía» de la red local. El vigía le acusa recibo y lo hace
+llegar a una persona con una orden suya (la que manda el correo o el
+Telegram). Un aviso por suceso; mientras la placa siga en la copia de
+respaldo, como mucho un recordatorio al día.
+
+Ni la placa ni este guion llevan contraseñas, claves ni fichas: las tiene
+solo la orden externa que se configure.
+
+Lo que hace falta
+-----------------
+Python 3 (el de Raspberry Pi OS vale tal cual; solo biblioteca estándar).
+Un usuario sin privilegios. El puerto UDP 7300 abierto en la red local.
+
+En la placa: en cmdline.txt de la tarjeta, en la misma línea, añadir
+    hispa.vigia=192.168.1.20         (la IP del vigía; puerto 7300)
+o   hispa.vigia=192.168.1.20:7300
+Solo se aceptan direcciones privadas de la red local.
+
+Instalar (como el usuario, sin sudo salvo para «loginctl enable-linger»)
+-------------------------------------------------------------------------
+  mkdir -p ~/hispa-vigia ~/.config/systemd/user
+  cp hispa_vigia.py ~/hispa-vigia/
+  # la configuración:
+  cat > ~/hispa-vigia/vigia.ini <<'FIN'
+  [vigia]
+  escucha = 0.0.0.0:7300
+  permitidas = 192.168.1.0/24
+  estado = /home/USUARIO/.local/state/hispa-vigia/estado.json
+  orden = /home/USUARIO/bin/manda-aviso
+  recordatorio_horas = 24
+  # RECOMENDADO SIEMPRE: solo estas placas (las 4 cifras que da «actualiza
+  # estado»; varias, separadas por comas)
+  placas = 1A2B
+  # topes (por omisión): avisos de TODAS las placas por hora, y placas recordadas
+  # avisos_hora = 10
+  # max_placas = 64
+  # caducidad_dias = 7        (las placas no oídas en estos días se olvidan)
+  FIN
+
+«orden» es la ruta COMPLETA de un programa (y sus argumentos fijos). No pasa
+por la shell: el texto del aviso se le añade como ÚLTIMO argumento. Ese
+programa es el que sabe mandar el correo o el Telegram (y el que guarda sus
+claves, con permisos 700). Probarlo:
+  python3 ~/hispa-vigia/hispa_vigia.py --config ~/hispa-vigia/vigia.ini --prueba "Hola desde el vigía"
+
+El servicio (~/.config/systemd/user/hispa-vigia.service):
+
+  [Unit]
+  Description=Vigía de Hispa-ARM (avisos de la copia de respaldo)
+  After=network-online.target
+
+  [Service]
+  ExecStart=/usr/bin/python3 -I %h/hispa-vigia/hispa_vigia.py --config %h/hispa-vigia/vigia.ini
+  Restart=on-failure
+  RestartSec=30
+  NoNewPrivileges=yes
+  PrivateTmp=yes
+  ProtectSystem=strict
+  ReadWritePaths=%h/.local/state/hispa-vigia
+
+  [Install]
+  WantedBy=default.target
+
+  mkdir -p ~/.local/state/hispa-vigia
+  systemctl --user daemon-reload
+  systemctl --user enable --now hispa-vigia
+  sudo loginctl enable-linger USUARIO     # que arranque sin iniciar sesión
+  journalctl --user -u hispa-vigia -f     # lo que va pasando
+
+(Si la orden tiene que escribir en otra carpeta, añádala a ReadWritePaths.)
+
+Lo que llega por la red
+-----------------------
+Se trata como hostil: más de 1024 octetos, no UTF-8, campos de más o que
+faltan, una placa que no sea hexadecimal, o de fuera de «permitidas»: se
+descarta sin contestar. Del texto se quitan los controles (ESC, BEL, los de
+dirección de Unicode). Nada de lo recibido se ejecuta ni se usa como ruta:
+solo va como TEXTO en el último argumento de la orden.
+
+El aviso no lleva firma: alguien de la red local podría mandar avisos
+falsos. Para que eso no sea un torrente de correos hay topes GLOBALES: la
+orden no se lanza más de «avisos_hora» veces en una hora (10 por omisión)
+y no se recuerdan más de «max_placas» placas (64). Lo que pasa del tope se
+cuenta y se apunta en el registro (una vez por hora), no se acusa y no
+dispara nada; la placa de verdad lo repite y llega en cuanto haya sitio.
+Con «placas = …» solo se atiende a esas placas; las demás se cuentan y se
+tiran. PÓNGALO SIEMPRE: sin la lista, alguien de la red local puede llenar
+el cupo de «max_placas» con placas falsas; las que no se oyen en
+«caducidad_dias» (7) se olvidan, así que el cupo no queda lleno para
+siempre, pero mientras tanto la placa de verdad se quedaría fuera. Con la
+lista, el cupo falso no se puede llenar. Sin «placas», el vigía lo dice
+al arrancar en el registro. Un fallo al atender un datagrama o al guardar el estado (disco
+lleno, permisos) se apunta en el registro y el servicio sigue; un
+estado.json con cosas raras se limpia al cargarlo.
+
+LÍMITE CONOCIDO: el ACUSE tampoco va firmado. Alguien de la red local que
+vea (o adivine) el aviso puede contestar «HISPA-ARM ACUSE …» en nombre del
+vigía: la placa dejaría de repetir su aviso (y del de cada hora) aunque el
+vigía no lo haya recibido. La placa lo sigue enseñando en la pantalla y en
+«actualiza estado»/«actualiza aviso». Firmar aviso y acuse necesitaría una
+clave compartida en cada placa; queda para más adelante.
+
+Pruebas: python3 -I tools/pruebas_vigia.py
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

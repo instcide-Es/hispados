@@ -12,6 +12,7 @@ SECTIONS
 	}
 	.rodata : ALIGN(16) { *(.rodata .rodata.*) }
 	.data : ALIGN(16) {
+		__datos_inicio = .;		/* (etapa 2) hasta aquí, el código y las constantes */
 		*(.data .data.*)
 		. = ALIGN(16);
 		QUAD(0x4E49462D41505348)	/* «HSPA-FIN»: el final de kernel8.img */

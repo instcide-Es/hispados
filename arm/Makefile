@@ -54,10 +54,15 @@ CFLAGS  := -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-tree-loop-distribu
 ASFLAGS := -mcpu=cortex-a53 -ffile-prefix-map=$(CURDIR)=hispa-arm
 FUENTES := arranque.S principal.c placa.c serie.c buzon.c pantalla.c terminal.c consola.c ordenes.c tiempo.c excepcion.c cadena.c \
 	   cmdline.c dwc2.c usb.c usbpura.c lan9514.c cdcecm.c teclado.c red.c redpura.c dhcp.c tcp.c remoto.c charla.c \
-	   actualiza.c claves.c paquete.c firma.c
-DEPS    := hispa.h version.h letra.h usb.h red.h actualiza.h firma.h claves_placa.h pruebas/claves_pruebas.h
+	   actualiza.c claves.c paquete.c firma.c vigilante.c sd.c sdpura.c fat.c ranuras.c copias.c tarjeta.c aviso.c
+DEPS    := hispa.h version.h letra.h usb.h red.h actualiza.h firma.h claves_placa.h pruebas/claves_pruebas.h \
+	   sd.h fat.h ranuras.h copias.h
+# (etapa 2) el PRIMER ESLABÓN: el kernel8.img de la tarjeta con dos copias
+# (eslabon.c). Pequeño y sin red ni USB; no se actualiza por la red.
+ESLABON := arranque.S eslabon.c cadena.c serie.c buzon.c tiempo.c vigilante.c pantalla.c \
+	   sd.c sdpura.c fat.c ranuras.c copias.c paquete.c firma.c
 
-all: $(OUT)/kernel8.img
+all: $(OUT)/kernel8.img $(OUT)/eslabon.img
 
 # A-2: con qué se compila (el compilador, las banderas, CLAVES y EXTRA) queda
 # apuntado en $(OUT)/banderas, que se reescribe SOLO si cambia, y de él
@@ -81,6 +86,13 @@ $(OUT):
 
 OBJS := $(patsubst %.S,$(OUT)/%.o,$(patsubst %.c,$(OUT)/%.o,$(FUENTES)))
 
+OBJS_ESL := $(patsubst %.S,$(OUT)/%.o,$(patsubst %.c,$(OUT)/%.o,$(ESLABON)))
+$(OUT)/eslabon.elf: $(OBJS_ESL) enlace.ld
+	$(LD) -nostdlib -T enlace.ld --build-id=none --no-warn-rwx-segments -o $@ $(OBJS_ESL)
+$(OUT)/eslabon.img: $(OUT)/eslabon.elf
+	$(OBJCOPY) -O binary $< $@
+	@echo "eslabon.img: $$(stat -c %s $@) octetos, SHA-256 $$(sha256sum $@ | cut -c1-64)"
+
 $(OUT)/kernel8.elf: $(OBJS) enlace.ld
 	$(LD) -nostdlib -T enlace.ld --build-id=none --no-warn-rwx-segments -o $@ $(OBJS)
 $(OUT)/kernel8.img: $(OUT)/kernel8.elf
@@ -98,7 +110,7 @@ suma: $(OUT)/kernel8.img
 # (Al empezar se vacía el anterior: si esto falla, no queda nada que firmar.)
 PF := $(OUT)/para-firmar
 reproducible: | $(OUT)
-	@mkdir -p $(PF) && : > $(PF)/kernel8.img.sha256 && : > $(PF)/kernel8.img && \
+	@mkdir -p $(PF) && : > $(PF)/kernel8.img.sha256 && : > $(PF)/kernel8.img && : > $(PF)/eslabon.img && \
 	 R=$$(mktemp -d $(abspath $(OUT))/repro.XXXXXX) && \
 	 mkdir -p $$R/una/arm $$R/otra/mas/honda/arm && \
 	 cp *.c *.h *.S *.ld Makefile $$R/una/arm/ && cp -r pruebas $$R/una/arm/ && \
@@ -109,11 +121,17 @@ reproducible: | $(OUT)
 	 a=$$(sha256sum < $$R/una/arm/construido/kernel8.img) && \
 	 b=$$(sha256sum < $$R/otra/mas/honda/arm/sale/kernel8.img) && \
 	 c=$$(sha256sum < $(OUT)/kernel8.img) && \
+	 ea=$$(sha256sum < $$R/una/arm/construido/eslabon.img) && \
+	 eb=$$(sha256sum < $$R/otra/mas/honda/arm/sale/eslabon.img) && \
+	 ec=$$(sha256sum < $(OUT)/eslabon.img) && \
 	 echo "(las copias quedan en $$R: se pueden borrar)" && \
 	 if [ "$$a" = "$$b" ] && [ "$$a" = "$$c" ]; then echo "REPRODUCIBLE: las tres construcciones dan $$a"; \
 	 else echo "NO ES REPRODUCIBLE: $$a / $$b / $$c"; exit 1; fi && \
+	 if [ "$$ea" = "$$eb" ] && [ "$$ea" = "$$ec" ]; then echo "REPRODUCIBLE: el eslabón, las tres construcciones dan $$ea"; \
+	 else echo "EL ESLABÓN NO ES REPRODUCIBLE: $$ea / $$eb / $$ec"; exit 1; fi && \
 	 cp $$R/una/arm/construido/kernel8.img $(PF)/kernel8.img && \
-	 (cd $(PF) && sha256sum kernel8.img > kernel8.img.sha256) && \
+	 cp $$R/una/arm/construido/eslabon.img $(PF)/eslabon.img && \
+	 (cd $(PF) && sha256sum kernel8.img > kernel8.img.sha256 && sha256sum eslabon.img > eslabon.img.sha256) && \
 	 echo "El de una copia nueva queda en $(PF)/kernel8.img: ese es el que se firma."
 
 solo-placa:
@@ -154,6 +172,7 @@ nucleos-qemu:
 	$(MAKE) OUT=$(Q)/vigreal CLAVES=pruebas EXTRA=-UVIGILANTE_SIMULADO
 	$(MAKE) OUT=$(Q)/lenta CLAVES=pruebas EXTRA=-DPRUEBA_FIRMA_LENTA
 	$(MAKE) OUT=$(Q)/usbfallos CLAVES=pruebas EXTRA=-DPRUEBA_USB_FALLOS
+	$(MAKE) OUT=$(Q)/corte CLAVES=pruebas EXTRA="$(SIG1) -DPRUEBA_CORTE"
 	$(MAKE) OUT=$(OUT) CLAVES=placa
 
 # A-2: en una misma carpeta, primero con las claves de pruebas y luego para la
@@ -177,9 +196,9 @@ prueba-banderas:
 	 [ $(Q)/comilla/principal.o -nt $(Q)/comilla/antes.elf ] && \
 	 echo "  bien: N-a: un EXTRA con comilla simple no rompe el sello de banderas (se apunta entero; no recompila si no cambia y sí si cambia)" || \
 	 { echo "  MAL:  N-a: el sello de banderas con una comilla simple en EXTRA"; exit 1; }
-	@for p in "placa.c -DVIGILANTE_SIMULADO" "dwc2.c -DDWC2_DE_QEMU" "principal.c -DPRUEBA_CUELGUE" \
+	@for p in "vigilante.c -DVIGILANTE_SIMULADO" "dwc2.c -DDWC2_DE_QEMU" "principal.c -DPRUEBA_CUELGUE" \
 		  "cmdline.c -DPRUEBA_SIN_CMDLINE" "actualiza.c -DPRUEBA_FIRMA_LENTA" "usb.c -DDWC2_DE_QEMU" \
-		  "usb.c -DPRUEBA_USB_FALLOS"; do \
+		  "usb.c -DPRUEBA_USB_FALLOS" "tarjeta.c -DPRUEBA_CORTE" "sd.c -DPRUEBA_CORTE"; do \
 		set -- $$p; \
 		if $(CC) $(CFLAGS) $$2 -c $$1 -o $(Q)/mezcla/no.o 2>/dev/null; then \
 			echo "  MAL:  A-2: $$1 se compila con $$2 sin CLAVES_PRUEBAS"; exit 1; \
@@ -199,13 +218,18 @@ pruebas: nucleos-qemu prueba-banderas pruebas-anfitrion
 ANF := cc -O2 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all
 pruebas-anfitrion: | $(OUT)
 	$(ANF) -Dmemset=hispa_memset -Dmemcpy=hispa_memcpy -c cadena.c -o $(OUT)/anf_cadena.o
-	$(ANF) -o $(OUT)/pruebas_anfitrion pruebas_anfitrion.c redpura.c usbpura.c paquete.c firma.c $(OUT)/anf_cadena.o
+	$(ANF) -o $(OUT)/pruebas_anfitrion pruebas_anfitrion.c redpura.c usbpura.c paquete.c firma.c sdpura.c $(OUT)/anf_cadena.o
 	$(OUT)/pruebas_anfitrion
+	$(ANF) -o $(OUT)/pruebas_tarjeta pruebas_tarjeta.c fat.c ranuras.c copias.c paquete.c firma.c $(OUT)/anf_cadena.o
+	python3 -I pruebas_tarjeta.py $(OUT)
+	$(ANF) -o $(OUT)/pruebas_fat pruebas_fat.c fat.c $(OUT)/anf_cadena.o
+	$(OUT)/pruebas_fat
 	$(ANF) -Wno-unused-function -DCRIPTO_ANFITRION -c ../utils/firma/cripto16.c -o $(OUT)/anf_cripto16.o
 	$(ANF) -o $(OUT)/pruebas_firma pruebas_firma.c firma.c $(OUT)/anf_cripto16.o $(OUT)/anf_cadena.o
 	$(OUT)/pruebas_firma pruebas/rfc8032.txt
 	python3 -I pruebas_firma.py | $(OUT)/pruebas_firma -
 	python3 -I pruebas_herramientas.py $(OUT)
+	python3 -I ../tools/pruebas_vigia.py
 
 clean:
 	rm -rf $(OUT)

@@ -17,6 +17,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "red.h"
 #include "usb.h"
+#include "ranuras.h"
 
 Red red;
 static u8 __attribute__((aligned(4))) trama[1600];
@@ -255,13 +256,15 @@ static void icmp_recibe(u32 origen, const u8 *d, int n)
 
 static void udp_recibe(u32 origen, u32 destino, const u8 *d, int n)
 {
-	(void)origen; (void)destino;
+	(void)destino;
 	if (n < 8 || lee16(d + 4) > n || lee16(d + 4) < 8)
 		return;
 	red.udp_rx++;
 	n = lee16(d + 4);
 	if (lee16(d + 2) == 68 && lee16(d) == 67)
 		dhcp_recibe(d + 8, n - 8);
+	else if (lee16(d + 2) == AVISO_PUERTO_PLACA)	/* (etapa 2) el acuse del vigía */
+		aviso_recibe(origen, lee16(d), d + 8, n - 8);
 }
 
 void udp_envia(u32 destino, u16 po, u16 pd, const u8 *datos, int n)

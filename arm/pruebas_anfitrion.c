@@ -15,6 +15,7 @@
 #include "usb.h"
 #include "actualiza.h"
 #include "firma.h"
+#include "sd.h"
 
 /* ---- 0.0.7: una cabecera de paquete buena, para estropearla campo a campo ---- */
 static void p16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
@@ -629,6 +630,56 @@ int main(void)
 		mira(mal == 0, "A-1: con búferes de 0 a 20 octetos no se sale, corta en letra entera y con 0 no escribe");
 	}
 
+
+	/* ---- (etapa 2) sdpura.c: el CSD, el CID, el divisor del reloj, R1 ---- */
+	printf("== La tarjeta SD (sdpura.c) ==\n");
+	{
+		u32 r[4];
+		int est = -1;
+		u32 real = 0;
+		/* el CSD como lo deja el lector: el bit i del registro está en el i - 8 */
+#define PON(hi, lo, v) do { for (int _i = (lo); _i <= (hi); _i++) { int _k = _i - 8; \
+			if (((u64)(v) >> (_i - (lo))) & 1) r[_k / 32] |= 1u << (_k % 32); \
+			else r[_k / 32] &= ~(1u << (_k % 32)); } } while (0)
+		memset(r, 0, sizeof r);
+		PON(127, 126, 1); PON(69, 48, 7579);
+		mira(sd_csd_sectores(r, &est) == 7580ull * 1024 && est == 1, "CSD 2.0 (SDHC de 4 GB): (C_SIZE + 1) x 1024 sectores");
+		memset(r, 0, sizeof r);
+		PON(127, 126, 1); PON(69, 48, 0x3FFFFF);
+		mira(sd_csd_sectores(r, &est) == 0x400000ull * 1024, "CSD 2.0 con C_SIZE máximo (SDXC de 2 TB): sin desbordar");
+		memset(r, 0, sizeof r);
+		PON(127, 126, 0); PON(83, 80, 10); PON(73, 62, 4095); PON(49, 47, 7);
+		mira(sd_csd_sectores(r, &est) == 4194304 && est == 0, "CSD 1.0 (SDSC de 2 GB, bloques de 1024)");
+		PON(83, 80, 12);
+		mira(sd_csd_sectores(r, &est) == 0, "CSD 1.0 con READ_BL_LEN 12: no tiene sentido (0)");
+		memset(r, 0, sizeof r);
+		PON(127, 126, 2);
+		mira(sd_csd_sectores(r, &est) == 0, "CSD 3.0 (SDUC): no se sabe (0)");
+		memset(r, 0, sizeof r);
+		PON(127, 126, 1);
+		mira(sd_csd_sectores(r, &est) == 0, "CSD 2.0 con C_SIZE 0: no vale");
+		memset(r, 0, sizeof r);
+		PON(127, 120, 0x03); PON(119, 112, 'S'); PON(111, 104, 'D'); PON(103, 96, 'S'); PON(95, 88, 'U');
+		PON(87, 80, 0x1B); PON(79, 72, '1'); PON(71, 64, '6'); PON(63, 56, 0x80); PON(19, 12, 26); PON(11, 8, 12);
+		char cid[64];
+		sd_cid_texto(r, cid, sizeof cid);
+		mira(!strcmp(cid, "0x03 SD SU?16 rev 8.0 (2026/12)"), "el CID en letras, con lo que no se ve cambiado por «?»");
+		u32 c = sd_divisor(250000000, 400000, 1, &real);
+		mira(real <= 400000 && real > 390000 && c == (((313 & 0xFF) << 8) | ((313 >> 8) << 6)),
+		     "divisor SDHCI 3.00: 250 MHz -> 400 kHz como mucho (N = 313, 10 bits)");
+		sd_divisor(250000000, 25000000, 1, &real);
+		mira(real == 25000000, "divisor SDHCI 3.00: 250 MHz -> 25 MHz justos");
+		sd_divisor(41666666, 400000, 0, &real);
+		mira(real <= 400000 && real > 300000, "divisor SDHCI 2.00 (potencias de 2): nunca por encima de lo pedido");
+		sd_divisor(1000000, 25000000, 1, &real);
+		mira(real == 1000000, "si la base es más lenta que lo pedido, la base");
+		sd_divisor(250000000, 1, 1, &real);
+		mira(real <= 250000000 / 2046 + 1, "lo más lento que se puede (N = 1023)");
+		mira(sd_r1_error(0x900) == 0 && !strcmp(sd_r1_estado(0x900), "tran"), "R1 sin errores en «tran»");
+		mira(sd_r1_error(1u << 26) && strstr(sd_r1_error(1u << 26), "protegida"), "R1: protegida contra escritura, en español");
+		mira(!strcmp(sd_r1_estado(15u << 9), "?"), "R1 con un estado que no existe: «?»");
+#undef PON
+	}
 	printf("== %d bien, %d mal ==\n", bien_n, mal_n);
 	return mal_n ? 1 : 0;
 }
