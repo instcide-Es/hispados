@@ -4228,6 +4228,12 @@ módulo Usuario
     ; (\HISPA\FONDO.HPM instalado; si no, en la raíz: como DOCK.INI), con la
     ; cabecera de las miniaturas («HPMI», ancho y alto), y se pone; a = 0: se
     ; quita y vuelve el de siempre. Da 0 o el error
+    ; (FONDOS) a = 2: de dónde ha salido la imagen que se acaba de poner (b, la
+    ; ruta de un archivo de imagen: la de MINIAT /TAPIZ), entera y con su
+    ; letra, a FONDO.ORI, al lado de FONDO.HPM: si cambia la resolución, el
+    ; escritorio la hace otra vez a la medida (MINIAT /TAPIZ con esa ruta).
+    ; Una imagen puesta con a = 1 sin a = 2 detrás (la del Mirador) no tiene
+    ; de dónde: a = 1 y a = 0 borran FONDO.ORI
     ; (PANEL, NTP) la llamada 175: la hora del reloj del PC en segundos desde
     ; el 1/1/2000 a las 0:00 (a = 0), o ponerla (a = 1, b los segundos). Poner
     ; la hora es lo de la 67 (los servicios, el asistente, INSTALAR y el modo
@@ -4270,6 +4276,9 @@ módulo Usuario
         variable m, n, an, al, pts: nat32
         si no escritorio_en_marcha entonces devolver NO_VALE fin
         si del_sistema >= MAX_UNIDADES o en_memoria(del_sistema) o no escribible(del_sistema) entonces devolver PROTEGIDO fin
+        si a = 2 entonces devolver origen_del_tapiz(b) fin       ; (FONDOS)
+        ruta_del_origen(ruta)                   ; (FONDOS) la de antes ya no vale
+        borrar_archivo(del_sistema, ruta)
         ruta_del_tapiz(ruta)
         si a = 0 entonces
             borrar_archivo(del_sistema, ruta)
@@ -4301,6 +4310,46 @@ módulo Usuario
     ; (MIRADOR) dónde va el tapiz con imagen: «\HISPA\FONDO.HPM» o «\FONDO.HPM»
     público función ruta_del_tapiz(ruta: puntero a byte)
         si instalado() entonces copiar(ruta, "\\HISPA\\FONDO.HPM") sino copiar(ruta, "\\FONDO.HPM") fin
+    fin
+
+    ; (FONDOS) y su origen: «\HISPA\FONDO.ORI» o «\FONDO.ORI» (una línea, la
+    ; ruta entera de la imagen, con su letra: «C:\HISPA\FONDOS\43\BRASA.JPG»)
+    público función ruta_del_origen(ruta: puntero a byte)
+        si instalado() entonces copiar(ruta, "\\HISPA\\FONDO.ORI") sino copiar(ruta, "\\FONDO.ORI") fin
+    fin
+
+    ; (FONDOS) la 172 con a = 2 (ya se ha mirado que sea la del escritorio):
+    ; la ruta que da el programa, con su ruta entera y su letra, a FONDO.ORI.
+    ; Solo si hay una imagen puesta (FONDO.HPM) y la ruta es un texto normal
+    ; (nada por debajo del espacio: va a ser el argumento de un programa)
+    función origen_del_tapiz(b: nat32): nat32
+        variable ruta: arreglo [24] de byte
+        variable entera: arreglo [264] de byte      ; (la letra, «:» y MAX_RUTA)
+        variable u, m, n, i: nat32
+        si del_sistema >= MAX_UNIDADES o en_memoria(del_sistema) o no escribible(del_sistema) entonces devolver PROTEGIDO fin
+        si no ruta_de_usuario(b, dirección(entera[2]), u) entonces devolver NO_VALE fin
+        si u >= MAX_UNIDADES o no unidades[u].hay o unidades[u].letra = 0 entonces devolver NO_VALE fin
+        entera[0] := unidades[u].letra
+        entera[1] := ':'
+        n := longitud(dirección(entera[0]))
+        si n < 4 entonces devolver NO_VALE fin
+        para i desde 0 hasta n - 1 hacer
+            si entera[i] < 32 entonces devolver NO_VALE fin
+        fin
+        ruta_del_tapiz(ruta)
+        m := abrir_archivo(del_sistema, ruta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver NO_HAY fin
+        cerrar_archivo(m)
+        ruta_del_origen(ruta)
+        m := abrir_archivo(del_sistema, ruta, PARA_CREAR)
+        si m >= PRIMER_ERROR entonces devolver m fin
+        i := escribir_archivo(m, dirección(entera[0]), n)
+        cerrar_archivo(m)
+        si i <> n entonces
+            borrar_archivo(del_sistema, ruta)
+            devolver DISCO_LLENO
+        fin
+        devolver 0
     fin
 
     ; (BLOC, REPRODUCTOR) 173: la ruta de lo último que se ha soltado en una
