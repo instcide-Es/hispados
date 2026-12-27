@@ -296,6 +296,58 @@ if MODO in ('completo', 'entra'):
     mira(a5[0] in (200, 403, 422) and a5[1].get('estado') in ('bien', 'mal', '2fa') and 'No se puede subir' not in a5[1].get('texto', '')
          and 'entrar' not in a5[1].get('texto', ''),
          'PV-5: /api/importa con la sesión y el CSRF también pasa a PANELD (contesta él: HTTP %d, «%s», «%s»)' % (a5[0], a5[1].get('estado'), a5[1].get('texto', '')[:60]), a5)
+    # (junta PV-5 + K-1) las subidas siguen bajo los topes del server (limit_req de la API, 10 por
+    # segundo con ráfaga de 40, y limit_conn 20), y cada una son dos peticiones: la de permiso
+    # (auth_request, una subpetición) y la de verdad. nginx cuenta los topes una vez por petición
+    # principal: aquí se mide que la interna no cuenta doble y que las subidas normales no se cortan
+    import threading
+    def sube_bien(r):
+        return r[0] in (200, 422) and r[1].get('estado') in ('bien', 'mal') and r[0] != 429
+    time.sleep(5)    # (la ráfaga de la API, llena otra vez: a 10 por segundo)
+    rs = [solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=y%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789') for i in range(20)]
+    mira(all(sube_bien(r) for r in rs),
+         'subidas: 20 pequeñas seguidas con sesión y CSRF, todas pasan a PANELD (ningún 429 del tope de la API: %s)' % sorted(set(r[0] for r in rs)), [r[:1] for r in rs])
+    time.sleep(5)
+    rr, cerrojo = [], threading.Lock()
+    def hilo(k):
+        for i in range(k * 5, k * 5 + 5):
+            r = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=z%d.bin' % i, 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+            with cerrojo:
+                rr.append(r)
+    t0 = time.time()
+    hs = [threading.Thread(target=hilo, args=(k,)) for k in range(9)]
+    for h in hs:
+        h.start()
+    for h in hs:
+        h.join()
+    tt = time.time() - t0
+    # con una cuenta por subida caben 41 + 10·t; si la interna contara doble (90 peticiones),
+    # pasarían como mucho 41 + 10·t de 90: con t < 4,5 s, alguna sería 429
+    mira(len(rr) == 45 and all(sube_bien(r) for r in rr) and tt < 4.5,
+         'subidas: 45 a la vez (9 conexiones) en %.1f s, todas pasan (%d con 429): la interna de auth_request no cuenta en limit_req (contando doble, 90 peticiones, %d no cabrían en la ráfaga)' % (
+             tt, len([r for r in rr if r[0] == 429]), max(0, 90 - int(41 + 10 * tt))), (tt, sorted(set(r[0] for r in rr))))
+    time.sleep(5)
+    # limit_conn 20: 19 peticiones a medias de esta IP y una subida: si la interna contara, serían 21
+    socks = []
+    for i in range(19):
+        x = tls_socket()
+        x.sendall(('POST /api/estado HTTP/1.1\r\nHost: %s:%d\r\nOrigin: %s\r\nContent-Length: 100\r\n\r\n' % (HOST, PUERTO, ORIGEN)).encode())
+        socks.append(x)
+    time.sleep(1)
+    r20 = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=c.bin', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+    x = tls_socket()
+    x.sendall(('POST /api/estado HTTP/1.1\r\nHost: %s:%d\r\nOrigin: %s\r\nContent-Length: 100\r\n\r\n' % (HOST, PUERTO, ORIGEN)).encode())
+    socks.append(x)
+    time.sleep(1)
+    r21 = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=d.bin', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+    for x in socks:
+        try:
+            x.close()
+        except OSError:
+            pass
+    mira(sube_bien(r20) and r21[0] == 429,
+         'subidas y limit_conn 20: con 19 peticiones a medias de esta IP, la subida pasa (HTTP %d: la interna de auth_request no cuenta como otra conexión); con 20, la siguiente, 429 (HTTP %d)' % (r20[0], r21[0]), (r20, r21))
+    time.sleep(3)
     # cabeceras a medias: nginx cierra (client_header_timeout 10 s)
     s = tls_socket()
     s.sendall(('GET / HTTP/1.1\r\nHost: %s:%d\r\n' % (HOST, PUERTO)).encode())
