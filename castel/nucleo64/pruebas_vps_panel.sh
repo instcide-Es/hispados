@@ -211,12 +211,25 @@ for _ in $(seq 1 20); do curl -sk -m 8 -o /dev/null "https://127.0.0.1:$P84/"; d
 # deja como está (antes, la orden de la consola no leía panel.txt y lo dejaba «solo por
 # Tailscale»)
 sleep 61
+# [K-1, callado] la cuenta de entradas de esta IP (limit_req, en la zona compartida), llena
+# por el proceso de nginx de ahora; tras recargar, el proceso nuevo tiene que seguirla
+adm "$T/khB" evasin@127.0.0.1 BUSYBOX ps > "$T/psB-antes.txt" 2>&1
+python3 -I "$PY/prueba_vps_panel.py" llena "https://127.0.0.1:$P84" > "$T/pyB1.txt" 2>&1
+tll=$(date +%s.%N)
 o=$(adm "$T/khB" evasin@127.0.0.1 PANEL nginx)
+sleep 2    # (el proceso de antes deja de atender; las conexiones nuevas, al nuevo)
+python3 -I "$PY/prueba_vps_panel.py" sigue "https://127.0.0.1:$P84" "$(python3 -c "import sys, time; print(time.time() - float(sys.argv[1]))" "$tll")" >> "$T/pyB1.txt" 2>&1
+sed 's/^  bien: /  bien: [B, entre procesos] /; s/^  MAL:  /  MAL:  [B, entre procesos] /' "$T/pyB1.txt" | grep -E "^  (bien|MAL)"
+adm "$T/khB" evasin@127.0.0.1 BUSYBOX ps > "$T/psB-despues.txt" 2>&1
+pna=$(grep -ai 'nginx' "$T/psB-antes.txt" | awk '{print $1}' | sort -n | paste -sd ' '); pnd=$(grep -ai 'nginx' "$T/psB-despues.txt" | awk '{print $1}' | sort -n | paste -sd ' ')
+echo "  (los procesos de nginx, antes de recargar: «$pna»; después: «$pnd»)"
+[ "$(grep -c "^vps-panel:" "$T/pyB1.txt")" = 2 ] || ko "[B] prueba_vps_panel.py llena/sigue no acaban: $(tail -2 "$T/pyB1.txt" | paste -sd ' ')"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB1.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB1.txt")))
 cfb=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
 if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "en el puerto 8443 (abierto a Internet)" <<< "$o"; then
   ok "[B] «ADMIN PANEL nginx» otra vez, con el Panel abierto a todos: sigue «abrir=8443/tcp:todos» («…$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)…»)"
 else ko "[B] «ADMIN PANEL nginx» otra vez: «$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)»; cortafuegos «$(grep -o '[^ ]*8443[^ ]*' <<< "$cfb" | paste -sd ' ')»"; fi
-sleep 3
+sleep 45   # (la cuenta de entradas, llena por lo de arriba, se vacía a una cada 5 s)
 python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SECB" "$CL" evasin > "$T/pyB.txt" 2>&1
 sed 's/^  bien: /  bien: [B] /; s/^  MAL:  /  MAL:  [B] /' "$T/pyB0.txt" | grep -E "^  (bien|MAL)"
 # y los topes por IP (limit_conn y limit_req: zonas de memoria compartida que el nginx

@@ -26,6 +26,16 @@
  *   - los hermanos: un memfd puesto con mmap antes de darle tamaño
  *     (ftruncate) y MAP_SHARED de escribir de un archivo, tocados después
  *     de fork; y RLIMIT_AS cuenta las regiones compartidas.
+ *   - lo PRIVADO sigue privado (que el arreglo no comparta de más): el
+ *     montón (brk y mmap), los datos, la pila, MAP_PRIVATE sin tocar y una
+ *     región privada puesta encima de un trozo de la común; padre, hijo y
+ *     nieto escriben después de fork y ninguno ve lo de otro;
+ *   - un candado entre procesos (PTHREAD_PROCESS_SHARED) preparado por un
+ *     hijo y un contador, en páginas tocadas después de fork: 4 procesos,
+ *     ni una suma perdida (lo que falla callado si cada uno lleva su página);
+ *   - (solo en Hispa-64, con 1 GB libre o menos) un hijo toca más memoria
+ *     común de la que queda: se cierra él, el padre sigue con la suya, la
+ *     memoria vuelve.
  * Estático (MCOMUN) y dinámico (MCOMUND). */
 #define _GNU_SOURCE
 #include "comun.h"
@@ -41,6 +51,8 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/sysinfo.h>
+#include <sched.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 
@@ -524,6 +536,172 @@ static void lo_demas(const char *yo)
 	printf("  execve, MAP_PRIVATE (sigue privada), memfd, MAP_SHARED de un archivo y RLIMIT_AS\n");
 }
 
+/* ---- lo privado sigue privado: que el arreglo no comparta de más ---- */
+static char global_[3 * 4096] = "global";
+static void lo_privado(void)
+{
+	char *c = comun(16 * PG), *chico, *grande, *q, *priv, local[64] = "pila";
+	int a[2], b[2], ok, okp;
+	pid_t h, n;
+	chico = malloc(100);                      /* del montón (brk) */
+	grande = malloc(4 << 20);                 /* del montón (un mmap privado), sin tocar más que el principio */
+	priv = mmap(0, 8 * PG, RW, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);        /* sin tocar */
+	/* una región privada puesta ENCIMA de un trozo de la compartida (MAP_FIXED): ese trozo ya no es común */
+	q = mmap(c + 4 * PG, 4 * PG, RW, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+	ok = chico && grande && priv != MAP_FAILED && q == c + 4 * PG;
+	if (!ok) { MIRA(0, "lo privado: no se puede preparar"); return; }
+	strcpy(chico, "chico"); strcpy(grande, "grande");
+	pipe(a); pipe(b);
+	h = fork();
+	if (h == 0) {
+		/* el hijo escribe primero, en todo; y su hijo (el nieto), después */
+		strcpy(chico, "H chico"); strcpy(grande, "H grande"); strcpy(grande + (3 << 20), "H grande, lejos");
+		strcpy(global_, "H global"); strcpy(global_ + 2 * PG, "H global 2"); strcpy(local, "H pila");
+		strcpy(priv, "H priv"); strcpy(priv + 5 * PG, "H priv 5");
+		strcpy(q, "H encima"); strcpy(q + 3 * PG, "H encima 3");
+		strcpy(c, "H comun");                                  /* y lo común, que sí se tiene que ver */
+		strcpy(c + 9 * PG, "H comun 9");
+		n = fork();
+		if (n == 0) {
+			ok = !strcmp(chico, "H chico") && !strcmp(priv, "H priv") && !strcmp(q, "H encima");
+			strcpy(chico, "N chico"); strcpy(priv + PG, "N priv 1"); strcpy(q + PG, "N encima 1"); strcpy(global_ + PG, "N global 1");
+			strcpy(c + 10 * PG, "N comun 10");
+			_exit(ok ? 0 : 1);
+		}
+		ok = fin(n) == 0;
+		dile(a[1]);
+		oye(b[0]);
+		/* después de que el padre haya escrito lo suyo: el hijo sigue con lo suyo, sin lo del padre ni lo del nieto */
+		ok = ok && !strcmp(chico, "H chico") && !strcmp(grande, "H grande") && !strcmp(grande + (3 << 20), "H grande, lejos")
+			&& grande[1 << 20] == 0 && grande[2 << 20] == 0
+			&& !strcmp(global_, "H global") && global_[PG] == 0 && !strcmp(global_ + 2 * PG, "H global 2") && !strcmp(local, "H pila")
+			&& !strcmp(priv, "H priv") && priv[PG] == 0 && priv[2 * PG] == 0 && !strcmp(priv + 5 * PG, "H priv 5")
+			&& !strcmp(q, "H encima") && q[PG] == 0 && q[2 * PG] == 0 && !strcmp(q + 3 * PG, "H encima 3")
+			&& !strcmp(c + 11 * PG, "P comun 11") && !strcmp(c + 10 * PG, "N comun 10");
+		_exit(ok ? 0 : 1);
+	}
+	oye(a[0]);
+	/* el padre no ve nada de lo privado del hijo ni del nieto (ni en páginas que él aún no había tocado)... */
+	okp = !strcmp(chico, "chico") && !strcmp(grande, "grande") && grande[3 << 20] == 0
+		&& !strcmp(global_, "global") && global_[PG] == 0 && global_[2 * PG] == 0 && !strcmp(local, "pila")
+		&& ceros(priv, 8 * PG) && ceros(q, 4 * PG);
+	/* ...y sí lo común, de los dos */
+	ok = !strcmp(c, "H comun") && !strcmp(c + 9 * PG, "H comun 9") && !strcmp(c + 10 * PG, "N comun 10");
+	/* ahora escribe el padre, en todo */
+	strcpy(chico, "P chico"); strcpy(grande + (1 << 20), "P grande 1"); strcpy(grande + (2 << 20), "P grande 2");
+	strcpy(global_ + PG, "P global 1"); strcpy(local, "P pila");
+	strcpy(priv + PG, "P priv 1"); strcpy(priv + 2 * PG, "P priv 2"); strcpy(q + PG, "P encima 1"); strcpy(q + 2 * PG, "P encima 2");
+	strcpy(c + 11 * PG, "P comun 11");
+	dile(b[1]);
+	h = fin(h);
+	close(a[0]); close(a[1]); close(b[0]); close(b[1]);
+	MIRA(okp, "lo privado sigue privado, del hijo al padre: el montón (brk y mmap), los datos, la pila, MAP_PRIVATE y una privada puesta encima de la común");
+	MIRA(h == 0, "lo privado sigue privado, del padre al hijo y del nieto al hijo (escrito después de fork, en páginas tocadas y sin tocar)");
+	MIRA(ok && c[3 * PG] == 0 && c[12 * PG] == 0, "y a la vez lo común se ve: lo del hijo y lo del nieto, en el padre (a los dos lados de la privada de en medio)");
+	munmap(priv, 8 * PG); free(chico); free(grande);
+	munmap(c, 16 * PG);
+	printf("  lo privado sigue privado (el montón, los datos, la pila, MAP_PRIVATE), en los dos sentidos\n");
+}
+
+/* ---- un candado y un contador en la memoria común, entre procesos ---- */
+struct cuenta_ { pthread_mutex_t m; long listos; };
+static void candado(void)
+{
+	/* la región, sin tocar por el padre: el candado lo prepara el primer hijo
+	 * (después de fork); el contador está en otra página, que toca por primera
+	 * vez el que llegue antes. Si cada proceso llevara su página, el candado
+	 * no cerraría (o cerraría el de cada uno) y la cuenta saldría corta */
+	char *m = comun(8 * PG);
+	struct cuenta_ *c = (struct cuenta_ *)m;
+	volatile long *cuenta = (volatile long *)(m + 5 * PG), *sin = (volatile long *)(m + 6 * PG);
+	pthread_mutexattr_t at;
+	pid_t h[4];
+	int i, k, a[2], ok = 1;
+	pipe(a);
+	h[0] = fork();
+	if (h[0] == 0) {
+		pthread_mutexattr_init(&at);
+		pthread_mutexattr_setpshared(&at, PTHREAD_PROCESS_SHARED);
+		pthread_mutex_init(&c->m, &at);
+		__atomic_store_n(&c->listos, 1, __ATOMIC_SEQ_CST);
+		dile(a[1]);
+		while (__atomic_load_n(&c->listos, __ATOMIC_SEQ_CST) < 2) sched_yield();
+		for (k = 0; k < 20000; k++) { pthread_mutex_lock(&c->m); *cuenta = *cuenta + 1; pthread_mutex_unlock(&c->m); __atomic_add_fetch(sin, 1, __ATOMIC_SEQ_CST); }
+		_exit(0);
+	}
+	oye(a[0]);
+	for (i = 1; i < 4; i++) {
+		h[i] = fork();
+		if (h[i] == 0) {
+			while (__atomic_load_n(&c->listos, __ATOMIC_SEQ_CST) < 2) sched_yield();
+			for (k = 0; k < 20000; k++) { pthread_mutex_lock(&c->m); *cuenta = *cuenta + 1; pthread_mutex_unlock(&c->m); __atomic_add_fetch(sin, 1, __ATOMIC_SEQ_CST); }
+			_exit(0);
+		}
+	}
+	__atomic_store_n(&c->listos, 2, __ATOMIC_SEQ_CST);
+	for (i = 0; i < 4; i++) ok = fin(h[i]) == 0 && ok;
+	close(a[0]); close(a[1]);
+	MIRA(ok && *cuenta == 80000 && *sin == 80000, "un candado entre procesos (PTHREAD_PROCESS_SHARED) preparado por un hijo y un contador en una página nueva: 4 procesos, 80000 sumas, ni una perdida");
+	munmap(m, 8 * PG);
+	printf("  un candado y un contador entre cuatro procesos, en páginas tocadas después de fork\n");
+}
+
+/* ---- la memoria, justa: el que la agota se cierra y los demás siguen (solo en Hispa-64) ---- */
+static void agotada(void)
+{
+	struct utsname un;
+	struct sysinfo si;
+	char *m, *g;
+	size_t largo, i;
+	pid_t h;
+	int st = 0, a[2], ok;
+	uname(&un);
+	if (strcmp(un.sysname, "Hispa-64")) return;         /* (en Linux, lo que pase depende de cómo esté puesto el equipo) */
+	sysinfo(&si);
+	if ((unsigned long long)si.freeram * si.mem_unit > (1ULL << 30)) {
+		/* (con mucha memoria se tardaría demasiado en gastarla: se prueba en los arranques de poca) */
+		MIRA(1, ""); MIRA(1, "");
+		printf("  (la memoria agotada no se prueba aquí: hay %llu MB libres; se prueba con 1 GB o menos)\n", (unsigned long long)si.freeram * si.mem_unit >> 20);
+		return;
+	}
+	m = comun(64 * PG);
+	strcpy(m, "del padre");
+	pipe(a);
+	h = fork();
+	if (h == 0) {
+		/* el hijo escribe en la común del padre (una página nueva) y luego pide
+		 * más memoria común de la que hay y la toca toda: se queda sin memoria */
+		strcpy(m + 40 * PG, "del hijo, antes de agotarla");
+		dile(a[1]);
+		largo = (size_t)si.freeram * si.mem_unit + ((size_t)64 << 20);
+		g = mmap(0, largo, RW, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+		if (g == MAP_FAILED) _exit(3);
+		for (i = 0; i < largo; i += PG) g[i] = 1;
+		_exit(4);                                   /* (no se llega: no hay tanta) */
+	}
+	oye(a[0]);
+	while (waitpid(h, &st, 0) < 0 && errno == EINTR) ;
+	ok = WIFSIGNALED(st) && WTERMSIG(st) == SIGKILL;
+	MIRA(ok, "el hijo que toca más memoria común de la que queda: se cierra él (SIGKILL), no el equipo");
+	/* el padre sigue: lo suyo y lo que el hijo escribió, ahí; y la memoria ha vuelto (toca páginas nuevas, y un hijo nuevo las ve) */
+	ok = !strcmp(m, "del padre") && !strcmp(m + 40 * PG, "del hijo, antes de agotarla");
+	for (i = 1; i < 32; i++) m[i * PG] = (char)i;
+	g = comun((size_t)8 << 20);
+	memset(g, 7, (size_t)8 << 20);
+	h = fork();
+	if (h == 0) {
+		for (i = 1; i < 32; i++) if (m[i * PG] != (char)i) _exit(1);
+		for (i = 0; i < ((size_t)8 << 20); i += PG) if (g[i] != 7) _exit(2);
+		g[5 * PG] = 9;
+		_exit(0);
+	}
+	MIRA(fin(h) == 0 && ok && g[5 * PG] == 9, "después: el padre sigue con su memoria común (y lo que el hijo escribió antes de cerrarse), la memoria ha vuelto y un hijo nuevo la comparte");
+	munmap(g, (size_t)8 << 20);
+	munmap(m, 64 * PG);
+	close(a[0]); close(a[1]);
+	printf("  con la memoria agotada por un hijo: se cierra él y los demás siguen\n");
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction s;
@@ -546,5 +724,8 @@ int main(int argc, char **argv)
 	permisos();
 	hilos();
 	lo_demas(yo);
+	lo_privado();
+	candado();
+	agotada();
 	return acaba("MCOMUN");
 }

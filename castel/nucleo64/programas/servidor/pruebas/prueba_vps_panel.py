@@ -261,6 +261,34 @@ if MODO in ('completo', 'entra'):
     mira(j['estado'] == 'bien', 'tras los topes, la sesión de antes sigue dentro', j)
     acaba()
 
+if MODO in ('llena', 'sigue'):
+    # [K-1] ¿los topes limitan ENTRE procesos de nginx? La cuenta de entradas de esta IP está en la zona
+    # de memoria compartida de limit_req. «llena»: entradas (con el Origin de otro sitio: no cuentan como
+    # fallos) hasta que nginx contesta 429 tres veces seguidas: la cuenta, llena, la ha escrito el proceso
+    # de nginx de ahora. Se recarga nginx (otro proceso, nuevo) y, enseguida, «sigue SEGUNDOS»: 7 entradas
+    # seguidas. Si el proceso nuevo ve la cuenta que dejó el otro, casi todas son 429 (se vacía a una cada
+    # 5 s); si cada proceso llevara la suya (K-1, callado), el nuevo dejaría pasar las 7 (la ráfaga de 6 y una)
+    cods = []
+    if MODO == 'llena':
+        seguidas = 0
+        for i in range(40):
+            st = Nav().pide('POST', '/api/entra', b'usuario=x&clave=y', origen='https://malo.example')[0]
+            cods.append(st)
+            seguidas = seguidas + 1 if st == 429 else 0
+            if seguidas == 3:
+                break
+        mira(seguidas == 3, 'antes de recargar: entradas seguidas hasta llenar la cuenta de esta IP (429 de nginx tres veces seguidas, tras %d)' % (len(cods) - 3), cods)
+    else:
+        pasados = float(sys.argv[3])
+        t0 = time.time()
+        for i in range(7):
+            cods.append(Nav().pide('POST', '/api/entra', b'usuario=x&clave=y', origen='https://malo.example')[0])
+        pasados += time.time() - t0
+        pasan = len([c for c in cods if c != 429])
+        tope = int(pasados / 5) + 2
+        mira(pasan <= tope and pasan < 7 and 200 not in cods,
+             'el nginx recargado (otro proceso) sigue la cuenta que llenó el de antes: de 7 entradas seguidas, %d pasan y %d reciben 429 (%.0f s después: se vacía a una cada 5 s; con una cuenta por proceso pasarían las 7)' % (pasan, 7 - pasan, pasados), (cods, pasados))
+    acaba()
 if MODO == 'topes':
     topes()
     acaba()
