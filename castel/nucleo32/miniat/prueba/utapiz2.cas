@@ -1,0 +1,41 @@
+; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; utapiz2.cas - TAPIZ2.BIN, solo para las pruebas (pruebas_fondos.sh y
+; pruebas_remota.sh): la llamada 172 con a = 2 (el origen del tapiz,
+; FONDO.ORI) con la ruta que se le da, sin poner antes ninguna imagen. Lo que
+; haría un programa malo (F-1, 27/12/2026: el «delegado confundido»): apuntar
+; de origen la foto de otro usuario para que el escritorio se la pida a
+; MINIAT con los permisos de él. Dice lo que contesta el núcleo, en la
+; pantalla y por el puerto serie («tapiz2: RUTA: apuntado» o «: no (...)»).
+módulo UTapiz2
+    modelo usuario
+    importar Llamadas, Textos32, Formato
+    variable ruta: arreglo [300] de byte
+    función sc(n: nat32, a1: nat32, a2: nat32, a3: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a1}
+            mov ecx, {a2}
+            mov edx, {a3}
+            int 0x80
+        fin
+    fin
+    función principal(): byte
+        variable r: nat32
+        argumentos(dirección(ruta[0]), 300)
+        r := sc(172, 2, nat32(dirección(ruta[0])), 0)
+        si es_error(r) entonces
+            escribir("tapiz2: ", dirección(ruta[0]), ": no (", texto_error(r), ")\n")
+            al_serie("tapiz2: ")
+            al_serie(dirección(ruta[0]))
+            al_serie(": no (")
+            al_serie(texto_error(r))
+            al_serie(")\n")
+            devolver 1
+        fin
+        escribir("tapiz2: ", dirección(ruta[0]), ": apuntado\n")
+        al_serie("tapiz2: ")
+        al_serie(dirección(ruta[0]))
+        al_serie(": apuntado\n")
+        devolver 0
+    fin
+fin UTapiz2

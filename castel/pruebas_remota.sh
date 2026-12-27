@@ -48,6 +48,8 @@ rm -rf $X; mkdir -p $X/v $X/rd
 export MTOOLS_SKIP_CHECK=1
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || hechos=0
 $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 && mcopy -n -i $X/vivo.img '::*.BIN' $X/v/ > /dev/null 2>&1 || hechos=0
+# (FONDOS, F-1) TAPIZ2.BIN: la 172 con a = 2 (el origen del tapiz); a la visita, no
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/miniat/prueba/utapiz2.cas -o $X/t2.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/t2.asm -o $X/v/TAPIZ2.BIN || hechos=0
 # (REMOTA-SEGURA, R4) con usuarios: Ana, administradora, con la contraseña «uno2tres» (Argon2id, hecho aquí)
 { echo '#include <stdint.h>'; echo 'typedef uint32_t u32; typedef uint16_t u16; typedef uint8_t u8;'
   sed -n '/^static const u16 alta437/,/^};/p' $HC/hispa.c; sed -n '/^int h_utf8_de_437/,/^}/p' $HC/hispa.c; } > $X/utf437.c
@@ -62,7 +64,7 @@ printf '; el servidor SSH de Hispa-Pentium (SSHD)\r\nencendido=1\r\npuerto=2323\
 mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null \
   && mmd -i $X/sis.img ::HISPA ::HISPA/PAQUETES ::HISPA/SSH ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES \
   && mcopy -i $X/sis.img $X/v/ORDENES.BIN $X/v/RED.BIN $X/v/IPCONFIG.BIN $X/v/SSHD.BIN $X/v/ARGON2.BIN $X/v/CONSOLA.BIN \
-       $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/HISPA.INI $X/WIFI.LOG $X/USUARIOS.TXT ::HISPA/ \
+       $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/v/TAPIZ2.BIN $X/HISPA.INI $X/WIFI.LOG $X/USUARIOS.TXT ::HISPA/ \
   && mcopy -i $X/sis.img $X/SSHD.INI ::HISPA/SSH/ \
   && mcopy -i $X/sis.img $X/ARRANQUE.TXT :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
 if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o el disco de la consola remota: $(tail -n 2 $X/disco.txt) $(head -n 2 $X/gcc.txt)"; return; fi
@@ -123,6 +125,7 @@ timeout 30 \$CL escribir \$X/azar.bin '\\DOCUMENT\\AZAR.BIN' > /dev/null 2>&1; e
 timeout 60 \$CL orden 'type \\HISPA\\HISPA.INI' > \$X/hispaini.txt 2>&1; echo "hispaini \$?"
 timeout 60 \$CL orden '\\HISPA\\SSHD.BIN /ENCENDER' > \$X/encender.txt 2>&1; echo "encender \$?"
 timeout 60 \$CL orden 'admin' > \$X/admin.txt 2>&1; echo "admin \$?"
+timeout 60 \$CL orden '\\HISPA\\TAPIZ2.BIN C:\\HISPA\\FONDOS\\43\\BRASA.JPG' > \$X/tapiz2.txt 2>&1; echo "tapiz2 \$?"
 \$CL cerrar > /dev/null 2>&1
 echo "otravez1 \$(abre \$c1)"
 c2=\$(codigo c2); echo "c2 \$c2"
@@ -214,6 +217,8 @@ else ko "(R3) el porqué: $(cat $X/llave.txt $X/autoriza.txt | head -2)"; fi
 if ! grep -q "equipo=PRUEBA" $X/hispaini.txt && grep -q "Eso solo lo puede hacer un administrador" $X/encender.txt && grep -q "solo para un usuario administrador" $X/admin.txt; then
   ok "(R3) desde la Consola de la visita: TYPE \\HISPA\\HISPA.INI no lo enseña, SSHD /ENCENDER «solo un administrador» y ADMIN tampoco"
 else ko "(R3) desde la Consola de la visita:"; head -3 $X/hispaini.txt $X/encender.txt | sed 's/^/        /'; fi
+if grep -q "^tapiz2: .*BRASA.JPG: no (acceso denegado" $X/tapiz2.txt; then ok "(FONDOS, F-1) la visita no apunta el origen del tapiz (la 172 con a = 2): acceso denegado"
+else ko "(FONDOS, F-1) la 172 con a = 2 desde la visita: $(head -3 $X/tapiz2.txt | tr '\n' ' ')"; fi
 S=$X/q.txt
 mira "(R3) en el registro: lo denegado a la visita" \
   "acceso denegado a .*HISPA.INI para leer (ORDENES.BIN, de la visita de la consola remota)" \

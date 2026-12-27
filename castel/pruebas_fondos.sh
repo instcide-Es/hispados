@@ -4,9 +4,10 @@
 # MINIAT /TAPIZ y su renglón del Panel de control), con los ayudantes de
 # pruebas.sh (ok, ko, mira, miracap, saca, mirabuscas) y sus carpetas.
 #
-# Los JPEG del paquete no están en el repositorio (nucleo32/fondos/
-# paquete.sh): de FONDOS_ORIGEN=carpeta (la de prepara.sh) o de
-# hispados.es/fondos/pentium/, comprobados con SHA256SUMS.
+# Los JPEG del paquete no están en el repositorio: la prueba los toma SOLO
+# de FONDOS_ORIGEN=carpeta (la de prepara.sh, o la que baja paquete.sh), sin
+# red; sin ella, «SALTADA: faltan los JPEG» (ni baja nada ni falla). Bajarlos
+# de hispados.es/fondos/pentium/ (con SHA256SUMS) es cosa de paquete.sh a mano.
 #
 #  1. en el anfitrión (prueba_tapiz, con ASan y UBSan): tapiz.c con imágenes
 #     de prueba (cortar por igual, agrandar, la proporción más parecida, las
@@ -24,6 +25,12 @@
 #     lista del paquete, el Panel lo dice y lleva a Programas y actualizaciones;
 #  5. FONDOS.HPQ instalado con el actualizador de verdad (PAQUETES INSTALA),
 #     desde una memoria USB con el catálogo firmado (con una clave de prueba).
+#  6. (F-1, 27/12/2026, el «delegado confundido») con dos cuentas, Ana y Bea,
+#     en lo instalado: Ana no puede apuntar de origen (la 172, a = 2) una foto
+#     de Bea, ni con «..»; FONDO.ORI dice quién lo puso; con la sesión de Bea,
+#     el origen de Ana no se rehace (no se lanza MINIAT) y el del paquete sí;
+#     con la de Ana, el suyo sí. (La visita de la consola remota, en
+#     pruebas_remota.sh: la 172 le dice que no.)
 
 parte_fondos() {
 echo "== Hispa-Pentium: los Fondos de Hispa-DOS (el paquete «fondos», MINIAT /TAPIZ y el Panel de control) =="
@@ -31,9 +38,13 @@ local F=$P/fondos S M=$AQUI/nucleo32/miniat N t h
 mkdir -p $F/h $F/c $G
 export MTOOLS_SKIP_CHECK=1
 
-# 2 (antes que nada: lo de las demás partes sale de aquí). El paquete
+# 2 (antes que nada: lo de las demás partes sale de aquí). El paquete, sin red
+if [ -z "${FONDOS_ORIGEN:-}" ] || [ ! -f "$FONDOS_ORIGEN/43/BRASA.JPG" ]; then
+  echo "  SALTADA: faltan los JPEG (FONDOS_ORIGEN=carpeta con 43/, 54/, 169/ y 1610/: la de nucleo32/fondos/prepara.sh)"
+  return
+fi
 rm -rf $F/paq $F/hispa; mkdir -p $F/paq $F/hispa
-if FONDOS_CARPETA=$F/hispa bash $AQUI/nucleo32/fondos/paquete.sh $F/paq > $F/paq.txt 2>&1 && grep -q "^paquete=fondos 1\.0 FONDOS.HPQ" $F/paq/CATALOGO.LIN \
+if FONDOS_CARPETA=$F/hispa FONDOS_ORIGEN="$FONDOS_ORIGEN" bash $AQUI/nucleo32/fondos/paquete.sh $F/paq > $F/paq.txt 2>&1 && grep -q "^paquete=fondos 1\.0 FONDOS.HPQ" $F/paq/CATALOGO.LIN \
    && grep -q "^tipo=fondos multimedia" $F/paq/CATALOGO.LIN && [ "$(python3 -I $AQUI/../tools/hpq.py mira $F/paq/FONDOS.HPQ | grep -c ' bien$')" = 26 ]; then
   ok "paquete.sh: el paquete «fondos» 1.0 (de tipo multimedia): 24 JPEG (seis fondos en cuatro proporciones), FONDOS.LST y el LEEME, en \\HISPA\\FONDOS ($(stat -c %s $F/paq/FONDOS.HPQ) octetos)"
 else ko "paquete.sh (¿FONDOS_ORIGEN?): $(tail -n 2 $F/paq.txt) $(python3 -I $AQUI/../tools/hpq.py mira $F/paq/FONDOS.HPQ 2>&1 | tail -n 3)"; return; fi
@@ -106,8 +117,9 @@ miracap "a 1024 x 768, La familia llenando la pantalla: su línea naranja de un 
 saca $F/d.img FONDO.HPM $F/fondo.hpm; saca $F/d.img FONDO.ORI $F/fondo.ori
 if [ -f $F/fondo.hpm ] && [ "$(stat -c %s $F/fondo.hpm)" = $((12 + 1024 * 768 * 4)) ] && [ "$(head -c 4 $F/fondo.hpm)" = HPMI ]; then ok "FONDO.HPM, de 1024 x 768"
 else ko "FONDO.HPM no es de 1024 x 768: $(stat -c %s $F/fondo.hpm 2> /dev/null)"; fi
-if [ "$(cat $F/fondo.ori 2> /dev/null)" = 'C:\HISPA\FONDOS\169\FAMILIA.JPG' ]; then ok "FONDO.ORI: de dónde ha salido (C:\\HISPA\\FONDOS\\169\\FAMILIA.JPG)"
-else ko "FONDO.ORI: «$(cat $F/fondo.ori 2> /dev/null)»"; fi
+if [ "$(head -n 1 $F/fondo.ori 2> /dev/null)" = 'C:\HISPA\FONDOS\169\FAMILIA.JPG' ] && [ "$(wc -l < $F/fondo.ori)" = 1 ] && sed -n 2p $F/fondo.ori | grep -qx '[0-9]\{1,10\}'; then
+  ok "FONDO.ORI: de dónde ha salido (C:\\HISPA\\FONDOS\\169\\FAMILIA.JPG) y, en la segunda línea, quién lo puso (sin cuentas: $(sed -n 2p $F/fondo.ori))"
+else ko "FONDO.ORI: «$(cat $F/fondo.ori 2> /dev/null | tr '\n' '|')»"; fi
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "ni una excepción ni una queja del núcleo (con 32 MB)"; else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 
 # 4. al arrancar a 1280 x 800, sin la lista del paquete
@@ -156,4 +168,69 @@ if [ $hechos = 1 ]; then
     ok "y en el disco: los 24 JPEG en \\HISPA\\FONDOS\\{169,1610,43,54}, FONDOS.LST y LEEME.TXT, iguales a los del paquete, su registro (FONDOS.PQI) y el disco sano"
   else ko "lo instalado no es lo del paquete: $x de 6 iguales, $n JPEG; $(mdir -b -i $Q/sis.img ::HISPA/PAQUETES 2>&1 | tr '\n' ' ')"; fi
 else ko "no se ha podido preparar la instalación de prueba (PAQUETES.BIN con la clave de prueba, el catálogo o los discos): $(tail -n 3 $Q/hpq.txt | tr '\n' ' ')"; fi
+
+# 6. (F-1) dos cuentas: Ana (entra sola) y Bea, normales, y Carlos, el
+# administrador; lo instalado (\HISPA, sin \ORDENES.BIN en la raíz). Una
+# foto de cada una en su carpeta (dos JPEG del paquete con otro nombre)
+local D=$F/dos U
+rm -rf $D; mkdir -p $D/v
+python3 -I $AQUI/ccastel.py $M/prueba/utapiz2.cas -o $D/t2.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $D/t2.asm -o $D/TAPIZ2.BIN || { ko "TAPIZ2.BIN (la prueba de la 172) no compila"; return; }
+mcopy -n -i $F/base.img '::*.BIN' $D/v/ > /dev/null 2>&1
+printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $D/HISPA.INI
+printf 'HISPA-USUARIOS 1\r\nu=1|N|0|1|ANA|Ana|\r\nu=2|N|0|0|BEA|Bea|\r\nu=3|A|0|0|CARLOS|Carlos|\r\n' > $D/UANA.TXT
+printf 'HISPA-USUARIOS 1\r\nu=1|N|0|0|ANA|Ana|\r\nu=2|N|0|1|BEA|Bea|\r\nu=3|A|0|0|CARLOS|Carlos|\r\n' > $D/UBEA.TXT
+U=$D/s.img
+mkfs.fat -F 32 -s 1 -n HISPA -C $U 65536 > /dev/null \
+  && mmd -i $U ::HISPA ::HISPA/PAQUETES ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES \
+       ::USUARIOS/BEA ::USUARIOS/BEA/DOCUMENT ::USUARIOS/BEA/ESCRITOR ::USUARIOS/BEA/AJUSTES ::USUARIOS/CARLOS ::USUARIOS/CARLOS/DOCUMENT \
+  && mcopy -o -i $U $D/v/*.BIN $F/MINIAT.BIN $D/TAPIZ2.BIN $D/HISPA.INI ::HISPA/ \
+  && mcopy -i $U $D/UANA.TXT ::HISPA/USUARIOS.TXT && mcopy -s -i $U $F/hispa/FONDOS ::HISPA/ \
+  && mcopy -i $U $F/hispa/FONDOS/43/BRASA.JPG ::USUARIOS/ANA/DOCUMENT/MIA.JPG && mcopy -i $U $F/hispa/FONDOS/43/FAMILIA.JPG ::USUARIOS/BEA/DOCUMENT/FOTO.JPG \
+  && mcopy -i $U $F/SEMILLA.BIN ::HISPA/NUCLEO.BIN || { ko "no se ha podido hacer el disco de las dos cuentas"; return; }
+# 6a. Ana, a 800 x 600: su foto de fondo (MINIAT), y la 172 con la de Bea (y con «..») y con la suya
+CAPTURAS=$G ESCRIBE=1 SATA=$U MEMORIA=64 MODULOS= ARRANQUE=escritorio $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 8" ":doble 60 186" ":pausa 4" \
+  ":escribe C:\\HISPA\\MINIAT.BIN /TAPIZ C:\\USUARIOS\\ANA\\DOCUMENT\\MIA.JPG" ":tecla ret" ":pausa 12" \
+  ":escribe C:\\HISPA\\TAPIZ2.BIN C:\\USUARIOS\\BEA\\DOCUMENT\\FOTO.JPG" ":tecla ret" ":pausa 3" \
+  ":escribe C:\\HISPA\\TAPIZ2.BIN C:\\USUARIOS\\ANA\\..\\BEA\\DOCUMENT\\FOTO.JPG" ":tecla ret" ":pausa 3" \
+  ":escribe C:\\HISPA\\TAPIZ2.BIN C:\\USUARIOS\\ANA\\DOCUMENT\\MIA.JPG" ":tecla ret" ":pausa 3" ":captura f7" > $D/a.sal 2>&1
+tr -d '\r' < $D/a.sal > $D/a.txt
+S=$D/a.txt
+mira "(F-1) Ana (normal) ha entrado y pone de fondo una foto suya (MINIAT, con su permiso)" "^cuentas: entra Ana (el usuario 1)$" \
+  "^miniat: Puesto de fondo: MIA.JPG (1600 x 1200, a 800 x 600)\.$"
+mira "(F-1) la 172 con a = 2 y la foto de Bea: «acceso denegado» (no puede leerla), y el núcleo lo apunta" \
+  "^permisos: acceso denegado a C:.USUARIOS.BEA.DOCUMENT.FOTO.JPG para el tapiz (el usuario 1)$" "^tapiz2: C:.USUARIOS.BEA.DOCUMENT.FOTO.JPG: no (acceso denegado"
+mira "(F-1) y con «..» (C:\\USUARIOS\\ANA\\..\\BEA\\...): igual, denegado (la ruta entera es la de Bea)" \
+  "^tapiz2: C:.USUARIOS.ANA.\.\..BEA.DOCUMENT.FOTO.JPG: no (acceso denegado"
+mira "(F-1) con la suya, sí" "^tapiz2: C:.USUARIOS.ANA.DOCUMENT.MIA.JPG: apuntado$"
+saca $U HISPA/FONDO.ORI $D/ori1
+if [ "$(cat $D/ori1 2> /dev/null)" = "$(printf 'C:\\USUARIOS\\ANA\\DOCUMENT\\MIA.JPG\n1')" ]; then ok "(F-1) FONDO.ORI: la foto de Ana y quién la puso (el usuario 1); ni rastro de la de Bea"
+else ko "(F-1) FONDO.ORI: «$(cat $D/ori1 2> /dev/null | tr '\n' '|')»"; fi
+if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(F-1) ni una excepción ni una queja del núcleo (Ana)"; else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
+# 6b. Bea entra sola, a 1024 x 768 (el fondo de Ana, de 800 x 600): NO se rehace (no se lanza MINIAT)
+cp $U $D/b.img; mcopy -o -i $D/b.img $D/UBEA.TXT ::HISPA/USUARIOS.TXT
+CAPTURAS=$G ESCRIBE=1 SATA=$D/b.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 16" > $D/b.sal 2>&1
+tr -d '\r' < $D/b.sal > $D/b.txt
+S=$D/b.txt
+mira "(F-1) con la sesión de Bea, el origen que puso Ana no se rehace a la medida" "^cuentas: entra Bea (el usuario 2)$" \
+  "^escritorio: el tapiz no se rehace a la medida (no es de esta sesión: C:.USUARIOS.ANA.DOCUMENT.MIA.JPG)$"
+if ! grep -aq "lanzo .MINIAT.BIN\|^miniat: " $S && saca $D/b.img HISPA/FONDO.HPM $D/hpm2 && [ "$(stat -c %s $D/hpm2)" = $((12 + 800 * 600 * 4)) ]; then
+  ok "(F-1) ni se lanza MINIAT ni cambia FONDO.HPM (se queda el de 800 x 600, estirado)"
+else ko "(F-1) con la sesión de Bea se ha lanzado MINIAT o ha cambiado el fondo: $(grep -a 'MINIAT\|^miniat: ' $S | head -2 | tr '\n' ' ')"; fi
+# 6c. lo mismo, con el origen del paquete (puesto por Ana): se rehace
+cp $U $D/c.img; mcopy -o -i $D/c.img $D/UBEA.TXT ::HISPA/USUARIOS.TXT
+printf 'C:\\HISPA\\FONDOS\\43\\FAMILIA.JPG\n1' > $D/ORI.PAQ; mcopy -o -i $D/c.img $D/ORI.PAQ ::HISPA/FONDO.ORI
+CAPTURAS=$G ESCRIBE=1 SATA=$D/c.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 20" > $D/c.sal 2>&1
+tr -d '\r' < $D/c.sal > $D/c.txt
+S=$D/c.txt
+mira "(F-1) con la sesión de Bea y el origen del paquete (\\HISPA\\FONDOS\\, de todos), aunque lo pusiera Ana: sí se rehace" "^cuentas: entra Bea (el usuario 2)$" \
+  "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^miniat: Puesto de fondo: FAMILIA.JPG (1600 x 1200, a 1024 x 768)\.$"
+# 6d. y Ana, a 1024 x 768, con el suyo: sí (al entrar, con sus permisos)
+cp $U $D/d.img
+CAPTURAS=$G ESCRIBE=1 SATA=$D/d.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 20" > $D/d.sal 2>&1
+tr -d '\r' < $D/d.sal > $D/d.txt
+S=$D/d.txt
+mira "(F-1) con la sesión de Ana y el suyo: se rehace al entrar ella" "^cuentas: entra Ana (el usuario 1)$" \
+  "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^miniat: Puesto de fondo: MIA.JPG (1600 x 1200, a 1024 x 768)\.$"
+if ! grep -aq "excepción\|^\*\*\* " $D/b.txt $D/c.txt $D/d.txt; then ok "(F-1) ni una excepción ni una queja del núcleo (Bea y Ana, a 1024 x 768)"
+else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $D/b.txt $D/c.txt $D/d.txt | head -2 | tr '\n' ' ')"; fi
 }
