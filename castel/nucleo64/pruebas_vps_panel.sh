@@ -15,8 +15,8 @@
 #      entradas por IP).
 #   A2. Una configuración del nginx del panel de antes (sin los topes, como en
 #      un servidor que se actualiza): al arrancar, el ayudante la pone al día y
-#      se sigue entrando; luego, contraseñas malas: la IP vetada SOLO en el
-#      puerto del panel (SSH sigue).
+#      se sigue entrando; luego, contraseñas malas: la IP vetada entera (ni el
+#      8443 ni SSH le contestan).
 #   B. Como el cx23: la primera entrada SIN paquetes (el Panel solo por
 #      Tailscale, sin nginx: desde fuera, el 8443 ni contesta); después,
 #      panel_vps.sh CUENTA@EQUIPO todos (instala nginx del CD, reinicia,
@@ -150,7 +150,7 @@ BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA.txt"))); MAL=$((MAL + $(grep -c "^  
 grep -q "^vps-panel:" "$T/pyA.txt" || ko "[A] prueba_vps_panel.py no acaba: $(tail -3 "$T/pyA.txt" | paste -sd '|' | cut -c1-400)"
 para
 
-# ---------- A2. una configuración de antes; y el veto, solo del puerto del panel ----------
+# ---------- A2. una configuración de antes; y el veto, de toda la IP ----------
 # (en la casa, apagada: el nginx.conf de antes, como el de un servidor que se actualiza)
 mcopy -o -i "$(casa_de "$D1")" ::.conf/nginx-panel/nginx.conf "$T/nginx-nuevo.conf"
 # (la de antes: con la caché de sesiones compartida y sin los plazos)
@@ -172,12 +172,11 @@ BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA2.txt"))); MAL=$((MAL + $(grep -c "^ 
 python3 -I "$PY/prueba_vps_panel.py" veto "https://127.0.0.1:$P84" "$CL" anamaria > "$T/pyA2v.txt" 2>&1
 sed 's/^  bien: /  bien: [A2] /; s/^  MAL:  /  MAL:  [A2] /' "$T/pyA2v.txt" | grep -E "^  (bien|MAL)"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA2v.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyA2v.txt")))
-sleep 61
-vv=$(shq anamaria@127.0.0.1 ver | tr -d '\r' | head -1)
 c84v=$(contesta $P84)
-if [ -n "$vv" ] && [ "$c84v" = no ]; then
-  ok "[A2] vetada 10.0.2.2 por el panel: el 8443 no le contesta, y SSH sí («$vv»): el veto del panel es solo para su puerto («veta=IP:S:8443/tcp»), como el de SSHD para el 22"
-else ko "[A2] tras el veto del panel: SSH «$vv»; el 8443 «$c84v»; $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+vv=$(shq anamaria@127.0.0.1 ver 2>> "$T/ssh-err.txt" | tr -d '\r' | head -1)
+if [ -z "$vv" ] && [ "$c84v" = no ]; then
+  ok "[A2] vetada 10.0.2.2 por el panel: ni el 8443 ni SSH le contestan (el veto es de toda la IP: «veta=IP:S»)"
+else ko "[A2] tras el veto del panel: SSH «$vv»; el 8443 «$c84v»"; fi
 para
 
 # ---------- B. como el cx23: sin nginx en la primera entrada; luego, panel_vps.sh ----------

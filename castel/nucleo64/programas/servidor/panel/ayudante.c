@@ -337,17 +337,17 @@ static int cf_orden(const char *l)
 	return r;
 }
 
-/* (VPS, 27/12/2026) solo el puerto del panel (TCP), como SSHD solo el suyo
- * (Claude 1, 23/12/2026): quien se equivoca 5 veces con el 2FA desde casa no
- * se queda también sin SSH (en un VPS, la otra puerta para arreglarlo); SSH
- * tiene sus propios vetos */
+/* toda la IP (todos los puertos): quien prueba contraseñas contra el panel no
+ * sigue con SSH ni con lo demás. (VPS, 27/12/2026: se probó vetar solo el
+ * puerto del panel, como SSHD solo el 22; queda lo más estricto, y PANEL.md
+ * §15 lo explica: la otra puerta, la consola del proveedor) */
 static void veta_nucleo(const char *ip, int s)
 {
-	char l[140];
+	char l[120];
 	if (strchr(ip, ':'))
-		snprintf(l, sizeof l, "veta=[%s]:%d:%d/tcp\n", ip, s, aj_puerto);
+		snprintf(l, sizeof l, "veta=[%s]:%d\n", ip, s);
 	else
-		snprintf(l, sizeof l, "veta=%s:%d:%d/tcp\n", ip, s, aj_puerto);
+		snprintf(l, sizeof l, "veta=%s:%d\n", ip, s);
 	if (cf_orden(l) < 0)
 		p_apunta("%s: no se puede vetar en el cortafuegos (%s)", ip, strerror(errno));
 }
@@ -431,7 +431,7 @@ static void red6_vetada(const char *ip, int s)
 	memcpy(p, b, 8);
 	if (!inet_ntop(AF_INET6, p, pt, sizeof pt))
 		return;
-	snprintf(l, sizeof l, "veta=[%s]/64:%d:%d/tcp\n", pt, s, aj_puerto);
+	snprintf(l, sizeof l, "veta=[%s]/64:%d\n", pt, s);
 	if (cf_orden(l) == 0) {
 		r->hasta = t + s;
 		r->n = 0;

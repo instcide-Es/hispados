@@ -708,10 +708,13 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   certificado y al arrancar. **`PANEL huella` sin ADMIN** la lee de ahí si no
   ve el certificado (la carpeta es del uid 150): `ssh CUENTA@IP PANEL huella`
   desde otro ordenador, para compararla con la del navegador.
-- **El veto del panel, solo para su puerto** (`veta=IP:S:8443/tcp`, y el /64
-  igual): como el de SSHD para el 22 (Claude 1, 23/12/2026). En un VPS, quien
-  se equivoca 5 veces con el 2FA desde casa no se queda también sin SSH, que
-  es la otra puerta para arreglarlo; SSH tiene sus propios vetos.
+- **El veto del panel sigue siendo de toda la IP** (`veta=IP:S`, y el /64).
+  Se probó vetarlo solo en su puerto (como SSHD solo el 22, para que quien se
+  equivoca 5 veces con el 2FA no se quede también sin SSH), pero la batería
+  `panel` de `pruebas_servidor.sh` (auditada) pide el veto entero y en
+  seguridad manda lo más estricto: queda como estaba. Si alguien se veta a sí
+  mismo, 10 minutos o la consola del proveedor. (Para Claude 1: si se quiere
+  solo el puerto, es cambiar `veta_nucleo` y `red6_vetada` y esa prueba.)
 - **PANELD**: los 32 MB de subida, solo con la ruta entera (antes,
   `/api/importaXYZ` también reservaba 32 MB).
 - **PANELD** borra la galleta al salir solo si el ayudante ha cerrado la
@@ -798,8 +801,8 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   CSRF no, el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
   cierran a los ~10 s).
 - **A2**: con un `nginx.conf` de antes (caché compartida, sin plazos) en la casa, al arrancar
-  queda igual que el nuevo; se entra; contraseñas malas vetan la IP **solo en
-  el 8443** (SSH sigue).
+  queda igual que el nuevo; se entra; contraseñas malas vetan la IP **entera**
+  (ni el 8443 ni SSH le contestan).
 - **B**: como el cx23 (guía sin paquetes, «solo por Tailscale»: el 8443 ni
   contesta) y luego `panel_vps.sh … todos`: nginx y acme del CD, reinicio, el
   nginx del panel, abierto a todos; la huella que da es la servida; se entra
