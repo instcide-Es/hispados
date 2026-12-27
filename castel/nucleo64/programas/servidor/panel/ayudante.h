@@ -100,6 +100,8 @@ void a_panel_dominio(pet *p, resp *r);
 /* [auditoría A1] el nginx del panel (fuera de las webs) y el open_basedir de cada web */
 const char *panel_cert(void);		/* /casa/.servicios/nginx-panel/fullchain.pem */
 const char *panel_clave(void);		/* /casa/.servicios/nginx-panel/clave.pem */
+void panel_huella_publica(void);		/* (VPS) /casa/.conf/nginx-panel/huella.txt, la huella a la vista */
+void panel_conf_al_arrancar(void);	/* (VPS) la configuración del nginx del panel, al día al arrancar */
 void panel_viejo_fuera(void);		/* webs/_panel (lo de antes), fuera */
 int php_webs_ini(void);	/* 0 bien; -1 si no se ha podido (o php-fpm no se reinicia) */		/* /casa/.conf/php/webs.ini: [PATH=] con el open_basedir de cada web */
 void asegura_puerto(int al_arrancar);

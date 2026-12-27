@@ -1269,21 +1269,38 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\n"
 		  "    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\n"
 		  "    ssl_prefer_server_ciphers off;\n    ssl_session_cache shared:PANEL:1m;\n    ssl_session_timeout 1h;\n    ssl_session_tickets off;\n\n"
+		  "    # (VPS, 27/12/2026) a la vista de Internet: plazos cortos (nadie retiene\n"
+		  "    # conexiones a medias), conexiones y peticiones por IP con tope, y el cuerpo,\n"
+		  "    # 64 KB (lo mismo que PANELD) salvo las dos subidas\n"
+		  "    ssl_handshake_timeout 10s;\n    client_header_timeout 10s;\n    client_body_timeout 20s;\n"
+		  "    send_timeout 30s;\n    keepalive_timeout 30s;\n    keepalive_requests 200;\n"
+		  "    client_header_buffer_size 1k;\n    large_client_header_buffers 4 8k;\n"
+		  "    limit_conn_zone $binary_remote_addr zone=hispa_panel_con:1m;\n"
+		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_api:1m rate=10r/s;\n"
+		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_entra:1m rate=12r/m;\n"
+		  "    limit_conn_status 429;\n    limit_req_status 429;\n    limit_conn_log_level warn;\n    limit_req_log_level warn;\n\n"
 		  "    map $http_upgrade $hispa_panel_upgrade {\n        default upgrade;\n        ''      close;\n    }\n\n"
 		  "    # el panel: TLS aquí, y a PANELD por su socket de Unix (la IP, en X-Real-IP)\n"
 		  "    server {\n        listen %d ssl;\n        listen [::]:%d ssl;\n        http2 on;\n        server_name _;\n"
 		  "        ssl_certificate     %s/fullchain.pem;\n        ssl_certificate_key %s/clave.pem;\n"
-		  "        client_max_body_size 33m;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
-		  "        location / {\n            proxy_pass http://unix:%s:;\n            proxy_http_version 1.1;\n"
-		  "            proxy_set_header Host $http_host;\n            proxy_set_header X-Real-IP $remote_addr;\n"
-		  "            proxy_set_header Upgrade $http_upgrade;\n            proxy_set_header Connection $hispa_panel_upgrade;\n"
-		  "            proxy_read_timeout 300s;\n            proxy_request_buffering on;\n        }\n    }\n\n"
+		  "        client_max_body_size 64k;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "        limit_conn hispa_panel_con 20;\n        limit_req zone=hispa_panel_api burst=40 nodelay;\n"
+		  "        proxy_http_version 1.1;\n        proxy_set_header Host $http_host;\n        proxy_set_header X-Real-IP $remote_addr;\n"
+		  "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $hispa_panel_upgrade;\n"
+		  "        proxy_read_timeout 300s;\n        proxy_request_buffering on;\n"
+		  "        location / {\n            proxy_pass http://unix:%s:;\n        }\n"
+		  "        # entrar (contraseña, 2FA, alta): pocas por minuto y por IP (los vetos, en el ayudante)\n"
+		  "        location ~ ^/api/(entra|entra-2fa|alta-2fa)$ {\n            limit_req zone=hispa_panel_entra burst=6 nodelay;\n"
+		  "            proxy_pass http://unix:%s:;\n        }\n"
+		  "        # las dos subidas (con sesión, CSRF y, la de importar, el 2FA reciente: lo mira el ayudante)\n"
+		  "        location ~ ^/api/(archivo-sube|importa)$ {\n            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
+		  "            proxy_pass http://unix:%s:;\n        }\n    }\n\n"
 		  "    # el reto HTTP-01 de panel.DOMINIO (acme.sh del panel): solo eso, y solo\n"
 		  "    # en 127.0.0.1 (lo pasa aquí el nginx de las webs, en el 80)\n"
 		  "    server {\n        listen 127.0.0.1:%d;\n        server_name _;\n"
 		  "        location ^~ /.well-known/acme-challenge/ {\n            root %s/reto;\n            default_type text/plain;\n"
 		  "            try_files $uri =404;\n        }\n        location / {\n            return 404;\n        }\n    }\n}\n",
-		  puerto, puerto, P, P, p_sock_nginx(), PANEL_PUERTO_RETO, P);
+		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
 }
 
 static void hex32(const uint8_t h[32], char *d)
@@ -1435,6 +1452,59 @@ static int panel_nginx_recarga(char *msg, size_t cabe)
 	}
 	snprintf(msg, cabe, "el nginx del panel (el servicio nginx-panel), activado y en marcha.");
 	return 0;
+}
+
+/* (VPS, 27/12/2026) la huella del certificado del panel, también donde la lee
+ * cualquiera (/casa/.conf/nginx-panel/huella.txt, de root, 644): no es secreta
+ * y así «PANEL huella» la da a una cuenta por SSH sin ADMIN (ssh CUENTA@IP
+ * PANEL huella), para compararla con la del navegador la primera vez. La
+ * clave sigue solo en la carpeta del uid 150. */
+void panel_huella_publica(void)
+{
+	char *t = lee_archivo(panel_cert(), 1 << 20, 0), h[100], d[400], l[200];
+	int n;
+	snprintf(d, sizeof d, "%s/nginx-panel/huella.txt", p_conf());
+	if (!t || huella_pem(t, h, sizeof h) < 0) {
+		free(t);
+		return;
+	}
+	free(t);
+	n = snprintf(l, sizeof l, "%s\n", h);
+	if (escribe_archivo(d, l, n, 0644) == 0)
+		chmod(d, 0644);
+}
+
+/* (VPS, 27/12/2026) al arrancar el ayudante: si ya hay nginx delante del panel
+ * y su configuración no es la que escribiría ahora (p. ej. tras actualizar el
+ * sistema, con los topes nuevos), se rehace y se recarga; si nginx no la
+ * acepta, se dice en el registro. Y la huella, a la vista. */
+void panel_conf_al_arrancar(void)
+{
+	struct stat st;
+	char m[4300];
+	size_t n = 0;
+	char *t;
+	uint8_t x[32], y[32];
+	jb j;
+	if (stat(panel_conf(), &st) < 0 || !hay_prog("NGINX"))
+		return;
+	panel_huella_publica();
+	t = lee_archivo(panel_conf(), 1 << 16, &n);
+	jb_ini(&j);
+	panel_conf_texto(&j, panel_puerto_publico());
+	crypto_blake2b(y, 32, (const uint8_t *)j.d, j.n);
+	jb_lib(&j);
+	if (t)
+		crypto_blake2b(x, 32, (const uint8_t *)t, n);
+	if (t && !memcmp(x, y, 32)) {
+		free(t);
+		return;
+	}
+	free(t);
+	if (panel_nginx_recarga(m, sizeof m) < 0)
+		p_apunta("al arrancar: la configuración del nginx del panel, rehecha, pero %s", m);
+	else
+		p_apunta("al arrancar: la configuración del nginx del panel, al día (los topes de conexiones, peticiones y plazos); %s", m);
 }
 
 /* ---- lo de antes: webs/_panel (del uid de PHP) ---- */
@@ -1644,6 +1714,7 @@ void a_panel_nginx(pet *p, resp *r)
 		return;
 	}
 	asegura_puerto(0);
+	panel_huella_publica();
 	{
 		char *t = lee_archivo(panel_cert(), 1 << 20, 0), h[100] = "?";
 		if (t)
@@ -1672,6 +1743,7 @@ static void panel_dom_acaba(int codigo, const char *dom)
 	}
 	pendiente_pon("panel_dominio", 0);	/* [fase 3] (si lo dejó pendiente la primera entrada) */
 	panel_nginx_recarga(m, sizeof m);
+	panel_huella_publica();
 	p_apunta("el panel, con el certificado de Let's Encrypt de %s; %s", dom, m);
 }
 

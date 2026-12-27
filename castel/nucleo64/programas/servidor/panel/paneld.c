@@ -537,8 +537,10 @@ static void conexion(int fd, const char *ip_par, int por_nginx)
 		}
 		if (e < 0)
 			return;
-		/* (lo que no es /api/archivo-sube ni /api/importa: 64 KB) */
-		max = (!memcmp(cab, "POST /api/archivo-sube", 22) || !memcmp(cab, "POST /api/importa", 17)) ? PANEL_MAX_SUBIDA + 1024 : MAX_CUERPO;
+		/* (lo que no es /api/archivo-sube ni /api/importa: 64 KB; la ruta,
+		 * entera: «/api/importaXYZ» no se lleva los 32 MB) */
+		max = ((!memcmp(cab, "POST /api/archivo-sube", 22) && (cab[22] == ' ' || cab[22] == '?'))
+		       || (!memcmp(cab, "POST /api/importa", 17) && (cab[17] == ' ' || cab[17] == '?'))) ? PANEL_MAX_SUBIDA + 1024 : MAX_CUERPO;
 		e = http_analiza(cab, fin_cab, &p, max);
 		if (e) {
 			error_json(fd, e, "La petición no vale.", 1);

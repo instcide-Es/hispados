@@ -337,13 +337,17 @@ static int cf_orden(const char *l)
 	return r;
 }
 
+/* (VPS, 27/12/2026) solo el puerto del panel (TCP), como SSHD solo el suyo
+ * (Claude 1, 23/12/2026): quien se equivoca 5 veces con el 2FA desde casa no
+ * se queda también sin SSH (en un VPS, la otra puerta para arreglarlo); SSH
+ * tiene sus propios vetos */
 static void veta_nucleo(const char *ip, int s)
 {
-	char l[120];
+	char l[140];
 	if (strchr(ip, ':'))
-		snprintf(l, sizeof l, "veta=[%s]:%d\n", ip, s);
+		snprintf(l, sizeof l, "veta=[%s]:%d:%d/tcp\n", ip, s, aj_puerto);
 	else
-		snprintf(l, sizeof l, "veta=%s:%d\n", ip, s);
+		snprintf(l, sizeof l, "veta=%s:%d:%d/tcp\n", ip, s, aj_puerto);
 	if (cf_orden(l) < 0)
 		p_apunta("%s: no se puede vetar en el cortafuegos (%s)", ip, strerror(errno));
 }
@@ -427,7 +431,7 @@ static void red6_vetada(const char *ip, int s)
 	memcpy(p, b, 8);
 	if (!inet_ntop(AF_INET6, p, pt, sizeof pt))
 		return;
-	snprintf(l, sizeof l, "veta=[%s]/64:%d\n", pt, s);
+	snprintf(l, sizeof l, "veta=[%s]/64:%d:%d/tcp\n", pt, s, aj_puerto);
 	if (cf_orden(l) == 0) {
 		r->hasta = t + s;
 		r->n = 0;
@@ -2216,13 +2220,25 @@ int ayudante_consola(int argc, char **argv)
 	int n, k;
 	struct dosf *d;
 	if (argc >= 1 && !strcmp(argv[0], "huella")) {
-		char h[100], *t;
+		char h[100], *t, rp[400];
 		const char *r = panel_cert();
 		t = lee_archivo(r, 1 << 20, 0);
 		if (!t || huella_pem(t, h, sizeof h) < 0) {
-			printf("PANEL: aún no hay certificado del panel (%s): en el panel, Seguridad → «Poner nginx delante»\n", r);
+			/* (VPS) una cuenta no ve la carpeta del uid 150: la que dejó el ayudante a la vista */
+			size_t k;
 			free(t);
-			return 1;
+			snprintf(rp, sizeof rp, "%s/nginx-panel/huella.txt", p_conf());
+			t = lee_archivo(rp, 200, 0);
+			for (k = 0; t && t[k] && t[k] != '\n'; k++)
+				;
+			if (t)
+				t[k] = 0;
+			if (!t || k != 95) {
+				printf("PANEL: aún no hay certificado del panel (%s): en el panel, Seguridad → «Poner nginx delante»; o «ADMIN PANEL nginx»\n", r);
+				free(t);
+				return 1;
+			}
+			copia(h, t, sizeof h);
 		}
 		free(t);
 		printf("La huella SHA-256 del certificado del panel (compárala con la que enseña el navegador la primera vez):\n  %s\n", h);
@@ -2484,6 +2500,8 @@ int ayudante_main(void)
 	php_webs_ini();
 	/* [fase 3] lo que dejó la primera entrada (nginx delante del panel) */
 	ayudante_pendiente();
+	/* (VPS) si ya había nginx delante: su configuración, la de ahora */
+	panel_conf_al_arrancar();
 	/* (la contraseña falsa: para que una cuenta que no existe tarde lo mismo) */
 	{
 		char c[33];

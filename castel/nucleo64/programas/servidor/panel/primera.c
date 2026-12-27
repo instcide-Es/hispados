@@ -801,11 +801,13 @@ int primera_main(int argc, char **argv)
 	paso(6, "desde dónde se abre el Panel (la web de administración)");
 	printf("  El Panel va en el puerto %d, con contraseña y 2FA.\n", panel_puerto_publico());
 	printf("    1) Solo por Tailscale (lo recomendado: desde Internet, el puerto ni contesta)\n");
+	/* (VPS, 27/12/2026) sin Tailscale en marcha, la 1 deja el Panel sin abrirse desde fuera */
+	printf("       (este equipo tiene que estar en su red de Tailscale: «ADMIN TAILSCALE conectar»)\n");
 	printf("    2) Solo desde la red de casa (los ordenadores de su red; desde Internet, no)\n");
 	printf("       (también si este servidor es una máquina virtual: VirtualBox, QEMU...)\n");
 	printf("       (en un servidor alquilado en Internet, un VPS, NO: sus vecinos de red\n"
 	       "        también contarían como «de casa»; ahí, la 1)\n");
-	printf("    3) Desde cualquier sitio (Internet)\n");
+	printf("    3) Desde cualquier sitio (Internet: con contraseña, 2FA, vetos y topes por IP)\n");
 	r = elige("Escriba 1, 2 o 3 [1]: ", 3, 1);
 	if (r < 0)
 		goto corta;
@@ -960,7 +962,10 @@ int primera_main(int argc, char **argv)
 	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_texto(desde));
 	if (con_nginx)
 		printf("  El Panel lleva un certificado propio: el navegador avisa la primera vez.\n"
-		       "  Compare su huella (SHA-256) con la de «ADMIN PANEL huella» antes de seguir.\n");
+		       "  Compare su huella (SHA-256) con la de «ADMIN PANEL huella» antes de seguir.\n"
+		       "  (Desde otro ordenador, por SSH y sin ADMIN: ssh %s@IP-DEL-SERVIDOR PANEL huella)\n", cuenta);
+	if (!strcmp(desde, "tunel"))
+		printf("  Solo por Tailscale: si este equipo aún no está en su red, «ADMIN TAILSCALE conectar».\n");
 	if (panel_le)
 		printf("  Con el certificado de Let's Encrypt: https://panel.%s:%d/\n", dominio, panel_puerto_publico());
 	if (dominio[0])
