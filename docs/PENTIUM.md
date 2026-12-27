@@ -757,7 +757,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 135 | (REPRODUCTOR) **el icono de la ventana** EBX (suya) **en la bandeja**: ECX, 16 x 16 puntos, la ayuda y las opciones de su menú; 0, quitarlo. Los clics le llegan como `EV_BANDEJA` | — | 0 |
 | 170 | (explorador, 21/11) **los atributos** del archivo o la carpeta de nombre EBX: con ECX = 0xFFFFFFFF, solo leerlos; si no, poner los de solo lectura, oculto, de sistema y archivo (`0x27`: los de carpeta y volumen no se tocan) | `atributos_de`, `poner_atributos` | los que quedan, o un error |
 | 171 | (explorador) **lo soltado fuera de la ventana**: EBX, la ventana (suya); ECX, una `Suelta` (el punto, dentro de la ventana, y una ruta entera con su letra). Lo recoge el escritorio: en el dock, se fija (o va a la Papelera); en el tapiz, un acceso nuevo | `soltar_fuera` | 0 (`EN_USO` si aún no ha recogido el de antes) |
-| 172 | (MIRADOR) **una imagen como tapiz**: EBX = 1, la de ECX (una `Imagen_tapiz`: el ancho, el alto y sus puntos 0x00RRGGBB, ya a la medida de la pantalla), que el núcleo guarda en `FONDO.HPM` (al lado de `DOCK.INI`: `\HISPA` instalado, la raíz si no) y pinta el escritorio; EBX = 0, quitarla (vuelve el de siempre). (FONDOS) EBX = 2, apuntar de qué archivo ha salido la que está puesta (ECX: su ruta, «X:\...»; en `FONDO.ORI`, al lado), para rehacerla si cambia la medida de la pantalla; poner o quitar una imagen sin más lo borra | — | 0, o el error |
+| 172 | (MIRADOR) **una imagen como tapiz**: EBX = 1, la de ECX (una `Imagen_tapiz`: el ancho, el alto y sus puntos 0x00RRGGBB, ya a la medida de la pantalla), que el núcleo guarda en `FONDO.HPM` (al lado de `DOCK.INI`: `\HISPA` instalado, la raíz si no) y pinta el escritorio; EBX = 0, quitarla (vuelve el de siempre). (FONDOS) EBX = 2, apuntar de qué archivo ha salido la que está puesta (ECX: su ruta, «X:\...»; en `FONDO.ORI`, al lado, con el uid de quien llama en la segunda línea), para rehacerla si cambia la medida de la pantalla; solo si quien llama la puede leer (si no, `DENEGADO`); poner o quitar una imagen sin más lo borra | — | 0, o el error |
 | 80 | **colocar la ventana** EBX (suya) con su esquina en (ECX, EDX) de la pantalla; con ECX = 0xFFFFFFFF, en el centro (encima de la barra de tareas). La usa HVPRUN (sección 10, «La oficina de Hispa-386») | — | 0 |
 | 90-98 | **la red**: pedir al servicio de red (90) y lo del propio servicio (91 a 96, 98); cómo está (97). Las cuenta la sección 14 | `redes.cas` | |
 
@@ -19774,23 +19774,70 @@ contribuidores» (`fondos/LEEME.txt`, que va en el paquete en CP437).
 - **El núcleo** (`usuario.cas`, `atender_tapiz`): la 172 con 2 (pasa por la
   misma puerta que las demás: ni la visita ni otra sesión) guarda la ruta en
   `FONDO.ORI` (`\HISPA` instalado, la raíz si no), con la letra de la unidad,
-  solo si hay `FONDO.HPM`; poner o quitar una imagen lo borra (el Mirador no
-  lo apunta: su imagen ya no se rehace).
+  solo si hay `FONDO.HPM` y **solo si quien llama la puede leer**
+  (`usuario_puede_leer` con su uid), y en la segunda línea **quién la puso**
+  (su uid, en decimal); poner o quitar una imagen lo borra (el Mirador no
+  lo apunta: su imagen ya no se rehace). `FONDO.ORI` es de nadie (solo el
+  núcleo lo escribe: una regla de `permisos.cas`, como `FONDO.HPM`).
 - **Cuando cambia la pantalla** (`escritorio.cas`): si `FONDO.HPM` no es de
   la medida nueva, el escritorio lo pinta enseguida estirado (el punto más
   cercano, llenando la pantalla con lo que sobra cortado por igual: antes
   salía centrado, con bordes) y, si hay `FONDO.ORI`, lanza `MINIAT /TAPIZ`
   con esa ruta (sin esperar, una vez por medida), que lo rehace bien a la
   medida nueva y del archivo de la proporción nueva: al cambiarla en marcha
-  (Configuración > Pantalla) y al arrancar a otra medida.
+  (Configuración > Pantalla), al arrancar a otra medida y, con cuentas, al
+  entrar cada uno (antes, en la pantalla de entrada, no: nadie dentro). Con
+  cuentas, **solo si lo puso el mismo que está dentro** (la segunda línea)
+  **o si la imagen es del paquete** (`X:\HISPA\FONDOS\...` de la unidad del
+  sistema), y si él la puede leer; si no, se queda estirado. La medida se
+  apunta solo si MINIAT se ha lanzado (si no hubo sitio, se vuelve a probar
+  a la siguiente ocasión). Nadie espera a ese MINIAT: lo recoge el núcleo
+  (abajo).
 - **El Panel** (`upanel.cas`): lee `\HISPA\FONDOS\FONDOS.LST` (12 como
   mucho; el nombre del archivo, de 1 a 8 letras A-Z, 0-9, «-» y «_»; el que
   se ve, de 1 a 24, sin «|» ni caracteres de control; lo demás no sale).
 
+### El «delegado confundido» (F-1 a F-3 de la auditoría, 27/12/2026)
+
+- **F-1.** El fondo es del equipo y el escritorio lanza `MINIAT /TAPIZ` con
+  los permisos **del que entra después**. Antes la 172 con 2 aceptaba
+  cualquier ruta: Ana ponía una imagen suya pequeña (para que no estuviera a
+  la medida), apuntaba de origen una foto de la carpeta de Bea y, al entrar
+  Bea, MINIAT (con los permisos de Bea) la ponía de fondo para todos en
+  `FONDO.HPM`. Ahora, (a) la 172 con 2 exige que quien llama pueda leer la
+  ruta (`origen_del_tapiz`, `usuario_puede_leer`, que tampoco deja «.» ni
+  «..»; la ruta llega ya entera por `ruta_de_usuario`), y (b) `FONDO.ORI`
+  dice quién la puso y el escritorio solo la rehace en la sesión de ese
+  usuario o si es del paquete. **Lo que queda cubierto**: rutas con «..»
+  (`ruta_entera` las quita y `tiene_puntos` las rechaza), nombres cortos 8.3
+  (`mira` compara la forma de la FAT, la leída del disco si algún trozo es
+  largo; y las carpetas de cada uno ya son de 8+3, como `BIBLIOTE`: no
+  tienen otro nombre corto), «/» o «\\» seguidas y mayúsculas en el prefijo del
+  paquete (se rechazan o se comparan sin caja), y enlaces (la FAT no los
+  tiene: lo que se llama `\HISPA\FONDOS\...` está dentro). **Lo que no**:
+  el cambio del archivo entre la comprobación y el uso no importa para la
+  privacidad (MINIAT lo abre con los permisos del que está dentro, que es
+  quien lo puso o el paquete, y `\HISPA\FONDOS` solo lo escribe PAQUETES);
+  un administrador (o el modo administrador) puede escribir `FONDO.ORI` a
+  mano, como todo lo de `\HISPA`; y la imagen que puso Ana, ya pintada en
+  `FONDO.HPM`, la ve Bea (es el fondo del equipo que eligió Ana, y solo
+  puede ser algo que Ana podía leer).
+- **F-2.** La medida pedida (`pedida_an/al`) se apunta solo si MINIAT se ha
+  lanzado (`lanza_callado` dice si pudo).
+- **F-3.** ¿Quién recoge el MINIAT de `lanza_callado` (`t.padre := 0`)? El
+  núcleo, como las tareas de `lanza()`: `Tareas.recoger_huérfanas`
+  (`tareas.cas`, la de «t.estado = ACABADA y t.padre = 0 y t.esperador =
+  nulo») llama a `esperar(t)`, que suelta su pila, sus argumentos y su
+  espacio de memoria (`soltar_espacio`) y deja la ficha LIBRE; la llaman el
+  bucle del escritorio en cada vuelta, `Tareas.nueva` antes de cada tarea
+  nueva y la semilla. Su código de salida no lo mira nadie (lo que pasó lo
+  dice MINIAT por el puerto serie).
+
 ### Las pruebas (la parte 98, SOLO=fondos, pruebas_fondos.sh)
 
-`FONDOS_ORIGEN=carpeta SOLO=fondos ./pruebas.sh` (sin `FONDOS_ORIGEN`, los
-baja de la web). En el anfitrión, `miniat/prueba/prueba_tapiz.c` (con ASan
+`FONDOS_ORIGEN=carpeta SOLO=fondos ./pruebas.sh`: la prueba **no usa la
+red**; sin `FONDOS_ORIGEN` (o sin los JPEG en ella) dice «SALTADA: faltan
+los JPEG» y sigue (bajarlos, con sus sumas, es cosa de `paquete.sh` a mano). En el anfitrión, `miniat/prueba/prueba_tapiz.c` (con ASan
 y UBSan, las llamadas del sistema de mentira y la memoria contada) y
 `casos_tapiz.py`: cortar por igual (más ancha y más alta que la pantalla),
 agrandar, la proporción más parecida en ocho pantallas, las variantes que
@@ -19807,7 +19854,13 @@ en marcha (el fondo, rehecho), y al arrancar a 1280 x 800 (rehecho con el de
 
 Y al final, `PAQUETES INSTALA fondos` con el actualizador de verdad, desde
 una memoria USB con el catálogo firmado (una clave de prueba), y lo del disco
-igual que lo del paquete.
+igual que lo del paquete. Y (F-1) **con dos cuentas**, Ana y Bea, en lo
+instalado: `TAPIZ2.BIN` (`miniat/prueba/utapiz2.cas`, la 172 con 2 sin más)
+desde la Consola de Ana con la foto de Bea, y con «..», denegado, y con la
+suya, apuntado (`FONDO.ORI` con «1»); al arrancar Bea a 1024 x 768, el
+origen de Ana no se rehace (ni se lanza MINIAT ni cambia `FONDO.HPM`); el
+del paquete, aunque lo pusiera Ana, sí; y Ana, con el suyo, sí, al entrar.
+La visita, en `pruebas_remota.sh`: la 172 con 2 le dice «acceso denegado».
 
 Pasada el 27/12/2026 en el PC de pruebas (QEMU 10.2): `SOLO=fondos` 84 bien
 y 0 mal (55 casos del anfitrión); y las de antes que toca, `SOLO=mirador` 77
