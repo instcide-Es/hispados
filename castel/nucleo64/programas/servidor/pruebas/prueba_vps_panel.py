@@ -247,6 +247,13 @@ if MODO in ('completo', 'entra'):
     a4 = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=y.bin', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
     mira(a4[0] in (200, 422) and a4[1].get('estado') in ('bien', 'mal') and 'CSRF' not in a4[1].get('texto', '') and 'entrar' not in a4[1].get('texto', ''),
          'PV-5: con la sesión y el CSRF, la subida pasa a PANELD (contesta él: HTTP %d, «%s»)' % (a4[0], a4[1].get('texto', '')[:60]), a4)
+    # (y la de importar: con sesión y CSRF también pasa; PANELD contesta lo suyo
+    # —«2fa» si el código no es reciente, o «mal» con algo que no es una copia—,
+    # no el 401/403 de nginx)
+    a5 = solo_cabeceras('/api/importa', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+    mira(a5[0] in (200, 403, 422) and a5[1].get('estado') in ('bien', 'mal', '2fa') and 'No se puede subir' not in a5[1].get('texto', '')
+         and 'entrar' not in a5[1].get('texto', ''),
+         'PV-5: /api/importa con la sesión y el CSRF también pasa a PANELD (contesta él: HTTP %d, «%s», «%s»)' % (a5[0], a5[1].get('estado'), a5[1].get('texto', '')[:60]), a5)
     # cabeceras a medias: nginx cierra (client_header_timeout 10 s)
     s = tls_socket()
     s.sendall(('GET / HTTP/1.1\r\nHost: %s:%d\r\n' % (HOST, PUERTO)).encode())

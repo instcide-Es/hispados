@@ -162,6 +162,19 @@ if [ "${lee:-1}" = 0 ] && grep -q "$(tr 'A-F' 'a-f' <<< "${hc:3:5}")" <<< "$mm" 
   ok "[A] PV-3: la cuenta no puede leer el certificado (la carpeta del uid 150) y «PANEL huella» sale de huella.txt; con una huella mal escrita dentro (en minúsculas), «no es de fiar»; la buena otra vez, sí"
 else ko "[A] PV-3: lee el certificado: $lee; dentro «$mm» → «$(head -c 200 <<< "$hum" | paste -sd ' ')»; la buena otra vez «$hu0»"; fi
 sleep 61
+# (PV-3, la pieza que lo sostiene) una cuenta normal no puede crear, renombrar
+# ni enlazar nada en /casa/.conf ni en su nginx-panel: si un día chmod/chown
+# hacen algo o cambia el disco, esto avisa
+for o in "BUSYBOX touch /casa/.conf/nginx-panel/x-cuenta" "BUSYBOX mkdir /casa/.conf/y-cuenta" \
+         "BUSYBOX mv /casa/.conf/nginx-panel /casa/.conf/np-cuenta" "BUSYBOX ln -s /casa/anamaria /casa/.conf/z-cuenta"; do
+  shq anamaria@127.0.0.1 "$o" > /dev/null 2>&1
+done
+sleep 61
+lc=$(shq anamaria@127.0.0.1 "BUSYBOX ls -a /casa/.conf/ /casa/.conf/nginx-panel/" | tr -d '\r')
+if grep -qx "nginx-panel" <<< "$lc" && grep -qx "huella.txt" <<< "$lc" && ! grep -qE "x-cuenta|y-cuenta|np-cuenta|z-cuenta" <<< "$lc"; then
+  ok "[A] PV-3: una cuenta normal no puede crear (touch, mkdir), renombrar (mv de nginx-panel) ni enlazar (ln -s) nada en /casa/.conf: todo sigue como estaba"
+else ko "[A] PV-3: lo que la cuenta ha dejado en /casa/.conf: $(paste -sd ' ' <<< "$lc" | cut -c1-400)"; fi
+sleep 61
 grupo=$(echo | timeout 20 openssl s_client -connect "127.0.0.1:$P84" -groups X25519MLKEM768 2>&1 | grep -aE "Negotiated TLS1.3 group|Server Temp Key|^ *Protocol" | paste -sd ' ')
 if grep -q "X25519MLKEM768" <<< "$grupo"; then ok "[A] TLS 1.3 poscuántico en el panel: «$(sed 's/  */ /g' <<< "$grupo" | cut -c1-120)»"
 else ko "[A] el grupo de TLS: «$grupo» (OpenSSL del anfitrión: $(openssl version))"; fi
