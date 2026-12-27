@@ -1107,6 +1107,20 @@ static void a_sesion(pet *p, resp *r)
 	r_bien(r, "");
 }
 
+/* (PV-5) el nginx del panel lo pregunta ANTES de leer el cuerpo de una
+ * subida (auth_request): con sesión y CSRF (lo mira el despachador); si no,
+ * nginx contesta sin leer los 33 MB. (El 2FA reciente de importar lo sigue
+ * mirando «importa»: la página espera su «2fa» para pedir el código) */
+static void a_puede_subir(pet *p, resp *r)
+{
+	const char *para = arg(p, "para");
+	if (!para || (strcmp(para, "archivo-sube") && strcmp(para, "importa"))) {
+		r_mal(r, "¿Subir qué?");
+		return;
+	}
+	r_bien(r, "");
+}
+
 static void a_sal(pet *p, resp *r)
 {
 	auditoria(p, "sale (sesión %s)", p->s->id);
@@ -1933,6 +1947,7 @@ static const struct accion {
 	{ "archivo-lee", F_SES, a_archivo_lee },
 	{ "archivo-baja", F_SES, a_archivo_baja },
 	{ "archivo-escribe", F_SES | F_CSRF, a_archivo_escribe },
+	{ "puede-subir", F_SES | F_CSRF, a_puede_subir },
 	{ "archivo-sube", F_SES | F_CSRF, a_archivo_sube },
 	{ "archivo-borra", F_SES | F_CSRF, a_archivo_borra },
 	{ "carpeta-crea", F_SES | F_CSRF, a_carpeta_crea },
