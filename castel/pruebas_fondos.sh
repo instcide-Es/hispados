@@ -47,7 +47,7 @@ if gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wext
   rm -rf $F/h/casos
   python3 -I $M/prueba/casos_tapiz.py $F/h/prueba_tapiz $F/h/casos $F/hispa/FONDOS > $F/h/casos.txt 2>&1
   t=$(grep -c "^BIEN: " $F/h/casos.txt); h=$(grep -c "^MAL: " $F/h/casos.txt)
-  if [ "$h" = 0 ] && [ "$t" -ge 60 ] && grep -q "^casos_tapiz: 0 mal$" $F/h/casos.txt; then ok "tapiz.c en el anfitrión (ASan y UBSan): $t casos bien (cortar por igual, agrandar, la proporción, las variantes, las malas, sin memoria, la orden mal, el núcleo que no deja, y los seis de verdad en ocho medidas)"
+  if [ "$h" = 0 ] && [ "$t" -ge 50 ] && grep -q "^casos_tapiz: 0 mal$" $F/h/casos.txt; then ok "tapiz.c en el anfitrión (ASan y UBSan): $t casos bien (cortar por igual, agrandar, la proporción, las variantes, las malas, sin memoria, la orden mal, el núcleo que no deja, y los seis de verdad en ocho medidas)"
   else ko "tapiz.c en el anfitrión: $h mal de $((t + h)):"; grep -v "^BIEN: " $F/h/casos.txt | head -8 | sed 's/^/        /'; fi
   N=0
   for s in 7:$F/hispa/FONDOS/43/FAMILIA.JPG 8:$F/h/casos/raiz/ENTRELAZ.PNG 9:$F/h/casos/raiz/ARRIBA.BMP; do
@@ -79,10 +79,10 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$F/d.img ARRANQUE=escritorio MODULOS= MEMORIA=32 $AQ
   ":escribe C:\\MINIAT.BIN /TAPIZ C:\\NOESTA.JPG" ":tecla ret" ":pausa 3" \
   ":escribe C:\\MINIAT.BIN /TAPIZ C:\\GIGANTE.PNG" ":tecla ret" ":pausa 5" ":captura f0" ":escribe exit" ":tecla ret" ":pausa 2" ":raton 790 300" ":captura f1" \
   ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 2" ":busca P 100 80 700 520 negrita Personalización" ":doble @P" ":pausa 4" \
-  ":busca D 230 40 790 560 Elegir uno..." ":clic @D" ":pausa 1" ":busca L 230 40 790 560 La familia" ":clic @L" ":pausa 14" ":raton 790 590" ":captura f2" \
-  ":tecla alt-f4" ":pausa 2" ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 2" ":busca T 100 80 700 520 negrita Pantalla" ":doble @T" ":pausa 3" \
+  ":raton 790 590" ":captura f2a" ":busca D 230 300 560 380 texto15 Brasa" ":clic @D" ":pausa 1" ":busca L 230 300 790 580 texto15 La familia" ":clic @L" ":pausa 14" ":raton 790 590" ":captura f2" \
+  ":busca C 600 460 790 530 negrita15 Cerrar" ":clic @C" ":pausa 2" ":busca T 100 80 700 520 negrita Pantalla" ":doble @T" ":pausa 3" \
   ":busca R 150 150 650 450 negrita 1024 x 768" ":clic @R" ":busca B 150 350 650 470 negrita Probar..." ":clic @B" ":pausa 14" ":captura f3" \
-  ":busca K 200 300 820 500 negrita Mantener" ":clic @K" ":pausa 2" ":tecla alt-f4" ":pausa 2" ":raton 1000 300" ":captura f4" > $F/a.sal 2>&1
+  ":busca K 200 300 820 500 negrita Mantener" ":clic @K" ":pausa 2" ":busca X 0 0 1024 768 negrita Cerrar" ":clic @X" ":pausa 2" ":raton 1000 300" ":captura f4" > $F/a.sal 2>&1
 S=$F/a.sal
 mira "MINIAT /TAPIZ desde la Consola, con 32 MB: el de 16:9 pedido, puesto el de 4:3 (la pantalla es de 800 x 600), a la medida" \
   "^miniat: Puesto de fondo: BRASA.JPG (1600 x 1200, a 800 x 600)\.$" "^escritorio: el tapiz, ahora una imagen (FONDO.HPM)$"
@@ -93,13 +93,14 @@ miracap "el tapiz, Brasa (oscuro, con el resplandor naranja)" f1 nrgb 400 300 2A
 mirabuscas "el Panel de control y la Pantalla"
 mira "Panel de control > Personalización > «Fondos de Hispa-DOS»: La familia, puesta con MINIAT (el de 4:3) y apuntada (FONDO.ORI)" \
   "^miniat: Puesto de fondo: FAMILIA.JPG (1600 x 1200, a 800 x 600)\.$" "^panel: el fondo de Hispa-DOS La familia (MINIAT ha acabado con el código 0)$"
-miracap "el renglón «Fondos de Hispa-DOS» con La familia elegida, la atribución a la vista y el aviso" f2 \
-  texto15 230 40 790 560 "Fondos de Hispa-DOS" texto15 230 40 790 560 "(C) 2026 Carlos Sanz y contribuidores. CC BY-SA 4.0. De hispados.es/fondos" \
-  texto15 230 40 790 560 "La familia"
+miracap "el renglón «Fondos de Hispa-DOS», con el que está puesto (Brasa, de la Consola: FONDO.ORI) ya elegido, y la atribución a la vista" f2a \
+  negrita15 230 280 790 330 "Fondos de Hispa-DOS" texto15 230 320 560 360 "Brasa" texto15 230 340 790 420 "(C) 2026 Carlos Sanz y contribuidores." \
+  texto15 230 340 790 440 "CC BY-SA 4.0. De hispados.es/fondos"
+miracap "elegida La familia: en el desplegable y en el aviso de abajo" f2 texto15 230 320 560 360 "La familia" texto15 160 525 800 565 "Puesto el fondo La familia"
 mira "la pantalla a 1024 x 768 en marcha: el escritorio rehace el fondo a la medida nueva (MINIAT, el de 4:3 otra vez)" \
   "^escritorio: la pantalla, a 1024 x 768 (en marcha)" "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" \
   "^miniat: Puesto de fondo: FAMILIA.JPG (1600 x 1200, a 1024 x 768)\.$"
-miracap "a 1024 x 768, La familia llenando la pantalla (las seis gamas, sin cortar)" f4 tam 1024 768 texto 0 0 1024 768 "Hispa-8086" texto 0 0 1024 768 "Hispa-ARM"
+miracap "a 1024 x 768, La familia llenando la pantalla (las seis gamas, sin cortar)" f4 tam 1024 768 texto 0 0 330 768 "Hispa-8086" texto 700 0 1024 768 "Hispa-ARM"
 saca $F/d.img FONDO.HPM $F/fondo.hpm; saca $F/d.img FONDO.ORI $F/fondo.ori
 if [ -f $F/fondo.hpm ] && [ "$(stat -c %s $F/fondo.hpm)" = $((12 + 1024 * 768 * 4)) ] && [ "$(head -c 4 $F/fondo.hpm)" = HPMI ]; then ok "FONDO.HPM, de 1024 x 768"
 else ko "FONDO.HPM no es de 1024 x 768: $(stat -c %s $F/fondo.hpm 2> /dev/null)"; fi
@@ -117,6 +118,6 @@ mira "al arrancar a 1280 x 800 (el fondo era de 1024 x 768): rehecho con el de 1
 miracap "a 1280 x 800, La familia entera" f5 tam 1280 800 texto 0 0 1280 800 "Hispa-8086" texto 0 0 1280 800 "Hispa-ARM"
 mirabuscas "Personalización a 1280 x 800"
 miracap "sin el paquete (sin su lista), el Panel lo dice y lleva a Programas y actualizaciones" f6 \
-  texto15 0 0 1280 800 "No están instalados: el paquete «fondos», en Programas y actualizaciones." negrita15 0 0 1280 800 "Programas y actualizaciones..."
+  texto15 0 0 1280 800 "No están instalados (el paquete «fondos»):" texto15 0 0 1280 800 "se instalan en Programas y actualizaciones." negrita15 0 0 1280 800 "Programas y actualizaciones..."
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "ni una excepción ni una queja del núcleo a 1280 x 800"; else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 }

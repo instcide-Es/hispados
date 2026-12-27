@@ -26,6 +26,7 @@
 # deja la pantalla en $CAPTURAS/NOMBRE.ppm (CAPTURAS: una carpeta; /tmp si no
 # se dice). La flecha empieza en el centro (PANTALLA=800x600 si no se dice).
 # (0.8.18) Los iconos, donde estén: «:busca NOMBRE X0 Y0 X1 Y1 [negrita] TEXTO»
+# (con «texto15» o «negrita15» en vez de «negrita», la letra grande del Panel)
 # saca una captura y busca en ella ese texto (con la letra del sistema, como
 # mira_captura.py: su esquina, dentro de ese rectángulo); donde lo encuentra
 # (el centro del rótulo) se queda con ese NOMBRE, y las órdenes del ratón lo
@@ -284,7 +285,7 @@ for orden in "${ORDENES[@]}"; do
     ":mayusclic "*) set -- ${orden:11}; ir $1 $2; mon "sendkey shift 900" 0.3; mon "mouse_button 1" 0.2; mon "mouse_button 0" 0.9; continue ;;
     ":ctrlclic "*) set -- ${orden:10}; ir $1 $2; mon "sendkey ctrl 900" 0.3; mon "mouse_button 1" 0.2; mon "mouse_button 0" 0.9; continue ;;
     ":arrastra "*) set -- ${orden:10}; ir $1 $2; mon "mouse_button 1" 0.25; ir $3 $4; mon "mouse_button 0" 0.4; continue ;;
-    ":busca "*) set -- ${orden:7}; nb=$1; zona="$2 $3 $4 $5"; shift 5; como=texto; [ "${1:-}" = negrita ] && { como=negrita; shift; }; t="$*"
+    ":busca "*) set -- ${orden:7}; nb=$1; zona="$2 $3 $4 $5"; shift 5; como=texto; case "${1:-}" in negrita|texto15|negrita15) como=$1; shift ;; esac; t="$*"
       # (hasta tres veces: la pantalla puede estar aún pintándose)
       xy=
       for _ in 1 2 3; do
@@ -295,7 +296,8 @@ for orden in "${ORDENES[@]}"; do
       done
       if [ -n "$xy" ]; then
         # shellcheck disable=SC2086
-        set -- $xy; SITIO[$nb]="$(($1 + ${#t} * 4)) $(($2 + 8))"
+        if [ "${como%15}" != "$como" ]; then set -- $xy; SITIO[$nb]="$(($1 + ${#t} * 5)) $(($2 + 12))"     # (FONDOS) la letra grande del Panel (de 24)
+        else set -- $xy; SITIO[$nb]="$(($1 + ${#t} * 4)) $(($2 + 8))"; fi
       else unset "SITIO[$nb]"; NOTAS+=("probar.sh: :busca $nb: no está «$t» en ($zona)"); fi
       continue ;;
     ":captura "*) sleep 0.4; mon "screendump ${CAPTURAS:-/tmp}/${orden:9}.ppm" 0.5; continue ;;
