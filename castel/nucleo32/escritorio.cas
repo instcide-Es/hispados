@@ -53,7 +53,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia, Arrseguro     ; (LATENCIA) ESCRITORIO LATENCIA; (ARRANQUE-SEGURO) Arrseguro: «escritorio OK» y el aviso de lo desactivado; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia, Arrseguro, Nombres     ; (LATENCIA) ESCRITORIO LATENCIA; (ARRANQUE-SEGURO) Arrseguro: «escritorio OK» y el aviso de lo desactivado; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -361,57 +361,129 @@ módulo Escritorio
     ; dónde salió (FONDO.ORI, que escribe el núcleo con la 172, a = 2: MINIAT
     ; /TAPIZ), se le pide a MINIAT otra vez, a la medida nueva (una vez por
     ; medida: si no puede, se queda estirada). La ruta, la que guardó el
-    ; núcleo (con su letra y sin nada por debajo del espacio)
+    ; núcleo (con su letra y sin nada por debajo del espacio).
+    ; (F-1, 27/12/2026) MINIAT corre con los permisos del que está delante, y
+    ; el fondo es del equipo: solo se rehace si lo puso él mismo (la segunda
+    ; línea de FONDO.ORI, su uid) o si la imagen es del paquete
+    ; (\HISPA\FONDOS\ de la unidad del sistema, que es de todos); y, aun
+    ; así, si él la puede leer. Si no, se queda estirada.
+    ; (F-2) la medida se apunta solo si se ha lanzado MINIAT: si no se pudo
+    ; (sin sitio, sin MINIAT), se vuelve a probar con la siguiente ocasión
+    ; (otra medida o el arranque siguiente); si no vale (ni ORI, ni suyo),
+    ; tampoco se apunta: no cuesta nada mirarlo otra vez (leer 300 octetos)
     función pide_tapiz_a_medida()
         variable ruta: arreglo [24] de byte
-        variable orden: arreglo [272] de byte
-        variable m, n, i: nat32
+        variable orden: arreglo [300] de byte
+        variable m, n, i, fin_ruta, uid, u: nat32
+        variable con_uid: bool
         si no con_imagen o imagen_a_medida o puesta entonces devolver fin
         si pedida_an = tapiz.ancho y pedida_al = tapiz.alto entonces devolver fin
-        pedida_an := tapiz.ancho
-        pedida_al := tapiz.alto
         si del_sistema = NINGUNA entonces devolver fin
         ruta_del_origen(ruta)
         m := abrir_archivo(del_sistema, ruta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver fin
         copiar(orden, "/TAPIZ ")
-        n := leer_archivo(m, dirección(orden[7]), 262)
+        n := leer_archivo(m, dirección(orden[7]), 290)
         cerrar_archivo(m)
-        si n >= PRIMER_ERROR o n < 4 o n > 261 entonces devolver fin
+        si n >= PRIMER_ERROR o n < 4 o n > 289 entonces devolver fin
         orden[7 + n] := 0
+        ; la primera línea, la ruta; la segunda, el uid (cifras y nada más)
+        fin_ruta := 7
+        mientras orden[fin_ruta] <> 0 y orden[fin_ruta] <> 10 hacer fin_ruta := fin_ruta + 1 fin
+        con_uid := falso
+        uid := 0
+        si orden[fin_ruta] = 10 entonces
+            i := fin_ruta + 1
+            mientras orden[i] >= '0' y orden[i] <= '9' y i < fin_ruta + 10 hacer
+                uid := uid * 10 + (orden[i] - '0')
+                i := i + 1
+                con_uid := cierto
+            fin
+            si orden[i] <> 0 entonces con_uid := falso fin
+        fin
+        orden[fin_ruta] := 0
+        si fin_ruta - 7 < 4 o fin_ruta - 7 > 261 entonces devolver fin
         si orden[8] <> ':' o orden[9] <> '\\' entonces devolver fin
-        para i desde 7 hasta 6 + n hacer
+        para i desde 7 hasta fin_ruta - 1 hacer
             si orden[i] < 32 entonces devolver fin
         fin
+        u := por_letra(orden[7])
+        si u >= MAX_UNIDADES entonces devolver fin
+        si Cuentas.hay_cuentas entonces
+            ; sin nadie dentro (la pantalla de entrada), aún no: al entrar
+            ; (lo_del_usuario), con sus permisos
+            si sesión = 0 entonces devolver fin
+            ; ¿suyo, o del paquete?
+            si no ((con_uid y uid = sesión) o del_paquete_de_fondos(u, dirección(orden[7]))) entonces
+                tomar_consola()
+                imprimir1("escritorio: el tapiz no se rehace a la medida (no es de esta sesión: %s)\n", nat32(dirección(orden[7])))
+                soltar_consola()
+                devolver
+            fin
+            si no usuario_puede_leer(sesión, u, dirección(orden[9])) entonces devolver fin
+        fin
+        si no lanza_callado("\\MINIAT.BIN", orden) entonces devolver fin
+        pedida_an := tapiz.ancho
+        pedida_al := tapiz.alto
         tomar_consola()
         imprimir2("escritorio: el tapiz, otra vez a la medida (%u x %u)\n", nat32(tapiz.ancho), nat32(tapiz.alto))
         soltar_consola()
-        lanza_callado("\\MINIAT.BIN", orden)
+    fin
+
+    ; (FONDOS, F-1) ¿es «X:\HISPA\FONDOS\...» de la unidad del sistema? El
+    ; paquete, que es de todos. Por el texto, con cuidado: sin «.» ni «..»
+    ; (tiene_puntos), sin «/» ni «\\» seguidas (todo con «\»), y sin
+    ; distinguir mayúsculas (la FAT no las distingue). La FAT no tiene enlaces,
+    ; así que lo que se llama así está dentro de esa carpeta (los nombres
+    ; cortos de «HISPA» y «FONDOS» son ellos mismos)
+    función del_paquete_de_fondos(u: nat32, r: puntero a byte): bool
+        variable p: puntero a byte
+        variable i: nat32
+        si u <> del_sistema o no instalado() entonces devolver falso fin
+        si tiene_puntos(r) entonces devolver falso fin
+        i := 0
+        mientras r[i] <> 0 hacer
+            si r[i] = '/' entonces devolver falso fin
+            si r[i] = '\\' y r[i + 1] = '\\' entonces devolver falso fin
+            i := i + 1
+        fin
+        p := "\\HISPA\\FONDOS\\"
+        i := 0
+        mientras p[i] <> 0 hacer
+            si mayús_437(r[2 + i]) <> p[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver r[2 + i] <> 0
     fin
 
     ; (FONDOS) lanza un programa sin ventana (MINIAT /TAPIZ): como lanza(),
     ; pero sin la flecha de espera ni el aviso si no puede (lo dice por la
-    ; consola). Lo de siempre: que el usuario lo pueda lanzar y que haya sitio
-    función lanza_callado(ruta: puntero a byte, args: puntero a byte)
+    ; consola). Lo de siempre: que el usuario lo pueda lanzar y que haya sitio.
+    ; Dice si lo ha lanzado (F-2). (F-3) Nadie la espera: t.padre := 0 y, al
+    ; acabar, la recoge el núcleo (Tareas.recoger_huérfanas, que llama a
+    ; esperar(): su código, su pila, sus argumentos y su espacio de memoria),
+    ; como las de lanza()
+    función lanza_callado(ruta: puntero a byte, args: puntero a byte): bool
         variable t: puntero a Tarea
         variable e: nat32
         si no usuario_puede_lanzar(sesión, del_sistema, ruta) o no hay_sitio() entonces
             tomar_consola()
             imprimir1("escritorio: no se puede lanzar %s\n", nat32(ruta))
             soltar_consola()
-            devolver
+            devolver falso
         fin
         t := cargar_archivo(ruta, args, e)
         si t = nulo entonces
             tomar_consola()
             imprimir2("escritorio: no se puede lanzar %s: %s\n", nat32(ruta), nat32(texto_error(e)))
             soltar_consola()
-            devolver
+            devolver falso
         fin
         t.padre := 0
         tomar_consola()
         imprimir2("escritorio: lanzo %s (la tarea %u)\n", nat32(ruta), t.id)
         soltar_consola()
+        devolver cierto
     fin
 
     ; (MIRADOR) lo que ha pedido un programa con la llamada 172
@@ -3682,6 +3754,7 @@ módulo Escritorio
         repintar_todo()
         si instalado() y hay_ajustes entonces lanza_bandeja_correo() fin     ; (CORREO, 0.8.7) el suyo
         lanza_vigilante_agenda()                                            ; (AGENDA, 0.8.8) el suyo
+        pide_tapiz_a_medida()                   ; (FONDOS, F-1) con cuentas, ahora que se sabe quién es
         escribir("escritorio: sesión abierta\n")
     fin
 

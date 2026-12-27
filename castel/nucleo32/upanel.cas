@@ -1023,6 +1023,11 @@ módulo UPanel
         cerrar(m)
         si es_error(ln) o ln = 0 entonces devolver fin
         ori[ln] := 0
+        ; (F-1) la primera línea (la segunda es quién lo puso)
+        a := 0
+        mientras a < ln y ori[a] <> 10 y ori[a] <> 13 hacer a := a + 1 fin
+        ln := a
+        ori[ln] := 0
         a := ln
         mientras a > 0 y ori[a - 1] <> '\\' hacer a := a - 1 fin
         b := a
