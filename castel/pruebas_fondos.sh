@@ -100,7 +100,7 @@ miracap "elegida La familia: en el desplegable y en el aviso de abajo" f2 texto1
 mira "la pantalla a 1024 x 768 en marcha: el escritorio rehace el fondo a la medida nueva (MINIAT: el de 4:3 o, si con 32 MB no cabe, el de 5:4)" \
   "^escritorio: la pantalla, a 1024 x 768 (en marcha)" "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^escritorio: Se queda a 1024 x 768 (hasta que se apague)\." \
   "^miniat: Puesto de fondo: FAMILIA.JPG (1\(600 x 1200\|280 x 1024\), a 1024 x 768)\.$"
-miracap "a 1024 x 768, La familia llenando la pantalla (las seis gamas, sin cortar)" f4 tam 1024 768 texto 0 0 330 768 "Hispa-8086" texto 700 0 1024 768 "Hispa-ARM"
+miracap "a 1024 x 768, La familia llenando la pantalla: su línea naranja de un lado al otro (sin bordes ni la imagen de antes)" f4 tam 1024 768 rgb 190 443 BD8534 40 rgb 820 443 FF843A 40 rgb 900 600 110E09 16
 saca $F/d.img FONDO.HPM $F/fondo.hpm; saca $F/d.img FONDO.ORI $F/fondo.ori
 if [ -f $F/fondo.hpm ] && [ "$(stat -c %s $F/fondo.hpm)" = $((12 + 1024 * 768 * 4)) ] && [ "$(head -c 4 $F/fondo.hpm)" = HPMI ]; then ok "FONDO.HPM, de 1024 x 768"
 else ko "FONDO.HPM no es de 1024 x 768: $(stat -c %s $F/fondo.hpm 2> /dev/null)"; fi
@@ -115,7 +115,7 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$F/d.img ARRANQUE="escritorio modo=1280x800" PANTALL
 S=$F/b.sal
 mira "al arrancar a 1280 x 800 (el fondo era de 1024 x 768): rehecho con el de 16:10" "^escritorio: el tapiz, otra vez a la medida (1280 x 800)$" \
   "^miniat: Puesto de fondo: FAMILIA.JPG (1680 x 1050, a 1280 x 800)\.$"
-miracap "a 1280 x 800, La familia entera" f5 tam 1280 800 texto 0 0 1280 800 "Hispa-8086" texto 0 0 1280 800 "Hispa-ARM"
+miracap "a 1280 x 800, La familia entera (la de 16:10): la línea naranja, del primero al último" f5 tam 1280 800 rgb 240 457 BA904B 40 rgb 1030 458 F48C45 40 rgb 640 250 130E08 16
 mirabuscas "Personalización a 1280 x 800"
 miracap "sin el paquete (sin su lista), el Panel lo dice y lleva a Programas y actualizaciones" f6 \
   texto15 0 0 1280 800 "No están instalados (el paquete «fondos»):" texto15 0 0 1280 800 "se instalan en Programas y actualizaciones." negrita15 0 0 1280 800 "Programas y actualizaciones..."

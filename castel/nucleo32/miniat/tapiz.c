@@ -278,7 +278,7 @@ static void escala(const u8 *img, u32 w, u32 h, u32 *sal, u32 W, u32 H)
 			falta_cuanto = (cuanto);				\
 		}								\
 		mt_vuelve(marca);						\
-		mt_serie("miniat: no cabe en la memoria; pruebo con otra proporci\xA2n", 57); \
+		mt_serie("miniat: no cabe en la memoria; pruebo con otra proporci\xA2n\n", 58); \
 		k++;								\
 		goto otra;							\
 	} while (0)
