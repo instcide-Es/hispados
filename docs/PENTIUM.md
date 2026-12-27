@@ -19717,7 +19717,7 @@ siendo Olas, y el fondo es **del equipo** (uno para todos los usuarios, como
 |---|---|---|---|---|
 | `fondos` | 1.0 | multimedia | `\HISPA\FONDOS\169\`, `1610\`, `43\` y `54\` con `BRASA.JPG`, `CONSOLA.JPG`, `FAMILIA.JPG`, `REJILLA.JPG`, `CLARO.JPG` y `RESCOLDO.JPG` (24); `\HISPA\FONDOS\FONDOS.LST` (la lista, «ARCHIVO\|Nombre») y `LEEME.TXT` (la atribución y cómo se usan) | base >= 0.8.6 |
 
-`FONDOS.HPQ` pesa unos 2,6 MB. Cada fondo va en **cuatro proporciones**
+`FONDOS.HPQ` pesa unos 2,7 MB. Cada fondo va en **cuatro proporciones**
 (16:9 a 1920 x 1080, 16:10 a 1680 x 1050, 4:3 a 1600 x 1200 y 5:4 a
 1280 x 1024) y no en una sola: uno de 16:9 recortado a 4:3 pierde la cuarta
 parte del ancho, y en La familia se cortaban los nombres de los lados. Se
@@ -19805,14 +19805,18 @@ con el renglón, la atribución y elegir La familia, la pantalla a 1024 x 768
 en marcha (el fondo, rehecho), y al arrancar a 1280 x 800 (rehecho con el de
 16:10) sin la lista del paquete (el Panel lo dice).
 
-Pasada el 27/12/2026 en el PC de pruebas (QEMU 10.2): `SOLO=fondos` 82 bien
+Y al final, `PAQUETES INSTALA fondos` con el actualizador de verdad, desde
+una memoria USB con el catálogo firmado (una clave de prueba), y lo del disco
+igual que lo del paquete.
+
+Pasada el 27/12/2026 en el PC de pruebas (QEMU 10.2): `SOLO=fondos` 84 bien
 y 0 mal (55 casos del anfitrión); y las de antes que toca, `SOLO=mirador` 77
 y 0 y `SOLO=panel` 110 y 0. Con 32 MB a 1024 x 768, el registro dice «no cabe
 en la memoria; pruebo con otra proporción» y pone la de 1280 x 1024. Lo que
 no se ha probado en QEMU: la visita y otra sesión (la puerta de la 172 es la
-de siempre: `del_escritorio()`; en el anfitrión, `-niega`) e instalar
-`FONDOS.HPQ` con el actualizador (la prueba copia sus archivos al disco).
-`MINIAT.BIN` pasa de 70 605 a 80 113 octetos.
+de siempre: `del_escritorio()`; en el anfitrión, `-niega`). `FONDOS.HPQ`,
+2 706 541 octetos (Brasa y Consola ya con Hispa-ARM en su lista de la
+familia). `MINIAT.BIN` pasa de 70 605 a 80 113 octetos.
 
 ## 15. Las pruebas
 
