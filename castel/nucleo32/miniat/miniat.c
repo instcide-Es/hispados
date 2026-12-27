@@ -20,6 +20,10 @@
  * si trae icono, el de 32 x 32 y el de 16 x 16 (0xAARRGGBB). Lo de cada
  * archivo se lee a trozos (nunca entero) y la memoria se devuelve al acabar
  * con cada uno.
+ * (FONDOS) Y una imagen de fondo del escritorio, sin ventana (tapiz.c):
+ *
+ *     MINIAT /TAPIZ RUTA
+ *
  * Las llamadas al núcleo, por «int 0x80» (docs/PENTIUM.md, sección 6).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stddef.h>
@@ -32,6 +36,8 @@ typedef unsigned long long u64;
 
 #define ES_ERROR(r) ((u32)(r) >= 0xFFFFFFF0u)
 #define MAX_ARCHIVO (24u * 1024 * 1024)
+
+#include "miniat.h"
 
 static u32 llamada(u32 n, u32 a, u32 b, u32 c)
 {
@@ -52,18 +58,25 @@ static u32 fin_memoria;                 /* (ICONOS-EXE) hasta dónde se ha pedid
 #define TOPE_ICONOS (8u * 1024 * 1024)
 #define MAX_PUNTOS_MIN (16u * 1024 * 1024)
 static u32 tope_memoria;
+static int sin_memoria;                 /* (FONDOS) algún malloc no ha podido */
 
 void *malloc(size_t n)
 {
 	u32 r, t = (n + 15) & ~15u;
 
-	if (n > 0x10000000u)
+	if (n > 0x10000000u) {
+		sin_memoria = 1;
 		return NULL;
-	if (tope_memoria && (fin_memoria > tope_memoria || t + 16 > tope_memoria - fin_memoria))
+	}
+	if (tope_memoria && (fin_memoria > tope_memoria || t + 16 > tope_memoria - fin_memoria)) {
+		sin_memoria = 1;
 		return NULL;
+	}
 	r = llamada(17, t + 16, 0, 0);
-	if (ES_ERROR(r) || r == 0)
+	if (ES_ERROR(r) || r == 0) {
+		sin_memoria = 1;
 		return NULL;
+	}
 	fin_memoria = r + t + 16;
 	*(u32 *)r = t;
 	return (void *)(r + 16);
@@ -88,6 +101,47 @@ void *realloc(void *p, size_t n)
 	if (q)
 		memcpy(q, p, antes);
 	return q;
+}
+
+/* (FONDOS) lo que necesita tapiz.c de aquí (miniat.h) */
+u32 mt_abrir(const char *ruta) { return llamada(7, (u32)ruta, 0, 0); }
+u32 mt_leer(u32 m, void *d, u32 n) { return llamada(8, m, (u32)d, n); }
+u32 mt_largo(u32 m) { return llamada(13, m, 0, 0); }
+void mt_cerrar(u32 m) { llamada(9, m, 0, 0); }
+u32 mt_dato(u32 n) { return llamada(15, n, 0, 0); }
+void mt_escribe(const char *t, u32 n) { llamada(1, (u32)t, n, 0); }
+void mt_serie(const char *t, u32 n) { llamada(61, (u32)t, n, 0); }
+
+u32 mt_pon_tapiz(u32 an, u32 al, const u32 *puntos)
+{
+	struct { u32 ancho, alto, puntos; } it = { an, al, (u32)puntos };
+
+	return llamada(172, 1, (u32)&it, 0);
+}
+
+u32 mt_origen_tapiz(const char *ruta)
+{
+	return llamada(172, 2, (u32)ruta, 0);
+}
+
+u32 mt_fin_memoria(void)
+{
+	if (!fin_memoria) {
+		fin_memoria = llamada(17, 0, 0, 0);
+		if (ES_ERROR(fin_memoria))
+			fin_memoria = 0;
+	}
+	return fin_memoria;
+}
+
+void mt_tope(u32 tope)
+{
+	tope_memoria = tope;
+}
+
+int mt_sin_memoria(void)
+{
+	return sin_memoria;
 }
 
 int abs(int x)
@@ -173,6 +227,21 @@ int strncmp(const char *a, const char *b, size_t n)
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 #include "icono_pe.h"
+
+/* (FONDOS) stb_image para tapiz.c (miniat.h) */
+unsigned char *mt_descodifica(const unsigned char *d, unsigned int n, int *an, int *al, int *comp, int pide)
+{
+	if (n > 0x7FFFFFFFu)
+		return NULL;
+	return stbi_load_from_memory(d, (int)n, an, al, comp, pide);
+}
+
+int mt_info(const unsigned char *d, unsigned int n, int *an, int *al, int *comp)
+{
+	if (n > 0x7FFFFFFFu)
+		return 0;
+	return stbi_info_from_memory(d, (int)n, an, al, comp);
+}
 
 /* el trozo número k de los argumentos (separados por espacios), a d. (Para
  * /ICONOS: las dos rutas las pone Mi equipo, sin espacios) */
@@ -331,6 +400,10 @@ int miniatura(void)
 	if (ES_ERROR(n))
 		return 1;
 	args[n < sizeof(args) ? n : sizeof(args) - 1] = 0;
+	/* (FONDOS) MINIAT /TAPIZ RUTA (en mayúsculas o minúsculas: se teclea) */
+	if (args[0] == '/' && (args[1] | 32) == 't' && (args[2] | 32) == 'a' && (args[3] | 32) == 'p' && (args[4] | 32) == 'i' &&
+	    (args[5] | 32) == 'z' && (args[6] == ' ' || args[6] == 0))
+		return tapiz(args + 6);
 	if (!strncmp(args, "/ICONOS ", 8)) {
 		if (!trozo(args, 1, entrada, sizeof(entrada)) || !trozo(args, 2, salida, sizeof(salida)))
 			return 1;
