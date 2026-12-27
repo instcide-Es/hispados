@@ -2781,8 +2781,26 @@ mismo programa dice lo mismo en Linux), en el núcleo de antes: **21 mal de
 31** (lo que el hijo escribe en una página nueva no lo lee el padre, ni al
 revés; el nieto; ocho regiones; 1 GB y 64 GB a saltos; tras `munmap` de un
 trozo; `mprotect`; un hilo del hijo; seis hilos de tres procesos a la vez; un
-semáforo entre procesos; `execve`; y dos de memfd, abajo). Con el arreglo:
-**32 de 32**, con 1, 4 y 8 procesadores, con TCG y con KVM.
+semáforo entre procesos; `execve`; y dos de memfd, abajo). Con el arreglo,
+todas bien, con 1, 4 y 8 procesadores, con TCG y con KVM.
+
+La prueba tiene hoy **38 comprobaciones** (35 en Linux). Las de más:
+
+- **lo privado sigue privado** (que el arreglo no comparta de más): padre,
+  hijo y nieto escriben después de `fork` en el montón (el de `brk` y el de
+  `mmap`), los datos, la pila, una `MAP_PRIVATE` sin tocar y una región
+  privada puesta con `MAP_FIXED` encima de un trozo de la común; ninguno ve
+  lo de otro, en ningún sentido, y a la vez lo común de los dos lados sí;
+- **K-1 también fallaba callado**: un candado entre procesos
+  (`PTHREAD_PROCESS_SHARED`) preparado por un hijo y un contador en una
+  página nueva, 4 procesos y 80.000 sumas: ni una perdida. Con el núcleo de
+  antes esta prueba **no acaba** (cada proceso con su página: el aviso de
+  «ya» que pone uno no lo ve otro) y, de las anteriores, 25 mal;
+- **la memoria, justa** (solo en Hispa-64 y con 1 GB libre o menos): un hijo
+  escribe en la común del padre y luego toca más memoria común de la que
+  queda: «necesita más memoria y no queda: se cierra» (SIGKILL a él); el
+  padre sigue con lo suyo y con lo que el hijo dejó escrito, la memoria
+  vuelve entera y un hijo nuevo la comparte.
 
 **El arreglo: la memoria común** (`Espacios.Común`). Cada `mmap` compartido
 anónimo crea un objeto que es de todos los que hereden la región:
@@ -2881,6 +2899,11 @@ de 64 KB siguen. `pruebas_vps_panel.sh`: en [A], los topes dando 429 (6 de 26
 conexiones a la vez; las entradas seguidas); en [B], tráfico, una recarga
 (`ADMIN PANEL nginx`), se entra y **los topes siguen dando 429 con el nginx
 recargado** (`prueba_vps_panel.py topes`), sin que se caiga ningún NGINX.
+Y que **limitan de verdad entre procesos** (lo que K-1 podía romper sin
+caerse nada): la cuenta de entradas de una IP se llena con el proceso de
+nginx de antes de recargar (`llena`: 429 tres veces seguidas) y, recargado,
+el proceso nuevo la sigue (`sigue`: de 7 entradas seguidas pasan las que
+tocan a una cada 5 s; con una cuenta por proceso pasarían las 7).
 
 **El nginx de las webs** (`shared:TLS:2m`): prueba nueva en
 `pruebas_servidor.sh T pila`: tres `nginx -s reload` con tráfico por TLS entre
