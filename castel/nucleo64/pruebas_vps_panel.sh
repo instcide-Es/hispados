@@ -141,6 +141,17 @@ hc=$(huella_servida)
 if [ -n "$hu" ] && [ "$hu" = "$hc" ]; then
   ok "[A] «PANEL huella» por SSH, sin ADMIN (la cuenta no ve la carpeta del uid 150: lee /casa/.conf/nginx-panel/huella.txt), es la del certificado que sirve nginx en el 8443 (${hu:0:23}…)"
 else ko "[A] la huella: por SSH «$hu»; la servida «$hc»; $(shq anamaria@127.0.0.1 'PANEL huella' | head -3 | paste -sd ' ')"; fi
+# (PV-3) si huella.txt no es de root (aquí, del uid 150: el del panel, por si
+# alguien se hace con él), «PANEL huella» sin ADMIN no la enseña
+sleep 61
+adm "$T/kh" anamaria@127.0.0.1 BUSYBOX chown 150 /casa/.conf/nginx-panel/huella.txt > /dev/null
+hu150=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r')
+adm "$T/kh" anamaria@127.0.0.1 BUSYBOX chown 0 /casa/.conf/nginx-panel/huella.txt > /dev/null
+hu0=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r' | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1)
+if ! grep -qE '([0-9A-F]{2}:){31}' <<< "$hu150" && grep -q "no es de fiar" <<< "$hu150" && [ "$hu0" = "$hc" ]; then
+  ok "[A] PV-3: con huella.txt del uid 150 (el del panel), «PANEL huella» sin ADMIN no la enseña («no es de fiar»); vuelta a root, sí"
+else ko "[A] PV-3: del uid 150 «$(head -c 300 <<< "$hu150" | paste -sd ' ')»; de root otra vez «$hu0»"; fi
+sleep 61
 grupo=$(echo | timeout 20 openssl s_client -connect "127.0.0.1:$P84" -groups X25519MLKEM768 2>&1 | grep -aE "Negotiated TLS1.3 group|Server Temp Key|^ *Protocol" | paste -sd ' ')
 if grep -q "X25519MLKEM768" <<< "$grupo"; then ok "[A] TLS 1.3 poscuántico en el panel: «$(sed 's/  */ /g' <<< "$grupo" | cut -c1-120)»"
 else ko "[A] el grupo de TLS: «$grupo» (OpenSSL del anfitrión: $(openssl version))"; fi

@@ -2220,25 +2220,18 @@ int ayudante_consola(int argc, char **argv)
 	int n, k;
 	struct dosf *d;
 	if (argc >= 1 && !strcmp(argv[0], "huella")) {
-		char h[100], *t, rp[400];
+		char h[100], *t;
 		const char *r = panel_cert();
 		t = lee_archivo(r, 1 << 20, 0);
 		if (!t || huella_pem(t, h, sizeof h) < 0) {
-			/* (VPS) una cuenta no ve la carpeta del uid 150: la que dejó el ayudante a la vista */
-			size_t k;
+			/* (VPS) una cuenta no ve la carpeta del uid 150: la que dejó el
+			 * ayudante a la vista (PV-3: solo si es de fiar y bien formada) */
 			free(t);
-			snprintf(rp, sizeof rp, "%s/nginx-panel/huella.txt", p_conf());
-			t = lee_archivo(rp, 200, 0);
-			for (k = 0; t && t[k] && t[k] != '\n'; k++)
-				;
-			if (t)
-				t[k] = 0;
-			if (!t || k != 95) {
-				printf("PANEL: aún no hay certificado del panel (%s): en el panel, Seguridad → «Poner nginx delante»; o «ADMIN PANEL nginx»\n", r);
-				free(t);
+			t = 0;
+			if (panel_huella_lee(h, sizeof h) < 0) {
+				printf("PANEL: aún no hay certificado del panel (%s), o la huella a la vista (%s/nginx-panel/huella.txt) no es de fiar: en el panel, Seguridad → «Poner nginx delante»; o «ADMIN PANEL nginx»\n", r, p_conf());
 				return 1;
 			}
-			copia(h, t, sizeof h);
 		}
 		free(t);
 		printf("La huella SHA-256 del certificado del panel (compárala con la que enseña el navegador la primera vez):\n  %s\n", h);

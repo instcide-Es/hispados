@@ -1472,6 +1472,52 @@ void panel_huella_publica(void)
 		chmod(d, 0644);
 }
 
+/* (PV-3) la huella de huella.txt, para «PANEL huella» sin ADMIN: solo si la
+ * carpeta (/casa/.conf y su nginx-panel) y el archivo son del administrador
+ * (de root; en las pruebas, del que la corre) y nadie más puede escribirlos, el
+ * archivo es normal (ni enlace) y la línea es una huella entera: 32 pares
+ * hexadecimales (en mayúsculas) separados por «:». 0 si vale; -1 si no */
+static int de_fiar(const struct stat *st, uid_t dueno)
+{
+	return st->st_uid == dueno && !(st->st_mode & 022);
+}
+
+int panel_huella_lee(char *h, size_t cabe)
+{
+	char d[400], b[128];
+	struct stat st;
+	uid_t dueno = p_prueba() ? getuid() : 0;
+	ssize_t n;
+	int fd, i;
+	if (cabe < 96)
+		return -1;
+	if (stat(p_conf(), &st) < 0 || !S_ISDIR(st.st_mode) || !de_fiar(&st, dueno))
+		return -1;
+	snprintf(d, sizeof d, "%s/nginx-panel", p_conf());
+	if (lstat(d, &st) < 0 || !S_ISDIR(st.st_mode) || !de_fiar(&st, dueno))
+		return -1;
+	snprintf(d, sizeof d, "%s/nginx-panel/huella.txt", p_conf());
+	fd = open(d, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !de_fiar(&st, dueno) || st.st_size != 96) {
+		close(fd);
+		return -1;
+	}
+	n = read(fd, b, sizeof b);
+	close(fd);
+	if (n != 96 || b[95] != '\n')
+		return -1;
+	for (i = 0; i < 95; i++) {
+		char c = b[i];
+		if (i % 3 == 2 ? c != ':' : !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')))
+			return -1;
+	}
+	memcpy(h, b, 95);
+	h[95] = 0;
+	return 0;
+}
+
 /* (VPS, 27/12/2026) al arrancar el ayudante: si ya hay nginx delante del panel
  * y su configuración no es la que escribiría ahora (p. ej. tras actualizar el
  * sistema, con los topes nuevos), se rehace y se recarga; si nginx no la
