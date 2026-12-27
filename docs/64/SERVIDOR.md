@@ -2746,6 +2746,16 @@ padre y un hijo que escriben después de `fork` y se leen; luego volver a
 poner `limit_conn`/`limit_req` en el panel y la caché compartida en las
 webs.
 
+**Las baterías en el PC de Albinyana (QEMU/KVM, 27/12/2026)**: punta
+339df897: `vps-panel` 34/0, `vps` 44/0, `actualiza` 12/0, `virtio` 21/0,
+`DISCOS` 16/0, `servidor` (anfitrion pq firma qemu tls panel panel-pila
+panel-sftp edicion) 298/5; con el veto otra vez de toda la IP (0e6d080a):
+`vps-panel` 34/0 y `servidor` 300/3. Los 3 mal, de antes de esta rama (sin
+tocar aquí SSHD, SFTPD ni esas pruebas): «Q-1» del anfitrión (la otra IP,
+127.0.0.9, no recibe el saludo), y dos del `[sftp]` del anfitrión desde H-4
+(c3109b87): gcc avisa `-Wformat-truncation` en `estado_errno` de `sftpd.c`, y
+la prueba aún espera «Remote working directory: /» (ahora es la ruta entera).
+
 **Llevarlo al cx23** (con el BIEN de Claude 1; no hecho):
 
 1. `actualiza_vps.sh sistema hispa-servidor-vps-ENSAYO.img SISTEMA-NUEVO.H64`
