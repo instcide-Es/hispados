@@ -19805,6 +19805,15 @@ con el renglón, la atribución y elegir La familia, la pantalla a 1024 x 768
 en marcha (el fondo, rehecho), y al arrancar a 1280 x 800 (rehecho con el de
 16:10) sin la lista del paquete (el Panel lo dice).
 
+Pasada el 27/12/2026 en el PC de pruebas (QEMU 10.2): `SOLO=fondos` 82 bien
+y 0 mal (55 casos del anfitrión); y las de antes que toca, `SOLO=mirador` 77
+y 0 y `SOLO=panel` 110 y 0. Con 32 MB a 1024 x 768, el registro dice «no cabe
+en la memoria; pruebo con otra proporción» y pone la de 1280 x 1024. Lo que
+no se ha probado en QEMU: la visita y otra sesión (la puerta de la 172 es la
+de siempre: `del_escritorio()`; en el anfitrión, `-niega`) e instalar
+`FONDOS.HPQ` con el actualizador (la prueba copia sus archivos al disco).
+`MINIAT.BIN` pasa de 70 605 a 80 113 octetos.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
