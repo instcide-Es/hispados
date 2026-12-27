@@ -2768,3 +2768,125 @@ la prueba aún espera «Remote working directory: /» (ahora es la ruta entera).
 4. en el navegador, `https://IP:8443/`: comparar la huella con la del paso 3
    (o `ssh claude@IP PANEL huella`), y entrar con la contraseña y el TOTP de
    la primera entrada.
+
+### 20.11 K-1 arreglado en el núcleo (27/12/2026): rama `h64-k1-compartida`
+
+**La causa, demostrada.** Una región `MAP_SHARED|MAP_ANONYMOUS` no tenía nada
+detrás: era una región como las demás, con la marca R_COMPARTIDA. Al
+bifurcar, `copia_nivel` (espacios.cas) daba al hijo las páginas **ya puestas**
+(el mismo marco, de escribir); las que se tocaban después las ponía
+`pon_página` (procesos.cas) con **un marco nuevo a cero en cada proceso**. La
+prueba mínima, `MCOMUN` (`programas/musl/mcomun.c`, estática y dinámica; el
+mismo programa dice lo mismo en Linux), en el núcleo de antes: **21 mal de
+31** (lo que el hijo escribe en una página nueva no lo lee el padre, ni al
+revés; el nieto; ocho regiones; 1 GB y 64 GB a saltos; tras `munmap` de un
+trozo; `mprotect`; un hilo del hijo; seis hilos de tres procesos a la vez; un
+semáforo entre procesos; `execve`; y dos de memfd, abajo). Con el arreglo:
+**32 de 32**, con 1, 4 y 8 procesadores, con TCG y con KVM.
+
+**El arreglo: la memoria común** (`Espacios.Común`). Cada `mmap` compartido
+anónimo crea un objeto que es de todos los que hereden la región:
+
+- una **tabla de sus páginas** (un árbol de 1 a 4 niveles de 512 entradas,
+  según el tamaño; las ramas se hacen al usarlas) con el marco de cada una;
+- las páginas se ponen **al tocarlas**, no al pedir la región
+  (`común_marco`): el primero que toca una, sea el padre, el hijo o un nieto,
+  le pone un marco **a cero**; los demás, y los que nazcan después, se quedan
+  con **ese mismo marco**. Dos que la tocan a la vez por primera vez en dos
+  procesadores: lo decide el cerrojo del objeto (el marco que sobra se
+  devuelve sin haber salido de ahí);
+- cada proceso que tiene la región guarda **una referencia** al objeto en su
+  registro del mmap (`Procesos.mapas`, el que ya llevaban los mmap de
+  archivos; ahora cada registro dice de qué clase es su objeto). `fork` copia
+  los registros con su referencia (si no puede, no hay hijo: ENOMEM);
+  `munmap` de toda la región, `execve` y el final del proceso la sueltan;
+- los marcos se cuentan como los de `/dev/shm` (el objeto tiene una cuenta y
+  cada página puesta en un espacio, otra): con la última referencia el objeto
+  suelta los suyos y cada marco queda libre cuando ya no lo tiene puesto
+  nadie. Un proceso que acaba no rompe a los demás; al acabar todos no queda
+  nada (la prueba mira `comunes_vivas`, `comunes_páginas` y `comunes_tablas`
+  a cero y la memoria «la de antes»).
+
+**Por qué así y no «ponerlas todas al pedirla» (ni antes de `fork`)**, que era
+el plan de §20.10: ponerlas todas gasta la memoria que no se usa (una zona de
+64 GB reservada y casi vacía es legítima; aquí gasta una página de tabla) y
+deja que cualquiera agote la memoria del equipo con un `mmap` que no toca; y
+ponerlas «en el padre antes de bifurcar» no arregla al nieto ni a las páginas
+que el padre aún no tiene cuando el que bifurca es el hijo. Con el objeto
+común, además, la región es la misma memoria por construcción, no por haber
+copiado a tiempo las entradas de las tablas.
+
+**Los límites.** `RLIMIT_AS` ya contaba la región al pedirla (`mmap` da
+ENOMEM si no cabe). Lo nuevo: una región común **pesa entera** en el límite
+del proceso mientras le quede algo de ella, aunque haya quitado trozos con
+`munmap` (sus páginas siguen ocupando memoria hasta que la sueltan todos):
+sin eso, pedir, tocar y quitar casi todo, una y otra vez, dejaba memoria
+ocupada sin contarla (probado: con 24 MB de límite, se para). Si la memoria
+física se acaba al tocar una página: lo de siempre («necesita más memoria y
+no queda: se cierra», SIGKILL al que la toca; los demás siguen). No hay una
+cuenta de memoria física por usuario (tampoco la había para la privada): lo
+más que puede ocupar un usuario sigue siendo sus procesos (RLIMIT_NPROC) por
+su RLIMIT_AS.
+
+**La seguridad.** Al objeto solo se llega por el registro del mmap, y el
+registro solo se hereda con `fork`: no hay nombre, ni descriptor, ni llamada
+para engancharse a la región de otro (no hay `/proc/PID/mem`, `ptrace` ni
+`process_vm_readv`). Una región nueva en la misma dirección es otro objeto
+(probado: ni uno ve lo del otro). Las páginas salen a cero siempre.
+La TLB: poner una página no la necesita (no había entrada); quitar y cambiar
+permisos van por los caminos de siempre (`quita_rango`, `remarca_rango`, con
+aviso a los demás procesadores).
+
+**Lo que más estaba afectado** (los hermanos):
+
+- **`/dev/shm` y memfd** (`mmap` de un `shm_open` o `memfd_create`): lo puesto
+  con `mmap` **antes** de darle tamaño (`ftruncate`), y lo que crecía después,
+  eran páginas privadas de cada proceso (2 de las 21). Ahora el registro del
+  mmap guarda el objeto y la página sale de él al tocarla; el objeto sigue
+  vivo mientras alguien lo tenga puesto. Sellado para escribir, una región
+  que no sea de solo leer no recibe sus páginas así (los sellos, como antes).
+  Queda como estaba: tocar más allá de su tamaño da una página a cero propia
+  (en Linux, SIGBUS), y esa se queda aunque luego crezca.
+- **`read` y `write` de un memfd** tocaban la memoria del programa con el
+  mutex de `/dev/shm` tomado: el orden inverso al de `mmap` (dos hilos, uno
+  con `read` y otro con `mmap`, podían esperarse para siempre). Ahora, sin
+  él, con el marco sujeto.
+- **`vfork`/`posix_spawn`**: la copia de las regiones del hijo llevaba los
+  números de registro del padre, que en su tabla (vacía) no valían, o valían
+  para otro mmap suyo. Ahora no los lleva y lo del padre se busca en el padre.
+- `fork` que fallaba después de copiar los registros no los soltaba.
+- **No estaban afectados**: `MAP_SHARED` de escribir de un archivo (ya tenía
+  sus páginas compartidas, `Vfs64.Comp`; probado ahora también después de
+  `fork`), los hilos (un solo espacio) y `MAP_PRIVATE` (probado: sigue
+  privada, copiar al escribir en los dos sentidos). No hay `shmget`/`shmat`
+  (System V) en Hispa-64.
+- **Sigue igual, y no es K-1**: `MAP_SHARED` de **solo leer** de un archivo es
+  una copia de lo que tenía al ponerlo (no ve lo que otro escriba después con
+  `write` ni por su `MAP_SHARED` de escribir). Está dicho así desde la etapa
+  7; arreglarlo es llevar todos los mmap de archivos por la caché de páginas
+  del archivo.
+- **PHP-FPM**: usa memoria compartida anónima para la tabla en la que el
+  maestro ve a sus procesos (con `pm = dynamic`, para arrancar más cuando
+  están ocupados). Prueba nueva en `pruebas_servidor.sh T pila`: 6 peticiones
+  de 4 s a la vez las contestan al menos 4 procesos en menos de 10 s (con los
+  2 del principio serían 12). El PHP del paquete va **sin opcache**
+  (`--disable-opcache` en la receta: en 8.3 solo va como extensión
+  compartida), así que no hay opcache que probar; cuando lo lleve, su
+  memoria compartida es de la que ahora va bien.
+
+**El nginx del panel, como antes del rodeo** (`ayu_webs.c`):
+`ssl_session_cache shared:PANEL:1m`, `limit_conn` (20 por IP), `limit_req`
+(10 por segundo, y 12 por minuto en entrar), con 429; los plazos y el cuerpo
+de 64 KB siguen. `pruebas_vps_panel.sh`: en [A], los topes dando 429 (6 de 26
+conexiones a la vez; las entradas seguidas); en [B], tráfico, una recarga
+(`ADMIN PANEL nginx`), se entra y **los topes siguen dando 429 con el nginx
+recargado** (`prueba_vps_panel.py topes`), sin que se caiga ningún NGINX.
+
+**El nginx de las webs** (`shared:TLS:2m`): prueba nueva en
+`pruebas_servidor.sh T pila`: tres `nginx -s reload` con tráfico por TLS entre
+medias, las 24 peticiones de después contestadas, ningún NGINX caído ni
+vuelto a arrancar por SERVICIO, y la caché de sesiones compartida valiendo
+entre conexiones (`openssl s_client -reconnect` con TLS 1.2: sesiones
+reutilizadas); PHP por PHP-FPM sigue contestando.
+
+Los resultados de las baterías con esta rama, en el informe de la entrega.

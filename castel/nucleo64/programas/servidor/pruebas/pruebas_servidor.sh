@@ -1411,6 +1411,7 @@ if [[ " $PARTES " == *" pila "* ]]; then
   printf '<?php\necho "hola desde PHP ", PHP_VERSION, " en ", php_uname("s"), "\\n";\necho "suma: ", 2 + 3, "\\n";\n' > "$WB/publico/hola.php"
   cp "$N64/paquetes/php/hola-mariadb.php" "$WB/publico/" 2> /dev/null || true
   printf '<?php\nphpinfo(INFO_MODULES);\n' > "$WB/publico/info.php"
+  printf '<?php\nsleep(4);\necho "dormido ", getmypid(), "\\n";\n' > "$WB/publico/duerme.php"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$Q/ca.key" -out "$Q/ca.pem" -days 2 -subj "/CN=Autoridad de la prueba" 2> /dev/null
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$WB/certificado/clave.pem" -out "$Q/sitio.csr" -subj /CN=prueba.hispa 2> /dev/null
   printf 'subjectAltName=DNS:prueba.hispa\n' > "$Q/ext.txt"
@@ -1598,6 +1599,48 @@ while True:
        && grep -q "Negotiated TLS1.3 group: X25519MLKEM768" "$Q/s-acme.txt"; then
       ok "[pila] acme.sh (con BUSYBOX, OPENSSL y CURL de Hispa-64) contra pebble $(basename "$PEB" | cut -d- -f1): pide el certificado de prueba2.hispa (ECDSA P-256, HTTP-01 servido por nginx), lo instala en webs/prueba2.hispa/certificado y nginx lo sirve sin reiniciar (la cadena de pebble, comprobada; X25519MLKEM768)"
     else ko "[pila] acme.sh: $c1 $c2 | $(paste -sd '|' "$Q/acme0.txt" | cut -c1-200) | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
+  fi
+  # [K-1] recargar nginx sin cortar (nginx -s reload, lo que hace el Panel al
+  # cambiar una web y acme al renovar) después de servir por TLS: el maestro
+  # deja al trabajador nuevo la zona de memoria compartida de las sesiones de
+  # TLS (ssl_session_cache shared:TLS:2m, MAP_SHARED anónima) con lo que el
+  # trabajador de antes apuntó en ella. Antes del arreglo del núcleo (las
+  # páginas tocadas después de fork no eran las mismas para el maestro), el
+  # trabajador nuevo se caía con SIGSEGV en su primera conexión por TLS
+  nar0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
+  bien_r=0; rec=0
+  for _ in $(seq 1 12); do timeout 20 curl -s -o /dev/null --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> /dev/null; done
+  for _ in 1 2 3; do
+    sh_ "NGINX -s reload -p /casa/.servicios/nginx/ -c /nginx.conf" > "$Q/recarga.txt" 2>&1 && rec=$((rec + 1))
+    sleep 2
+    for _ in $(seq 1 8); do
+      timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> /dev/null | grep -q "Hola desde nginx" && bien_r=$((bien_r + 1))
+    done
+  done
+  # (y la sesión de TLS 1.2 guardada en la zona por un trabajador vale con el siguiente: -reconnect)
+  echo Q | timeout 30 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -CAfile "$Q/ca.pem" -tls1_2 -no_ticket -reconnect > "$Q/s-reusa.txt" 2>&1
+  nreu=$(grep -c "^Reused, TLSv1.2" "$Q/s-reusa.txt")
+  ncae=$(serie "$Q/serie.txt" | grep -c "NGINX (proceso [0-9]*) ha intentado")
+  nar1=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
+  hphp=bien
+  [ $HAYPHP = 1 ] && { timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/hola.php" 2> /dev/null | grep -q "^suma: 5$" || hphp=mal; }
+  if [ $rec = 3 ] && [ $bien_r = 24 ] && [ "$ncae" = 0 ] && [ "$nar0" = "$nar1" ] && [ "$nreu" -ge 4 ] && [ $hphp = bien ] && sh_ SERVICIO | grep -q "^nginx  *en marcha"; then
+    ok "[pila] [K-1] tres recargas de nginx (nginx -s reload) con tráfico por TLS entre medias: las 24 peticiones de después, contestadas; ningún NGINX se cae ni lo vuelve a arrancar SERVICIO; la caché de sesiones compartida (shared:TLS) vale entre conexiones ($nreu sesiones de TLS 1.2 reutilizadas con -reconnect)$([ $HAYPHP = 1 ] && echo '; PHP por PHP-FPM sigue contestando')"
+  else ko "[pila] [K-1] recargar nginx con tráfico: $rec recargas, $bien_r de 24 contestadas, $ncae caídas de NGINX, «nginx» arranca $nar0 -> $nar1, $nreu sesiones reutilizadas, PHP $hphp | $(tail -2 "$Q/recarga.txt" | paste -sd ' ' | cut -c1-200) | $(serie "$Q/serie.txt" | grep -a 'NGINX (proceso' | tail -2 | paste -sd '|' | cut -c1-300)"; fi
+  # [K-1] PHP-FPM con «pm = dynamic» (2 al empezar, hasta 8): el maestro sabe
+  # cuántos de los suyos están ocupados por la tabla que comparte con ellos
+  # (memoria compartida anónima, escrita por los hijos después de fork) y
+  # arranca más. 6 peticiones de 4 s a la vez: con los 2 del principio serían
+  # 12 s; con los que arranca al verlos ocupados, bastante menos
+  if [ $HAYPHP = 1 ]; then
+    t0=$(date +%s.%N); rm -f "$Q"/duerme-*.txt
+    for k in 1 2 3 4 5 6; do (timeout 40 curl -s $RS "http://prueba.hispa:$P80/duerme.php" > "$Q/duerme-$k.txt" 2> /dev/null &) ; done
+    for _ in $(seq 1 80); do [ "$(cat "$Q"/duerme-*.txt 2> /dev/null | grep -c '^dormido ')" = 6 ] && break; sleep 0.5; done
+    dt=$(python3 -c "import sys, time; print(int((time.time() - float(sys.argv[1])) * 10))" "$t0")
+    nd=$(cat "$Q"/duerme-*.txt 2> /dev/null | grep -c '^dormido '); np=$(cat "$Q"/duerme-*.txt 2> /dev/null | grep '^dormido ' | sort -u | wc -l)
+    if [ "$nd" = 6 ] && [ "$np" -ge 4 ] && [ "$dt" -lt 100 ]; then
+      ok "[pila] [K-1] PHP-FPM dinámico: 6 peticiones de 4 s a la vez, contestadas en $((dt / 10)),$((dt % 10)) s por $np procesos distintos (con los 2 del principio serían 12 s: el maestro ve a los suyos ocupados en la tabla compartida y arranca más)"
+    else ko "[pila] [K-1] PHP-FPM dinámico: $nd de 6 contestadas en $((dt / 10)),$((dt % 10)) s por $np procesos (se esperan 6, al menos 4 procesos y menos de 10 s)"; fi
   fi
   # SERVICIO: reinicia, para y arranca; los registros
   n0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
