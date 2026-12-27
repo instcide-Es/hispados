@@ -1042,14 +1042,18 @@ módulo UPanel
         si n_fondos = 0 entonces
             negrita(sx, yy, "Fondos de Hispa-DOS", C_TINTA)
             yy := yy + LT + 2 * E
-            Controles.texto(sx, yy, "No est\xA0n instalados: el paquete \xAEfondos\xAF, en Programas y actualizaciones.", C_SUAVE)
+            Controles.texto(sx, yy, "No est\xA0n instalados (el paquete \xAEfondos\xAF):", C_SUAVE)
+            yy := yy + LT
+            Controles.texto(sx, yy, "se instalan en Programas y actualizaciones.", C_SUAVE)
             yy := yy + LT + 2 * E
             botón(ID_PROG_FONDOS, sx, yy, "Programas y actualizaciones...", falso, falso)
             devolver yy + alto_botón() - y0
         fin
         yy := yy + desplegable(ID_FONDOS, sx, yy, an div 2, "Fondos de Hispa-DOS", fondos_texto, fondo_elegido, falso) + E
         ; (la atribución que pide la licencia, a la vista)
-        Controles.texto(sx, yy, "(C) 2026 Carlos Sanz y contribuidores. CC BY-SA 4.0. De hispados.es/fondos", C_SUAVE)
+        Controles.texto(sx, yy, "(C) 2026 Carlos Sanz y contribuidores.", C_SUAVE)
+        yy := yy + LT
+        Controles.texto(sx, yy, "CC BY-SA 4.0. De hispados.es/fondos", C_SUAVE)
         devolver yy + LT - y0
     fin
 

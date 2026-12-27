@@ -19699,8 +19699,8 @@ siendo Olas, y el fondo es **del equipo** (uno para todos los usuarios, como
   otra sesión, sin memoria, el paquete a medias...). Debajo, la atribución
   que pide la licencia: «(C) 2026 Carlos Sanz y contribuidores. CC BY-SA
   4.0. De hispados.es/fondos». Sin el paquete, lo dice («No están
-  instalados: el paquete «fondos», en Programas y actualizaciones.») con un
-  botón que abre Programas y actualizaciones. El de la lista sale elegido
+  instalados (el paquete «fondos»): se instalan en Programas y
+  actualizaciones.») con un botón que abre Programas y actualizaciones. El de la lista sale elegido
   si es el que está puesto (`FONDO.ORI` y el tapiz «imagen»).
 - **Desde la Consola**, sin ventana: `MINIAT /TAPIZ RUTA` (cualquier imagen
   que lea stb_image: JPG, PNG, BMP, GIF, TGA, PSD, PNM). Sale con 0 (puesto),
@@ -19760,8 +19760,10 @@ contribuidores» (`fondos/LEEME.txt`, que va en el paquete en CP437).
   caracteres de control; la abre el núcleo como cualquier otra, con sus
   permisos. **Llenar la pantalla**: la parte de la imagen con la forma de la
   pantalla, centrada (lo que sobra, cortado por igual); al achicar, la media
-  de los puntos de cada caja; al agrandar, bilineal (16.16). Luego la 172 con
-  `EBX = 1` y, si sale bien, con `EBX = 2` y la ruta pedida.
+  de los puntos de cada caja; al agrandar, bilineal (16.16). Lo descodificado
+  tiene que medir lo que dijo la cabecera (con eso se han mirado los topes).
+  Luego la 172 con `EBX = 1` y, si sale bien, con `EBX = 2` y la ruta pedida
+  (si eso falla, el fondo queda puesto y avisa de que no se rehará).
 - **El núcleo** (`usuario.cas`, `atender_tapiz`): la 172 con 2 (pasa por la
   misma puerta que las demás: ni la visita ni otra sesión) guarda la ruta en
   `FONDO.ORI` (`\HISPA` instalado, la raíz si no), con la letra de la unidad,
