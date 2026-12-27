@@ -710,6 +710,9 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   es la otra puerta para arreglarlo; SSH tiene sus propios vetos.
 - **PANELD**: los 32 MB de subida, solo con la ruta entera (antes,
   `/api/importaXYZ` también reservaba 32 MB).
+- **PANELD** borra la galleta al salir solo si el ayudante ha cerrado la
+  sesión (V-11); **las órdenes de consola** (`PANEL nginx`, `PANEL desde`)
+  leen `panel.txt` antes (V-12).
 - **La guía** (paso 6 y el final): «este equipo tiene que estar en su red de
   Tailscale: ADMIN TAILSCALE conectar» y «Desde otro ordenador, por SSH y sin
   ADMIN: ssh CUENTA@IP-DEL-SERVIDOR PANEL huella».
@@ -760,6 +763,8 @@ Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
 | V-6 | BAJA | IPv6: los topes de nginx van por dirección; dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); propuesto agrupar por /64 en `limit_*` |
 | V-7 | BAJA | la terminal web (la cuenta, con el grupo de administradores) queda a la vista de Internet con `desde=todos` (con 2FA reciente) | queda; propuesto: una casilla para apagarla cuando el Panel está abierto a Internet |
 | V-8 | BAJA | el certificado propio, sin la IP en el nombre y de 10 años | queda (propuesto arriba); al ser fijado por la huella, los 10 años no restan |
+| V-11 | BAJA | PANELD borraba la galleta con cualquier «sal», también uno rechazado (sin CSRF): el navegador «salía» y la sesión seguía viva en el ayudante hasta caducar | **arreglado** (salió en `pruebas_vps_panel.sh`) |
+| V-12 | BAJA (funcional, con efecto en la seguridad) | «ADMIN PANEL nginx» no leía `panel.txt`: con `desde=todos` dejaba el puerto «solo por Tailscale» (cerraba de más); y «ADMIN PANEL desde» guardaba `alta_web` y `sesion_min` de por omisión (podía volver a `alta_web=codigo` o perder una caducidad más corta) | **arreglado** (leen los ajustes antes; probado en B) |
 | V-9 | INFORMATIVA | HSTS en una IP: los navegadores no lo guardan para IP (con dominio, sí) | nada que hacer |
 | V-10 | INFORMATIVA | `server_name _` sin mirar Host (reasignación de DNS): sin la galleta del sitio de verdad y sin contraseña y 2FA no da nada | queda |
 
