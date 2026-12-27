@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
- * nucleo64/programas/musl/mcomun.c - Hispa-64 (K-1, docs/64/HISPA-64.md,
- * «La memoria común»): la memoria compartida anónima (mmap con MAP_SHARED |
+ * nucleo64/programas/musl/mcomun.c - Hispa-64 (K-1, docs/64/SERVIDOR.md,
+ * apartado 20.11): la memoria compartida anónima (mmap con MAP_SHARED |
  * MAP_ANONYMOUS) entre un proceso y los que salen de él con fork. Lo que
  * tiene que pasar, en Hispa-64 igual que en Linux (el programa corre en los
  * dos y dice lo mismo):
