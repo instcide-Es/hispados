@@ -17,3 +17,10 @@ letras de Hispa-64 (programas/ladybird/hispa64/LibGfx/
 SystemFontMatcherHispa64.cpp, lo que en Linux hace fontconfig) da esta.
 hazweb.sh la deja, con OFL.txt al lado, en /tmp/web/share/Lagom/fonts
 (dentro de MWEB: MWEB --prepara).
+
+OFL.txt (27/12/2026, licencias): tenía dos «?» donde la OFL 1.1 dice «--»
+(«substituting -- in part or in whole --», una conversión de caracteres) y
+«components,in» sin espacio; corregido: ahora es, palabra a palabra, el mismo
+texto de la OFL 1.1 que traen 37 de las licencias de terceros/letras/licencias
+(las de Google Fonts). La línea de arriba (Copyright 2013 Google LLC) es la
+del proyecto Noto Emoji.
