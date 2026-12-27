@@ -782,8 +782,10 @@ módulo Espacios
     público función común_marco(c: puntero a Común, i: nat64): nat64
         variable p: puntero a nat64
         variable f, nuevo, b: nat64
+        variable sin_memoria: bool
         si i >= c.n entonces devolver 0 fin
         nuevo := 0
+        sin_memoria := falso
         mientras cierto hacer
             b := toma(dirección(c.cerrojo))
             p := común_entrada(c, i, cierto)
@@ -801,15 +803,18 @@ módulo Espacios
                 si f <> 0 entonces comparte_marco(f) fin
             fin
             suelta(dirección(c.cerrojo), b)
-            si p = nulo o f <> 0 entonces
+            si p = nulo o f <> 0 o sin_memoria entonces
+                ; (el marco que sobra vuelve a la memoria libre: no ha salido de aquí)
                 si nuevo <> 0 entonces devuelve(nuevo) fin
                 devolver f
             fin
             ; el marco nuevo, a cero y sin el cerrojo; y otra vuelta, por si
-            ; mientras la ha puesto otro
+            ; mientras la ha puesto otro (también si no hay memoria para el
+            ; nuevo: si otro la ha puesto ya, vale la suya)
             nuevo := pide()
-            si nuevo = 0 entonces devolver 0 fin
-            ceros_k(virt(nuevo), 4096)
+            si nuevo = 0 entonces sin_memoria := cierto
+            sino ceros_k(virt(nuevo), 4096)
+            fin
         fin
         devolver 0
     fin

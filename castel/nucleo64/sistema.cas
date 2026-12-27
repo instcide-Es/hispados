@@ -1649,7 +1649,9 @@ módulo Sistema
             ; [K-1] de /dev/shm o un memfd: su registro (las páginas que le
             ; salgan después, con ftruncate, se ponen al tocarlas: las mismas
             ; para todos, Procesos.pon_página)
-            si r = 0 y dc = F_SHM entonces
+            ; (solo con MAP_SHARED: con MAP_PRIVATE queda como estaba, sin
+            ; registro, y lo que le salga después al objeto no se le pone)
+            si r = 0 y dc = F_SHM y compartida entonces
                 p.reg_arch[nat32(región_de(p, a))] := pon_mapa_shm(p, dob, a, desp)
                 si p.reg_arch[nat32(región_de(p, a))] = 0 entonces r := ENOMEM fin
             fin
