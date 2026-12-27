@@ -807,7 +807,7 @@ int primera_main(int argc, char **argv)
 	printf("       (también si este servidor es una máquina virtual: VirtualBox, QEMU...)\n");
 	printf("       (en un servidor alquilado en Internet, un VPS, NO: sus vecinos de red\n"
 	       "        también contarían como «de casa»; ahí, la 1)\n");
-	printf("    3) Desde cualquier sitio (Internet: con contraseña, 2FA, vetos y topes por IP)\n");
+	printf("    3) Desde cualquier sitio (Internet: con contraseña, 2FA y vetos)\n");
 	r = elige("Escriba 1, 2 o 3 [1]: ", 3, 1);
 	if (r < 0)
 		goto corta;
