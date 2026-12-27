@@ -205,6 +205,7 @@ para
 
 # ---------- B. como el cx23: sin nginx en la primera entrada; luego, panel_vps.sh ----------
 sleep 2
+rm -f "$D1"   # (el disco de A ya no hace falta: sitio para el de B, en un tmpfs)
 P22=$((P22 + 7)); P84=$((P22 + 1))
 RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
 SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/khB -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -p $P22"
