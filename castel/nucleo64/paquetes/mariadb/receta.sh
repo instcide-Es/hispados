@@ -172,10 +172,27 @@ cp "$AQUI/mariadb.cnf" "$PQ/prog/MARIADB.CNF"
       "$H/scripts/maria_add_gis_sp_bootstrap.sql"
 } > "$PQ/prog/MARIADB-SISTEMA.SQL"
 cp "$AQUI/mariadb.servicio" "$PQ/mariadb.servicio"
-{ cat "$AQUI/LICENCIA"; echo; echo "========== COPYING de MariaDB $VER =========="; cat "$F/COPYING"; } > "$PQ/prog/MARIADB-LICENCIA.TXT"
+# [licencias] la de MariaDB (GPL-2.0) y las de lo de dentro, enteras: wolfSSL
+# (su LICENSING: la GPL-3.0 con la excepción de MariaDB), THIRDPARTY de MariaDB
+# (readline, zlib, PCRE...), ncurses, {fmt} y PCRE2
+{
+  cat "$AQUI/LICENCIA"
+  echo; echo "========== COPYING de MariaDB $VER (GPL-2.0; también la de readline, extra/readline/COPYING) =========="; cat "$F/COPYING"
+  echo; echo "========== extra/wolfssl/wolfssl/LICENSING (wolfSSL) =========="; cat "$F/extra/wolfssl/wolfssl/LICENSING"
+  echo; echo "========== THIRDPARTY de MariaDB $VER =========="; cat "$F/THIRDPARTY"
+  echo; echo "========== COPYING de ncurses 6.5 =========="; tar xzOf "$D/ncurses-6.5.tar.gz" ncurses-6.5/COPYING
+  echo; echo "========== LICENSE de {fmt} 12.2.0 =========="; unzip -p "$D/fmt-12.2.0.zip" fmt-12.2.0/LICENSE
+  echo; echo "========== LICENCE.md de PCRE2 10.49 =========="; unzip -p "$D/pcre2-10.49.zip" pcre2-10.49/LICENCE.md
+} > "$PQ/prog/MARIADB-LICENCIA.TXT"
+# [licencias] las fuentes: lo de otros que va dentro, con la URL exacta, su
+# SHA-256 y la oferta de las fuentes (terceros.py oferta), y los parches de Hispa
+{
+  python3 -I "$N64/paquetes/terceros.py" oferta mariadb
+  for p in "$AQUI"/parches/*.patch; do echo; echo "========== el parche de Hispa $(basename "$p") =========="; cat "$p"; done
+} > "$PQ/prog/MARIADB-FUENTES.TXT"
 cp "$AQUI/mariadb.servicio" "$PQ/prog/mariadb.servicio"
 V=$VER-hispa$HISPA_REV
 ( cd "$PQ/prog" && python3 -I "$N64/programas/instalar/catalogo64.py" paquete "$B/mariadb-$V.H64P" mariadb "$V" \
   "MariaDB $VER (GPL-2.0), la base de datos de Hispa-Servidor" \
-  MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys mariadb.servicio MARIADB-LICENCIA.TXT ) > /dev/null
+  MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys mariadb.servicio MARIADB-LICENCIA.TXT MARIADB-FUENTES.TXT ) > /dev/null
 echo "mariadb: hecho $V: $(cd "$PQ/prog" && for a in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO; do printf '%s %s KB; ' "$a" $(( $(stat -c %s "$a") / 1024 )); done)paquete $(stat -c %s "$B/mariadb-$V.H64P") octetos"

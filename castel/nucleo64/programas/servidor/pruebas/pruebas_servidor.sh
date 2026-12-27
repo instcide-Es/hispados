@@ -5,7 +5,9 @@
 # En T: el núcleo (HISPA64.BIN y HISPA64.SIM) y los programas (T/prog, con
 # SERVICIO, HORAD, MSERV, SSHD, SEGURIDAD, ORDENES y PANEL). PARTES (todas si no se
 # dice): anfitrion pq firma qemu tls.
-#   anfitrion  el gestor (SERVICIO) en Linux, sin root: las dependencias en
+#   anfitrion  [licencias] la tabla de lo de otros de SERVIDOR.md, la de las
+#              recetas (paquetes/terceros.py comprueba); y
+#              el gestor (SERVICIO) en Linux, sin root: las dependencias en
 #              orden, la espera que se dobla, FALLIDO tras los intentos, para,
 #              arranca, reinicia, el SIGKILL al que no para, el registro con la
 #              hora y rotado, «lee» (uno nuevo, uno quitado), activa y
@@ -103,6 +105,10 @@ if [[ " $PARTES " == *" anfitrion "* ]]; then
      && gcc -std=gnu11 -O2 -o "$A/bin/MSERV" "$SRV/pruebas/mserv.c" 2>> "$A/cc.txt"; then
     ok "[anfitrión] SERVICIO, HORAD y MSERV se compilan sin avisos (gcc -Wall -Wextra)"
   else ko "[anfitrión] no se compilan: $(head -3 "$A/cc.txt" | paste -sd ' ')"; fi
+  # [licencias] la tabla de «Programas de otros que lleva el servidor»
+  # (SERVIDOR.md, sección 21), la de las recetas (paquetes/terceros.py)
+  o=$(python3 -I "$SRV/../../paquetes/terceros.py" comprueba 2>&1)
+  if [ $? = 0 ]; then ok "[anfitrión, licencias] $o"; else ko "[anfitrión, licencias] $(paste -sd ' ' <<< "$o")"; fi
   S="$A/bin/SERVICIO"
   cat > "$A/srv/base.servicio" <<E
 descripcion=La base (ñ)

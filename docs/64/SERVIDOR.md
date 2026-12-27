@@ -2939,3 +2939,78 @@ entre conexiones (`openssl s_client -reconnect` con TLS 1.2: sesiones
 reutilizadas); PHP por PHP-FPM sigue contestando.
 
 Los resultados de las baterías con esta rama, en el informe de la entrega.
+
+## 21. Programas de otros que lleva el servidor (licencias)
+
+(27/12/2026, rama `h64-licencias`.) Lo de otros que va **compilado dentro de
+los paquetes de la pila** (`nginx`, `php`, `acme`, `mariadb`: los `.H64P` que
+lleva el CD de Hispa-Servidor y que instala ACTUALIZAR). Lo de Hispa-64 en sí
+(GRUB, las bibliotecas de `terceros/`) va en la carpeta `LICENCIAS` de la
+imagen: `docs/64/HISPA-64.md`, «Las licencias de lo que va en la imagen».
+
+La tabla **sale de las recetas** (`castel/nucleo64/paquetes/terceros.py`: la
+versión, la URL y el SHA-256 son los de cada `receta.sh`, sin escribirlos dos
+veces; la licencia, la dice `terceros.py`). Si se cambia una receta y no esta
+tabla, `terceros.py comprueba` falla (lo corren `pruebas_servidor.sh T
+anfitrion` y `castel/nucleo64/licencias/pruebas_licencias.sh`); para ponerla
+al día, `python3 castel/nucleo64/paquetes/terceros.py pon`.
+
+<!-- terceros.py: desde aquí, la tabla sale de las recetas (terceros.py pon) -->
+| Programa | Versión | Paquete | Origen oficial (las fuentes) | SHA-256 | Licencia |
+|---|---|---|---|---|---|
+| nginx | 1.30.8 | nginx | <https://nginx.org/download/nginx-1.30.8.tar.gz> + `castel/nucleo64/paquetes/nginx/01-hispa-carpetas.patch` | `f867314ada32e717b949930859656c48a72dc6657aec598db58af2f98a40e1c1` | BSD-2-Clause |
+| PCRE2 | 10.49 | nginx | <https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2> | `53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384` | BSD-3-Clause (con la excepción de PCRE2) |
+| OpenSSL | 3.5.10 | nginx, php, acme | <https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz> | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` | Apache-2.0 |
+| PHP | 8.3.37 | php | <https://www.php.net/distributions/php-8.3.37.tar.xz> + `castel/nucleo64/paquetes/php/01-hispa-carpetas.patch` | `0237af84478b7a7649d3964153f1b8653d622550b846f56d63062de683fb86bb` | PHP-3.01 |
+| libcurl | 8.23.0 | php | <https://curl.se/download/curl-8.23.0.tar.gz> | `e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49` | curl (MIT/X) |
+| acme.sh | 3.1.7 | acme | <https://github.com/acmesh-official/acme.sh/archive/refs/tags/3.1.7.tar.gz> | `1b674f31aab8844e0ed770d4a5907a777d259f58b476c5f9334cc846832081e7` | GPL-3.0 **(pide las fuentes)** |
+| BusyBox | 1.38.0 | acme | <https://busybox.net/downloads/busybox-1.38.0.tar.bz2> + `castel/nucleo64/paquetes/acme/01-busybox-mayusculas.patch` | `34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2` | GPL-2.0 **(pide las fuentes)** |
+| MariaDB Server | 12.3.4 | mariadb | <https://archive.mariadb.org/mariadb-12.3.4/source/mariadb-12.3.4.tar.gz> + `castel/nucleo64/paquetes/mariadb/parches/` | `75aae4d48df905734e24a85b955bbcdc43f4b122b450bc4ad2bc92f5d1ac578d` | GPL-2.0 **(pide las fuentes)** |
+| PCRE2 (la de MariaDB) | 10.49 | mariadb | <https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.zip> | `40fa9173e167648fb872beaaeab667c8778eb37fabeefffa99a7753edb1a9479` | BSD-3-Clause (con la excepción de PCRE2) |
+| {fmt} | 12.2.0 | mariadb | <https://github.com/fmtlib/fmt/releases/download/12.2.0/fmt-12.2.0.zip> | `a2f4a8d51178f954e4c339007f77edd76ba0cb2e36f87a48e5a5403d9be5878f` | MIT |
+| ncurses | 6.5 | mariadb | <https://invisible-island.net/archives/ncurses/ncurses-6.5.tar.gz> | `136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6` | X11 (MIT) |
+| wolfSSL | 5.9.4 | mariadb | dentro de mariadb-12.3.4.tar.gz (extra/wolfssl) | (la del origen) | GPL-3.0-or-later, con su excepción: con MariaDB Server, GPL-2.0 (LICENSING) **(pide las fuentes)** |
+| GNU Readline | 5.2 | mariadb | dentro de mariadb-12.3.4.tar.gz (extra/readline) | (la del origen) | GPL-2.0 **(pide las fuentes)** |
+| zlib (la de MariaDB) | 1.3.2 | mariadb | dentro de mariadb-12.3.4.tar.gz (zlib) | (la del origen) | Zlib |
+| zlib | 1.4 | nginx, php | terceros/zlib del repositorio de Hispa (su LEEME: origen y SHA-256) | (la del origen) | Zlib |
+| autoridades de Mozilla | 20260816 | php | terceros/autoridades-mozilla del repositorio de Hispa | (la del origen) | MPL-2.0 **(pide las fuentes)** |
+| musl | 1.2.6 | todos (estáticos) | terceros/musl del repositorio de Hispa (el compilador cruzado) | (la del origen) | MIT |
+| libgcc y libstdc++ (GCC) | 14.3.0 | todos (estáticos) | gcc-14.3.0.tar.xz (programas/cxx/hazgcc.sh) | (la del origen) | GPL-3.0 con la GCC Runtime Library Exception |
+<!-- terceros.py: hasta aquí -->
+
+«Pide las fuentes»: la licencia obliga a dar las fuentes exactas con el
+programa compilado (GPL-2.0, GPL-3.0; la MPL-2.0, las del archivo cubierto).
+Lo demás (BSD, MIT, Apache-2.0, PHP-3.01, curl, Zlib) solo pide llevar el aviso
+y el texto de la licencia.
+
+### Qué lleva cada paquete
+
+Cada `.H64P` lleva en `licencias/` (en el de `mariadb`, en `prog/`):
+
+- el **texto entero de cada licencia** de lo que lleva (`nginx-LICENSE.txt`,
+  `busybox-LICENSE.txt`, `MPL-2.0.txt` de las autoridades de Mozilla en `php`,
+  en `mariadb` el COPYING de MariaDB, el `LICENSING` de wolfSSL, el `THIRDPARTY`
+  de MariaDB y las licencias de ncurses, {fmt} y PCRE2 dentro de
+  `MARIADB-LICENCIA.TXT`...);
+- **`FUENTES.TXT`** (`MARIADB-FUENTES.TXT` en `mariadb`), que hace la receta
+  con `terceros.py oferta NOMBRE`: lo de otros que va dentro, con su versión,
+  la URL exacta de sus fuentes oficiales y su SHA-256, los parches de Hispa
+  y, para lo que pide las fuentes (MariaDB, wolfSSL, readline, BusyBox,
+  acme.sh, las autoridades), **la oferta de las fuentes**: las mismas, con
+  esas sumas y los parches, en `https://hispados.es/fuentes/` (al menos tres
+  años desde la última vez que se reparta esa versión);
+- los **parches de Hispa** que se les ponen (`parche-*.patch`), que también
+  están en el repositorio.
+
+La imagen de Hispa-Servidor copia además las licencias de cada paquete que
+lleva el CD a `LICENCIAS/PAQUETES/NOMBRE/` (en la partición EFI y en la raíz
+del CD) y esta lista en texto, `LICENCIAS/PAQUETES/LEEME.TXT` (`terceros.py
+texto`): se leen sin instalar nada.
+
+Sin orden de consola ni asistente: el servidor lo usa personal cualificado y
+basta con lo de arriba (decidido por Carlos, 27/12/2026).
+
+**Lo que falta para cumplir del todo**: alojar las fuentes en
+`https://hispados.es/fuentes/` antes de repartir una imagen o un paquete con
+este texto (la lista de lo que hay que subir, en el informe de la rama
+`h64-licencias`).

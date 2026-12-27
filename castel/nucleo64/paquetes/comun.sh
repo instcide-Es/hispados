@@ -75,6 +75,13 @@ haz_zlib() {
 # /sistema/servicios) y CARPETA/licencias, también dentro del tar
 empaqueta() {
   local s=$1 n=$2 v=$3 d=$4 c=$5
+  # [licencias] en licencias/, FUENTES.TXT (lo de otros que va dentro, con la
+  # URL exacta de sus fuentes, su SHA-256 y la oferta de las fuentes:
+  # terceros.py oferta) y los parches de Hispa (parche-*.patch)
+  mkdir -p "$c/licencias"
+  python3 -I "$PAQ/terceros.py" oferta "$n" > "$c/licencias/FUENTES.TXT" || return 1
+  local pp
+  for pp in "$PAQ/$n"/*.patch; do [ -f "$pp" ] && cp "$pp" "$c/licencias/parche-$(basename "$pp")"; done
   python3 -I - "$s" "$n" "$v" "$d" "$c" <<'PY'
 import hashlib, io, os, sys, tarfile
 s, n, v, d, c = sys.argv[1:6]
