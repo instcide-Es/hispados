@@ -790,13 +790,14 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
 `prueba_vps_panel.py` desde fuera por HTTPS:
 
 - **A**: la guía por SSH con el Panel desde Internet (la 3 y «SI»); tras
-  reiniciar, nginx-panel en marcha, la configuración con los topes, el 8443
+  reiniciar, nginx-panel en marcha, la configuración con los plazos y sin
+  memoria compartida, el 8443
   abierto a todos en `/dev/cortafuegos`, `PANEL huella` por SSH sin ADMIN igual
   a la del certificado servido, TLS 1.3 con X25519MLKEM768; las cabeceras,
   entrar (un código malo, no; el bueno, sí), la galleta, otro Origin y sin
   CSRF no, el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
   cierran a los ~10 s).
-- **A2**: con un `nginx.conf` de antes (sin topes) en la casa, al arrancar
+- **A2**: con un `nginx.conf` de antes (caché compartida, sin plazos) en la casa, al arrancar
   queda igual que el nuevo; se entra; contraseñas malas vetan la IP **solo en
   el 8443** (SSH sigue).
 - **B**: como el cx23 (guía sin paquetes, «solo por Tailscale»: el 8443 ni
@@ -804,3 +805,7 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   nginx del panel, abierto a todos; la huella que da es la servida; se entra
   con contraseña y 2FA; con tráfico, otro `ADMIN PANEL nginx` (recarga): sigue
   abierto a todos, ningún NGINX se cae (K-1) y se sigue entrando.
+
+Resultado en QEMU/KVM (PC de Albinyana, 27/12/2026, punta 339df897):
+**`vps-panel: 34 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
+el panel mudo tras la recarga y un texto mal buscado en la prueba.)
