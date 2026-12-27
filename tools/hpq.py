@@ -142,6 +142,7 @@ TIPO_POR_NOMBRE = {
     'win32': 'windows',
     'escudo': 'seguridad', 'escbase': 'seguridad', 'escmes': 'seguridad', 'escdia': 'seguridad',
     'sonido': 'multimedia', 'mirador': 'multimedia', 'reproduc': 'multimedia', 'pintura': 'multimedia',     # (REPRODUCTOR) reproduc, (OFICINA2) pintura
+    'fondos': 'multimedia',     # (FONDOS) los Fondos de Hispa-DOS
     'juegos': 'juegos',     # (JUEGOS2)
     'consolas': 'juegos',   # (CONSOLAS)
     'clicgest': 'terceros',
@@ -1109,6 +1110,15 @@ OPCIONALES = [
     ('mirador', '1.0.6', 'El Mirador: ver imágenes (BMP, PNG, JPG, GIF animados, ICO...), girar, diapositivas, pantalla completa y fondo de escritorio', 'base >= 0.8.6', [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
+    # (FONDOS) los Fondos de Hispa-DOS (castel/nucleo32/fondos/paquete.sh; tipo «multimedia»): los seis de
+    # hispados.es/fondos (CC BY-SA 4.0: datos aparte, no van dentro de ningún programa) en cuatro proporciones,
+    # su lista y su LEEME. Los pone el Panel de control (Personalización) con MINIAT /TAPIZ, de la base que
+    # los trae; con una base de antes, se pueden poner con el Mirador (la 172 está desde la 0.8.6)
+    ('fondos', '1.0', 'Fondos de Hispa-DOS: seis fondos de escritorio (Brasa, Consola, La familia, Rejilla, Claro y Rescoldo), CC BY-SA 4.0',
+     'base >= 0.8.6',
+     [('FONDOS/' + d + '/' + n + '.JPG', '\\HISPA\\FONDOS\\' + d + '\\' + n + '.JPG')
+      for d in ('169', '1610', '43', '54') for n in ('BRASA', 'CONSOLA', 'FAMILIA', 'REJILLA', 'CLARO', 'RESCOLDO')]
+     + [('FONDOS/FONDOS.LST', r'\HISPA\FONDOS\FONDOS.LST'), ('FONDOS/LEEME.TXT', r'\HISPA\FONDOS\LEEME.TXT')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
     # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
     # (0.8.17) 1.1.1: (auditoría del 02/12/2026) el largo del «vendor» de los OGG Vorbis

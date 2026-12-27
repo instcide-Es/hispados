@@ -1,0 +1,33 @@
+Fondos de Hispa-DOS
+===================
+
+Fondos de Hispa-DOS (C) 2026 Carlos Sanz y contribuidores.
+CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/deed.es
+- de hispados.es/fondos
+
+Puede usarlos, compartirlos y cambiarlos, diciendo de dónde salen y
+compartiendo lo que haga con la misma licencia. Son archivos de datos
+aparte: la licencia de Hispa-Pentium (GPL-2.0 o posterior) no cambia.
+
+Los seis fondos: Brasa, Consola, La familia, Rejilla, Claro y Rescoldo,
+cada uno en cuatro proporciones de pantalla, para que casi no se corte nada:
+
+  \HISPA\FONDOS\169\    16:9   (1920 x 1080)
+  \HISPA\FONDOS\1610\   16:10  (1680 x 1050)
+  \HISPA\FONDOS\43\     4:3    (1600 x 1200)
+  \HISPA\FONDOS\54\     5:4    (1280 x 1024)
+
+Cómo se pone uno
+----------------
+
+Panel de control > Personalización > «Fondos de Hispa-DOS»: elija uno de
+la lista. Se pone el de la forma de su pantalla, llenándola; si cambia la
+resolución, se vuelve a hacer a la medida nueva. El fondo es del equipo
+(el mismo para todos los usuarios). Para volver al de siempre, elija
+«Olas», «Azul» o «Verde» en «Tapiz».
+
+También desde la Consola (sin ventana):
+
+  MINIAT /TAPIZ C:\HISPA\FONDOS\43\BRASA.JPG
+
+O con el Mirador: abra uno y elija «Usar como fondo de escritorio».
