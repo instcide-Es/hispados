@@ -82,6 +82,9 @@
 # En todas las ediciones, si está PANEL, sus tres .servicio
 # (panel-ayudante, panel y cron) van en la unidad: INSTALAR los pone en
 # /sistema/servicios sin arrancar (arranque=no) hasta la primera entrada.
+# [licencias] En la partición EFI y en la raíz del CD, LICENCIAS/ (LEEME.TXT,
+# HISPA, GRUB y TERCEROS: licencias/licencias64.py). GRUB_FIJO=1: solo con el
+# GRUB de licencias/grub.fijo.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -338,6 +341,13 @@ fi
 # (otro sitio para los módulos), los del sistema, como antes
 GMODS=(); GM="$S/.grubmods"
 python3 -I "$AQUI/grubmods.py" "$GM" > /dev/null 2>&1 && GMODS=(-d "$GM")
+# [licencias] la carpeta LICENCIAS (licencias/licencias64.py: la GPL-3.0 de
+# GRUB, su versión exacta, el cambio de relocator.mod y dónde están las
+# fuentes; la GPL-2.0 de Hispa; las licencias de terceros/): en la partición
+# EFI y en la raíz del CD, no en la unidad (no gasta memoria). Avisa si el
+# GRUB de este equipo no es el de licencias/grub.fijo (GRUB_FIJO=1: no se hace)
+GM_LIC=""; [ -f "$GM/relocator.mod" ] && GM_LIC=$GM
+python3 -I "$AQUI/licencias/licencias64.py" "$S/LICENCIAS" "$S/prog" "$GM_LIC" > /dev/null
 AVISO_SB=""
 if [ -n "${FIRMA:-}" ]; then
   # shellcheck disable=SC2086
@@ -494,6 +504,7 @@ mcopy -i "$P" "$S/grub.cfg" ::boot/grub/grub.cfg
 mcopy -i "$P" "$S/HISPA64.BIN" ::boot/HISPA64.BIN
 mcopy -i "$P" "$S/HISPA64.SIM" ::boot/HISPA64.SIM
 mmd -i "$P" ::boot/prog
+mcopy -s -i "$P" "$S/LICENCIAS" ::LICENCIAS
 for f in $PROGS; do mcopy -i "$P" "$S/prog/$f" "::boot/prog/$f"; done
 if [ -n "${FIRMA:-}" ]; then
   mcopy -i "$P" "$S/grub.cfg.sig" ::boot/grub/grub.cfg.sig
@@ -560,6 +571,7 @@ if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${CD:-0}" = 1 ]
   # all_video: video_bochs cambiaría de modo y no sería de 32 bits)
   { printf 'if [ "$grub_platform" = efi ]; then insmod efi_gop; insmod efi_uga; fi\n'; cat "$S/grub.cfg"; } > "$D/boot/grub/grub.cfg"
   for f in $PROGS; do cp "$S/prog/$f" "$D/boot/prog/"; done
+  cp -r "$S/LICENCIAS" "$D/LICENCIAS"
   # [h64-grub214] y relocator.mod, el arreglado: el GRUB de UEFI del CD lo
   # carga de /boot/grub/x86_64-efi (lo de esta carpeta va encima de lo que
   # pone grub-mkrescue)

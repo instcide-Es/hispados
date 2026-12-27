@@ -1,0 +1,11 @@
+# nucleo64/licencias/grub.fijo - [licencias] el GRUB con el que se hacen las
+# imágenes de Hispa-64 que se reparten: los paquetes de Ubuntu del equipo que
+# las hace (PC de Albinyana y portátil de pruebas, Ubuntu 26.04, 27/12/2026).
+# licencias64.py lo compara con el del equipo: si no es este, avisa (con
+# GRUB_FIJO=1, no hace la imagen). Si se cambia de GRUB, se cambia aquí, se
+# alojan sus fuentes en hispados.es/fuentes y se prueba la imagen.
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# paquete              paquete de fuentes   versión
+grub-efi-amd64-bin     grub2-unsigned       2.14-2ubuntu1
+grub-pc-bin            grub2                2.14-2ubuntu2.1
+grub-common            grub2                2.14-2ubuntu2.1

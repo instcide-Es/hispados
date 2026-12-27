@@ -13285,3 +13285,55 @@ apartado 20.
 - Quitar y poner discos en caliente (virtio-scsi lo avisa por su cola de
   sucesos: no se mira).
 
+
+## 77. Las licencias de lo que va en la imagen (27/12/2026, rama `h64-licencias`)
+
+Un estudio de licencias encontró obligaciones a medio cumplir: la imagen
+llevaba GRUB (GPL-3.0) **con relocator.mod cambiado** (sección 71) sin el texto
+de la GPL-3.0, sin decir qué versión exacta ni dónde están sus fuentes; y las
+licencias de `terceros/` no viajaban en la imagen. Ahora:
+
+**`LICENCIAS/`, en la partición EFI y en la raíz del CD** (no en la unidad en
+memoria: no gasta memoria; GRUB no la lee, y con Secure Boot no hace falta
+firmarla). La hace `castel/nucleo64/licencias/licencias64.py`, que llama
+`imagen.sh` (todas las ediciones):
+
+| En LICENCIAS | Qué |
+|---|---|
+| `LEEME.TXT` | el índice y **la oferta de las fuentes** (el repositorio público, los paquetes de fuentes de Ubuntu de GRUB y `https://hispados.es/fuentes/`) |
+| `HISPA/GPL-2.0.TXT` | la licencia de Hispa (`LICENSE`) |
+| `GRUB/GRUB.TXT` | qué GRUB es: **los paquetes de Ubuntu del equipo que hizo la imagen, con su versión exacta** (`dpkg-query`: `grub-efi-amd64-bin` de `grub2-unsigned`, `grub-pc-bin` y `grub-common` de `grub2`), qué va de él en la imagen, qué se le cambia y dónde están sus fuentes (Launchpad y `apt-get source PAQUETE=VERSIÓN`) |
+| `GRUB/GPL-3.0.TXT` | la GPL-3.0 (la de la FSF, SHA-256 `3972dc97…6986`) |
+| `GRUB/RELOCATOR-CAMBIO.TXT` | el cambio de relocator.mod, octeto a octeto (`grubmods.py --explica`): la marca SHF_WRITE en `sh_flags` de `.text` (0x6 → 0x7), un solo octeto, con el SHA-256 del original y del cambiado |
+| `GRUB/COPYRIGHT-DEBIAN.TXT` | los autores y licencias de GRUB según el paquete (`/usr/share/doc/grub-common/copyright`) |
+| `TERCEROS/NOMBRE/` | de cada carpeta de `terceros/` que puede ir en Hispa-64 (todas menos nanosvg, netsurf y quickjs, que son de Pentium y 486): su `LEEME.txt` y sus licencias (y la de dr_flac, stb_vorbis y Lua, sacada del final de su archivo) |
+| `TERCEROS/rust-crates/` | con el Navegador (WebContent en la unidad): las licencias de las 93 crates «dentro», sacadas de su `.crate` (las tres que no traen texto, flatbuffers, iced-x86 y seahash: sus autores de `Cargo.toml` y el texto de su licencia) |
+| `PAQUETES/` | [Hispa-Servidor] las licencias y `FUENTES.TXT` de cada `.H64P` de la unidad, y la lista de lo de otros (`docs/64/SERVIDOR.md`, sección 21) |
+
+Unos 0,75 MB (1,5 MB con el Navegador: las crates).
+
+**GRUB no se fija** (es el del sistema del equipo que hace la imagen; fijarlo
+pediría instalar otro, y no se instala nada en los equipos de pruebas): se
+**apunta** su versión exacta en `GRUB/GRUB.TXT`, y `licencias/grub.fijo` dice
+la que se espera (hoy la del PC de Albinyana y del portátil de pruebas, Ubuntu
+26.04: `grub2-unsigned 2.14-2ubuntu1` y `grub2 2.14-2ubuntu2.1`). Con otra,
+`imagen.sh` avisa; con **`GRUB_FIJO=1`** no hace la imagen (para las que se
+publican). `licencias64.py --grub` dice la del equipo.
+
+Las pruebas, en el anfitrión y sin QEMU: `castel/nucleo64/licencias/
+pruebas_licencias.sh CARPETA [IMAGEN] [CD]` (la tabla del servidor con las
+recetas, la oferta de cada paquete, LICENCIAS entera, las crates, GRUB_FIJO,
+`grubmods.py --explica`, cada «ver ARCHIVO» de los LEEME de `terceros/`; y con
+IMAGEN y CD, LICENCIAS sacada de la partición EFI con mtools y del CD con
+xorriso).
+
+Lo que queda:
+
+- **Alojar las fuentes en `https://hispados.es/fuentes/`** (GRUB de Ubuntu con
+  el cambio, y las de los paquetes del servidor) antes de repartir una imagen
+  con este texto: la lista, en el informe de la rama.
+- Lo que INSTALAR deja en el disco (el GRUB de `HISPA64.INS`) no copia
+  `LICENCIAS`: el texto va en la imagen que se reparte, que es lo que pide la
+  licencia; copiarlo también al disco instalado sería cortesía.
+- `libde265` (LGPL-3.0): su `COPYING` lleva la LGPL-3.0; la GPL-3.0 a la que
+  se remite va en `GRUB/GPL-3.0.TXT` de la misma imagen.

@@ -6,7 +6,8 @@ ca-certificates.crt), sin cambiar nada.
   SHA-256 de autoridades.pem:
   0e4c9a8eb123513b1c131c0aec2d3f9ddaad02b77b8af53bff30e1e7fc3c6b71
 
-Licencia: la lista de Mozilla es MPL-2.0 (https://www.mozilla.org/MPL/2.0/),
+Licencia: la lista de Mozilla es MPL-2.0 (MPL-2.0.txt, el texto entero;
+https://www.mozilla.org/MPL/2.0/),
 compatible con la GPL-2.0 o posterior de Hispa (la MPL-2.0 lo permite por su
 sección 3.3). Los certificados en sí son datos públicos de cada autoridad.
 
