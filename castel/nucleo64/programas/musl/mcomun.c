@@ -702,6 +702,50 @@ static void agotada(void)
 	printf("  con la memoria agotada por un hijo: se cierra él y los demás siguen\n");
 }
 
+/* ---- la tabla de procesos, llena: el fork que no cabe no se queda con nada (solo en Hispa-64) ----
+ * (K1-a: el proceso nuevo ya tiene copiados los registros de los mmap del
+ * padre —con su referencia al objeto común y a la memoria de /dev/shm— cuando
+ * no cabe en la tabla; al deshacerlo hay que soltarlos. PRMUSL mira después
+ * que no quede ningún objeto común) */
+static void llena(void)
+{
+	struct utsname un;
+	char *m, *g;
+	int a[2], fd, n = 0, e = 0, i, ok;
+	pid_t h;
+	uname(&un);
+	if (strcmp(un.sysname, "Hispa-64")) return;         /* (en Linux no hay tabla que llenar sin molestar al equipo) */
+	m = comun(16 * PG);
+	fd = memfd_create("llena", 0);
+	ftruncate(fd, 4 * PG);
+	g = mmap(0, 4 * PG, RW, MAP_SHARED, fd, 0);
+	close(fd);
+	strcpy(m, "antes");
+	pipe(a);
+	for (;;) {
+		h = fork();
+		if (h < 0) { e = errno; break; }
+		if (h == 0) { close(a[1]); oye(a[0]); _exit(0); }   /* (hasta que el padre cierre su punta) */
+		if (++n >= 2000) break;
+	}
+	m[3 * PG] = 'x';                                     /* (una página nueva, con la tabla llena) */
+	close(a[1]);
+	ok = 1;
+	for (i = 0; i < n; i++) if (wait(0) < 0) ok = 0;
+	close(a[0]);
+	h = fork();
+	if (h == 0) {
+		if (strcmp(m, "antes") || m[3 * PG] != 'x') _exit(1);
+		m[5 * PG] = 'y'; g[2 * PG] = 'z';
+		_exit(0);
+	}
+	MIRA(g != MAP_FAILED && n >= 1 && n < 2000 && (e == EAGAIN || e == ENOMEM) && ok && fin(h) == 0 && m[5 * PG] == 'y' && g[2 * PG] == 'z',
+	     "con la tabla de procesos llena, fork dice que no (EAGAIN) y, vaciada, la memoria común y la de memfd siguen compartidas");
+	printf("  la tabla llena: %d hijos y el siguiente fork, errno %d\n", n, e);
+	munmap(g, 4 * PG);
+	munmap(m, 16 * PG);
+}
+
 int main(int argc, char **argv)
 {
 	struct sigaction s;
@@ -727,5 +771,6 @@ int main(int argc, char **argv)
 	lo_privado();
 	candado();
 	agotada();
+	llena();
 	return acaba("MCOMUN");
 }
