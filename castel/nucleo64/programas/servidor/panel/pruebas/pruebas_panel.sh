@@ -191,6 +191,8 @@ SSHD_DIR=$R/castel/nucleo64/programas/seguridad/ssh
 if gcc -std=gnu11 -O2 -Wall -Wextra -o "$A/bin/SFTPD" "$SSHD_DIR/sftpd.c" 2> "$A/cc-sftpd.txt" && ! grep -q warning "$A/cc-sftpd.txt"; then
   ok "[sftp] SFTPD se compila sin avisos (gcc -Wall -Wextra)"
 else ko "[sftp] SFTPD: $(head -3 "$A/cc-sftpd.txt" | paste -sd ' ')"; fi
+# (H-4: SFTP enseña la ruta entera de la casa; «cd ..» falla, por eso «-cd»:
+# con «cd» el sftp por lotes se paraba ahí y no seguía)
 if command -v sftp > /dev/null; then
   S=$A/sftp; mkdir -p "$S/casa/sub" "$S/fuera"; echo secreto > "$S/fuera/no.txt"; echo hola > "$S/casa/hola.txt"; ln -s ../fuera "$S/casa/enlace"
   head -c 300000 /dev/urandom > "$S/grande.bin"
@@ -204,7 +206,7 @@ ls nueva
 -get ../fuera/no.txt $S/robado1.txt
 -get /../../fuera/no.txt $S/robado2.txt
 -get enlace/no.txt $S/robado3.txt
-cd ..
+-cd ..
 pwd
 rm grande.bin
 rmdir sub
@@ -213,9 +215,9 @@ ls -l
 E
   timeout 60 sftp -D "env HOME=$S/casa $A/bin/SFTPD" -b "$S/b.txt" > "$S/sal.txt" 2>&1
   if cmp -s "$S/grande.bin" "$S/vuelto.bin" && [ -f "$S/casa/nueva/hola2.txt" ] && [ ! -e "$S/casa/grande.bin" ] && [ ! -d "$S/casa/sub" ] \
-     && ! ls "$S"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /$' "$S/sal.txt")" = 2 ] \
+     && ! ls "$S"/robado* > /dev/null 2>&1 && [ "$(grep -cxF "Remote working directory: $S/casa" "$S/sal.txt")" = 2 ] \
      && grep -q "Operation unsupported" "$S/sal.txt"; then
-    ok "[sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) contra SFTPD: subir y bajar 300 KB iguales, mkdir, rename, rm, rmdir; «/» es la casa («cd ..» no sale); con «..», «/../..» o un enlace hacia fuera, nada; symlink, no"
+    ok "[sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) contra SFTPD: subir y bajar 300 KB iguales, mkdir, rename, rm, rmdir; la casa, con su ruta entera (H-4), y «cd ..» no sale de ella; con «..», «/../..» o un enlace hacia fuera, nada; symlink, no"
   else ko "[sftp] $(grep -vE '^sftp>' "$S/sal.txt" | head -6 | paste -sd '|' | cut -c1-400) | $(ls "$S"/robado* 2>&1 | head -2)"; fi
   mkdir -p "$A/remoto/copias"
   printf '# copias\nweb-fuera|web:ejemplo.es|15 3 * * *|2|sftp:copias@otro.ejemplo.es:22:/copias\n' > "$C/.hispa/panel/copias.txt"
