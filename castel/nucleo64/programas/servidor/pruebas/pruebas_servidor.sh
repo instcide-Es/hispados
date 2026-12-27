@@ -693,7 +693,9 @@ exec 5<>/dev/tcp/127.0.0.1/2222; exec 6<>/dev/tcp/127.0.0.1/2222; sleep 1
 t0=$(date +%s%N)
 for i in $(seq 1 24); do timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/2222; head -c 8 <&3" > /dev/null 2>&1; done
 t1=$(date +%s%N); echo "ms=$(( (t1 - t0) / 1000000 ))" > "$Q1/t.txt"
-timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.9/2222; head -c 8 <&3" > "$Q1/otra.txt" 2> /dev/null
+# (la otra IP: con 127.0.0.9 de ORIGEN; antes se llamaba A 127.0.0.9 y Linux
+# ponía de origen 127.0.0.1, la ya ocupada: SSHD, bien, no la atendía)
+timeout 10 python3 -I -c "import socket, sys; s = socket.socket(); s.bind((\"127.0.0.9\", 0)); s.settimeout(8); s.connect((\"127.0.0.1\", 2222)); sys.stdout.write(s.recv(8).decode(\"latin1\"))" > "$Q1/otra.txt" 2> /dev/null
 exec 5>&- 6>&-
 sleep 1; kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$Q1" "$T/prog/SSHD"
   ms=$(sed -n 's/^ms=//p' "$Q1/t.txt" 2> /dev/null)
