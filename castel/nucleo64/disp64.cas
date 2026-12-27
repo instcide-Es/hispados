@@ -1380,7 +1380,9 @@ módulo Disp64
         si pág < s.n y (solo <> 0 o s.sellos yb (F_SEAL_WRITE ob F_SEAL_FUTURE_WRITE) = 0) entonces
             pm := puntero(s.marcos + pág * 8)
             f := valor(pm)
-            comparte_marco(f)
+            ; (trunca_shm_ no sube s.n sin haber puesto antes el marco: por
+            ; debajo de s.n no hay ceros; aun así, un 0 no se «comparte»)
+            si f <> 0 entonces comparte_marco(f) fin
         fin
         abre_mutex(dirección(shm_mutex))
         devolver f

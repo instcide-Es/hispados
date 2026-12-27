@@ -2784,7 +2784,7 @@ trozo; `mprotect`; un hilo del hijo; seis hilos de tres procesos a la vez; un
 semáforo entre procesos; `execve`; y dos de memfd, abajo). Con el arreglo,
 todas bien, con 1, 4 y 8 procesadores, con TCG y con KVM.
 
-La prueba tiene hoy **38 comprobaciones** (35 en Linux). Las de más:
+La prueba tiene hoy **39 comprobaciones** (35 en Linux). Las de más:
 
 - **lo privado sigue privado** (que el arreglo no comparta de más): padre,
   hijo y nieto escriben después de `fork` en el montón (el de `brk` y el de
@@ -2800,7 +2800,12 @@ La prueba tiene hoy **38 comprobaciones** (35 en Linux). Las de más:
   escribe en la común del padre y luego toca más memoria común de la que
   queda: «necesita más memoria y no queda: se cierra» (SIGKILL a él); el
   padre sigue con lo suyo y con lo que el hijo dejó escrito, la memoria
-  vuelve entera y un hijo nuevo la comparte.
+  vuelve entera y un hijo nuevo la comparte;
+- **la tabla de procesos, llena** (solo en Hispa-64): con una región común y
+  otra de memfd puestas, hijos hasta que `fork` dice que no (EAGAIN: el
+  proceso nuevo, que ya tenía copiados los registros de los mmap con sus
+  referencias, no cabe en la tabla y se deshace: `cierra_todos` los suelta);
+  vaciada la tabla, lo común sigue común y al acabar no queda ningún objeto.
 
 **El arreglo: la memoria común** (`Espacios.Común`). Cada `mmap` compartido
 anónimo crea un objeto que es de todos los que hereden la región:
@@ -2845,6 +2850,17 @@ no queda: se cierra», SIGKILL al que la toca; los demás siguen). No hay una
 cuenta de memoria física por usuario (tampoco la había para la privada): lo
 más que puede ocupar un usuario sigue siendo sus procesos (RLIMIT_NPROC) por
 su RLIMIT_AS.
+
+Dos cosas sabidas y dejadas así (auditoría de K-1):
+
+- **las tablas del objeto no pesan en `RLIMIT_AS`**: en una región enorme
+  tocada a saltos, cada página puesta puede traer hasta 3 páginas de tabla
+  más (hasta 16 KB ocupados por cada 4 KB contados). Está acotado por la
+  región, que sí pesa entera en el límite;
+- **el hijo de `vfork`** usa el espacio del padre: si otro hilo del padre
+  quita la región mientras el hijo aún no ha hecho `execve`, al hijo le
+  falla la página y **se cierra él** (el padre sigue). Aceptable: es lo que
+  pasa con cualquier memoria que el padre quite bajo los pies de ese hijo.
 
 **La seguridad.** Al objeto solo se llega por el registro del mmap, y el
 registro solo se hereda con `fork`: no hay nombre, ni descriptor, ni llamada
