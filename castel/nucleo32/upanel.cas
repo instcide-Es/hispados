@@ -18,7 +18,8 @@
 ;    PANEL /RED          cómo está la red y por dónde va; el Wi-Fi y Tailscale
 ;    PANEL /ENERGIA      apagar la pantalla, la batería baja, el botón de encendido
 ;    PANEL /PERSONALIZA  el tema de los colores, el tapiz (o una imagen, con
-;                        el Mirador) y el dock
+;                        el Mirador; (FONDOS) o uno de los «Fondos de
+;                        Hispa-DOS», el paquete «fondos») y el dock
 ;    PANEL /FORMA        (TABLETA) la forma de uso: Escritorio, Tableta o
 ;                        Automático (sin teclado, pregunta si pasa a tableta);
 ;                        el tamaño de la letra del modo tableta, y el teclado
@@ -93,6 +94,8 @@ módulo UPanel
     constante ID_TAPIZ = 62                     ; 62, 63 y 64
     constante ID_IMAGEN = 65
     constante ID_DOCK = 66
+    constante ID_FONDOS = 67                    ; (FONDOS) la lista de los Fondos de Hispa-DOS
+    constante ID_PROG_FONDOS = 68               ; (FONDOS) sin el paquete: «Programas y actualizaciones...»
     constante ID_TP_TOQUE = 71                  ; (TOUCHPAD)
     constante ID_TP_BORDE_V = 72
     constante ID_TP_BORDE_H = 73
@@ -133,6 +136,16 @@ módulo UPanel
     variable pregunta_salto: bool               ; se pregunta si poner una hora de Internet muy distinta
     variable texto_salto: arreglo [200] de byte
     variable pintado: nat32 = 0xFFFFFFFF        ; el segundo pintado
+
+    ; ---- (FONDOS) los Fondos de Hispa-DOS (el paquete «fondos»: su lista,
+    ; \HISPA\FONDOS\FONDOS.LST, «ARCHIVO|Nombre» en cada renglón; las
+    ; imágenes, en \HISPA\FONDOS\<proporción>\ARCHIVO.JPG) ----
+    constante MAX_FONDOS = 12
+    variable fondos_leídos: bool                ; se lee la lista al entrar en Personalización
+    variable n_fondos: nat32
+    variable fondos_texto: arreglo [400] de byte   ; «Elegir uno...|Brasa|Consola...» (la desplegable)
+    variable fondos_arch: arreglo [108] de byte    ; los ARCHIVOS, de 9 en 9 (8 letras y su 0)
+    variable fondo_elegido: nat32               ; 0: ninguno de ellos; k: el k de la lista
 
     ; ---- el ratón y el teclado ----
     variable prueba_bien: bool                  ; el doble clic de prueba ha salido
@@ -253,6 +266,7 @@ módulo UPanel
             caso ID_BOTÓN: devolver BOTONES
             caso ID_TEMA: devolver TEMAS
             caso ID_ZONA: devolver zonas_texto
+            caso ID_FONDOS: devolver fondos_texto       ; (FONDOS)
         fin
         si es_de_puntero(id) entonces devolver opciones_puntero(id) fin     ; (PUNTEROS)
         devolver ""
@@ -260,6 +274,7 @@ módulo UPanel
 
     función elegida(id: nat32): nat32
         si id = ID_ZONA entonces devolver ajuste(AJ_HORA_ZONA) fin
+        si id = ID_FONDOS entonces devolver fondo_elegido fin      ; (FONDOS)
         si es_de_puntero(id) entonces devolver elegida_puntero(id) fin     ; (PUNTEROS)
         devolver en_lista(id, ajuste(clave_de(id)))
     fin
@@ -946,6 +961,141 @@ módulo UPanel
         devolver (r << 16) ob (g << 8) ob z
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (FONDOS) Los Fondos de Hispa-DOS
+    ; -------------------------------------------------------------------------
+    ; la lista del paquete (FONDOS.LST): «ARCHIVO|Nombre», cada renglón; el
+    ; ARCHIVO, de 1 a 8 letras (A-Z, 0-9, «-», «_»); el Nombre, de 1 a 24, sin
+    ; «|» ni nada por debajo del espacio; lo que no sea así, no se toma. Y cuál
+    ; está puesto: el de FONDO.ORI (si el tapiz es una imagen)
+    función lee_fondos()
+        variable texto: arreglo [2049] de byte
+        variable ori: arreglo [264] de byte
+        variable m, n, i, j, k, a, b, ln: nat32
+        variable vale: bool
+        fondos_leídos := cierto
+        n_fondos := 0
+        fondo_elegido := 0
+        copiar(fondos_texto, "Elegir uno...")
+        m := abrir("\\HISPA\\FONDOS\\FONDOS.LST")
+        si es_error(m) entonces devolver fin
+        n := leer(m, texto, 2048)
+        cerrar(m)
+        si es_error(n) entonces devolver fin
+        texto[n] := 0
+        i := 0
+        mientras i < n y n_fondos < MAX_FONDOS hacer
+            ; el renglón: de i a j (sin el fin de línea)
+            j := i
+            mientras j < n y texto[j] <> 13 y texto[j] <> 10 hacer j := j + 1 fin
+            ; ARCHIVO|Nombre
+            a := i
+            mientras a < j y texto[a] <> '|' hacer a := a + 1 fin
+            vale := texto[i] <> ';' y a > i y a - i <= 8 y a < j y j - (a + 1) >= 1 y j - (a + 1) <= 24     ; («;»: un comentario)
+            si vale entonces
+                para k desde i hasta a - 1 hacer
+                    b := texto[k]
+                    si b >= 'a' y b <= 'z' entonces b := b - 32 fin
+                    si no ((b >= 'A' y b <= 'Z') o (b >= '0' y b <= '9') o b = '-' o b = '_') entonces vale := falso fin
+                    texto[k] := byte(b)
+                fin
+                para k desde a + 1 hasta j - 1 hacer
+                    si texto[k] < 32 o texto[k] = '|' entonces vale := falso fin
+                fin
+            fin
+            si vale entonces
+                para k desde 0 hasta a - i - 1 hacer fondos_arch[n_fondos * 9 + k] := texto[i + k] fin
+                fondos_arch[n_fondos * 9 + (a - i)] := 0
+                texto[j] := 0
+                concatenar(fondos_texto, "|")
+                concatenar(fondos_texto, dirección(texto[a + 1]))
+                n_fondos := n_fondos + 1
+            fin
+            i := j
+            mientras i < n y (texto[i] = 13 o texto[i] = 10 o texto[i] = 0) hacer i := i + 1 fin
+        fin
+        ; el puesto: el nombre del archivo de FONDO.ORI, sin «.JPG»
+        si ajuste(AJ_TAPIZ) <> 3 entonces devolver fin
+        m := abrir("\\HISPA\\FONDO.ORI")
+        si es_error(m) entonces m := abrir("\\FONDO.ORI") fin
+        si es_error(m) entonces devolver fin
+        ln := leer(m, ori, 263)
+        cerrar(m)
+        si es_error(ln) o ln = 0 entonces devolver fin
+        ori[ln] := 0
+        a := ln
+        mientras a > 0 y ori[a - 1] <> '\\' hacer a := a - 1 fin
+        b := a
+        mientras b < ln y ori[b] <> '.' hacer b := b + 1 fin
+        ori[b] := 0
+        para k desde 0 hasta n_fondos - 1 hacer
+            si iguales_sin_caja(dirección(ori[a]), dirección(fondos_arch[k * 9])) entonces fondo_elegido := k + 1 fin
+        fin
+    fin
+
+    ; la fila de los Fondos de Hispa-DOS: la lista y su licencia; sin el
+    ; paquete, que lo diga (y el botón a Programas y actualizaciones). Da lo alto
+    función pinta_fondos(yy: ent32, an: ent32): ent32
+        variable y0: ent32
+        y0 := yy
+        si no fondos_leídos entonces lee_fondos() fin
+        si n_fondos = 0 entonces
+            negrita(sx, yy, "Fondos de Hispa-DOS", C_TINTA)
+            yy := yy + LT + 2 * E
+            Controles.texto(sx, yy, "No est\xA0n instalados: el paquete \xAEfondos\xAF, en Programas y actualizaciones.", C_SUAVE)
+            yy := yy + LT + 2 * E
+            botón(ID_PROG_FONDOS, sx, yy, "Programas y actualizaciones...", falso, falso)
+            devolver yy + alto_botón() - y0
+        fin
+        yy := yy + desplegable(ID_FONDOS, sx, yy, an div 2, "Fondos de Hispa-DOS", fondos_texto, fondo_elegido, falso) + E
+        ; (la atribución que pide la licencia, a la vista)
+        Controles.texto(sx, yy, "(C) 2026 Carlos Sanz y contribuidores. CC BY-SA 4.0. De hispados.es/fondos", C_SUAVE)
+        devolver yy + LT - y0
+    fin
+
+    ; pone el fondo k de la lista (MINIAT /TAPIZ, que elige el de la forma de
+    ; la pantalla), esperando a que acabe para decir cómo ha ido. El núcleo
+    ; dice si se puede (la visita, u otro usuario por SSH, no: la 172)
+    función pon_fondo(k: nat32)
+        variable orden: arreglo [64] de byte
+        variable t: arreglo [80] de byte
+        variable r, c: nat32
+        si k = 0 o k > n_fondos entonces devolver fin
+        orden[0] := byte(letra_del_sistema())
+        orden[1] := 0
+        concatenar(orden, ":\\HISPA\\FONDOS\\169\\")
+        concatenar(orden, dirección(fondos_arch[(k - 1) * 9]))
+        concatenar(orden, ".JPG")
+        opción_de(fondos_texto, k, t, 80)
+        copiar(aviso, "Poniendo el fondo ")
+        concatenar(aviso, t)
+        concatenar(aviso, "...")
+        pinta()
+        Textos32.copiar(renglón_fondo, "/TAPIZ ")
+        concatenar(renglón_fondo, orden)
+        r := lanzar("\\MINIAT.BIN", renglón_fondo)
+        si es_error(r) entonces
+            copiar(aviso, "No se ha podido poner: falta MINIAT.BIN")
+            devolver
+        fin
+        c := esperar(r)
+        imprimir2("panel: el fondo de Hispa-DOS %s (MINIAT ha acabado con el c\xA2digo %u)\n", nat32(dirección(t[0])), c)
+        según nat16(c)
+            caso 0:
+                fondo_elegido := k
+                copiar(aviso, "Puesto el fondo ")
+                concatenar(aviso, t)
+                concatenar(aviso, " (y se queda para el arranque)")
+            caso 2: copiar(aviso, "No se puede cambiar el fondo desde esta sesi\xA2n (o no se puede escribir en el disco)")
+            caso 3: copiar(aviso, "El fondo se pone con el escritorio en marcha")
+            caso 4: copiar(aviso, "No hay memoria bastante para poner el fondo")
+            caso 1: copiar(aviso, "No se ha podido leer el fondo: \xA8est\xA0 entero el paquete \xAEfondos\xAF?")
+            si no: copiar(aviso, "No se ha podido poner el fondo")
+        fin
+        fondos_leídos := falso
+    fin
+    variable renglón_fondo: arreglo [96] de byte
+
     función pinta_personaliza(yy: ent32, abajo: ent32)
         variable k, tz: nat32
         variable an, x, i, al: ent32
@@ -981,7 +1131,8 @@ módulo UPanel
         copiar(t, "Una imagen... (con el Mirador)")
         si tz = 3 entonces copiar(t, "Una imagen (elegida)...") fin
         botón(ID_IMAGEN, sx, yy, t, tz = 3, falso)
-        yy := yy + alto_botón() + 5 * E
+        yy := yy + alto_botón() + 4 * E
+        yy := yy + pinta_fondos(yy, an) + 4 * E        ; (FONDOS)
         casilla(ID_DOCK, sx, yy, "Ver el dock (encima de la barra de tareas)", ajuste(AJ_DOCK) = 1)
     fin
 
@@ -1047,6 +1198,7 @@ módulo UPanel
         variable t: arreglo [60] de byte
         sección := k
         foco := ID_SECCIÓN + k
+        fondos_leídos := falso                  ; (FONDOS) la lista, otra vez (se puede haber instalado el paquete)
         aviso[0] := 0
         pregunta_salto := falso
         copiar(t, "Panel de control - ")
@@ -1063,6 +1215,10 @@ módulo UPanel
         fin
         si es_de_puntero(id) entonces          ; (PUNTEROS)
             elige_puntero(id, k, aviso)
+            devolver
+        fin
+        si id = ID_FONDOS entonces              ; (FONDOS)
+            pon_fondo(k)
             devolver
         fin
         pon(clave_de(id), de_lista(id, k))
@@ -1152,6 +1308,9 @@ módulo UPanel
                     copiar(aviso, "En el Mirador: abra la imagen y elija \xAEUsar como fondo de escritorio\xAF")
                 fin
             caso ID_DOCK: pon(AJ_DOCK, 1 - ajuste(AJ_DOCK))
+            caso ID_PROG_FONDOS:                ; (FONDOS) sin el paquete: a instalarlo
+                r := lanzar_suelto("\\ACTUALIZ.BIN", "")
+                si es_error(r) entonces copiar(aviso, "No se ha podido abrir Programas y actualizaciones") sino copiar(aviso, "En Programas y actualizaciones: el paquete \xAEfondos\xAF") fin
             caso ID_FORMA, ID_FORMA + 1, ID_FORMA + 2: pon(AJ_FORMA, id - ID_FORMA)     ; (TABLETA)
             caso ID_TMODO, ID_TMODO + 1: pon(AJ_TÁCTIL_MODO, id - ID_TMODO)             ; (TOUCHPAD-TÁCTIL)
             caso ID_TVEL_MENOS:
