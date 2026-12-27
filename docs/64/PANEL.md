@@ -723,7 +723,16 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   servicio; lo demás, de root). La comprobación vale igual (y en Linux, en
   las pruebas del anfitrión, mira dueños y permisos de verdad). Probado en
   QEMU: la cuenta no puede leer el certificado (la carpeta del uid 150), la
-  huella sale de `huella.txt`, y con una mal escrita, «no es de fiar».
+  huella sale de `huella.txt`, y con una mal escrita, «no es de fiar». Y
+  una cuenta normal no puede crear, renombrar ni enlazar nada en
+  `/casa/.conf` (probado: `touch`, `mkdir`, `mv` de la carpeta, `ln -s`; nada
+  cambia); los uid de servicio tampoco escriben fuera de su carpeta (la prueba
+  «carpeta propia» de `pruebas_servidor.sh`). DeepSeek, de abogado del
+  diablo, propuso abrir la cadena con `openat` anclado (`O_DIRECTORY|
+  O_NOFOLLOW` en cada carpeta) contra carreras y enlaces intermedios: en
+  Hispa-64 `openat` resuelve por la ruta de la carpeta (sistema.cas,
+  `base_de`), así que no cerraría nada que no cierren ya los permisos; queda
+  propuesto para cuando el núcleo ancle de verdad.
 - **`panel_vps.sh` y la llave del servidor** (PV-4): con `CONOCIDOS=archivo`
   el servidor tiene que estar ya en él (`StrictHostKeyChecking=yes`; si no,
   MAL sin conectar). Antes de ponerlo ahí, comparar la huella de la llave de
