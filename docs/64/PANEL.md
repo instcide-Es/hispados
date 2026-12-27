@@ -648,3 +648,149 @@ panel instala, arranca, para y copia, como hace con nginx o MariaDB.
   compilador cruzado y el núcleo lo aguanten (hilos, `mmap`, `epoll` por
   flancos); hasta entonces, la propuesta del plan sigue: Debian en
   CHARLIE-BOX para esto, y Hispa-Servidor madurando en otro equipo.
+
+## 15. El Panel en un VPS, a la vista de Internet (27/12/2026)
+
+*(Rama `h64srv-panel-vps`, sobre `h64srv-virtio` 83c22c3f, que ya lleva
+entero `hispa64-servidor` —el Panel, `seg-servidor` de Claude 1 y las fases
+1–4—: no había nada que juntar; ver SERVIDOR.md §20.10.)*
+
+**Cómo estaba el cx23.** La imagen del VPS (`imagen_vps.sh`) ya lleva el
+Panel (PANEL, sus tres servicios y los paquetes del CD en
+`/sistema/paquetes-cd`). En el cx23 la primera entrada se hizo **sin nginx**
+y con el Panel **«solo por Tailscale»**, y el cx23 no está en ninguna red de
+Tailscale: por eso desde Internet no contesta ni el 8443 ni el 443 ni el 80.
+No es un fallo: es lo que se eligió.
+
+**Las tres maneras de abrirlo, de más a menos segura:**
+
+1. **Solo por Tailscale** (`ADMIN PANEL desde tunel`, lo de por omisión):
+   `ADMIN TAILSCALE conectar` en el servidor (la primera vez da una
+   dirección para darlo de alta en la red de Carlos) y el Panel en
+   `https://IP-100.x:8443/`. Desde Internet, el puerto ni contesta.
+2. **Desde Internet con certificado de cliente** (propuesto, no hecho:
+   abajo).
+3. **Desde Internet** (`ADMIN PANEL desde todos`, o la 3 y «SI» en la guía):
+   contraseña (Argon2id) + 2FA TOTP siempre, vetos por IP en el cortafuegos,
+   y desde ahora los **topes de nginx** de abajo.
+
+**`panel_vps.sh CUENTA@EQUIPO tunel|local|todos`** (nuevo, desde fuera, por
+SSH, como `actualiza_vps.sh`; la contraseña en `HISPA_CLAVE`): si faltan,
+instala nginx y acme del CD (`ADMIN ACTUALIZAR instala-cd`, sin red) y
+reinicia; luego `ADMIN PANEL nginx` (el nginx del panel con su certificado
+propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
+
+### 15.1 Lo que cambia en el código
+
+- **El nginx del panel, con topes** (`panel_conf_texto`, `ayu_webs.c`):
+  `client_header_timeout` 10 s (también el saludo de TLS: este nginx no
+  sabe `ssl_handshake_timeout`), `client_body_timeout` 20 s, `send_timeout` 30 s, `keepalive_timeout` 30 s; cabeceras de 1 KB (4 ×
+  8 KB las grandes); **20 conexiones a la vez por IP** (`limit_conn`), **10
+  peticiones por segundo** a la API (ráfaga 40) y **12 entradas por minuto**
+  (`/api/entra`, `entra-2fa`, `alta-2fa`; ráfaga 6), con **429**; el cuerpo,
+  **64 KB** (lo mismo que ya cortaba PANELD) salvo `/api/archivo-sube` y
+  `/api/importa` (33 MB). Antes: sin topes, plazos de 60 s y 33 MB de cuerpo
+  en cualquier ruta, sin sesión (nginx lo escribe en `tmp/` de la casa antes
+  de que PANELD lo vea).
+- **Al arrancar el ayudante** (`panel_conf_al_arrancar`): si hay nginx delante
+  del panel y su configuración no es la que escribiría ahora (un servidor que
+  se actualiza), se rehace, `nginx -t` y se recarga; queda en el registro.
+  Si nginx no la acepta, vuelve la de antes (y su BLAKE2b): el panel sigue
+  abriéndose como antes. *(Salió al probar: la primera versión llevaba
+  `ssl_handshake_timeout`, que el nginx de Hispa no conoce, y nginx-panel no
+  arrancaba; se vio con el NGINX del paquete en el anfitrión, `nginx -t`.)*
+- **La huella, a la vista**: `/casa/.conf/nginx-panel/huella.txt` (de root,
+  644; la huella no es secreta) cada vez que se hace o se recarga el
+  certificado y al arrancar. **`PANEL huella` sin ADMIN** la lee de ahí si no
+  ve el certificado (la carpeta es del uid 150): `ssh CUENTA@IP PANEL huella`
+  desde otro ordenador, para compararla con la del navegador.
+- **El veto del panel, solo para su puerto** (`veta=IP:S:8443/tcp`, y el /64
+  igual): como el de SSHD para el 22 (Claude 1, 23/12/2026). En un VPS, quien
+  se equivoca 5 veces con el 2FA desde casa no se queda también sin SSH, que
+  es la otra puerta para arreglarlo; SSH tiene sus propios vetos.
+- **PANELD**: los 32 MB de subida, solo con la ruta entera (antes,
+  `/api/importaXYZ` también reservaba 32 MB).
+- **La guía** (paso 6 y el final): «este equipo tiene que estar en su red de
+  Tailscale: ADMIN TAILSCALE conectar» y «Desde otro ordenador, por SSH y sin
+  ADMIN: ssh CUENTA@IP-DEL-SERVIDOR PANEL huella».
+
+### 15.2 El certificado, con solo una IP
+
+**Lo que hay (y se queda)**: un certificado propio P-256 hecho en el propio
+servidor por `OPENSSL` del paquete acme como uid 150 (la clave nace en su
+carpeta y no sale de allí), TLS 1.3 con X25519MLKEM768. El navegador avisa
+la primera vez; se compara la huella SHA-256 que enseña con la de `ssh
+CUENTA@IP PANEL huella` (canal ya autenticado por la llave SSH) y, si es la
+misma, se acepta. Es lo correcto mientras no haya dominio: nadie de fuera
+puede dar un certificado de confianza para una IP de un servidor recién
+nacido sin que antes se pruebe que es suyo.
+
+**Con dominio**: `panel.DOMINIO` con Let's Encrypt (ya está: guía paso 4, o
+Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
+
+**Propuesto, sin hacer:**
+- poner en el propio la IP pública como `subjectAltName` (el navegador se
+  queja solo de «autoridad desconocida», no también del nombre);
+- Let's Encrypt para direcciones IP (certificados de pocos días; necesita
+  el 80 o el 443 abiertos y que acme.sh lo admita): **comprobar** que ya se
+  dan a todo el mundo antes de contar con ello;
+- **certificado de cliente (mTLS) como segundo candado** para `desde=todos`:
+  lo que parece querer decir Carlos con «crear el certificado para entrar con
+  él». nginx ya lo sabe hacer (`ssl_verify_client on`,
+  `ssl_client_certificate`): una autoridad propia P-256 (su clave, solo de
+  root, en `/casa/.hispa/panel/`), un certificado por navegador en un
+  `.p12` con contraseña que se baja por SFTP y se instala en el navegador o
+  en Android, y `ADMIN PANEL cliente nuevo|quita` (y su lista de revocados,
+  `ssl_crl`). **Conviene**: sin él, todo Internet llega a PANELD y al
+  ayudante (la página, el analizador de HTTP, Argon2id); con él, quien no lo
+  tiene no pasa del saludo de TLS. No sustituye a la contraseña ni al 2FA (se
+  suma). Coste: instalarlo en cada navegador, y si se pierde, entrar por SSH
+  y hacer otro. Falta programarlo (acciones del ayudante, la configuración
+  del nginx del panel, la guía y la prueba).
+
+### 15.3 El Panel con ojos de atacante (lo flojo, con gravedad)
+
+| # | Gravedad | Qué | Estado |
+|---|---|---|---|
+| V-1 | MEDIA | nginx del panel sin topes: 1 worker, 256 conexiones, plazos de 60 s: una sola IP lo dejaba sin servicio (conexiones a medias, saludos de TLS sin acabar) | **arreglado** (límites por IP y plazos de 10–30 s; probado) |
+| V-2 | MEDIA | 33 MB de cuerpo sin sesión en cualquier ruta: nginx lo escribe en la casa antes de PANELD (256 × 33 MB) | **arreglado** a 64 KB salvo las dos subidas (probado); en esas dos sigue antes de la sesión (≤ 20 × 33 MB por IP): propuesto `auth_request` a una ruta de PANELD que mire la sesión antes de leer el cuerpo |
+| V-3 | MEDIA (disponibilidad) | muchas IP a la vez contra la contraseña: el ayudante es de un hilo y cada intento es un Argon2id: con una red de miles de IP se atasca el Panel (no se entra: falta el 2FA) | mitigado (12 por minuto y IP, veto a los 5 fallos, el /64); de fondo: Tailscale o el certificado de cliente |
+| V-4 | BAJA | el veto del panel cortaba también SSH a esa IP | **arreglado** (solo el 8443; probado) |
+| V-5 | BAJA | PANELD reservaba 32 MB para `/api/importaXYZ` (prefijo) | **arreglado** |
+| V-6 | BAJA | IPv6: los topes de nginx van por dirección; dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); propuesto agrupar por /64 en `limit_*` |
+| V-7 | BAJA | la terminal web (la cuenta, con el grupo de administradores) queda a la vista de Internet con `desde=todos` (con 2FA reciente) | queda; propuesto: una casilla para apagarla cuando el Panel está abierto a Internet |
+| V-8 | BAJA | el certificado propio, sin la IP en el nombre y de 10 años | queda (propuesto arriba); al ser fijado por la huella, los 10 años no restan |
+| V-9 | INFORMATIVA | HSTS en una IP: los navegadores no lo guardan para IP (con dominio, sí) | nada que hacer |
+| V-10 | INFORMATIVA | `server_name _` sin mirar Host (reasignación de DNS): sin la galleta del sitio de verdad y sin contraseña y 2FA no da nada | queda |
+
+Bien (comprobado leyendo y en la prueba): contraseña + 2FA siempre; el alta
+del 2FA por la web solo con un código de la consola (15 min, un uso);
+galleta `__Host-hispa` Secure, HttpOnly, SameSite=Strict, sin Domain; CSRF
+por cabecera + Origin + SameSite; CSP estricta, `frame-ancestors 'none'`,
+X-Frame-Options, nosniff, Referrer-Policy; sesión de 30 min sin usar y 12 h
+como mucho; los vetos en el cortafuegos del núcleo con la IP de verdad (por
+el socket de nginx, SO_PEERCRED); el ayudante de uid 0 con su lista cerrada y
+sin intérprete; PANELD y el nginx del panel como uid 150, sin ver claves de
+las webs; el 2FA reciente para lo delicado; TLS 1.2/1.3 con ECDHE y AEAD, y
+X25519MLKEM768 primero.
+
+### 15.4 La prueba: `pruebas_vps_panel.sh T ISO [IMAGEN]`
+
+La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
+`prueba_vps_panel.py` desde fuera por HTTPS:
+
+- **A**: la guía por SSH con el Panel desde Internet (la 3 y «SI»); tras
+  reiniciar, nginx-panel en marcha, la configuración con los topes, el 8443
+  abierto a todos en `/dev/cortafuegos`, `PANEL huella` por SSH sin ADMIN igual
+  a la del certificado servido, TLS 1.3 con X25519MLKEM768; las cabeceras,
+  entrar (un código malo, no; el bueno, sí), la galleta, otro Origin y sin
+  CSRF no, el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
+  cierran a los ~10 s), 26 peticiones a la vez (6 con 429) y 15 entradas
+  seguidas (429).
+- **A2**: con un `nginx.conf` de antes (sin topes) en la casa, al arrancar
+  queda igual que el nuevo; se entra; contraseñas malas vetan la IP **solo en
+  el 8443** (SSH sigue).
+- **B**: como el cx23 (guía sin paquetes, «solo por Tailscale»: el 8443 ni
+  contesta) y luego `panel_vps.sh … todos`: nginx y acme del CD, reinicio, el
+  nginx del panel, abierto a todos; la huella que da es la servida; se entra
+  con contraseña y 2FA.

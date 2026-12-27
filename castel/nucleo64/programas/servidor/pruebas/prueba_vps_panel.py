@@ -204,7 +204,7 @@ if MODO in ('completo', 'entra'):
     s.sendall(('GET / HTTP/1.1\r\nHost: %s:%d\r\n' % (HOST, PUERTO)).encode())
     t1 = cerrado_en(s, 25)
     s.close()
-    # el saludo de TLS sin empezar: se cierra (ssl_handshake_timeout 10 s)
+    # el saludo de TLS sin empezar: se cierra (client_header_timeout 10 s: este nginx no sabe ssl_handshake_timeout)
     s = socket.create_connection((HOST, PUERTO), 20)
     t2 = cerrado_en(s, 25)
     s.close()

@@ -1270,9 +1270,10 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\n"
 		  "    ssl_prefer_server_ciphers off;\n    ssl_session_cache shared:PANEL:1m;\n    ssl_session_timeout 1h;\n    ssl_session_tickets off;\n\n"
 		  "    # (VPS, 27/12/2026) a la vista de Internet: plazos cortos (nadie retiene\n"
-		  "    # conexiones a medias), conexiones y peticiones por IP con tope, y el cuerpo,\n"
-		  "    # 64 KB (lo mismo que PANELD) salvo las dos subidas\n"
-		  "    ssl_handshake_timeout 10s;\n    client_header_timeout 10s;\n    client_body_timeout 20s;\n"
+		  "    # conexiones a medias; el saludo de TLS va con client_header_timeout: este\n"
+		  "    # nginx no sabe ssl_handshake_timeout), conexiones y peticiones por IP con\n"
+		  "    # tope, y el cuerpo, 64 KB (lo mismo que PANELD) salvo las dos subidas\n"
+		  "    client_header_timeout 10s;\n    client_body_timeout 20s;\n"
 		  "    send_timeout 30s;\n    keepalive_timeout 30s;\n    keepalive_requests 200;\n"
 		  "    client_header_buffer_size 1k;\n    large_client_header_buffers 4 8k;\n"
 		  "    limit_conn_zone $binary_remote_addr zone=hispa_panel_con:1m;\n"
@@ -1500,11 +1501,21 @@ void panel_conf_al_arrancar(void)
 		free(t);
 		return;
 	}
-	free(t);
-	if (panel_nginx_recarga(m, sizeof m) < 0)
-		p_apunta("al arrancar: la configuración del nginx del panel, rehecha, pero %s", m);
-	else
+	if (panel_nginx_recarga(m, sizeof m) < 0) {
+		/* si nginx no acepta la nueva, la de antes (y su BLAKE2b): el panel
+		 * sigue abriéndose como antes, y se dice */
+		if (t) {
+			char d[400], h[65];
+			escribe_archivo(panel_conf(), t, n, 0644);
+			chmod(panel_conf(), 0644);
+			hex32(x, h);
+			snprintf(d, sizeof d, "%s/nginx-panel.hash", p_dir_panel());
+			escribe_archivo(d, h, 64, 0600);
+		}
+		p_apunta("al arrancar: la configuración nueva del nginx del panel no vale (%s): se queda la de antes", m);
+	} else
 		p_apunta("al arrancar: la configuración del nginx del panel, al día (los topes de conexiones, peticiones y plazos); %s", m);
+	free(t);
 }
 
 /* ---- lo de antes: webs/_panel (del uid de PHP) ---- */

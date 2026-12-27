@@ -2702,3 +2702,33 @@ uid 0 en Linux, da las doce denegadas menos el enlace en el sitio de
 `ACTUALIZA.SER` (Linux mira antes si existe: «File exists»). En Hispa-64,
 `vfs_symlink` mira el permiso primero, así que ahí tendría que salir
 «Permission denied»: está por ver.
+
+### 20.10 El Panel en el VPS (27/12/2026): rama `h64srv-panel-vps`
+
+**Lo que separaba a las ramas: nada.** `git merge-base hispa64-servidor
+h64srv-virtio` es la punta de `hispa64-servidor` (f21d4933): `h64srv-virtio`
+es `hispa64-servidor` + 43 commits (virtio, VPS, actualizar sin rescate,
+S-/C-/V-/H-/L-/A-1). Y `seg-servidor`, `seg-servidor-r`, `h64srv-panel`,
+`h64srv-edicion`, `h64srv-aguante30`, `h64srv-pila`, `h64srv-tls13`,
+`h64srv-mldsa`, `h64srv-mariadb` y `h64srv-tcp150` ya están dentro (todas son
+antepasadas de `h64srv-virtio`). La rama nueva sale de 83c22c3f sin fusión
+ni conflictos. **La imagen del VPS ya lleva el Panel** (PANEL, sus servicios
+y nginx/php/acme/mariadb en `/sistema/paquetes-cd`); en el cx23 no contesta
+porque su primera entrada se hizo sin nginx y «solo por Tailscale».
+
+Lo nuevo (el Panel a la vista de Internet: topes de nginx, la huella por SSH
+sin ADMIN, el veto solo del 8443, `panel_vps.sh`, `pruebas_vps_panel.sh`),
+en **PANEL.md §15**.
+
+**Llevarlo al cx23** (con el BIEN de Claude 1; no hecho):
+
+1. `actualiza_vps.sh sistema hispa-servidor-vps-ENSAYO.img SISTEMA-NUEVO.H64`
+   (de la imagen de esta rama);
+2. `HISPA_CLAVE=… LLAVE=… CONOCIDOS=… actualiza_vps.sh local claude@IP
+   SISTEMA-NUEVO.H64` (la otra copia; la de ahora queda de vuelta atrás);
+3. `HISPA_CLAVE=… LLAVE=… CONOCIDOS=… panel_vps.sh claude@IP todos` (o
+   `tunel`, tras `ADMIN TAILSCALE conectar`): nginx y acme del CD, reinicio,
+   el nginx del panel, el puerto abierto y la huella;
+4. en el navegador, `https://IP:8443/`: comparar la huella con la del paso 3
+   (o `ssh claude@IP PANEL huella`), y entrar con la contraseña y el TOTP de
+   la primera entrada.

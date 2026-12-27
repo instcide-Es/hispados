@@ -125,9 +125,9 @@ if esperan "$T/sA.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; th
   else ko "[A] tras reiniciar: $(paste -sd '|' <<< "$st" | cut -c1-400) | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
 else ko "[A] no vuelve a arrancar tras la guía: $(SQ "$T/sA.txt" | grep -aE '^Línea|Reinici|MAL|parado' | tail -4 | paste -sd '|')"; fi
 conf=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
-if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "ssl_handshake_timeout 10s;" <<< "$conf" \
-   && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -q "location ~ ^/api/(archivo-sube|importa)\$" <<< "$conf"; then
-  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de las entradas, plazos cortos (ssl_handshake_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
+if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
+   && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -qF 'location ~ ^/api/(archivo-sube|importa)$ {' <<< "$conf"; then
+  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de las entradas, plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
 else ko "[A] la configuración del nginx del panel: $(grep -cE 'limit_|timeout|client_max' <<< "$conf") líneas de topes; $(head -c 300 <<< "$conf" | paste -sd ' ')"; fi
 adm() { HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$1" "$2" "${@:3}" 2>&1 | tr -d '\r'; }
 cfo=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
