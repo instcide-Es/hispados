@@ -153,6 +153,10 @@ def texto_grub(gv, cambio_hecho):
         vistos.add((s, v))
         l.append("      https://launchpad.net/ubuntu/+source/%s/%s" % (s, v))
         l.append("      (o, en un Ubuntu: apt-get source %s=%s)" % (s, v))
+    if any(s == "grub2-unsigned" for _, s, _ in gv):
+        l += ["    (grub2-unsigned no lleva el código de GRUB: se compila con el de grub2,",
+              "    del paquete grub2-source; su página de Launchpad dice de qué versión,",
+              "    y esas fuentes de grub2 son también las de este GRUB de UEFI.)"]
     l += ["  - el cambio y cómo se hace la imagen: castel/nucleo64/grubmods.py e",
           "    imagen.sh, en " + REPO_PUBLICO + ";",
           "  - y las mismas fuentes, con el cambio, en " + FUENTES_HISPADOS,
