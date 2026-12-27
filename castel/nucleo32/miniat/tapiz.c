@@ -121,32 +121,35 @@ static int existe(const char *ruta)
 /* -------------------------------------------- la proporción más parecida
  * «...\FONDOS\<ASP>\NOMBRE»: ASP es 169, 1610, 43 o 54. Prueba las cuatro,
  * de la más parecida a la pantalla a la que menos, y deja en «ruta» la
- * primera que esté. Las demás rutas, tal cual. */
+ * k-ésima que esté (contando desde 0: si la primera no cabe en la memoria,
+ * se prueba la siguiente). Da 2 si es de los fondos y la ha dejado; 1 si la
+ * ruta no es de los fondos (tal cual, solo con k = 0; o de los fondos sin
+ * ninguna de las cuatro: «no se encuentra»); 0 si no hay una k-ésima. */
 static const char *const PROP[4] = { "169", "1610", "43", "54" };
 static const u32 PROP_MIL[4] = { 1778, 1600, 1333, 1250 };	/* ancho / alto x 1000 */
 
-static void la_de_la_pantalla(char *ruta, u32 W, u32 H)
+static int la_de_la_pantalla(char *ruta, u32 W, u32 H, u32 k)
 {
 	char otra[MAX_RUTA];
-	u32 n = strlen(ruta), b1, b2, b3, i, j, orden[4], r, d[4];
+	u32 n = strlen(ruta), b1, b2, b3, i, j, orden[4], r, d[4], hay = 0;
 
 	/* las tres últimas barras: ...\FONDOS\ASP\NOMBRE */
 	for (b3 = n; b3 > 0 && ruta[b3 - 1] != '\\'; b3--)
 		;
 	if (b3 < 2)
-		return;
+		return k == 0;
 	for (b2 = b3 - 1; b2 > 0 && ruta[b2 - 1] != '\\'; b2--)
 		;
 	if (b2 < 2)
-		return;
+		return k == 0;
 	for (b1 = b2 - 1; b1 > 0 && ruta[b1 - 1] != '\\'; b1--)
 		;
 	if (!iguales(ruta + b1, b2 - 1 - b1, "FONDOS"))
-		return;
+		return k == 0;
 	for (i = 0; i < 4 && !iguales(ruta + b2, b3 - 1 - b2, PROP[i]); i++)
 		;
 	if (i == 4)
-		return;
+		return k == 0;
 	r = W * 1000 / H;			/* (W, hasta 4096: cabe; sin divisiones de 64 bits, que aquí no hay libgcc) */
 	for (i = 0; i < 4; i++) {
 		orden[i] = i;
@@ -168,11 +171,12 @@ static void la_de_la_pantalla(char *ruta, u32 W, u32 H)
 		memcpy(otra + b2, PROP[orden[i]], l);
 		otra[b2 + l] = '\\';
 		memcpy(otra + b2 + l + 1, ruta + b3, n - b3 + 1);
-		if (existe(otra)) {
+		if (existe(otra) && hay++ == k) {
 			memcpy(ruta, otra, strlen(otra) + 1);
-			return;
+			return 2;
 		}
 	}
+	return k == 0;
 }
 
 /* ------------------------------------------------------------ escalar
@@ -262,6 +266,23 @@ static void escala(const u8 *img, u32 w, u32 h, u32 *sal, u32 W, u32 H)
 }
 
 /* ------------------------------------------------------------ la orden */
+/* (FONDOS, con 32 MB) no cabe: lo que se ha pedido para esta, devuelto, y
+ * la proporción siguiente (dice cuál falla por el puerto serie) */
+#define SIGUIENTE(por_que, cuanto) do {					\
+		u32 l_ = strlen(por_que);					\
+		if (l_ >= sizeof(falta))					\
+			l_ = sizeof(falta) - 1;					\
+		if (!falta[0] || (u64)(cuanto) < falta_cuanto) {		\
+			memcpy(falta, por_que, l_);				\
+			falta[l_] = 0;						\
+			falta_cuanto = (cuanto);				\
+		}								\
+		mt_vuelve(marca);						\
+		mt_serie("miniat: no cabe en la memoria; pruebo con otra proporci\xA2n", 57); \
+		k++;								\
+		goto otra;							\
+	} while (0)
+
 static int uso(void)
 {
 	di("Uso: MINIAT /TAPIZ RUTA\n"
@@ -276,7 +297,10 @@ int tapiz(const char *args)
 	u64 hace_falta;
 	u8 *datos, *img;
 	u32 *sal;
-	int w, h, comp, w0, h0;
+	int w, h, comp, w0, h0, fondos;
+	u32 k = 0, marca;
+	static char falta[200];		/* (si no cabe ninguna de las proporciones: lo de la que menos pide) */
+	u64 falta_cuanto = 0;
 	char *q;
 
 	while (*args == ' ')
@@ -308,12 +332,21 @@ int tapiz(const char *args)
 		di("La pantalla tiene una medida que no se admite para el fondo.\n");
 		return 3;
 	}
-	/* de los Fondos de Hispa-DOS, el de la forma de la pantalla */
+	/* de los Fondos de Hispa-DOS, el de la forma de la pantalla; y si no
+	 * cabe en la memoria, la memoria otra vez como estaba y la proporción
+	 * siguiente (las hay más pequeñas: 1280 x 1024 en vez de 1600 x 1200) */
+	falta[0] = 0;
+otra:
+	marca = mt_fin_memoria();
 	{
 		static char elegida[MAX_RUTA];
 
-		memcpy(elegida, ruta, n + 1);
-		la_de_la_pantalla(elegida, W, H);
+		memcpy(elegida, ruta, strlen(ruta) + 1);	/* («n» ya es otra cosa la segunda vez) */
+		fondos = la_de_la_pantalla(elegida, W, H, k);
+		if (!fondos) {		/* ninguna más: la última tampoco cabía */
+			di(falta);
+			return 4;
+		}
 		/* el archivo, entero a la memoria */
 		m = mt_abrir(elegida);
 		if (ES_ERROR(m)) {
@@ -332,14 +365,10 @@ int tapiz(const char *args)
 		}
 		libres = mt_dato(DATO_MARCOS_LIBRES);
 		libres = ES_ERROR(libres) ? 0 : (libres > 0xFFFFF ? 0xFFFFFFFFu : libres << 12);
-		if ((u64)largo + RESERVA > libres) {
+		if ((u64)largo + RESERVA > libres || (datos = malloc(largo)) == NULL) {
 			mt_cerrar(m);
-			di("No hay memoria bastante para leer la imagen.\n");
-			return 4;
-		}
-		datos = malloc(largo);
-		if (!datos) {
-			mt_cerrar(m);
+			if (fondos == 2)
+				SIGUIENTE("No hay memoria bastante para leer la imagen.\n", ~0ull);
 			di("No hay memoria bastante para leer la imagen.\n");
 			return 4;
 		}
@@ -379,11 +408,13 @@ int tapiz(const char *args)
 		di(e);
 		return 1;
 	}
-	/* la memoria: la imagen (3 octetos por punto) y la pantalla (4), por lo
-	 * menos, con RESERVA libre para los demás; y stb_image, con su tope */
+	/* la memoria: la imagen (3 octetos por punto, más lo de stb_image) y la
+	 * pantalla (4), con RESERVA libre para los demás; y stb_image, con su tope */
 	libres = mt_dato(DATO_MARCOS_LIBRES);
 	libres = ES_ERROR(libres) ? 0 : (libres > 0xFFFFF ? 0xFFFFFFFFu : libres << 12);
-	hace_falta = (u64)w * (u64)h * 3 + (u64)W * H * 4;
+	/* (revisión) y lo que usa stb_image mientras: con un JPEG 4:2:0, unos
+	 * 1,5 por punto; se cuentan 2 (lo que pase de eso lo para su tope) */
+	hace_falta = (u64)w * (u64)h * 5 + (u64)W * H * 4;
 	if (hace_falta + RESERVA > libres) {
 		char e[200];
 
@@ -396,6 +427,8 @@ int tapiz(const char *args)
 		q = pon(q, " MB y hay ");
 		q = num(q, libres >> 20);
 		pon(q, " MB libres.\n");
+		if (fondos == 2)
+			SIGUIENTE(e, hace_falta + RESERVA);
 		di(e);
 		return 4;
 	}
@@ -411,6 +444,8 @@ int tapiz(const char *args)
 	img = mt_descodifica(datos, largo, &w, &h, &comp, 3);
 	mt_tope(0);
 	if (!img || w <= 0 || h <= 0) {
+		if (mt_sin_memoria() && fondos == 2)
+			SIGUIENTE("No hay memoria bastante para descodificar la imagen.\n", ~0ull);
 		di(mt_sin_memoria() ? "No hay memoria bastante para descodificar la imagen.\n"
 		   : "La imagen est\xA0 estropeada o es de una variante que no se sabe leer.\n");
 		return mt_sin_memoria() ? 4 : 1;
@@ -423,6 +458,8 @@ int tapiz(const char *args)
 	}
 	sal = malloc((size_t)W * H * 4);
 	if (!sal) {
+		if (fondos == 2)
+			SIGUIENTE("No hay memoria bastante para hacer el fondo.\n", ~0ull);
 		di("No hay memoria bastante para hacer el fondo.\n");
 		return 4;
 	}

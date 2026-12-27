@@ -19749,12 +19749,19 @@ contribuidores» (`fondos/LEEME.txt`, que va en el paquete en CP437).
   La imagen no es de fiar: el archivo, 16 MB como mucho; la medida se mira
   **antes** de descodificar (`stbi_info`: 8192 de lado y 16 millones de
   puntos como mucho; una bomba PNG de 7000 x 7000 en 200 KB, «demasiado
-  grande» sin pedir nada); luego, si cabe: la imagen (3 por punto) y la
+  grande» sin pedir nada); luego, si cabe: la imagen (3 por punto, y 2 más
+  por lo que usa stb_image mientras: con un JPEG 4:2:0, unos 1,5) y la
   pantalla (4 por punto) más 4 MB para los demás tienen que caber en la
   memoria libre (llamada 15, 0), o «No hay memoria bastante para esta imagen
   (A x B): hacen falta unos N MB y hay M MB libres.»; y a stb_image se le
   pone un tope (la memoria libre menos eso), que si lo pasa, devuelve que no
-  hay memoria en vez de comerse la del sistema. Todas las multiplicaciones,
+  hay memoria en vez de comerse la del sistema. **Con poca memoria**, si la
+  de la proporción no cabe (en la cuenta, al descodificar o al hacer el
+  fondo), se devuelve lo pedido (la llamada 17 en negativo) y se prueba la
+  proporción siguiente: con 32 MB a 1024 x 768 quedan unos 14 MB libres, que
+  no dan para la de 1600 x 1200 (unos 17) pero sí para la de 5:4, 1280 x 1024
+  (unos 14, cortando un 6 % arriba y abajo). Si no cabe ninguna, lo dice con
+  la que menos pide; el escritorio se queda con la que tenía, estirada. Todas las multiplicaciones,
   con su tope antes, en 32 bits sin desbordarse (y sin divisiones de 64
   bits: el programa no lleva libgcc). La ruta: 260 letras como mucho, sin
   caracteres de control; la abre el núcleo como cualquier otra, con sus

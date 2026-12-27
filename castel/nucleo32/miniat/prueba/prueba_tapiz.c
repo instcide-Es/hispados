@@ -84,6 +84,7 @@ void *prueba_malloc(size_t n)
 
 unsigned int mt_fin_memoria(void) { return (unsigned int)pedido; }
 void mt_tope(unsigned int t) { tope = t; }
+void mt_vuelve(unsigned int marca) { if (marca < pedido) pedido = marca; tope = 0; sin_mem = 0; }	/* (lo de mentira no se suelta: da igual) */
 int mt_sin_memoria(void) { return sin_mem; }
 
 unsigned char *mt_descodifica(const unsigned char *d, unsigned int n, int *an, int *al, int *comp, int pide)

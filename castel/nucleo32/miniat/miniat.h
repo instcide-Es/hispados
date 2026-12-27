@@ -20,6 +20,7 @@ unsigned int mt_origen_tapiz(const char *ruta);          /* la 172, a = 2 */
 unsigned int mt_fin_memoria(void);
 /* hasta dónde puede llegar (0: sin tope): pasado, malloc da NULL */
 void mt_tope(unsigned int tope);
+void mt_vuelve(unsigned int marca);                       /* la memoria, otra vez hasta ahí */
 /* 1 si algún malloc no ha podido (para decir «no hay memoria» y no «imagen mala») */
 int mt_sin_memoria(void);
 unsigned char *mt_descodifica(const unsigned char *d, unsigned int n, int *an, int *al, int *comp, int pide);

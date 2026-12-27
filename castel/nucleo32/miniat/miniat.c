@@ -139,6 +139,18 @@ void mt_tope(u32 tope)
 	tope_memoria = tope;
 }
 
+/* (FONDOS) la memoria, otra vez hasta «marca» (lo de después, devuelto al
+ * sistema: la llamada 17 con lo que sobra en negativo, como con /ICONOS) */
+void mt_vuelve(u32 marca)
+{
+	if (marca && fin_memoria > marca) {
+		llamada(17, (u32)(0 - (fin_memoria - marca)), 0, 0);
+		fin_memoria = marca;
+	}
+	tope_memoria = 0;
+	sin_memoria = 0;
+}
+
 int mt_sin_memoria(void)
 {
 	return sin_memoria;

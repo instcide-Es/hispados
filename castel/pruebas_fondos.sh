@@ -79,10 +79,10 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$F/d.img ARRANQUE=escritorio MODULOS= MEMORIA=32 $AQ
   ":escribe C:\\MINIAT.BIN /TAPIZ C:\\NOESTA.JPG" ":tecla ret" ":pausa 3" \
   ":escribe C:\\MINIAT.BIN /TAPIZ C:\\GIGANTE.PNG" ":tecla ret" ":pausa 5" ":captura f0" ":escribe exit" ":tecla ret" ":pausa 2" ":raton 790 300" ":captura f1" \
   ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 2" ":busca P 100 80 700 520 negrita Personalización" ":doble @P" ":pausa 4" \
-  ":raton 790 590" ":captura f2a" ":busca D 230 300 560 380 texto15 Brasa" ":clic @D" ":pausa 1" ":busca L 230 300 790 580 texto15 La familia" ":clic @L" ":pausa 14" ":raton 790 590" ":captura f2" \
+  ":raton 790 590" ":captura f2a" ":busca D 230 300 560 380 texto15 Brasa" ":clic @D" ":pausa 1" ":busca L 230 350 600 560 La familia" ":clic @L" ":pausa 14" ":raton 790 590" ":captura f2" \
   ":busca C 600 460 790 530 negrita15 Cerrar" ":clic @C" ":pausa 2" ":busca T 100 80 700 520 negrita Pantalla" ":doble @T" ":pausa 3" \
-  ":busca R 150 150 650 450 negrita 1024 x 768" ":clic @R" ":busca B 150 350 650 470 negrita Probar..." ":clic @B" ":pausa 14" ":captura f3" \
-  ":busca K 200 300 820 500 negrita Mantener" ":clic @K" ":pausa 2" ":busca X 0 0 1024 768 negrita Cerrar" ":clic @X" ":pausa 2" ":raton 1000 300" ":captura f4" > $F/a.sal 2>&1
+  ":busca R 150 150 650 450 negrita 1024 x 768" ":clic @R" ":busca B 150 350 650 470 negrita Probar..." ":clic @B" ":pausa 6" ":captura f3" \
+  ":clic 431 418" ":pausa 8" ":raton 1000 300" ":captura f4" > $F/a.sal 2>&1
 S=$F/a.sal
 mira "MINIAT /TAPIZ desde la Consola, con 32 MB: el de 16:9 pedido, puesto el de 4:3 (la pantalla es de 800 x 600), a la medida" \
   "^miniat: Puesto de fondo: BRASA.JPG (1600 x 1200, a 800 x 600)\.$" "^escritorio: el tapiz, ahora una imagen (FONDO.HPM)$"
@@ -97,9 +97,9 @@ miracap "el renglón «Fondos de Hispa-DOS», con el que está puesto (Brasa, de
   negrita15 230 280 790 330 "Fondos de Hispa-DOS" texto15 230 320 560 360 "Brasa" texto15 230 340 790 420 "(C) 2026 Carlos Sanz y contribuidores." \
   texto15 230 340 790 440 "CC BY-SA 4.0. De hispados.es/fondos"
 miracap "elegida La familia: en el desplegable y en el aviso de abajo" f2 texto15 230 320 560 360 "La familia" texto15 160 525 800 565 "Puesto el fondo La familia"
-mira "la pantalla a 1024 x 768 en marcha: el escritorio rehace el fondo a la medida nueva (MINIAT, el de 4:3 otra vez)" \
-  "^escritorio: la pantalla, a 1024 x 768 (en marcha)" "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" \
-  "^miniat: Puesto de fondo: FAMILIA.JPG (1600 x 1200, a 1024 x 768)\.$"
+mira "la pantalla a 1024 x 768 en marcha: el escritorio rehace el fondo a la medida nueva (MINIAT: el de 4:3 o, si con 32 MB no cabe, el de 5:4)" \
+  "^escritorio: la pantalla, a 1024 x 768 (en marcha)" "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^escritorio: Se queda a 1024 x 768 (hasta que se apague)\." \
+  "^miniat: Puesto de fondo: FAMILIA.JPG (1\(600 x 1200\|280 x 1024\), a 1024 x 768)\.$"
 miracap "a 1024 x 768, La familia llenando la pantalla (las seis gamas, sin cortar)" f4 tam 1024 768 texto 0 0 330 768 "Hispa-8086" texto 700 0 1024 768 "Hispa-ARM"
 saca $F/d.img FONDO.HPM $F/fondo.hpm; saca $F/d.img FONDO.ORI $F/fondo.ori
 if [ -f $F/fondo.hpm ] && [ "$(stat -c %s $F/fondo.hpm)" = $((12 + 1024 * 768 * 4)) ] && [ "$(head -c 4 $F/fondo.hpm)" = HPMI ]; then ok "FONDO.HPM, de 1024 x 768"

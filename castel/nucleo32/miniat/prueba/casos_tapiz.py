@@ -183,11 +183,11 @@ for n in ('CORTADA.JPG', 'CABECERA.JPG'):
     rc, t, err, d = corre('\\' + n, '800x600')
     dice(limpio(rc, err) and d.get('codigo') in ('0', '1'), '%s (un JPEG cortado): o se pone lo que hay (stb_image rellena lo que falta) o se dice que está estropeado, sin romperse' % n)
 rc, t, err, d = corre('\\GRANDE.PNG', '1024x768', libres=40)
-dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante para esta imagen (4000 x 4000): hacen falta unos 53 MB y hay 40 MB libres.' in t and d.get('llamadas_172') == '0',
-     'una de 4000 x 4000 con 40 MB libres: «No hay memoria bastante para esta imagen (4000 x 4000): hacen falta unos 53 MB y hay 40 MB libres.», antes de descodificarla')
-rc, t, err, d = corre('\\GRANDE.PNG', '1024x768', libres=64)
-dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante para descodificar la imagen' in t and d.get('llamadas_172') == '0' and int(d.get('pedido_mb', '99')) <= 60,
-     'con 64 MB: stb_image llega al tope (lo libre menos 4 MB y lo de la pantalla) y para: «No hay memoria bastante para descodificar la imagen», sin pasar de 60 MB')
+dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante para esta imagen (4000 x 4000): hacen falta unos 84 MB y hay 40 MB libres.' in t and d.get('llamadas_172') == '0',
+     'una de 4000 x 4000 con 40 MB libres: «No hay memoria bastante para esta imagen (4000 x 4000): hacen falta unos 84 MB y hay 40 MB libres.», antes de descodificarla')
+rc, t, err, d = corre('\\GRANDE.PNG', '1024x768', libres=88)
+dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante para descodificar la imagen' in t and d.get('llamadas_172') == '0' and int(d.get('pedido_mb', '99')) <= 84,
+     'con 88 MB pasa la cuenta, pero el PNG pide más a stb_image: llega al tope (lo libre menos 4 MB y lo de la pantalla) y para: «No hay memoria bastante para descodificar la imagen», sin pasar de 84 MB')
 rc, t, err, d = corre('\\GRANDE.PNG', '1024x768', libres=200)
 dice(limpio(rc, err) and d.get('codigo') == '0', 'y con 200 MB libres, sí (16 millones de puntos, el tope)')
 rc, t, err, d = corre('\\ENTERA.JPG', '1600x1200', libres=12)
@@ -235,5 +235,15 @@ if FONDOS:
             Image.open(SAL).save(os.path.join(D, 'familia-1024x768.png'))
             rc, t, err, d = corre('C:\\HISPA\\FONDOS\\169\\FAMILIA.JPG', '1366x768', libres=24)
             Image.open(SAL).save(os.path.join(D, 'familia-1366x768.png'))
+    # (con 32 MB) si la de la proporción no cabe en la memoria, la siguiente (más pequeña), con la memoria devuelta
+    rc, t, err, d = corre('C:\\HISPA\\FONDOS\\169\\REJILLA.JPG', '1024x768', libres=14)
+    dice(limpio(rc, err) and d.get('codigo') == '0' and 'Puesto de fondo: REJILLA.JPG (1280 x 1024, a 1024 x 768).' in t,
+         'a 1024 x 768 con 14 MB libres: la de 4:3 (1600 x 1200) no cabe y se pone la de 5:4 (1280 x 1024), cortando un poco arriba y abajo')
+    rc, t, err, d = corre('C:\\HISPA\\FONDOS\\169\\REJILLA.JPG', '1024x768', libres=18)
+    dice(limpio(rc, err) and d.get('codigo') == '0' and 'Puesto de fondo: REJILLA.JPG (1600 x 1200, a 1024 x 768).' in t,
+         'y con 18 MB, la de 4:3')
+    rc, t, err, d = corre('C:\\HISPA\\FONDOS\\169\\REJILLA.JPG', '1024x768', libres=9)
+    dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante para esta imagen (1280 x 1024): hacen falta unos 14 MB y hay 9 MB libres.' in t
+         and d.get('llamadas_172') == '0', 'con 9 MB, ninguna: lo dice con la que menos pide (1280 x 1024, unos 14 MB)')
 print('casos_tapiz: %d mal' % malos)
 sys.exit(1 if malos else 0)
