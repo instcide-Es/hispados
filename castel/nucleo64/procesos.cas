@@ -3352,8 +3352,8 @@ módulo Procesos
         devolver n
     fin
 
-    ; [servidor] lo que suman las regiones de p (RLIMIT_AS; las tablas no se
-    ; mueven al crecer: se puede leer sin el mutex de la memoria)
+    ; [servidor] (con el mutex de la memoria de p: [K-1] recorre los
+    ; registros de los mmap) lo que suman las regiones de p (RLIMIT_AS)
     ; [K-1] Una región MAP_SHARED anónima pesa entera mientras el proceso
     ; tenga algo de ella, aunque haya quitado trozos (munmap): las páginas de
     ; su memoria común siguen ocupando memoria hasta que la sueltan todos, y

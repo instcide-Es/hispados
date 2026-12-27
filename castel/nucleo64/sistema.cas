@@ -1532,7 +1532,6 @@ módulo Sistema
         dob := 0
         si largo = 0 o prot yb (nob nat64(7)) <> 0 entonces devolver EINVAL fin
         si marcas_ yb 3 = 0 entonces devolver EINVAL fin
-        si no cabe_as(p, arriba(largo)) entonces devolver ENOMEM fin         ; [servidor] RLIMIT_AS
         compartida := marcas_ yb 3 <> 2                 ; MAP_SHARED (y MAP_SHARED_VALIDATE)
         anónima := marcas_ yb 0x20 <> 0
         ab := nulo
@@ -1585,6 +1584,14 @@ módulo Sistema
         ; LibJS ni a RequestServer lo que piden con 3 GB: aquí, el de 1 TB.)
         si prot yb 2 <> 0 y no compartida y marcas_ yb 0x4000 = 0 y l > nat64(1) << 40 entonces devolver ENOMEM fin
         cierra_mem(p)
+        ; [servidor] RLIMIT_AS. ([K-1] Con el mutex de la memoria: la cuenta
+        ; recorre los registros de los mmap, que otro hilo cambia —y cuya
+        ; tabla puede mudar de sitio— al poner o quitar regiones. Antes se
+        ; miraba sin él, cuando solo se sumaban las regiones)
+        si no cabe_as(p, l) entonces
+            abre_mem(p)
+            devolver ENOMEM
+        fin
         a := 0
         si marcas_ yb 0x10 <> 0 entonces
             ; MAP_FIXED: ahí, quitando lo que hubiese

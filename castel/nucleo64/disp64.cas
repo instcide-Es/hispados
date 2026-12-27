@@ -1431,88 +1431,115 @@ módulo Disp64
     ; (shm_mutex y, dentro, el de la memoria, en copia_a): dos hilos, uno con
     ; read y otro con mmap, podían quedarse esperándose; y leer de un memfd a
     ; una página suya aún sin poner se habría esperado a sí mismo.
+    ; (Mientras, sin shm_mutex, el objeto está sujeto como si alguien lo
+    ; tuviera puesto —s.mapas—: otro hilo puede cerrar el descriptor a media
+    ; lectura. La posición avanza con shm_mutex ANTES de copiar cada trozo: dos
+    ; read a la vez de la misma descripción se reparten los octetos, no leen
+    ; los mismos; si la copia falla, vuelve atrás si nadie la ha movido.)
     público función lee_shm(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, pos: ent64): ent64
         variable s: puntero a Shm
-        variable a, hecho, t, off, f: nat64
+        variable cur, hecho, t, off, f: nat64
         variable pm: puntero a nat64
-        variable mal_: bool
+        variable mal_, sigue, bien: bool
         s := puntero(d)
         cierra_mutex(dirección(shm_mutex))
-        si pos < 0 entonces a := s.pos sino a := nat64(pos) fin
+        s.mapas := s.mapas + 1
         hecho := 0
         mal_ := falso
-        mientras hecho < n y a + hecho < s.tamaño y no mal_ hacer
-            off := (a + hecho) yb 4095
-            t := 4096 - off
-            si t > n - hecho entonces t := n - hecho fin
-            si t > s.tamaño - (a + hecho) entonces t := s.tamaño - (a + hecho) fin
-            pm := puntero(s.marcos + ((a + hecho) >> 12) * 8)
-            f := valor(pm)
-            comparte_marco(f)
-            abre_mutex(dirección(shm_mutex))
-            si copia_a(p, v + hecho, virt(f) + off, t) entonces hecho := hecho + t sino mal_ := cierto fin
-            suelta_marco_u(f)
-            cierra_mutex(dirección(shm_mutex))
+        sigue := cierto
+        mientras sigue hacer
+            si pos < 0 entonces cur := s.pos sino cur := nat64(pos) + hecho fin
+            si hecho >= n o cur >= s.tamaño entonces
+                sigue := falso
+            sino
+                off := cur yb 4095
+                t := 4096 - off
+                si t > n - hecho entonces t := n - hecho fin
+                si t > s.tamaño - cur entonces t := s.tamaño - cur fin
+                pm := puntero(s.marcos + (cur >> 12) * 8)
+                f := valor(pm)
+                comparte_marco(f)
+                si pos < 0 entonces s.pos := cur + t fin
+                abre_mutex(dirección(shm_mutex))
+                bien := copia_a(p, v + hecho, virt(f) + off, t)
+                suelta_marco_u(f)
+                cierra_mutex(dirección(shm_mutex))
+                si bien entonces
+                    hecho := hecho + t
+                sino
+                    si pos < 0 y s.pos = cur + t entonces s.pos := cur fin
+                    mal_ := cierto
+                    sigue := falso
+                fin
+            fin
         fin
-        si mal_ entonces
-            abre_mutex(dirección(shm_mutex))
-            si hecho = 0 entonces devolver EFAULT fin
-            devolver ent64(hecho)
-        fin
-        si pos < 0 entonces s.pos := a + hecho fin
+        si s.mapas > 0 entonces s.mapas := s.mapas - 1 fin
+        quizá_fuera(s)
         abre_mutex(dirección(shm_mutex))
+        si mal_ y hecho = 0 entonces devolver EFAULT fin
         devolver ent64(hecho)
     fin
 
     público función escribe_shm(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, pos: ent64): ent64
         variable s: puntero a Shm
-        variable a, hecho, t, off, f: nat64
+        variable cur, hecho, t, off, f: nat64
         variable r: ent64
         variable pm: puntero a nat64
-        variable mal_: bool
+        variable mal_, sigue, bien: bool
         s := puntero(d)
         si n = 0 entonces devolver 0 fin
         cierra_mutex(dirección(shm_mutex))
-        si s.sellos yb (F_SEAL_WRITE ob F_SEAL_FUTURE_WRITE) <> 0 entonces
-            abre_mutex(dirección(shm_mutex))
-            devolver EPERM
-        fin
-        si pos < 0 entonces a := s.pos sino a := nat64(pos) fin
-        si a + n < a o a + n > MÁX_SHM_PÁG * 4096 entonces
-            abre_mutex(dirección(shm_mutex))
-            devolver -27                                ; EFBIG
-        fin
-        si a + n > s.tamaño entonces
-            r := trunca_shm_(s, a + n)
-            si r < 0 entonces
-                abre_mutex(dirección(shm_mutex))
-                devolver r
-            fin
-        fin
+        s.mapas := s.mapas + 1
         hecho := 0
         mal_ := falso
-        ; ([K-1] como en lee_shm: la memoria del programa, sin shm_mutex; si
-        ; mientras otro lo achica, lo escrito llega hasta donde llegue)
-        mientras hecho < n y (a + hecho) >> 12 < s.n y no mal_ hacer
-            off := (a + hecho) yb 4095
-            t := 4096 - off
-            si t > n - hecho entonces t := n - hecho fin
-            pm := puntero(s.marcos + ((a + hecho) >> 12) * 8)
-            f := valor(pm)
-            comparte_marco(f)
-            abre_mutex(dirección(shm_mutex))
-            si copia_de(p, virt(f) + off, v + hecho, t) entonces hecho := hecho + t sino mal_ := cierto fin
-            suelta_marco_u(f)
-            cierra_mutex(dirección(shm_mutex))
+        sigue := cierto
+        r := 0
+        ; ([K-1] como en lee_shm: la memoria del programa, sin shm_mutex. Los
+        ; sellos y el tamaño se miran en cada trozo, con shm_mutex: un sello de
+        ; no escribir puesto a media escritura la corta ahí)
+        mientras sigue hacer
+            si pos < 0 entonces cur := s.pos sino cur := nat64(pos) + hecho fin
+            si hecho >= n entonces
+                sigue := falso
+            sino si s.sellos yb (F_SEAL_WRITE ob F_SEAL_FUTURE_WRITE) <> 0 entonces
+                r := EPERM
+                sigue := falso
+            sino si cur + (n - hecho) < cur o cur + (n - hecho) > MÁX_SHM_PÁG * 4096 entonces
+                r := -27                                ; EFBIG
+                sigue := falso
+            sino
+                si cur + (n - hecho) > s.tamaño entonces r := trunca_shm_(s, cur + (n - hecho)) fin
+                si r < 0 entonces
+                    sigue := falso
+                sino
+                    off := cur yb 4095
+                    t := 4096 - off
+                    si t > n - hecho entonces t := n - hecho fin
+                    pm := puntero(s.marcos + (cur >> 12) * 8)
+                    f := valor(pm)
+                    comparte_marco(f)
+                    si pos < 0 entonces s.pos := cur + t fin
+                    abre_mutex(dirección(shm_mutex))
+                    bien := copia_de(p, virt(f) + off, v + hecho, t)
+                    suelta_marco_u(f)
+                    cierra_mutex(dirección(shm_mutex))
+                    si bien entonces
+                        hecho := hecho + t
+                    sino
+                        si pos < 0 y s.pos = cur + t entonces s.pos := cur fin
+                        mal_ := cierto
+                        sigue := falso
+                    fin
+                fin
+            fin
         fin
-        si mal_ entonces
-            abre_mutex(dirección(shm_mutex))
-            si hecho = 0 entonces devolver EFAULT fin
-            devolver ent64(hecho)
-        fin
-        si pos < 0 entonces s.pos := a + hecho fin
+        si s.mapas > 0 entonces s.mapas := s.mapas - 1 fin
+        quizá_fuera(s)
         abre_mutex(dirección(shm_mutex))
-        devolver ent64(hecho)
+        si hecho > 0 entonces devolver ent64(hecho) fin
+        si r < 0 entonces devolver r fin
+        si mal_ entonces devolver EFAULT fin
+        devolver 0
     fin
 
     ; lseek: SEEK_SET, SEEK_CUR, SEEK_END y SEEK_DATA y SEEK_HOLE (sin huecos:
