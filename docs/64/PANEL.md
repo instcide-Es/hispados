@@ -717,7 +717,13 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   nadie más puede escribirlos, el archivo es normal (no un enlace) y la línea
   es una huella entera (32 pares hexadecimales en mayúsculas con «:»); si no,
   «no es de fiar». Así, quien se haga con el uid 150 (PANELD, nginx-panel) no
-  puede cambiar la huella que se compara.
+  puede cambiar la huella que se compara. En Hispa-64 los discos (FAT) no guardan
+  dueños ni permisos: `chown`/`chmod` devuelven 0 sin hacer nada y el dueño
+  que se ve sale del modelo del sistema (las carpetas de servicio, del uid del
+  servicio; lo demás, de root). La comprobación vale igual (y en Linux, en
+  las pruebas del anfitrión, mira dueños y permisos de verdad). Probado en
+  QEMU: la cuenta no puede leer el certificado (la carpeta del uid 150), la
+  huella sale de `huella.txt`, y con una mal escrita, «no es de fiar».
 - **`panel_vps.sh` y la llave del servidor** (PV-4): con `CONOCIDOS=archivo`
   el servidor tiene que estar ya en él (`StrictHostKeyChecking=yes`; si no,
   MAL sin conectar). Antes de ponerlo ahí, comparar la huella de la llave de
