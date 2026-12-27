@@ -231,7 +231,10 @@ static int estado_errno(uint32_t id)
 	 * enseñan los clientes que muestran el texto del servidor: FileZilla,
 	 * WinSCP...; el sftp y el scp de OpenSSH dicen el suyo por el código) */
 	if (de_errno(e) == FX_NO_SUCH_FILE || de_errno(e) == FX_PERMISSION_DENIED) {
-		snprintf(m, sizeof m, "%s (en SFTP solo se ve su casa: %s)", strerror(e), raiz[0] ? raiz : "/");
+		/* (una casa muy larga se corta en el texto: es solo para leerlo;
+		 * mirar lo que devuelve snprintf quita el aviso de gcc) */
+		if (snprintf(m, sizeof m, "%s (en SFTP solo se ve su casa: %s)", strerror(e), raiz[0] ? raiz : "/") >= (int)sizeof m)
+			m[sizeof m - 1] = 0;
 		return estado(id, de_errno(e), m);
 	}
 	return estado(id, de_errno(e), strerror(e));
