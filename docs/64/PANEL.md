@@ -847,5 +847,6 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   abierto a todos, ningún NGINX se cae (K-1) y se sigue entrando.
 
 Resultado en QEMU/KVM (PC de Albinyana, 27/12/2026, punta 339df897):
-**`vps-panel: 34 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
+**`vps-panel: 34 bien, 0 mal`**. Con PV-1…PV-5 y las pruebas nuevas (punta
+3c330a82, PC de Albinyana): **`vps-panel: 40 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
 el panel mudo tras la recarga y un texto mal buscado en la prueba.)
