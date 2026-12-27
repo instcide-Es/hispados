@@ -8,10 +8,12 @@
 #       la página y sus cabeceras; entrar (contraseña y 2FA; antes, un código
 #       malo); la galleta; dentro; otro Origin y sin CSRF, no; los topes de
 #       nginx: el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
-#       cierra). (Los topes por IP de limit_conn/limit_req, fuera hasta K-1:
-#       docs/64/SERVIDOR.md §20.10)
+#       cierra), las conexiones a la vez por IP y las entradas por minuto (429)
 #   prueba_vps_panel.py entra URL SECRETO CLAVE CUENTA
 #       la página, entrar con la contraseña y el 2FA, y dentro
+#   prueba_vps_panel.py topes URL
+#       solo los dos topes por IP (429): las conexiones a la vez y las entradas
+#       por minuto (tras recargar nginx: sus zonas de memoria compartida siguen)
 #   prueba_vps_panel.py veto URL CLAVE CUENTA
 #       contraseñas malas hasta que la IP queda vetada en el cortafuegos (el
 #       puerto ya no contesta). Lo último: luego esta IP ya no llega.
@@ -146,6 +148,46 @@ def entra(n, secreto, clave, cuenta, con_malo):
     return ok
 
 
+def topes():
+    """los topes por IP de nginx (sus zonas de memoria compartida: limit_conn y limit_req), con 429"""
+    # conexiones a la vez desde una IP: 20 (las demás, 429 enseguida)
+    socks, codigos = [], []
+    for i in range(26):
+        try:
+            s = tls_socket()
+            s.sendall(('POST /api/estado HTTP/1.1\r\nHost: %s:%d\r\nOrigin: %s\r\nContent-Length: 100\r\n\r\n' % (HOST, PUERTO, ORIGEN)).encode())
+            socks.append(s)
+        except Exception as e:
+            codigos.append('error %s' % e)
+    time.sleep(1.5)
+    n429 = 0
+    for s in socks:
+        s.settimeout(0.5)
+        try:
+            d = s.recv(200)
+            if d.startswith(b'HTTP/1.1 429'):
+                n429 += 1
+            elif d:
+                codigos.append(d[:15])
+        except (socket.timeout, ssl.SSLError, OSError):
+            pass
+    for s in socks:
+        try:
+            s.close()
+        except OSError:
+            pass
+    mira(n429 == 6 and not codigos, 'conexiones a la vez desde una IP: de 26 peticiones a medias, 20 esperan y %d reciben 429 enseguida (limit_conn 20)' % n429, (n429, codigos))
+    time.sleep(2)
+    # entradas por minuto desde una IP: pocas (estas, con el Origin de otro sitio: PANELD las rechaza
+    # sin contarlas como fallos, así que no vetan; lo que se mira es el 429 de nginx)
+    cods = []
+    for i in range(15):
+        st, d, v, cab = Nav().pide('POST', '/api/entra', b'usuario=x&clave=y', origen='https://malo.example')
+        cods.append(st)
+    n429 = cods.count(429)
+    mira(n429 >= 6 and 200 not in cods, 'entrar, muchas veces seguidas desde una IP: %d de 15 con 429 de nginx (limit_req, 12 por minuto); las otras, rechazadas por PANELD (otro sitio)' % n429, cods)
+
+
 if MODO in ('completo', 'entra'):
     SECRETO, CLAVE, CUENTA = sys.argv[3], sys.argv[4], sys.argv[5]
     n = Nav()
@@ -212,10 +254,15 @@ if MODO in ('completo', 'entra'):
     mira(t1 is not None and t1 < 16 and t2 is not None and t2 < 16,
          'lo que se queda a medias se cierra: las cabeceras sin acabar, a los %s s; la conexión sin saludo de TLS, a los %s s (antes, 60 s)' % (
              '%.1f' % t1 if t1 is not None else '?', '%.1f' % t2 if t2 is not None else '?'), (t1, t2))
+    topes()
     # y la sesión de antes sigue valiendo (los topes no echan a nadie)
     time.sleep(1)
     j = n.api('estado')
     mira(j['estado'] == 'bien', 'tras los topes, la sesión de antes sigue dentro', j)
+    acaba()
+
+if MODO == 'topes':
+    topes()
     acaba()
 
 if MODO == 'veto':
@@ -239,5 +286,5 @@ if MODO == 'veto':
     mira(vetada and seguro and k <= 7, 'contraseñas malas desde una IP: a la %d.ª conexión la IP ya está vetada (el 8443 ni contesta: el veto, en el cortafuegos del núcleo)' % k, (vetada, seguro, k))
     acaba()
 
-print('uso: prueba_vps_panel.py completo|entra|veto ...')
+print('uso: prueba_vps_panel.py completo|entra|topes|veto ...')
 sys.exit(2)
