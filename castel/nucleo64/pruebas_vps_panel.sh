@@ -213,16 +213,19 @@ for _ in $(seq 1 20); do curl -sk -m 8 -o /dev/null "https://127.0.0.1:$P84/"; d
 sleep 61
 # [K-1, callado] la cuenta de entradas de esta IP (limit_req, en la zona compartida), llena
 # por el proceso de nginx de ahora; tras recargar, el proceso nuevo tiene que seguirla
-adm "$T/khB" evasin@127.0.0.1 BUSYBOX ps > "$T/psB-antes.txt" 2>&1
 python3 -I "$PY/prueba_vps_panel.py" llena "https://127.0.0.1:$P84" > "$T/pyB1.txt" 2>&1
 tll=$(date +%s.%N)
 o=$(adm "$T/khB" evasin@127.0.0.1 PANEL nginx)
 sleep 2    # (el proceso de antes deja de atender; las conexiones nuevas, al nuevo)
 python3 -I "$PY/prueba_vps_panel.py" sigue "https://127.0.0.1:$P84" "$(python3 -c "import sys, time; print(time.time() - float(sys.argv[1]))" "$tll")" >> "$T/pyB1.txt" 2>&1
 sed 's/^  bien: /  bien: [B, entre procesos] /; s/^  MAL:  /  MAL:  [B, entre procesos] /' "$T/pyB1.txt" | grep -E "^  (bien|MAL)"
-adm "$T/khB" evasin@127.0.0.1 BUSYBOX ps > "$T/psB-despues.txt" 2>&1
-pna=$(grep -ai 'nginx' "$T/psB-antes.txt" | awk '{print $1}' | sort -n | paste -sd ' '); pnd=$(grep -ai 'nginx' "$T/psB-despues.txt" | awk '{print $1}' | sort -n | paste -sd ' ')
-echo "  (los procesos de nginx, antes de recargar: «$pna»; después: «$pnd»)"
+# (que el que contesta después es OTRO proceso: el registro de nginx-panel, con el trabajador
+# de antes y el que arranca al recargar)
+adm "$T/khB" evasin@127.0.0.1 SERVICIO registro nginx-panel 60 > "$T/regB.txt" 2>&1
+trab=$(grep -ao 'start worker process [0-9]*' "$T/regB.txt" | grep -o '[0-9]*$' | sort -un | paste -sd ' ')
+if [ "$(wc -w <<< "$trab")" -ge 2 ] && grep -aq 'reconfiguring' "$T/regB.txt"; then
+  ok "[B, entre procesos] en el registro de nginx-panel, la recarga («reconfiguring») y los trabajadores: los procesos $trab (el de antes de recargar y el nuevo, que es el que contesta después)"
+else ko "[B, entre procesos] el registro de nginx-panel no enseña la recarga con su trabajador nuevo: trabajadores «$trab» | $(grep -a 'nginx\|notice' "$T/regB.txt" | tail -3 | paste -sd '|' | cut -c1-400)"; fi
 [ "$(grep -c "^vps-panel:" "$T/pyB1.txt")" = 2 ] || ko "[B] prueba_vps_panel.py llena/sigue no acaban: $(tail -2 "$T/pyB1.txt" | paste -sd ' ')"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB1.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB1.txt")))
 cfb=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /dev/cortafuegos)

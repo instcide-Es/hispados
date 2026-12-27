@@ -1600,7 +1600,7 @@ while True:
       ok "[pila] acme.sh (con BUSYBOX, OPENSSL y CURL de Hispa-64) contra pebble $(basename "$PEB" | cut -d- -f1): pide el certificado de prueba2.hispa (ECDSA P-256, HTTP-01 servido por nginx), lo instala en webs/prueba2.hispa/certificado y nginx lo sirve sin reiniciar (la cadena de pebble, comprobada; X25519MLKEM768)"
     else ko "[pila] acme.sh: $c1 $c2 | $(paste -sd '|' "$Q/acme0.txt" | cut -c1-200) | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
   fi
-  # [K-1] recargar nginx sin cortar (nginx -s reload, lo que hace el Panel al
+  # [K-1] recargar nginx sin cortar (lo de nginx -s reload, lo que hace el Panel al
   # cambiar una web y acme al renovar) después de servir por TLS: el maestro
   # deja al trabajador nuevo la zona de memoria compartida de las sesiones de
   # TLS (ssl_session_cache shared:TLS:2m, MAP_SHARED anónima) con lo que el
@@ -1609,9 +1609,12 @@ while True:
   # trabajador nuevo se caía con SIGSEGV en su primera conexión por TLS
   nar0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
   bien_r=0; rec=0
+  ntr0=$(serie "$Q/serie.txt" | grep -c "\[nginx\] .*start worker process [0-9]")
   for _ in $(seq 1 12); do timeout 20 curl -s -o /dev/null --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> /dev/null; done
   for _ in 1 2 3; do
-    sh_ "NGINX -s reload -p /casa/.servicios/nginx/ -c /nginx.conf" > "$Q/recarga.txt" 2>&1 && rec=$((rec + 1))
+    # (lo de «nginx -s reload»: SIGHUP al maestro, el de nginx.pid; aquí con kill, que como
+    # root NGINX no encuentra a «web» en /etc/passwd y no pasa de leer la configuración)
+    sh_ 'BUSYBOX sh -c "kill -HUP `cat /casa/.servicios/nginx/nginx.pid`"' > "$Q/recarga.txt" 2>&1; cr=$?; [ $cr = 0 ] && rec=$((rec + 1))
     sleep 2
     for _ in $(seq 1 8); do
       timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> /dev/null | grep -q "Hola desde nginx" && bien_r=$((bien_r + 1))
@@ -1622,11 +1625,12 @@ while True:
   nreu=$(grep -c "^Reused, TLSv1.2" "$Q/s-reusa.txt")
   ncae=$(serie "$Q/serie.txt" | grep -c "NGINX (proceso [0-9]*) ha intentado")
   nar1=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
+  ntr1=$(serie "$Q/serie.txt" | grep -c "\[nginx\] .*start worker process [0-9]")
   hphp=bien
   [ $HAYPHP = 1 ] && { timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/hola.php" 2> /dev/null | grep -q "^suma: 5$" || hphp=mal; }
-  if [ $rec = 3 ] && [ $bien_r = 24 ] && [ "$ncae" = 0 ] && [ "$nar0" = "$nar1" ] && [ "$nreu" -ge 4 ] && [ $hphp = bien ] && sh_ SERVICIO | grep -q "^nginx  *en marcha"; then
-    ok "[pila] [K-1] tres recargas de nginx (nginx -s reload) con tráfico por TLS entre medias: las 24 peticiones de después, contestadas; ningún NGINX se cae ni lo vuelve a arrancar SERVICIO; la caché de sesiones compartida (shared:TLS) vale entre conexiones ($nreu sesiones de TLS 1.2 reutilizadas con -reconnect)$([ $HAYPHP = 1 ] && echo '; PHP por PHP-FPM sigue contestando')"
-  else ko "[pila] [K-1] recargar nginx con tráfico: $rec recargas, $bien_r de 24 contestadas, $ncae caídas de NGINX, «nginx» arranca $nar0 -> $nar1, $nreu sesiones reutilizadas, PHP $hphp | $(tail -2 "$Q/recarga.txt" | paste -sd ' ' | cut -c1-200) | $(serie "$Q/serie.txt" | grep -a 'NGINX (proceso' | tail -2 | paste -sd '|' | cut -c1-300)"; fi
+  if [ $rec = 3 ] && [ $((ntr1 - ntr0)) = 3 ] && [ $bien_r = 24 ] && [ "$ncae" = 0 ] && [ "$nar0" = "$nar1" ] && [ "$nreu" -ge 4 ] && [ $hphp = bien ] && sh_ SERVICIO | grep -q "^nginx  *en marcha"; then
+    ok "[pila] [K-1] tres recargas de nginx (SIGHUP al maestro, lo de «nginx -s reload») con tráfico por TLS entre medias: tres trabajadores nuevos, uno tras otro; las 24 peticiones de después, contestadas; ningún NGINX se cae ni lo vuelve a arrancar SERVICIO; la caché de sesiones compartida (shared:TLS) vale entre conexiones ($nreu sesiones de TLS 1.2 reutilizadas con -reconnect)$([ $HAYPHP = 1 ] && echo '; PHP por PHP-FPM sigue contestando')"
+  else ko "[pila] [K-1] recargar nginx con tráfico: $rec recargas ($((ntr1 - ntr0)) trabajadores nuevos), $bien_r de 24 contestadas, $ncae caídas de NGINX, «nginx» arranca $nar0 -> $nar1, $nreu sesiones reutilizadas, PHP $hphp | código $cr | $(tail -2 "$Q/recarga.txt" | paste -sd ' ' | cut -c1-200) | $(tail -3 "$Q/ssh-err.txt" | paste -sd ' ' | cut -c1-300) | $(serie "$Q/serie.txt" | grep -a '\[nginx\]' | tail -4 | paste -sd '|' | cut -c1-400) | $(serie "$Q/serie.txt" | grep -a 'NGINX (proceso' | tail -2 | paste -sd '|' | cut -c1-300)"; fi
   # [K-1] PHP-FPM con «pm = dynamic» (2 al empezar, hasta 8): el maestro sabe
   # cuántos de los suyos están ocupados por la tabla que comparte con ellos
   # (memoria compartida anónima, escrita por los hijos después de fork) y
