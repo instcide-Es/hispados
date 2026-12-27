@@ -315,17 +315,19 @@ if MODO in ('completo', 'entra'):
             with cerrojo:
                 rr.append(r)
     t0 = time.time()
-    hs = [threading.Thread(target=hilo, args=(k,)) for k in range(9)]
+    hs = [threading.Thread(target=hilo, args=(k,)) for k in range(6)]
     for h in hs:
         h.start()
     for h in hs:
         h.join()
     tt = time.time() - t0
-    # con una cuenta por subida caben 41 + 10·t; si la interna contara doble (90 peticiones),
-    # pasarían como mucho 41 + 10·t de 90: con t < 4,5 s, alguna sería 429
-    mira(len(rr) == 45 and all(sube_bien(r) for r in rr) and tt < 4.5,
-         'subidas: 45 a la vez (9 conexiones) en %.1f s, todas pasan (%d con 429): la interna de auth_request no cuenta en limit_req (contando doble, 90 peticiones, %d no cabrían en la ráfaga)' % (
-             tt, len([r for r in rr if r[0] == 429]), max(0, 90 - int(41 + 10 * tt))), (tt, sorted(set(r[0] for r in rr))))
+    # en t segundos el tope de la API deja pasar 41 + 10·t (la ráfaga de 40, más una, y 10 por
+    # segundo): 30 subidas caben contadas una vez; si la interna contara doble (60 peticiones),
+    # con t < 1,9 s alguna sería 429. (La 1.ª medida, con 45 en 0,1 s: 4 con 429, justo las
+    # 45 − 41 de una cuenta por subida; contando doble habrían sido 49)
+    mira(len(rr) == 30 and all(sube_bien(r) for r in rr) and tt < 1.5,
+         'subidas: 30 a la vez (6 conexiones) en %.1f s, todas pasan (%d con 429): la interna de auth_request no cuenta en limit_req (contando doble, 60 peticiones, %d no cabrían en la ráfaga)' % (
+             tt, len([r for r in rr if r[0] == 429]), max(0, 60 - int(41 + 10 * tt))), (tt, sorted(set(r[0] for r in rr))))
     time.sleep(5)
     # limit_conn 20: 19 peticiones a medias de esta IP y una subida: si la interna contara, serían 21
     socks = []
