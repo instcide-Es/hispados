@@ -1,0 +1,209 @@
+#!/bin/bash
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nucleo64/pruebas_vps_panel.sh T ISO [IMAGEN] - Hispa-Servidor en un VPS CON el
+# Panel a la vista de Internet (docs/64/PANEL.md, «El Panel en un VPS»): la
+# imagen ya instalada (imagen_vps.sh; o IMAGEN, una ya hecha) en una máquina
+# como la de Hetzner Cloud (cx23: q35, SeaBIOS, 2 procesadores, 4 GB, todo
+# virtio solo de hoy detrás de puertos raíz de PCIe), como en pruebas_vps64.sh.
+#   A. La primera entrada guiada por SSH con el Panel «desde cualquier sitio»
+#      (la 3 y «SI»); tras reiniciar: nginx-panel en marcha, la configuración
+#      con los topes, el puerto del panel abierto a todos, TLS 1.3 con
+#      X25519MLKEM768, la huella con «PANEL huella» SIN ADMIN (la misma que da
+#      el certificado que sirve nginx), y desde fuera (prueba_vps_panel.py
+#      completo): las cabeceras, entrar con contraseña y 2FA, la galleta, otro
+#      Origin y sin CSRF no, y los topes de nginx (cuerpo, plazos, conexiones y
+#      entradas por IP).
+#   A2. Una configuración del nginx del panel de antes (sin los topes, como en
+#      un servidor que se actualiza): al arrancar, el ayudante la pone al día y
+#      se sigue entrando; luego, contraseñas malas: la IP vetada SOLO en el
+#      puerto del panel (SSH sigue).
+#   B. Como el cx23: la primera entrada SIN paquetes (el Panel solo por
+#      Tailscale, sin nginx: desde fuera, el 8443 ni contesta); después,
+#      panel_vps.sh CUENTA@EQUIPO todos (instala nginx del CD, reinicia,
+#      ADMIN PANEL nginx, ADMIN PANEL desde todos, la huella) y se entra con
+#      la contraseña y el 2FA.
+# Última línea: «vps-panel: N bien, M mal». Pesa: unos 20 minutos con KVM.
+set -u
+AQUI=$(cd "$(dirname "$0")" && pwd)
+T=${1:?uso: pruebas_vps_panel.sh T ISO [IMAGEN]}; ISO=${2:?uso: pruebas_vps_panel.sh T ISO [IMAGEN]}; IMG=${3:-}
+mkdir -p "$T"; T=$(cd "$T" && pwd)
+BIEN=0; MAL=0
+ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
+ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
+SQ() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
+hayq() { SQ "$1" | grep -qE -- "$2"; }
+cuentaq() { SQ "$1" | grep -cE -- "$2"; }
+esperaq() { local k; for k in $(seq 1 $(($3 * 2))); do hayq "$1" "$2" && return 0; [ -n "${QP:-}" ] && ! kill -0 "$QP" 2> /dev/null && return 1; sleep 0.5; done; return 1; }
+esperan() { local k; for k in $(seq 1 $(($4 * 2))); do [ "$(cuentaq "$1" "$2")" -ge "$3" ] && return 0; [ -n "${QP:-}" ] && ! kill -0 "$QP" 2> /dev/null && return 1; sleep 0.5; done; return 1; }
+monq() { python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall((sys.argv[2] + '\n').encode()); time.sleep(0.5)" "$MQ" "$1" 2> /dev/null; }
+para() { [ -n "${QP:-}" ] || return 0; monq system_powerdown; local k; for k in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done; kill -- -"$QP" 2> /dev/null; wait "$QP" 2> /dev/null; QP=""; }
+trap 'para' EXIT
+KV=""; [ -w /dev/kvm ] && KV="-enable-kvm"
+echo "== Hispa-Servidor en un VPS con el Panel a la vista de Internet =="
+# la imagen
+if [ -z "$IMG" ]; then
+  t0=$(date +%s)
+  if bash "$AQUI/imagen_vps.sh" "$ISO" "$T/img" 4G > "$T/img.txt" 2>&1; then
+    ok "imagen_vps.sh (en $(( $(date +%s) - t0 )) s): $(grep -a '^INSTALAR: instalado en' "$T/img.txt" | cut -c1-120)"
+  else ko "imagen_vps.sh: $(tail -6 "$T/img.txt" | paste -sd '|' | cut -c1-600)"; echo "vps-panel: $BIEN bien, $MAL mal"; exit 1; fi
+  IMG=$(ls "$T"/img/hispa-servidor-vps*.img 2> /dev/null | head -1)
+fi
+[ -s "$IMG" ] || { ko "no está la imagen «$IMG»"; echo "vps-panel: $BIEN bien, $MAL mal"; exit 1; }
+parte() { sgdisk -i "$2" "$1" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}'; }
+read -r ci cf <<< "$(parte "$IMG" 4)"
+ssh-keygen -q -t ed25519 -N '' -f "$T/k" -C 'vps-panel@prueba' <<< y > /dev/null 2>&1
+vuelca() {   # DISCO: la imagen al principio de 38 GB, con la llave en la casa (como desde el rescate)
+  rm -f "$1"; truncate -s 38G "$1"
+  dd if="$IMG" of="$1" bs=4M conv=notrunc,sparse status=none
+  dd if="$1" of="$T/casa.part" bs=4M iflag=skip_bytes,count_bytes skip=$((ci * 512)) count=$(((cf - ci + 1) * 512)) conv=sparse status=none
+  mmd -i "$T/casa.part" ::.ssh 2> /dev/null
+  mcopy -o -i "$T/casa.part" "$T/k.pub" ::.ssh/authorized_keys
+  dd if="$T/casa.part" of="$1" bs=4M oflag=seek_bytes seek=$((ci * 512)) conv=notrunc status=none
+  rm -f "$T/casa.part"
+}
+casa_de() { echo "$1@@$(( $(parte "$1" 4 | cut -d' ' -f1) * 512 ))"; }
+RP="-device pcie-root-port,id=rp1,bus=pcie.0,chassis=1,addr=2.0,multifunction=on"
+for k in 2 3 4 5 6 7 8; do RP="$RP -device pcie-root-port,id=rp$k,bus=pcie.0,chassis=$k,addr=2.$((k - 1))"; done
+EXTRA="-device virtio-vga -device qemu-xhci,bus=rp2 -device virtio-serial-pci,disable-legacy=on,bus=rp3 -device virtio-balloon-pci,disable-legacy=on,bus=rp4 -device virtio-rng-pci,disable-legacy=on,bus=rp5"
+P22=$((20000 + RANDOM % 20000)); P84=$((P22 + 1))
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
+SCSI() { echo "-device virtio-scsi-pci,disable-legacy=on,id=vs,bus=rp6 -drive file=$1,if=none,id=d0,format=raw -device scsi-hd,drive=d0,bus=vs.0"; }
+MQ=$T/mon.sock
+maquina() {   # SALIDA DISCO
+  rm -f "$1" "$MQ"
+  # shellcheck disable=SC2086,SC2046
+  setsid timeout 2400 qemu-system-x86_64 $KV -machine q35 -cpu max -smp 2 -m 4096 -display none -serial file:"$1" -monitor unix:"$MQ",server,nowait \
+    -rtc base=utc $RP $EXTRA $RED $(SCSI "$2") > "$1.qemu" 2>&1 &
+  QP=$!
+}
+SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -p $P22"
+shq() { timeout 120 ssh $SO -i "$T/k" "$@" < /dev/null 2>> "$T/ssh-err.txt"; }
+contesta() { python3 -I -c "
+import socket, sys
+s = socket.create_connection(('127.0.0.1', int(sys.argv[1])), 6); s.settimeout(6)
+try:
+    s.sendall(b'\\x16\\x03\\x01\\x00\\x05hola!')
+    d = s.recv(64)
+except Exception:
+    d = b''
+print('si' if d else 'no')" "$1" 2> /dev/null || echo no; }
+# hasta que estén en marcha los del panel (pocas conexiones: SSHD atiende 10 por minuto desde una IP)
+en_marcha() {   # CUENTA
+  local st="" k
+  for k in $(seq 1 40); do
+    st=$(shq "$1@127.0.0.1" SERVICIO | tr -d '\r')
+    grep -q "^panel  *en marcha" <<< "$st" && grep -q "^nginx-panel  *en marcha" <<< "$st" && grep -q "^panel-ayudante  *en marcha" <<< "$st" && break
+    sleep 8
+  done
+  echo "$st"
+}
+huella_servida() { echo | timeout 20 openssl s_client -connect "127.0.0.1:$P84" 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | sed 's/^.*=//'; }
+CL='Cla\ve-ñ@9x'
+PY=$AQUI/programas/servidor/pruebas
+
+# ---------- A. la primera entrada con el Panel desde Internet ----------
+D1=$T/vpsA.img; vuelca "$D1"
+maquina "$T/sA.txt" "$D1"
+if esperaq "$T/sA.txt" "Bienvenido a Hispa-Servidor" 300; then
+  ok "[A] la imagen volcada arranca en la máquina como el cx23 (BIOS, virtio-scsi y virtio-net solo de hoy) y llega a la primera entrada"
+else ko "[A] el arranque: $(SQ "$T/sA.txt" | grep -aE '^Cargador|^Línea|^virtio|Red: 0|Bienvenido|MAL|parado' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+c84=$(contesta $P84)
+PANEL_DESDE=3 python3 -I "$PY/guia_ssh.py" "$P22" "$T/k" "$T/kh" "Ana María" "$CL" "vps-panel" > "$T/guiaA.txt" 2>&1
+gA=$(tr -d '\r' < "$T/guiaA.txt")
+SEC=$(grep -oE "O escriba a mano este secreto: [A-Z2-7 ]+" <<< "$gA" | head -1 | sed 's/^.*secreto: //; s/ *$//')
+if grep -q "^guia_ssh: bien" <<< "$gA" && grep -q "El Panel: desde cualquier sitio (Internet)" <<< "$gA" && grep -q "Para confirmarlo, escriba SI" <<< "$gA" \
+   && grep -q "ssh anamaria@IP-DEL-SERVIDOR PANEL huella" <<< "$gA" && grep -q "ADMIN TAILSCALE conectar" <<< "$gA" && [ -n "$SEC" ] && [ "$c84" = no ]; then
+  ok "[A] la primera entrada guiada por SSH con el Panel «desde cualquier sitio» (la 3 y «SI»), nginx y php del CD; la guía dice cómo ver la huella por SSH sin ADMIN y lo de Tailscale; antes de ella, el 8443 ni contesta"
+else ko "[A] la guía: 8443 antes «$c84»; $(grep -aE 'guia_ssh|Paso 6|El Panel|SI|huella|MAL' <<< "$gA" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
+if esperan "$T/sA.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; then
+  st=$(en_marcha anamaria)
+  sleep 61   # (SSHD: 10 conexiones por minuto desde una IP)
+  if grep -q "^nginx-panel  *en marcha" <<< "$st" && grep -q "^panel  *en marcha" <<< "$st"; then
+    ok "[A] tras reiniciar: panel, panel-ayudante y nginx-panel en marcha"
+  else ko "[A] tras reiniciar: $(paste -sd '|' <<< "$st" | cut -c1-400) | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+else ko "[A] no vuelve a arrancar tras la guía: $(SQ "$T/sA.txt" | grep -aE '^Línea|Reinici|MAL|parado' | tail -4 | paste -sd '|')"; fi
+conf=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
+if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "ssl_handshake_timeout 10s;" <<< "$conf" \
+   && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -q "location ~ ^/api/(archivo-sube|importa)\$" <<< "$conf"; then
+  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de las entradas, plazos cortos (ssl_handshake_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
+else ko "[A] la configuración del nginx del panel: $(grep -cE 'limit_|timeout|client_max' <<< "$conf") líneas de topes; $(head -c 300 <<< "$conf" | paste -sd ' ')"; fi
+adm() { HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$1" "$2" "${@:3}" 2>&1 | tr -d '\r'; }
+cfo=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
+if grep -q "8443/tcp:todos" <<< "$cfo"; then
+  ok "[A] en el cortafuegos del núcleo (/dev/cortafuegos), el puerto del panel abierto a todos: «$(grep -oE '[a-z]*=?[^ =]*8443/tcp:todos' <<< "$cfo" | head -1)»"
+else ko "[A] el puerto del panel en el cortafuegos: «$(grep -o '[^ ]*8443[^ ]*' <<< "$cfo" | head -3 | paste -sd ' ')» | $(grep -v '^panel\|ADMIN' <<< "$cfo" | head -c 300 | paste -sd ' ')"; fi
+sleep 30
+hu=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r' | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1)
+hc=$(huella_servida)
+if [ -n "$hu" ] && [ "$hu" = "$hc" ]; then
+  ok "[A] «PANEL huella» por SSH, sin ADMIN (la cuenta no ve la carpeta del uid 150: lee /casa/.conf/nginx-panel/huella.txt), es la del certificado que sirve nginx en el 8443 (${hu:0:23}…)"
+else ko "[A] la huella: por SSH «$hu»; la servida «$hc»; $(shq anamaria@127.0.0.1 'PANEL huella' | head -3 | paste -sd ' ')"; fi
+grupo=$(echo | timeout 20 openssl s_client -connect "127.0.0.1:$P84" -groups X25519MLKEM768 2>&1 | grep -aE "Negotiated TLS1.3 group|Server Temp Key|^ *Protocol" | paste -sd ' ')
+if grep -q "X25519MLKEM768" <<< "$grupo"; then ok "[A] TLS 1.3 poscuántico en el panel: «$(sed 's/  */ /g' <<< "$grupo" | cut -c1-120)»"
+else ko "[A] el grupo de TLS: «$grupo» (OpenSSL del anfitrión: $(openssl version))"; fi
+python3 -I "$PY/prueba_vps_panel.py" completo "https://127.0.0.1:$P84" "$SEC" "$CL" anamaria > "$T/pyA.txt" 2>&1
+sed 's/^  bien: /  bien: [A] /; s/^  MAL:  /  MAL:  [A] /' "$T/pyA.txt" | grep -E "^  (bien|MAL)"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyA.txt")))
+grep -q "^vps-panel:" "$T/pyA.txt" || ko "[A] prueba_vps_panel.py no acaba: $(tail -3 "$T/pyA.txt" | paste -sd '|' | cut -c1-400)"
+para
+
+# ---------- A2. una configuración de antes; y el veto, solo del puerto del panel ----------
+# (en la casa, apagada: el nginx.conf de antes, sin los topes, como el de un servidor que se actualiza)
+mcopy -o -i "$(casa_de "$D1")" ::.conf/nginx-panel/nginx.conf "$T/nginx-nuevo.conf"
+grep -vE "limit_|_timeout|keepalive_|client_header_buffer|large_client|^ *# \(VPS|^ *# conexiones|^ *# 64 KB|^ *# entrar|^ *# las dos subidas" "$T/nginx-nuevo.conf" > "$T/nginx-viejo.conf"
+mcopy -o -i "$(casa_de "$D1")" "$T/nginx-viejo.conf" ::.conf/nginx-panel/nginx.conf
+maquina "$T/sA2.txt" "$D1"
+esperaq "$T/sA2.txt" "^Línea de órdenes: servidor rapido sistema=" 300
+st=$(en_marcha anamaria)
+sleep 61
+conf2=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
+rg=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX grep -a arrancar:.la.configuraci /casa/.hispa/registro/panel-ayudante.log | grep -a "al arrancar: la configuración" | tail -1)
+[ -n "$rg" ] || rg=$(SQ "$T/sA2.txt" | grep -a "al arrancar: la configuración del nginx del panel" | tail -1)
+if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf2" && cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && grep -q "al día" <<< "$rg"; then
+  ok "[A2] con la configuración de antes (sin topes) en la casa, al arrancar el ayudante la rehace igual que la nueva y recarga nginx-panel: «$(sed 's/^.*al arrancar: //' <<< "$rg" | cut -c1-140)»"
+else ko "[A2] la configuración de antes: topes $(grep -c 'limit_' <<< "$conf2"); igual a la nueva: $(cmp -s <(printf '%s\n' "$conf2") <(tr -d '\r' < "$T/nginx-nuevo.conf") && echo si || echo no); registro «$rg»; $(grep -E '^(panel|nginx-panel)' <<< "$st" | paste -sd '|')"; fi
+python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SEC" "$CL" anamaria > "$T/pyA2.txt" 2>&1
+sed 's/^  bien: /  bien: [A2] /; s/^  MAL:  /  MAL:  [A2] /' "$T/pyA2.txt" | grep -E "^  (bien|MAL)"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA2.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyA2.txt")))
+python3 -I "$PY/prueba_vps_panel.py" veto "https://127.0.0.1:$P84" "$CL" anamaria > "$T/pyA2v.txt" 2>&1
+sed 's/^  bien: /  bien: [A2] /; s/^  MAL:  /  MAL:  [A2] /' "$T/pyA2v.txt" | grep -E "^  (bien|MAL)"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyA2v.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyA2v.txt")))
+sleep 61
+vv=$(shq anamaria@127.0.0.1 ver | tr -d '\r' | head -1)
+c84v=$(contesta $P84)
+if [ -n "$vv" ] && [ "$c84v" = no ]; then
+  ok "[A2] vetada 10.0.2.2 por el panel: el 8443 no le contesta, y SSH sí («$vv»): el veto del panel es solo para su puerto («veta=IP:S:8443/tcp»), como el de SSHD para el 22"
+else ko "[A2] tras el veto del panel: SSH «$vv»; el 8443 «$c84v»; $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+para
+
+# ---------- B. como el cx23: sin nginx en la primera entrada; luego, panel_vps.sh ----------
+sleep 2
+P22=$((P22 + 7)); P84=$((P22 + 1))
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
+SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/khB -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -p $P22"
+D2=$T/vpsB.img; vuelca "$D2"
+maquina "$T/sB.txt" "$D2"
+esperaq "$T/sB.txt" "Bienvenido a Hispa-Servidor" 300
+SIN_PAQ=1 PANEL_DESDE=1 python3 -I "$PY/guia_ssh.py" "$P22" "$T/k" "$T/khB" "Eva Sin" "$CL" "vps-cx23" > "$T/guiaB.txt" 2>&1
+gB=$(tr -d '\r' < "$T/guiaB.txt")
+SECB=$(grep -oE "O escriba a mano este secreto: [A-Z2-7 ]+" <<< "$gB" | head -1 | sed 's/^.*secreto: //; s/ *$//')
+sleep 20
+c84b=$(contesta $P84)
+if grep -q "^guia_ssh: bien" <<< "$gB" && grep -q "El Panel: solo por Tailscale" <<< "$gB" && [ -n "$SECB" ] && [ "$c84b" = no ]; then
+  ok "[B] como en el cx23: la primera entrada sin nginx ni php, el Panel «solo por Tailscale»; desde fuera, el 8443 ni contesta"
+else ko "[B] la primera entrada sin paquetes: 8443 «$c84b»; $(grep -aE 'guia_ssh|El Panel|MAL' <<< "$gB" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+sleep 61
+HISPA_CLAVE=$CL PUERTO=$P22 LLAVE=$T/k CONOCIDOS=$T/khB bash "$AQUI/panel_vps.sh" evasin@127.0.0.1 todos > "$T/panel_vps.txt" 2>&1
+pv=$(tr -d '\r' < "$T/panel_vps.txt")
+hub=$(grep -oE "huella SHA-256 del certificado: ([0-9A-F]{2}:){31}[0-9A-F]{2}" <<< "$pv" | sed 's/^.*: //')
+hcb=$(huella_servida)
+if grep -q "^panel_vps: bien: el Panel en https://127.0.0.1:8443/ (desde todos)" <<< "$pv" && grep -q "reiniciando" <<< "$pv" && [ -n "$hub" ] && [ "$hub" = "$hcb" ]; then
+  ok "[B] panel_vps.sh evasin@EQUIPO todos: nginx (y acme) del CD, reinicio, ADMIN PANEL nginx, ADMIN PANEL desde todos; la huella que da es la del certificado que sirve nginx (${hub:0:23}…)"
+else ko "[B] panel_vps.sh: «$(grep -E '^panel_vps' <<< "$pv" | tail -3 | paste -sd '|' | cut -c1-500)»; huella «$hub» / servida «$hcb»"; fi
+python3 -I "$PY/prueba_vps_panel.py" entra "https://127.0.0.1:$P84" "$SECB" "$CL" evasin > "$T/pyB.txt" 2>&1
+sed 's/^  bien: /  bien: [B] /; s/^  MAL:  /  MAL:  [B] /' "$T/pyB.txt" | grep -E "^  (bien|MAL)"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB.txt")))
+para
+echo "vps-panel: $BIEN bien, $MAL mal"

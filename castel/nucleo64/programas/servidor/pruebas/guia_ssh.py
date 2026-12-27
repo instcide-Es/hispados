@@ -11,7 +11,7 @@
 # guía: el 2FA (el código, calculado aquí del secreto que enseña), la llave
 # (la de antes, que ya tiene: «3»), solo con llave, el equipo EQUIPO, sin
 # dominio, nginx y php del CD, el Panel desde la red de casa («2»), «¿Lo
-# hago?» y reiniciar. [H-3] Con SIN_PAQ=1, SSH también con contraseña («n»: el
+# hago?» y reiniciar (con PANEL_DESDE=3, el Panel desde Internet: «3» y «SI»). [H-3] Con SIN_PAQ=1, SSH también con contraseña («n»: el
 # aviso de que no lleva segundo factor), nginx y php no: no se reinicia, y
 # ENTRAR tiene que cerrar la sesión (sin «Hispa-64: entrar» ni «Usuario:»).
 # Todo lo que llega, a la salida; la última línea:
@@ -20,6 +20,7 @@ import os, pty, re, select, sys, time, base64, hmac, hashlib, struct
 
 PUERTO, LLAVE, CONOCIDOS, NOMBRE, CLAVE, EQUIPO = sys.argv[1:7]
 SIN_PAQ = os.environ.get("SIN_PAQ") == "1"   # [H-3] sin paquetes: no se reinicia
+PANEL_DESDE = os.environ.get("PANEL_DESDE", "2")   # (VPS) 1: solo Tailscale (como el cx23); 3: desde Internet
 
 
 def totp(sec):
@@ -132,10 +133,18 @@ if b'mariadb' in m.group(1):
     di('')
     if not espera('Paso 6 de 7', 900):
         mal('no llega al paso 6')
-PASOS = [
-    (r'Escriba 1, 2 o 3 \[1\]', '2', 10),
-    (r'¿Lo hago\?', '', 20),
-]
+if PANEL_DESDE == '3':
+    # (pruebas_vps_panel.sh) el Panel desde Internet: la 3 y «SI»
+    PASOS = [
+        (r'Escriba 1, 2 o 3 \[1\]', '3', 10),
+        (r'escriba SI \(en mayúsculas\)', 'SI', 10),
+        (r'¿Lo hago\?', '', 20),
+    ]
+else:
+    PASOS = [
+        (r'Escriba 1, 2 o 3 \[1\]', '1' if PANEL_DESDE == '1' else '2', 10),
+        (r'¿Lo hago\?', '', 20),
+    ]
 for p, r, t in PASOS:
     if not espera(p, t):
         mal('no sale «%s»' % p)
