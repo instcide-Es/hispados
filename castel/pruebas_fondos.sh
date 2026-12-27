@@ -195,7 +195,7 @@ CAPTURAS=$G ESCRIBE=1 SATA=$U MEMORIA=64 MODULOS= ARRANQUE=escritorio $AQUI/nucl
   ":escribe C:\\HISPA\\TAPIZ2.BIN C:\\USUARIOS\\ANA\\DOCUMENT\\MIA.JPG" ":tecla ret" ":pausa 3" ":captura f7" > $D/a.sal 2>&1
 tr -d '\r' < $D/a.sal > $D/a.txt
 S=$D/a.txt
-mira "(F-1) Ana (normal) ha entrado y pone de fondo una foto suya (MINIAT, con su permiso)" "^cuentas: entra Ana (el usuario 1)$" \
+mira "(F-1) Ana (normal) ha entrado y pone de fondo una foto suya (MINIAT, con su permiso)" "cuentas: entra Ana (el usuario 1)$" \
   "^miniat: Puesto de fondo: MIA.JPG (1600 x 1200, a 800 x 600)\.$"
 mira "(F-1) la 172 con a = 2 y la foto de Bea: «acceso denegado» (no puede leerla), y el núcleo lo apunta" \
   "^permisos: acceso denegado a C:.USUARIOS.BEA.DOCUMENT.FOTO.JPG para el tapiz (el usuario 1)$" "^tapiz2: C:.USUARIOS.BEA.DOCUMENT.FOTO.JPG: no (acceso denegado"
@@ -211,7 +211,7 @@ cp $U $D/b.img; mcopy -o -i $D/b.img $D/UBEA.TXT ::HISPA/USUARIOS.TXT
 CAPTURAS=$G ESCRIBE=1 SATA=$D/b.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 16" > $D/b.sal 2>&1
 tr -d '\r' < $D/b.sal > $D/b.txt
 S=$D/b.txt
-mira "(F-1) con la sesión de Bea, el origen que puso Ana no se rehace a la medida" "^cuentas: entra Bea (el usuario 2)$" \
+mira "(F-1) con la sesión de Bea, el origen que puso Ana no se rehace a la medida" "cuentas: entra Bea (el usuario 2)$" \
   "^escritorio: el tapiz no se rehace a la medida (no es de esta sesión: C:.USUARIOS.ANA.DOCUMENT.MIA.JPG)$"
 if ! grep -aq "lanzo .MINIAT.BIN\|^miniat: " $S && saca $D/b.img HISPA/FONDO.HPM $D/hpm2 && [ "$(stat -c %s $D/hpm2)" = $((12 + 800 * 600 * 4)) ]; then
   ok "(F-1) ni se lanza MINIAT ni cambia FONDO.HPM (se queda el de 800 x 600, estirado)"
@@ -222,14 +222,14 @@ printf 'C:\\HISPA\\FONDOS\\43\\FAMILIA.JPG\n1' > $D/ORI.PAQ; mcopy -o -i $D/c.im
 CAPTURAS=$G ESCRIBE=1 SATA=$D/c.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 20" > $D/c.sal 2>&1
 tr -d '\r' < $D/c.sal > $D/c.txt
 S=$D/c.txt
-mira "(F-1) con la sesión de Bea y el origen del paquete (\\HISPA\\FONDOS\\, de todos), aunque lo pusiera Ana: sí se rehace" "^cuentas: entra Bea (el usuario 2)$" \
+mira "(F-1) con la sesión de Bea y el origen del paquete (\\HISPA\\FONDOS\\, de todos), aunque lo pusiera Ana: sí se rehace" "cuentas: entra Bea (el usuario 2)$" \
   "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^miniat: Puesto de fondo: FAMILIA.JPG (1600 x 1200, a 1024 x 768)\.$"
 # 6d. y Ana, a 1024 x 768, con el suyo: sí (al entrar, con sus permisos)
 cp $U $D/d.img
 CAPTURAS=$G ESCRIBE=1 SATA=$D/d.img MEMORIA=64 MODULOS= ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 $AQUI/nucleo32/probar.sh $F/SEMILLA.BIN ":pausa 20" > $D/d.sal 2>&1
 tr -d '\r' < $D/d.sal > $D/d.txt
 S=$D/d.txt
-mira "(F-1) con la sesión de Ana y el suyo: se rehace al entrar ella" "^cuentas: entra Ana (el usuario 1)$" \
+mira "(F-1) con la sesión de Ana y el suyo: se rehace al entrar ella" "cuentas: entra Ana (el usuario 1)$" \
   "^escritorio: el tapiz, otra vez a la medida (1024 x 768)$" "^miniat: Puesto de fondo: MIA.JPG (1600 x 1200, a 1024 x 768)\.$"
 if ! grep -aq "excepción\|^\*\*\* " $D/b.txt $D/c.txt $D/d.txt; then ok "(F-1) ni una excepción ni una queja del núcleo (Bea y Ana, a 1024 x 768)"
 else ko "el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $D/b.txt $D/c.txt $D/d.txt | head -2 | tr '\n' ' ')"; fi
