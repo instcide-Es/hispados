@@ -4312,8 +4312,11 @@ módulo Usuario
         si instalado() entonces copiar(ruta, "\\HISPA\\FONDO.HPM") sino copiar(ruta, "\\FONDO.HPM") fin
     fin
 
-    ; (FONDOS) y su origen: «\HISPA\FONDO.ORI» o «\FONDO.ORI» (una línea, la
-    ; ruta entera de la imagen, con su letra: «C:\HISPA\FONDOS\43\BRASA.JPG»)
+    ; (FONDOS) y su origen: «\HISPA\FONDO.ORI» o «\FONDO.ORI». Dos líneas: la
+    ; ruta entera de la imagen, con su letra («C:\HISPA\FONDOS\43\BRASA.JPG»),
+    ; y (F-1, 27/12/2026) el uid de quien la puso, en decimal («3»; 0 sin
+    ; cuentas). El escritorio solo la rehace a otra medida en la sesión de ese
+    ; mismo usuario, o si la imagen es del paquete (\HISPA\FONDOS\)
     público función ruta_del_origen(ruta: puntero a byte)
         si instalado() entonces copiar(ruta, "\\HISPA\\FONDO.ORI") sino copiar(ruta, "\\FONDO.ORI") fin
     fin
@@ -4321,11 +4324,19 @@ módulo Usuario
     ; (FONDOS) la 172 con a = 2 (ya se ha mirado que sea la del escritorio):
     ; la ruta que da el programa, con su ruta entera y su letra, a FONDO.ORI.
     ; Solo si hay una imagen puesta (FONDO.HPM) y la ruta es un texto normal
-    ; (nada por debajo del espacio: va a ser el argumento de un programa)
+    ; (nada por debajo del espacio: va a ser el argumento de un programa).
+    ; (F-1, 27/12/2026, «delegado confundido») y solo si quien llama PUEDE
+    ; LEERLA: el fondo es del equipo y el escritorio lanza MINIAT /TAPIZ con
+    ; los permisos del que entra después; Ana daba la ruta de una foto de la
+    ; carpeta de Bea y, al entrar Bea, su foto acababa de fondo para todos.
+    ; Por el usuario (usuario_puede_leer: lo de su carpeta y lo libre; ni lo
+    ; de otro ni lo secreto, ni con «.» o «..»), como el buscador. Y apunta
+    ; quién lo puso (la segunda línea)
     función origen_del_tapiz(b: nat32): nat32
         variable ruta: arreglo [24] de byte
-        variable entera: arreglo [264] de byte      ; (la letra, «:» y MAX_RUTA)
-        variable u, m, n, i: nat32
+        variable entera: arreglo [280] de byte      ; (la letra, «:», MAX_RUTA, «\n» y el uid)
+        variable cifras: arreglo [12] de byte
+        variable u, m, n, i, k, v: nat32
         si del_sistema >= MAX_UNIDADES o en_memoria(del_sistema) o no escribible(del_sistema) entonces devolver PROTEGIDO fin
         si no ruta_de_usuario(b, dirección(entera[2]), u) entonces devolver NO_VALE fin
         si u >= MAX_UNIDADES o no unidades[u].hay o unidades[u].letra = 0 entonces devolver NO_VALE fin
@@ -4336,10 +4347,33 @@ módulo Usuario
         para i desde 0 hasta n - 1 hacer
             si entera[i] < 32 entonces devolver NO_VALE fin
         fin
+        ; (F-1) que la pueda leer él (sin cuentas, todo es de todos)
+        si Cuentas.hay_cuentas y no usuario_puede_leer(actual.uid, u, dirección(entera[2])) entonces
+            denegados := denegados + 1
+            imprimir2("permisos: acceso denegado a %s para el tapiz (el usuario %u)\n", nat32(dirección(entera[0])), actual.uid)
+            devolver DENEGADO
+        fin
         ruta_del_tapiz(ruta)
         m := abrir_archivo(del_sistema, ruta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver NO_HAY fin
         cerrar_archivo(m)
+        ; la segunda línea: el uid, en decimal
+        v := actual.uid
+        k := 0
+        cifras[0] := '0'
+        mientras v <> 0 o k = 0 hacer
+            cifras[k] := byte('0' + v mod 10)
+            v := v div 10
+            k := k + 1
+        fin
+        entera[n] := '\n'
+        n := n + 1
+        mientras k > 0 hacer
+            k := k - 1
+            entera[n] := cifras[k]
+            n := n + 1
+        fin
+        entera[n] := 0
         ruta_del_origen(ruta)
         m := abrir_archivo(del_sistema, ruta, PARA_CREAR)
         si m >= PRIMER_ERROR entonces devolver m fin

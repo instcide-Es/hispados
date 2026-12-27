@@ -283,6 +283,7 @@ módulo Permisos
         regla("MANDOS.INI", NADIE, falso)                  ; (MANDOS-1) la configuración de los mandos de juegos: la escribe el núcleo (la llamada 250, 8)
         regla("PUNTERO.INI", NADIE, falso)                 ; (PUNTEROS) el puntero del ratón: lo escribe el núcleo (la llamada 177)
         regla("FONDO.HPM", NADIE, falso)                   ; (MIRADOR) el tapiz con imagen: solo el núcleo (la llamada 172)
+        regla("FONDO.ORI", NADIE, falso)                   ; (FONDOS, F-1) de dónde salió y quién lo puso: solo el núcleo (lo de \HISPA ya es de nadie; dicho, por si acaso)
         regla("NUCLEO.BIN", NADIE, falso)
         regla("NUCLEO.ANT", NADIE, falso)
         regla("MBR.ANT", NADIE, falso)
