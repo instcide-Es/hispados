@@ -673,6 +673,11 @@ No es un fallo: es lo que se eligió.
 3. **Desde Internet** (`ADMIN PANEL desde todos`, o la 3 y «SI» en la guía):
    contraseña (Argon2id) + 2FA TOTP siempre, vetos por IP en el cortafuegos,
    y desde ahora los **plazos y el tope de cuerpo** de nginx de abajo.
+   **Ojo con el veto**: es de **toda la IP** (también SSH). Quien comparte
+   IP con el administrador (CGNAT del operador, la wifi de un bar o de un
+   hotel) puede dejarle sin SSH unos minutos fallando 5 contraseñas del
+   panel. La otra puerta, entonces, es la **consola del proveedor** (la de
+   Hetzner Cloud en el cx23), o esperar a que pase el veto.
 
 **`panel_vps.sh CUENTA@EQUIPO tunel|local|todos`** (nuevo, desde fuera, por
 SSH, como `actualiza_vps.sh`; la contraseña en `HISPA_CLAVE`): si faltan,
@@ -766,7 +771,7 @@ Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
 | V-13 | ALTA (disponibilidad) | **K-1**: cualquier recarga del nginx del panel tras haber servido conexiones (otro `ADMIN PANEL nginx`, el certificado de `panel.DOMINIO`, cambiar el puerto) tumbaba el panel: el proceso nuevo se cae (SIGSEGV, «shared memory zone "PANEL" was locked») y el 8443 deja de contestar. De antes de esta rama; la causa, en el núcleo (SERVIDOR.md §20.10) | **esquivado** en el panel (`ssl_session_cache off`, sin zonas compartidas; probado: recarga tras tráfico, sin caídas); **el nginx de las webs sigue con `shared:TLS:2m`**: le pasa lo mismo al recargar tras pedir un certificado |
 | V-2 | MEDIA | 33 MB de cuerpo sin sesión en cualquier ruta: nginx lo escribe en la casa antes de PANELD (256 × 33 MB) | **arreglado** a 64 KB salvo las dos subidas (probado); en esas dos sigue antes de la sesión (≤ 20 × 33 MB por IP): propuesto `auth_request` a una ruta de PANELD que mire la sesión antes de leer el cuerpo |
 | V-3 | MEDIA (disponibilidad) | muchas IP a la vez contra la contraseña: el ayudante es de un hilo y cada intento es un Argon2id: con una red de miles de IP se atasca el Panel (no se entra: falta el 2FA) | mitigado solo por el veto a los 5 fallos y el /64 (el tope de 12 por minuto y IP, fuera hasta K-1); de fondo: Tailscale o el certificado de cliente |
-| V-4 | BAJA | el veto del panel cortaba también SSH a esa IP | **arreglado** (solo el 8443; probado) |
+| V-4 | BAJA | el veto del panel corta también SSH a esa IP (y a quien la comparta: CGNAT, una wifi pública) | **queda así, a propósito** (0e6d080a: manda lo más estricto; probado que ni el 8443 ni SSH contestan a la vetada); la otra puerta, la consola del proveedor |
 | V-5 | BAJA | PANELD reservaba 32 MB para `/api/importaXYZ` (prefijo) | **arreglado** |
 | V-6 | BAJA | IPv6: los vetos van por dirección y dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); cuando vuelvan los `limit_*` (K-1), agruparlos por /64 |
 | V-7 | BAJA | la terminal web (la cuenta, con el grupo de administradores) queda a la vista de Internet con `desde=todos` (con 2FA reciente) | queda; propuesto: una casilla para apagarla cuando el Panel está abierto a Internet |
