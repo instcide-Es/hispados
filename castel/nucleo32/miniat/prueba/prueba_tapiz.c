@@ -6,6 +6,7 @@
  *       -pantalla AxB     lo que mide la pantalla (800x600 si no se dice)
  *       -libres MB        la memoria libre que dice el núcleo (64)
  *       -niega            la 172 dice DENEGADO (la visita, otra sesión)
+ *       -sinorigen        la 172 con a = 2 (FONDO.ORI) dice DISCO_LLENO
  *   Las rutas («C:\HISPA\X.JPG», «\X.JPG») se buscan en RAIZ (sin la letra,
  *   con «/»). Escribe lo que dice MINIAT, «codigo=N», «origen=RUTA» (la 172
  *   con a = 2) y deja la imagen que recibe la 172 (a = 1) en SALIDA.PPM.
@@ -97,7 +98,7 @@ int mt_info(const unsigned char *d, unsigned int n, int *an, int *al, int *comp)
 
 /* ---- el núcleo de mentira ---- */
 static const char *raiz, *salida;
-static unsigned int pant_an = 800, pant_al = 600, libres_mb = 64, niega, llamadas_172, callado;	/* (callado: el fuzz) */
+static unsigned int pant_an = 800, pant_al = 600, libres_mb = 64, niega, sinorigen, llamadas_172, callado;	/* (callado: el fuzz) */
 static FILE *abiertos[16];
 
 static unsigned int mt_err(void) { return 0xFFFFFFFFu; }
@@ -193,6 +194,8 @@ unsigned int mt_pon_tapiz(unsigned int an, unsigned int al, const unsigned int *
 
 unsigned int mt_origen_tapiz(const char *ruta)
 {
+	if (sinorigen)
+		return 0xFFFFFFF8u;	/* DISCO_LLENO */
 	if (!callado)
 		printf("origen=%s\n", ruta);
 	return 0;
@@ -266,6 +269,9 @@ int main(int argc, char **argv)
 			i += 2;
 		} else if (!strcmp(argv[i], "-niega")) {
 			niega = 1;
+			i++;
+		} else if (!strcmp(argv[i], "-sinorigen")) {
+			sinorigen = 1;
 			i++;
 		} else
 			return 2;

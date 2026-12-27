@@ -276,7 +276,7 @@ int tapiz(const char *args)
 	u64 hace_falta;
 	u8 *datos, *img;
 	u32 *sal;
-	int w, h, comp;
+	int w, h, comp, w0, h0;
 	char *q;
 
 	while (*args == ' ')
@@ -366,6 +366,8 @@ int tapiz(const char *args)
 	}
 	if (h < 0)
 		h = -h;
+	w0 = w;
+	h0 = h;
 	if (w > MAX_LADO || h > MAX_LADO || (u64)w * (u64)h > MAX_PUNTOS_TAPIZ) {
 		char e[160];
 
@@ -413,6 +415,12 @@ int tapiz(const char *args)
 		   : "La imagen est\xA0 estropeada o es de una variante que no se sabe leer.\n");
 		return mt_sin_memoria() ? 4 : 1;
 	}
+	/* (revisión) lo descodificado tiene que medir lo que dijo la cabecera:
+	 * los topes y la memoria se han mirado con eso */
+	if (w != w0 || h != h0) {
+		di("La imagen est\xA0 estropeada: no mide lo que dice su cabecera.\n");
+		return 1;
+	}
 	sal = malloc((size_t)W * H * 4);
 	if (!sal) {
 		di("No hay memoria bastante para hacer el fondo.\n");
@@ -437,9 +445,9 @@ int tapiz(const char *args)
 		return 2;
 	}
 	/* de dónde ha salido (la pedida: con otra resolución se elige otra vez) */
-	mt_origen_tapiz(ruta);
+	i = mt_origen_tapiz(ruta);
 	{
-		char e[200];
+		char e[MAX_RUTA + 160];	/* (revisión) el nombre puede ser casi tan largo como la ruta */
 
 		q = pon(e, "Puesto de fondo: ");
 		q = pon(q, t);
@@ -451,7 +459,7 @@ int tapiz(const char *args)
 		q = num(q, W);
 		q = pon(q, " x ");
 		q = num(q, H);
-		pon(q, ").\n");
+		pon(q, ES_ERROR(i) ? ").\n(No se ha podido apuntar de d\xA2nde ha salido: si cambia la medida de la pantalla, no se rehar\xA0.)\n" : ").\n");
 		di(e);
 	}
 	return 0;

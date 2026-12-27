@@ -32,10 +32,10 @@ def dice(bien, que):
         malos += 1
 
 
-def corre(args, pantalla='800x600', libres=64, niega=False):
+def corre(args, pantalla='800x600', libres=64, niega=False, sinorigen=False):
     if os.path.exists(SAL):
         os.remove(SAL)
-    c = [BIN, '-pantalla', pantalla, '-libres', str(libres)] + (['-niega'] if niega else []) + [R, SAL, args]
+    c = [BIN, '-pantalla', pantalla, '-libres', str(libres)] + (['-niega'] if niega else []) + (['-sinorigen'] if sinorigen else []) + [R, SAL, args]
     # (tapiz.c no devuelve la memoria: en Hispa-Pentium crece hacia delante y se suelta al acabar)
     p = subprocess.run(c, capture_output=True, timeout=120, env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
     t = p.stdout.decode('cp437', 'replace')
@@ -192,6 +192,12 @@ rc, t, err, d = corre('\\GRANDE.PNG', '1024x768', libres=200)
 dice(limpio(rc, err) and d.get('codigo') == '0', 'y con 200 MB libres, sí (16 millones de puntos, el tope)')
 rc, t, err, d = corre('\\ENTERA.JPG', '1600x1200', libres=12)
 dice(limpio(rc, err) and d.get('codigo') == '4' and 'No hay memoria bastante' in t, 'con 12 MB libres, una de 1920 x 1080 en 1600 x 1200: no hay memoria (se dejan 4 MB a los demás)')
+# (revisión) un nombre larguísimo (230 letras: la ruta, dentro de las 260): el mensaje no se sale
+LARGO = 'N' * 226 + '.PNG'
+Image.new('RGB', (40, 30), (1, 2, 3)).save(os.path.join(R, LARGO))
+rc, t, err, d = corre('\\' + LARGO, '640x480')
+dice(limpio(rc, err) and d.get('codigo') == '0' and ('Puesto de fondo: ' + LARGO + ' (40 x 30, a 640 x 480).') in t,
+     'un nombre de 230 letras: se pone y el mensaje lo dice entero, sin salirse de su sitio (ASan)')
 # la orden mal
 for a, que in (('', 'sin ruta'), ('   ', 'solo espacios'), ('\\' + 'A' * 300 + '.JPG', 'una ruta de 300 letras'), ('\\MAL\x01.JPG', 'una ruta con un carácter de control')):
     rc, t, err, d = corre(a)
@@ -199,6 +205,9 @@ for a, que in (('', 'sin ruta'), ('   ', 'solo espacios'), ('\\' + 'A' * 300 + '
 # el núcleo no la deja (la visita, otra sesión)
 rc, t, err, d = corre('\\ESQUINAS.PNG', '800x600', niega=True)
 dice(limpio(rc, err) and d.get('codigo') == '2' and 'la visita' in t and 'origen' not in d, 'si el núcleo no deja (la visita, otra sesión): código 2, lo dice, y no apunta de dónde')
+rc, t, err, d = corre('\\ESQUINAS.PNG', '800x600', sinorigen=True)
+dice(limpio(rc, err) and d.get('codigo') == '0' and 'No se ha podido apuntar de dónde ha salido' in t,
+     'si no se puede apuntar de dónde ha salido (FONDO.ORI): el fondo queda puesto y lo dice (no se rehará con otra medida)')
 # pantallas que no se admiten
 for pant in ('32x32', '5000x600'):
     rc, t, err, d = corre('\\ESQUINAS.PNG', pant)
