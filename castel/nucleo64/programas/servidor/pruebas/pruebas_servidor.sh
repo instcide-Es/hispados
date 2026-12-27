@@ -908,7 +908,7 @@ except Exception: sys.exit(1)" "$P70"; }
   # los vetos: 3 conexiones con una llave que no vale → 20 s fuera
   for _ in 1 2 3; do timeout 30 ssh $SO -i "$Q/mala" root@127.0.0.1 true > /dev/null 2>&1; done
   if esperas "\[sshd\] sshd: 10.0.2.2: 3 intentos fallidos: vetada 20 s en el cortafuegos" 20; then
-    timeout 25 ssh $SO -o ConnectTimeout=8 -i "$Q/k" root@127.0.0.1 true > /dev/null 2>&1; c1=$?
+    timeout 25 ssh -o ConnectTimeout=8 $SO -i "$Q/k" root@127.0.0.1 true > /dev/null 2>&1; c1=$?
     sleep 16
     o=$(sh_ "SEGURIDAD cortafuegos"); c2=$?
     if [ $c1 != 0 ] && [ $c2 = 0 ] && grep -q "^vetados=[1-9]" <<< "$o"; then
