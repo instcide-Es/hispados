@@ -712,7 +712,17 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   644; la huella no es secreta) cada vez que se hace o se recarga el
   certificado y al arrancar. **`PANEL huella` sin ADMIN** la lee de ahí si no
   ve el certificado (la carpeta es del uid 150): `ssh CUENTA@IP PANEL huella`
-  desde otro ordenador, para compararla con la del navegador.
+  desde otro ordenador, para compararla con la del navegador. (PV-3) Solo la
+  enseña si `/casa/.conf`, su `nginx-panel` y `huella.txt` son de root y
+  nadie más puede escribirlos, el archivo es normal (no un enlace) y la línea
+  es una huella entera (32 pares hexadecimales en mayúsculas con «:»); si no,
+  «no es de fiar». Así, quien se haga con el uid 150 (PANELD, nginx-panel) no
+  puede cambiar la huella que se compara.
+- **`panel_vps.sh` y la llave del servidor** (PV-4): con `CONOCIDOS=archivo`
+  el servidor tiene que estar ya en él (`StrictHostKeyChecking=yes`; si no,
+  MAL sin conectar). Antes de ponerlo ahí, comparar la huella de la llave de
+  SSHD con la que da la orden `SSHD` en la consola del proveedor. Sin
+  `CONOCIDOS` avisa y se fía de la primera llave (`accept-new`).
 - **El veto del panel sigue siendo de toda la IP** (`veta=IP:S`, y el /64).
   Se probó vetarlo solo en su puerto (como SSHD solo el 22, para que quien se
   equivoca 5 veces con el 2FA no se quede también sin SSH), pero la batería

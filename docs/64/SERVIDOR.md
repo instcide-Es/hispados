@@ -2762,7 +2762,9 @@ la prueba aún espera «Remote working directory: /» (ahora es la ruta entera).
    (de la imagen de esta rama);
 2. `HISPA_CLAVE=… LLAVE=… CONOCIDOS=… actualiza_vps.sh local claude@IP
    SISTEMA-NUEVO.H64` (la otra copia; la de ahora queda de vuelta atrás);
-3. `HISPA_CLAVE=… LLAVE=… CONOCIDOS=… panel_vps.sh claude@IP todos` (o
+3. `HISPA_CLAVE=… LLAVE=… CONOCIDOS=… panel_vps.sh claude@IP todos` (con
+   CONOCIDOS que ya tenga la llave del cx23, comparada con la de `SSHD` en la
+   consola de Hetzner; o
    `tunel`, tras `ADMIN TAILSCALE conectar`): nginx y acme del CD, reinicio,
    el nginx del panel, el puerto abierto y la huella;
 4. en el navegador, `https://IP:8443/`: comparar la huella con la del paso 3
