@@ -2873,6 +2873,14 @@ aviso a los demás procesadores).
   números de registro del padre, que en su tabla (vacía) no valían, o valían
   para otro mmap suyo. Ahora no los lleva y lo del padre se busca en el padre.
 - `fork` que fallaba después de copiar los registros no los soltaba.
+- **`RLIMIT_AS` se cuenta con el mutex de la memoria** (`mmap` lo miraba
+  antes de tomarlo; la cuenta recorre ahora los registros de los mmap, que
+  otro hilo puede estar cambiando).
+- En `read`/`write` de un memfd, al copiar ya sin su mutex: la posición
+  avanza antes de copiar cada trozo, los sellos de no escribir se miran en
+  cada trozo y el objeto queda sujeto mientras dura la llamada.
+- El registro de un memfd es solo para `MAP_SHARED`: con `MAP_PRIVATE` queda
+  como estaba (lo que el objeto tenía al ponerlo; lo de después, no).
 - **No estaban afectados**: `MAP_SHARED` de escribir de un archivo (ya tenía
   sus páginas compartidas, `Vfs64.Comp`; probado ahora también después de
   `fork`), los hilos (un solo espacio) y `MAP_PRIVATE` (probado: sigue
