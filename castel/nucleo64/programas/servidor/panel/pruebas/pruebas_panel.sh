@@ -178,6 +178,28 @@ else ko "[auditoría A1] el hash de la configuración: $(paste -sd ' ' "$A/nginx
 h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$NP/fullchain.pem" | cut -d= -f2)
 if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado del nginx del panel, la misma que da openssl ($h1)"
 else ko "[huella] «$h1» y openssl «$h2»"; fi
+# (PV-3) sin poder leer el certificado (una cuenta, en el servidor), la de
+# huella.txt: solo si la carpeta y el archivo son del administrador, nadie más
+# puede escribirlos, no es un enlace y la línea es una huella entera
+HT=$C/.conf/nginx-panel/huella.txt; ph() { "$A/bin/PANEL" huella 2> /dev/null | sed -n 's/^  //p'; }
+chmod 000 "$NP/fullchain.pem"
+pv3=""
+[ "$(stat -c %a "$HT" 2> /dev/null)" = 644 ] && [ "$(ph)" = "$h2" ] || pv3="$pv3 buena«$(ph)»"
+chmod 664 "$HT"; [ -z "$(ph)" ] || pv3="$pv3 664"; chmod 644 "$HT"
+chmod 775 "$C/.conf/nginx-panel"; [ -z "$(ph)" ] || pv3="$pv3 carpeta775"; chmod 755 "$C/.conf/nginx-panel"
+chmod 775 "$C/.conf"; [ -z "$(ph)" ] || pv3="$pv3 conf775"; chmod 755 "$C/.conf"
+cp "$HT" "$A/huella.bien"
+tr 'A-F' 'a-f' < "$A/huella.bien" > "$HT"; [ -z "$(ph)" ] || pv3="$pv3 minúsculas"
+sed 's/:/-/5' "$A/huella.bien" > "$HT"; [ -z "$(ph)" ] || pv3="$pv3 guion"
+printf '%s' "$(cat "$A/huella.bien")" > "$HT"; [ -z "$(ph)" ] || pv3="$pv3 sin-salto"
+{ cat "$A/huella.bien"; echo "Y ESTO"; } > "$HT"; [ -z "$(ph)" ] || pv3="$pv3 de-más"
+cp "$A/huella.bien" "$A/huella.otra"; rm -f "$HT"; ln -s "$A/huella.otra" "$HT"; [ -z "$(ph)" ] || pv3="$pv3 enlace"
+rm -f "$HT"; cp "$A/huella.bien" "$HT"; chmod 644 "$HT"
+[ "$(ph)" = "$h2" ] || pv3="$pv3 otra-vez«$(ph)»"
+chmod 644 "$NP/fullchain.pem"
+if [ -z "$pv3" ]; then
+  ok "[huella] PV-3: sin poder leer el certificado, «PANEL huella» enseña la de huella.txt (0644 en carpetas 0755 del administrador) y no la enseña si el archivo o una carpeta se puede escribir por otros, si no es una huella entera (minúsculas, otro separador, sin salto, con algo de más) o si es un enlace"
+else ko "[huella] PV-3: se enseña cuando no debía (o no cuando sí):$pv3"; fi
 # [auditoría A1] el open_basedir de cada web: /casa/.conf/php/webs.ini, una sección [PATH=] por web
 WI=$C/.conf/php/webs.ini
 if [ -f "$WI" ] && grep -qF "[PATH=$A/webs/ejemplo.es]" "$WI" && grep -qF "open_basedir = \"$A/webs/ejemplo.es/:/autoridades.pem\"" "$WI" \

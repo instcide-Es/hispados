@@ -128,9 +128,11 @@ if esperan "$T/sA.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; th
   else ko "[A] tras reiniciar: $(paste -sd '|' <<< "$st" | cut -c1-400) | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
 else ko "[A] no vuelve a arrancar tras la guía: $(SQ "$T/sA.txt" | grep -aE '^Línea|Reinici|MAL|parado' | tail -4 | paste -sd '|')"; fi
 conf=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr -d '\r')
-if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "ssl_session_cache shared:PANEL:1m;" <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
-   && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -qF 'location ~ ^/api/(archivo-sube|importa)$ {' <<< "$conf"; then
-  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de las entradas, la caché de sesiones de TLS compartida (K-1 arreglado: las zonas de memoria compartida, otra vez), plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas"
+if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "ssl_session_cache shared:PANEL:1m;" <<< "$conf" \
+   && grep -q "limit_req zone=hispa_panel_api burst=40 nodelay;" <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
+   && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -qF 'location = /api/archivo-sube {' <<< "$conf" \
+   && grep -q "auth_request /_hispa/puede-archivo-sube;" <<< "$conf" && grep -q "auth_request /_hispa/puede-importa;" <<< "$conf"; then
+  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de la API y de las entradas, la caché de sesiones de TLS compartida (K-1 arreglado: las zonas de memoria compartida, otra vez), plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas, y en ellas auth_request antes de leer el cuerpo (PV-5)"
 else ko "[A] la configuración del nginx del panel: $(grep -cE 'limit_|timeout|client_max' <<< "$conf") líneas de topes; $(head -c 300 <<< "$conf" | paste -sd ' ')"; fi
 adm() { HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$1" "$2" "${@:3}" 2>&1 | tr -d '\r'; }
 cfo=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
@@ -143,6 +145,39 @@ hc=$(huella_servida)
 if [ -n "$hu" ] && [ "$hu" = "$hc" ]; then
   ok "[A] «PANEL huella» por SSH, sin ADMIN (la cuenta no ve la carpeta del uid 150: lee /casa/.conf/nginx-panel/huella.txt), es la del certificado que sirve nginx en el 8443 (${hu:0:23}…)"
 else ko "[A] la huella: por SSH «$hu»; la servida «$hc»; $(shq anamaria@127.0.0.1 'PANEL huella' | head -3 | paste -sd ' ')"; fi
+# (PV-3) «PANEL huella» sin ADMIN, de huella.txt (la cuenta no puede leer el
+# certificado: la carpeta es del uid 150), y solo si es una huella entera: con
+# otra cosa dentro (en minúsculas), «no es de fiar». (Dueños y permisos: los
+# discos de Hispa-64 no los guardan —chown y chmod no hacen nada, sistema.cas—;
+# eso lo mira la prueba del anfitrión)
+sleep 61
+lee=$(shq anamaria@127.0.0.1 "mostrar /casa/.servicios/nginx-panel/fullchain.pem" | tr -d '\r' | grep -c "BEGIN CERTIFICATE")
+printf '%s\n' "$(tr 'A-F' 'a-f' <<< "$hc")" > "$T/huella-mala.txt"
+timeout 60 scp -q -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/kh -o BatchMode=yes -o IdentitiesOnly=yes -P $P22 -i "$T/k" "$T/huella-mala.txt" anamaria@127.0.0.1:huella-mala.txt
+adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cp /casa/.conf/nginx-panel/huella.txt /casa/anamaria/huella-bien.txt > /dev/null
+adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cp /casa/anamaria/huella-mala.txt /casa/.conf/nginx-panel/huella.txt > /dev/null
+sleep 61
+hum=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r')
+mm=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/huella.txt" | tr -d '\r' | head -1)
+adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cp /casa/anamaria/huella-bien.txt /casa/.conf/nginx-panel/huella.txt > /dev/null
+hu0=$(shq anamaria@127.0.0.1 "PANEL huella" | tr -d '\r' | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1)
+if [ "${lee:-1}" = 0 ] && grep -q "$(tr 'A-F' 'a-f' <<< "${hc:3:5}")" <<< "$mm" && ! grep -qiE '([0-9a-f]{2}:){31}' <<< "$hum" && grep -q "no es de fiar" <<< "$hum" && [ "$hu0" = "$hc" ]; then
+  ok "[A] PV-3: la cuenta no puede leer el certificado (la carpeta del uid 150) y «PANEL huella» sale de huella.txt; con una huella mal escrita dentro (en minúsculas), «no es de fiar»; la buena otra vez, sí"
+else ko "[A] PV-3: lee el certificado: $lee; dentro «$mm» → «$(head -c 200 <<< "$hum" | paste -sd ' ')»; la buena otra vez «$hu0»"; fi
+sleep 61
+# (PV-3, la pieza que lo sostiene) una cuenta normal no puede crear, renombrar
+# ni enlazar nada en /casa/.conf ni en su nginx-panel: si un día chmod/chown
+# hacen algo o cambia el disco, esto avisa
+for o in "BUSYBOX touch /casa/.conf/nginx-panel/x-cuenta" "BUSYBOX mkdir /casa/.conf/y-cuenta" \
+         "BUSYBOX mv /casa/.conf/nginx-panel /casa/.conf/np-cuenta" "BUSYBOX ln -s /casa/anamaria /casa/.conf/z-cuenta"; do
+  shq anamaria@127.0.0.1 "$o" > /dev/null 2>&1
+done
+sleep 61
+lc=$(shq anamaria@127.0.0.1 "BUSYBOX ls -a /casa/.conf/ /casa/.conf/nginx-panel/" | tr -d '\r')
+if grep -qx "nginx-panel" <<< "$lc" && grep -qx "huella.txt" <<< "$lc" && ! grep -qE "x-cuenta|y-cuenta|np-cuenta|z-cuenta" <<< "$lc"; then
+  ok "[A] PV-3: una cuenta normal no puede crear (touch, mkdir), renombrar (mv de nginx-panel) ni enlazar (ln -s) nada en /casa/.conf: todo sigue como estaba"
+else ko "[A] PV-3: lo que la cuenta ha dejado en /casa/.conf: $(paste -sd ' ' <<< "$lc" | cut -c1-400)"; fi
+sleep 61
 grupo=$(echo | timeout 20 openssl s_client -connect "127.0.0.1:$P84" -groups X25519MLKEM768 2>&1 | grep -aE "Negotiated TLS1.3 group|Server Temp Key|^ *Protocol" | paste -sd ' ')
 if grep -q "X25519MLKEM768" <<< "$grupo"; then ok "[A] TLS 1.3 poscuántico en el panel: «$(sed 's/  */ /g' <<< "$grupo" | cut -c1-120)»"
 else ko "[A] el grupo de TLS: «$grupo» (OpenSSL del anfitrión: $(openssl version))"; fi
@@ -182,6 +217,7 @@ para
 
 # ---------- B. como el cx23: sin nginx en la primera entrada; luego, panel_vps.sh ----------
 sleep 2
+rm -f "$D1"   # (el disco de A ya no hace falta: sitio para el de B, en un tmpfs)
 P22=$((P22 + 7)); P84=$((P22 + 1))
 RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
 SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/khB -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -p $P22"
@@ -197,6 +233,12 @@ if grep -q "^guia_ssh: bien" <<< "$gB" && grep -q "El Panel: solo por Tailscale"
   ok "[B] como en el cx23: la primera entrada sin nginx ni php, el Panel «solo por Tailscale»; desde fuera, el 8443 ni contesta"
 else ko "[B] la primera entrada sin paquetes: 8443 «$c84b»; $(grep -aE 'guia_ssh|El Panel|MAL' <<< "$gB" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
 sleep 61
+# (PV-4) con CONOCIDOS sin el servidor: no se conecta (StrictHostKeyChecking=yes)
+: > "$T/khVacio"
+pvx=$(HISPA_CLAVE=$CL PUERTO=$P22 LLAVE=$T/k CONOCIDOS=$T/khVacio timeout 60 bash "$AQUI/panel_vps.sh" evasin@127.0.0.1 todos 2>&1 | tail -1)
+if grep -q "^panel_vps: MAL: \[127.0.0.1\]:$P22 no está en CONOCIDOS" <<< "$pvx" && [ ! -s "$T/khVacio" ]; then
+  ok "[B] PV-4: panel_vps.sh con CONOCIDOS sin el servidor no se conecta (ni lo añade): «$(cut -c1-90 <<< "$pvx")…»"
+else ko "[B] PV-4: con CONOCIDOS vacío: «$pvx»; el archivo, $(wc -c < "$T/khVacio") octetos"; fi
 HISPA_CLAVE=$CL PUERTO=$P22 LLAVE=$T/k CONOCIDOS=$T/khB bash "$AQUI/panel_vps.sh" evasin@127.0.0.1 todos > "$T/panel_vps.txt" 2>&1
 pv=$(tr -d '\r' < "$T/panel_vps.txt")
 hub=$(grep -oE "huella SHA-256 del certificado: ([0-9A-F]{2}:){31}[0-9A-F]{2}" <<< "$pv" | sed 's/^.*: //')

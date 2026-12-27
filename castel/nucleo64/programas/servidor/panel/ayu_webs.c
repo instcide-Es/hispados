@@ -1295,15 +1295,42 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "        # entrar (contraseña, 2FA, alta): pocas por minuto y por IP (los vetos, en el ayudante)\n"
 		  "        location ~ ^/api/(entra|entra-2fa|alta-2fa)$ {\n            limit_req zone=hispa_panel_entra burst=6 nodelay;\n"
 		  "            proxy_pass http://unix:%s:;\n        }\n"
-		  "        # las dos subidas (con sesión, CSRF y, la de importar, el 2FA reciente: lo mira el ayudante)\n"
-		  "        location ~ ^/api/(archivo-sube|importa)$ {\n            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
-		  "            proxy_pass http://unix:%s:;\n        }\n    }\n\n"
+		  "        # las dos subidas (con sesión, CSRF y, la de importar, el 2FA reciente: lo mira el ayudante).\n"
+		  "        # (PV-5) Antes de leer el cuerpo, auth_request se lo pregunta a PANELD (puede-subir, sin\n"
+		  "        # cuerpo): sin sesión o sin CSRF, 401/403 y no se leen los 33 MB. (Las internas, con el mismo\n"
+		  "        # client_max_body_size: nginx lo mira también en la subpetición)\n"
+		  "        location = /api/archivo-sube {\n            auth_request /_hispa/puede-archivo-sube;\n"
+		  "            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
+		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n"
+		  "            proxy_pass http://unix:%s:;\n        }\n"
+		  "        location = /api/importa {\n            auth_request /_hispa/puede-importa;\n"
+		  "            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
+		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n"
+		  "            proxy_pass http://unix:%s:;\n        }\n"
+		  "        location = /_hispa/puede-archivo-sube {\n            internal;\n"
+		  "            client_max_body_size 33m;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
+		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
+		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
+		  "            proxy_pass http://unix:%s:/api/puede-subir?para=archivo-sube;\n        }\n"
+		  "        location = /_hispa/puede-importa {\n            internal;\n"
+		  "            client_max_body_size 33m;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
+		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
+		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
+		  "            proxy_pass http://unix:%s:/api/puede-subir?para=importa;\n        }\n"
+		  "        location @hispa_sube_401 {\n            default_type \"application/json; charset=utf-8\";\n"
+		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "            add_header X-Content-Type-Options nosniff always;\n"
+		  "            return 401 '{\"estado\":\"entra\",\"texto\":\"Tienes que entrar (o la sesión ha caducado).\",\"datos\":{}}';\n        }\n"
+		  "        location @hispa_sube_403 {\n            default_type \"application/json; charset=utf-8\";\n"
+		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "            add_header X-Content-Type-Options nosniff always;\n"
+		  "            return 403 '{\"estado\":\"mal\",\"texto\":\"No se puede subir: falta la marca de esta sesión (CSRF) o la petición no viene de esta página. Vuelve a cargar la página.\",\"datos\":{}}';\n        }\n    }\n\n"
 		  "    # el reto HTTP-01 de panel.DOMINIO (acme.sh del panel): solo eso, y solo\n"
 		  "    # en 127.0.0.1 (lo pasa aquí el nginx de las webs, en el 80)\n"
 		  "    server {\n        listen 127.0.0.1:%d;\n        server_name _;\n"
 		  "        location ^~ /.well-known/acme-challenge/ {\n            root %s/reto;\n            default_type text/plain;\n"
 		  "            try_files $uri =404;\n        }\n        location / {\n            return 404;\n        }\n    }\n}\n",
-		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
+		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
 }
 
 static void hex32(const uint8_t h[32], char *d)
@@ -1475,6 +1502,52 @@ void panel_huella_publica(void)
 	n = snprintf(l, sizeof l, "%s\n", h);
 	if (escribe_archivo(d, l, n, 0644) == 0)
 		chmod(d, 0644);
+}
+
+/* (PV-3) la huella de huella.txt, para «PANEL huella» sin ADMIN: solo si la
+ * carpeta (/casa/.conf y su nginx-panel) y el archivo son del administrador
+ * (de root; en las pruebas, del que la corre) y nadie más puede escribirlos, el
+ * archivo es normal (ni enlace) y la línea es una huella entera: 32 pares
+ * hexadecimales (en mayúsculas) separados por «:». 0 si vale; -1 si no */
+static int de_fiar(const struct stat *st, uid_t dueno)
+{
+	return st->st_uid == dueno && !(st->st_mode & 022);
+}
+
+int panel_huella_lee(char *h, size_t cabe)
+{
+	char d[400], b[128];
+	struct stat st;
+	uid_t dueno = p_prueba() ? getuid() : 0;
+	ssize_t n;
+	int fd, i;
+	if (cabe < 96)
+		return -1;
+	if (stat(p_conf(), &st) < 0 || !S_ISDIR(st.st_mode) || !de_fiar(&st, dueno))
+		return -1;
+	snprintf(d, sizeof d, "%s/nginx-panel", p_conf());
+	if (lstat(d, &st) < 0 || !S_ISDIR(st.st_mode) || !de_fiar(&st, dueno))
+		return -1;
+	snprintf(d, sizeof d, "%s/nginx-panel/huella.txt", p_conf());
+	fd = open(d, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !de_fiar(&st, dueno) || st.st_size != 96) {
+		close(fd);
+		return -1;
+	}
+	n = read(fd, b, sizeof b);
+	close(fd);
+	if (n != 96 || b[95] != '\n')
+		return -1;
+	for (i = 0; i < 95; i++) {
+		char c = b[i];
+		if (i % 3 == 2 ? c != ':' : !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')))
+			return -1;
+	}
+	memcpy(h, b, 95);
+	h[95] = 0;
+	return 0;
 }
 
 /* (VPS, 27/12/2026) al arrancar el ayudante: si ya hay nginx delante del panel

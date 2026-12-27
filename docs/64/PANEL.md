@@ -673,6 +673,11 @@ No es un fallo: es lo que se eligió.
 3. **Desde Internet** (`ADMIN PANEL desde todos`, o la 3 y «SI» en la guía):
    contraseña (Argon2id) + 2FA TOTP siempre, vetos por IP en el cortafuegos,
    y desde ahora los **plazos y el tope de cuerpo** de nginx de abajo.
+   **Ojo con el veto**: es de **toda la IP** (también SSH). Quien comparte
+   IP con el administrador (CGNAT del operador, la wifi de un bar o de un
+   hotel) puede dejarle sin SSH unos minutos fallando 5 contraseñas del
+   panel. La otra puerta, entonces, es la **consola del proveedor** (la de
+   Hetzner Cloud en el cx23), o esperar a que pase el veto.
 
 **`panel_vps.sh CUENTA@EQUIPO tunel|local|todos`** (nuevo, desde fuera, por
 SSH, como `actualiza_vps.sh`; la contraseña en `HISPA_CLAVE`): si faltan,
@@ -709,7 +714,39 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   644; la huella no es secreta) cada vez que se hace o se recarga el
   certificado y al arrancar. **`PANEL huella` sin ADMIN** la lee de ahí si no
   ve el certificado (la carpeta es del uid 150): `ssh CUENTA@IP PANEL huella`
-  desde otro ordenador, para compararla con la del navegador.
+  desde otro ordenador, para compararla con la del navegador. (PV-3) Solo la
+  enseña si `/casa/.conf`, su `nginx-panel` y `huella.txt` son de root y
+  nadie más puede escribirlos, el archivo es normal (no un enlace) y la línea
+  es una huella entera (32 pares hexadecimales en mayúsculas con «:»); si no,
+  «no es de fiar». Así, quien se haga con el uid 150 (PANELD, nginx-panel) no
+  puede cambiar la huella que se compara. En Hispa-64 los discos (FAT) no guardan
+  dueños ni permisos: `chown`/`chmod` devuelven 0 sin hacer nada y el dueño
+  que se ve sale del modelo del sistema (las carpetas de servicio, del uid del
+  servicio; lo demás, de root). La comprobación vale igual (y en Linux, en
+  las pruebas del anfitrión, mira dueños y permisos de verdad). Probado en
+  QEMU: la cuenta no puede leer el certificado (la carpeta del uid 150), la
+  huella sale de `huella.txt`, y con una mal escrita, «no es de fiar». Y
+  una cuenta normal no puede crear, renombrar ni enlazar nada en
+  `/casa/.conf` (probado: `touch`, `mkdir`, `mv` de la carpeta, `ln -s`; nada
+  cambia); los uid de servicio tampoco escriben fuera de su carpeta (la prueba
+  «carpeta propia» de `pruebas_servidor.sh`). DeepSeek, de abogado del
+  diablo, propuso abrir la cadena con `openat` anclado (`O_DIRECTORY|
+  O_NOFOLLOW` en cada carpeta) contra carreras y enlaces intermedios: en
+  Hispa-64 `openat` resuelve por la ruta de la carpeta (sistema.cas,
+  `base_de`), así que no cerraría nada que no cierren ya los permisos; queda
+  propuesto para cuando el núcleo ancle de verdad. **El modo prueba no es un riesgo**:
+  `p_prueba()` (util.c) exige `HISPA_PANEL_PRUEBA` **y** uid y euid
+  distintos de 0, así que lo que corre como administrador (el ayudante, ADMIN
+  PANEL…) nunca entra en él; una cuenta que se ponga esas variables (y
+  `HISPA_CASA`) solo hace que su propio «PANEL huella» lea un archivo suyo:
+  se engaña a sí misma, en su sesión, y no cambia lo que ven las demás. Una
+  prueba fija (vps-panel) mira que una cuenta normal no pueda crear,
+  renombrar ni enlazar nada en `/casa/.conf`.
+- **`panel_vps.sh` y la llave del servidor** (PV-4): con `CONOCIDOS=archivo`
+  el servidor tiene que estar ya en él (`StrictHostKeyChecking=yes`; si no,
+  MAL sin conectar). Antes de ponerlo ahí, comparar la huella de la llave de
+  SSHD con la que da la orden `SSHD` en la consola del proveedor. Sin
+  `CONOCIDOS` avisa y se fía de la primera llave (`accept-new`).
 - **El veto del panel sigue siendo de toda la IP** (`veta=IP:S`, y el /64).
   Se probó vetarlo solo en su puerto (como SSHD solo el 22, para que quien se
   equivoca 5 veces con el 2FA no se quede también sin SSH), pero la batería
@@ -766,9 +803,9 @@ Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
 |---|---|---|---|
 | V-1 | MEDIA | nginx del panel sin topes: 1 worker, 256 conexiones, plazos de 60 s: una sola IP lo dejaba sin servicio (conexiones a medias, saludos de TLS sin acabar) | **arreglado**: plazos de 10–30 s (probado: lo que se queda a medias se cierra a los 10 s) y, con K-1 arreglado, los topes por IP otra vez (`limit_conn` 20, `limit_req`; probado con 429, también después de recargar) |
 | V-13 | ALTA (disponibilidad) | **K-1**: cualquier recarga del nginx del panel tras haber servido conexiones (otro `ADMIN PANEL nginx`, el certificado de `panel.DOMINIO`, cambiar el puerto) tumbaba el panel: el proceso nuevo se cae (SIGSEGV, «shared memory zone "PANEL" was locked») y el 8443 deja de contestar. De antes de esta rama; la causa, en el núcleo (SERVIDOR.md §20.10) | **arreglado en el núcleo** (la memoria común, SERVIDOR.md §20.11): el panel vuelve a llevar sus zonas compartidas (probado: tráfico, recarga, se entra y los topes siguen dando 429, sin caídas) y el nginx de las webs recarga tres veces con tráfico por TLS (`pruebas_servidor.sh T pila`) |
-| V-2 | MEDIA | 33 MB de cuerpo sin sesión en cualquier ruta: nginx lo escribe en la casa antes de PANELD (256 × 33 MB) | **arreglado** a 64 KB salvo las dos subidas (probado); en esas dos sigue antes de la sesión (≤ 20 × 33 MB por IP): propuesto `auth_request` a una ruta de PANELD que mire la sesión antes de leer el cuerpo |
+| V-2 | MEDIA | 33 MB de cuerpo sin sesión en cualquier ruta: nginx lo escribe en la casa antes de PANELD (256 × 33 MB) | **arreglado**: 64 KB salvo las dos subidas; y en ellas (PV-5) **`auth_request`** antes de leer el cuerpo: nginx pregunta a PANELD (`/api/puede-subir`, sin cuerpo: sesión y CSRF en el ayudante) y sin sesión contesta 401, sin CSRF 403 (en JSON), sin leer nada del cuerpo. El nginx de Hispa ya lleva `--with-http_auth_request_module` (receta.sh). Probado con nginx real (anfitrión, PANELD de mentira: la subpetición llega con 0 octetos) y en QEMU (30 MB anunciados sin mandarlos: 401/403 enseguida). El 2FA reciente de importar lo sigue mirando `importa` (la página espera su «2fa»). **Pendiente conocido (aceptado)**: con sesión y CSRF pero sin el 2FA reciente, `importa` aún lee los 33 MB antes de contestar «2fa» (es alguien ya dentro, con contraseña y 2FA de la sesión) |
 | V-3 | MEDIA (disponibilidad) | muchas IP a la vez contra la contraseña: el ayudante es de un hilo y cada intento es un Argon2id: con una red de miles de IP se atasca el Panel (no se entra: falta el 2FA) | mitigado solo por el veto a los 5 fallos y el /64 (y el tope de 12 entradas por minuto y por IP de nginx, otra vez); de fondo: Tailscale o el certificado de cliente |
-| V-4 | BAJA | el veto del panel cortaba también SSH a esa IP | **arreglado** (solo el 8443; probado) |
+| V-4 | BAJA | el veto del panel corta también SSH a esa IP (y a quien la comparta: CGNAT, una wifi pública) | **queda así, a propósito** (0e6d080a: manda lo más estricto; probado que ni el 8443 ni SSH contestan a la vetada); la otra puerta, la consola del proveedor |
 | V-5 | BAJA | PANELD reservaba 32 MB para `/api/importaXYZ` (prefijo) | **arreglado** |
 | V-6 | BAJA | IPv6: los vetos van por dirección y dentro de un /64 se cambia de dirección | queda (el ayudante ya veta el /64 a la 3.ª); los `limit_*` (que ya han vuelto) van por dirección: falta agruparlos por /64 |
 | V-7 | BAJA | la terminal web (la cuenta, con el grupo de administradores) queda a la vista de Internet con `desde=todos` (con 2FA reciente) | queda; propuesto: una casilla para apagarla cuando el Panel está abierto a Internet |
@@ -815,5 +852,6 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   topes`).
 
 Resultado en QEMU/KVM (PC de Albinyana, 27/12/2026, punta 339df897):
-**`vps-panel: 34 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
+**`vps-panel: 34 bien, 0 mal`**. Con PV-1…PV-5 y las pruebas nuevas (punta
+3c330a82, PC de Albinyana): **`vps-panel: 40 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
 el panel mudo tras la recarga y un texto mal buscado en la prueba.)

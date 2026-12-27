@@ -272,6 +272,10 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 		codigo = 401;
 	else if (!strcmp(m.v[0], "2fa"))
 		codigo = 403;
+	/* (PV-5) para el auth_request del nginx del panel: o 2xx, o 401/403 (un
+	 * 422 sería un 500 de nginx) */
+	if (codigo == 422 && !strcmp(acc, "puede-subir"))
+		codigo = 403;
 	if (m.v[3][0] && strlen(m.v[3]) == 64)
 		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=%s; Path=/; Secure; HttpOnly; SameSite=Strict\r\n", m.v[3]);
 	else if ((!strcmp(acc, "sal") && !strcmp(m.v[0], "bien")) || codigo == 401)

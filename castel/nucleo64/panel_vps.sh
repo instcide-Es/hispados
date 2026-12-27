@@ -20,9 +20,17 @@
 # El 2FA del Panel ya lo dio de alta la primera entrada (si no: ADMIN PANEL 2fa
 # CUENTA, en una sesión con terminal). La contraseña de la cuenta, en
 # HISPA_CLAVE (ADMIN la pide: se contesta por una pseudoterminal, no va en la
-# línea de órdenes). La llave y los conocidos de SSH: LLAVE (si no,
-# ~/.ssh/id_ed25519) y CONOCIDOS (si no, ~/.ssh/known_hosts); el puerto,
-# PUERTO (22). Última línea: «panel_vps: bien …» o «panel_vps: MAL …».
+# línea de órdenes). La llave de SSH: LLAVE (si no, ~/.ssh/id_ed25519); el
+# puerto, PUERTO (22). Última línea: «panel_vps: bien …» o «panel_vps: MAL …».
+#
+# LA LLAVE DEL SERVIDOR (PV-4). Con CONOCIDOS=archivo (lo recomendado), el
+# servidor TIENE que estar ya en él (StrictHostKeyChecking=yes): si no, no se
+# conecta. Antes de ponerlo ahí en un VPS, compara la huella de la llave de
+# SSHD (la que enseña ssh la primera vez) con la que da la orden «SSHD» en la
+# consola del proveedor (en el cx23, la de Hetzner Cloud). Sin CONOCIDOS avisa y usa ~/.ssh/known_hosts con
+# StrictHostKeyChecking=accept-new: la primera vez se fía de la llave que le
+# den (quien esté en medio podría hacerse pasar por el servidor y quedarse con
+# la contraseña de ADMIN).
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
 mal() { echo "panel_vps: MAL: $*"; exit 1; }
@@ -30,8 +38,17 @@ DEST=${1:?uso: panel_vps.sh CUENTA@EQUIPO tunel|local|todos}; DESDE=${2:?uso: pa
 case "$DESDE" in tunel|local|todos) ;; *) mal "desde dónde: tunel, local o todos (no «$DESDE»)" ;; esac
 [ -n "${HISPA_CLAVE:-}" ] || mal "falta HISPA_CLAVE (la contraseña de la cuenta, para ADMIN)"
 EQ=${DEST#*@}
-PU=${PUERTO:-22}; LL=${LLAVE:-$HOME/.ssh/id_ed25519}; KH=${CONOCIDOS:-$HOME/.ssh/known_hosts}
-SO=(-o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$KH" -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -i "$LL")
+PU=${PUERTO:-22}; LL=${LLAVE:-$HOME/.ssh/id_ed25519}
+if [ -n "${CONOCIDOS:-}" ]; then
+  KH=$CONOCIDOS; SHK=yes
+  if [ "$PU" = 22 ]; then QUIEN=$EQ; else QUIEN="[$EQ]:$PU"; fi
+  ssh-keygen -F "$QUIEN" -f "$KH" > /dev/null 2>&1 \
+    || mal "$QUIEN no está en CONOCIDOS ($KH): compara antes la huella de su llave de SSHD con la de la consola del proveedor y ponla ahí (ssh-keyscan -p $PU $EQ, comparada, >> $KH)"
+else
+  KH=$HOME/.ssh/known_hosts; SHK=accept-new
+  echo "panel_vps: AVISO: sin CONOCIDOS, la primera vez se acepta la llave del servidor que llegue (StrictHostKeyChecking=accept-new, en $KH): antes, compara su huella con la de la consola del proveedor; mejor, CONOCIDOS=archivo con ella ya puesta"
+fi
+SO=(-o "StrictHostKeyChecking=$SHK" -o "UserKnownHostsFile=$KH" -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -o IdentitiesOnly=yes -i "$LL")
 orden() { timeout 120 ssh "${SO[@]}" -p "$PU" "$DEST" "$@" < /dev/null 2>&1; }
 admin() { echo "panel_vps: ADMIN $*"; python3 -I "$AQUI/programas/servidor/pruebas/admin_ssh.py" "$PU" "$LL" "$KH" "$DEST" "$@"; }
 # (tras reiniciar: hasta que SSHD vuelve a contestar y deja entrar; 10 minutos.

@@ -239,9 +239,63 @@ if MODO in ('completo', 'entra'):
         return int(m.group(1)) if m else 0
     c1 = cuerpo_grande('/api/entra', 200000, False)
     c2 = cuerpo_grande('/api/importaXYZ', 200000, False)
-    c3 = cuerpo_grande('/api/importa', 200000, True)
-    mira(c1 == 413 and c2 == 413 and c3 not in (0, 413),
-         'el cuerpo: 200 KB a /api/entra, 413 (nginx, sin leerlo); a /api/importaXYZ, 413; a /api/importa (una de las dos subidas, hasta 33 MB), lo deja pasar y PANELD dice %d (sin sesión)' % c3, (c1, c2, c3))
+    mira(c1 == 413 and c2 == 413,
+         'el cuerpo: 200 KB a /api/entra, 413 (nginx, sin leerlo); a /api/importaXYZ, 413', (c1, c2))
+    # (PV-5) las dos subidas: antes de leer el cuerpo, nginx pregunta a PANELD
+    # (auth_request): sin sesión, 401; con sesión y sin CSRF, 403; y enseguida,
+    # sin esperar a los 30 MB que dice la cabecera (no se manda ni uno)
+    def solo_cabeceras(ruta, octetos, galleta='', csrf='', cuerpo=b''):
+        s = tls_socket()
+        t0 = time.time()
+        h = ('POST %s HTTP/1.1\r\nHost: %s:%d\r\nOrigin: %s\r\nContent-Type: application/octet-stream\r\n'
+             'Content-Length: %d\r\nConnection: close\r\n' % (ruta, HOST, PUERTO, ORIGEN, octetos))
+        if galleta:
+            h += 'Cookie: __Host-hispa=%s\r\n' % galleta
+        if csrf:
+            h += 'X-Hispa-CSRF: %s\r\n' % csrf
+        s.sendall((h + '\r\n').encode() + cuerpo)
+        d = b''
+        t1 = None
+        s.settimeout(8)
+        try:
+            while True:
+                x = s.recv(4096)
+                if not x:
+                    break
+                if t1 is None:
+                    t1 = time.time() - t0
+                d += x
+                if b'\r\n\r\n' in d:
+                    cl = re.search(rb'(?i)\r\ncontent-length: *(\d+)', d)
+                    if cl and len(d.split(b'\r\n\r\n', 1)[1]) >= int(cl.group(1)):
+                        break
+        except (OSError, ssl.SSLError):
+            pass
+        s.close()
+        m = re.match(rb'HTTP/1\.1 (\d+)', d)
+        cu = d.split(b'\r\n\r\n', 1)[1] if b'\r\n\r\n' in d else b''
+        try:
+            j = json.loads(cu)
+        except Exception:
+            j = {}
+        # (el tiempo: hasta la respuesta; nginx luego aún espera unos segundos antes de cerrar)
+        return (int(m.group(1)) if m else 0), j, (t1 if t1 is not None else 99)
+    a1 = solo_cabeceras('/api/archivo-sube?ruta=x&nombre=y.bin', 30000000)
+    a2 = solo_cabeceras('/api/importa', 30000000)
+    a3 = solo_cabeceras('/api/archivo-sube?ruta=x&nombre=y.bin', 30000000, galleta=n.galleta)
+    mira(a1[0] == 401 and a1[1].get('estado') == 'entra' and a1[2] < 5 and a2[0] == 401 and a2[2] < 5
+         and a3[0] == 403 and a3[1].get('estado') == 'mal' and a3[2] < 5,
+         'PV-5: una subida (Content-Length: 30 MB, sin mandar el cuerpo) sin sesión: 401 «entra» en %.1f s (archivo-sube) y %.1f s (importa); con la sesión y sin CSRF: 403 en %.1f s: nginx no lee el cuerpo (auth_request a PANELD)' % (a1[2], a2[2], a3[2]), (a1, a2, a3))
+    a4 = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=y.bin', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+    mira(a4[0] in (200, 422) and a4[1].get('estado') in ('bien', 'mal') and 'CSRF' not in a4[1].get('texto', '') and 'entrar' not in a4[1].get('texto', ''),
+         'PV-5: con la sesión y el CSRF, la subida pasa a PANELD (contesta él: HTTP %d, «%s»)' % (a4[0], a4[1].get('texto', '')[:60]), a4)
+    # (y la de importar: con sesión y CSRF también pasa; PANELD contesta lo suyo
+    # —«2fa» si el código no es reciente, o «mal» con algo que no es una copia—,
+    # no el 401/403 de nginx)
+    a5 = solo_cabeceras('/api/importa', 10, galleta=n.galleta, csrf=n.csrf, cuerpo=b'0123456789')
+    mira(a5[0] in (200, 403, 422) and a5[1].get('estado') in ('bien', 'mal', '2fa') and 'No se puede subir' not in a5[1].get('texto', '')
+         and 'entrar' not in a5[1].get('texto', ''),
+         'PV-5: /api/importa con la sesión y el CSRF también pasa a PANELD (contesta él: HTTP %d, «%s», «%s»)' % (a5[0], a5[1].get('estado'), a5[1].get('texto', '')[:60]), a5)
     # cabeceras a medias: nginx cierra (client_header_timeout 10 s)
     s = tls_socket()
     s.sendall(('GET / HTTP/1.1\r\nHost: %s:%d\r\n' % (HOST, PUERTO)).encode())
