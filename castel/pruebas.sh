@@ -455,6 +455,10 @@
 #      (con ROM FALSAS de prueba y programas nuestros): los formatos, los bancos, la contención, los
 #      joysticks y el AY en el anfitrión; en QEMU, pedir y recordar las ROM, el teclado, F1, el guion
 #      con las sumas y la pantalla, el AY sin cortes, el mando como Kempston y el joystick por programa.
+#  98. (FONDOS, SOLO=fondos; pruebas_fondos.sh) Los Fondos de Hispa-DOS: tapiz.c
+#      (MINIAT /TAPIZ) en el anfitrión con ASan (las malas, sin memoria, fuzz),
+#      el paquete «fondos», y en QEMU con 32 MB: la Consola, el Panel de
+#      control (Personalización) y la pantalla a otra medida (el fondo, rehecho).
 #  32. (MIRADOR, SOLO=mirador) El Mirador (MIRADOR.BIN): PNG, BMP, JPG, GIF
 #  41. (PLUMA32, SOLO=pluma) Pluma 2 (PLUMA.BIN, el procesador de textos de 32 bits en C
 #      portable: nucleo32/oficina; pruebas_pluma.sh): formatos, PDF, RTF, corrector, la
@@ -675,6 +679,7 @@
 #   SOLO=pdf ./pruebas.sh         la primera y la 30 (Hispa-PDF: PDF.BIN y su ventana)
 #   SOLO=zip ./pruebas.sh         la primera y la 31 (Comprimidos: ZIP y UNZIP; pruebas_zipvisor.sh)
 #   SOLO=mirador ./pruebas.sh     la primera y la 32 (el Mirador y la imagen de tapiz; pruebas_zipvisor.sh)
+#   SOLO=fondos ./pruebas.sh      la primera y la 98 (los Fondos de Hispa-DOS; pruebas_fondos.sh; FONDOS_ORIGEN=carpeta de los JPEG)
 #   SOLO=cortes ./pruebas.sh      la primera y la 37 ((CORTES) los cortes de la red; pruebas_cortes.sh)
 #   SOLO=remota ./pruebas.sh      la primera y la 58 (REMOTA: «Dejar entrar a Claude», la consola remota; pruebas_remota.sh)
 #   SOLO=usuarios ./pruebas.sh    la primera y la 38 (USUARIOS: los usuarios, la serie del catálogo, el azar; pruebas_usuarios.sh)
@@ -868,6 +873,7 @@ PY
 . $AQUI/pruebas_usuarios.sh        # (USUARIOS) la parte 38, como parte_usuarios
 . $AQUI/pruebas_remota.sh          # (REMOTA) la parte 58, como parte_remota
 . $AQUI/pruebas_panel.sh           # (PANEL) la parte 34, como parte_panel
+. $AQUI/pruebas_fondos.sh          # (FONDOS) la parte 98, como parte_fondos
 . $AQUI/pruebas_unica.sh           # (VENTANA-ÚNICA) la parte 60, como parte_unica
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
 . $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica (COPIAR-CD: y la 62 bis, parte_copiarcd)
@@ -954,7 +960,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom|gestor|smb|nombres|ambiguos) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|fondos|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|wififw|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria|chromebook|pae|accesos|admsis|navzoom|gestor|smb|nombres|ambiguos) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8351,6 +8357,8 @@ fi   # (PDF) Hispa-PDF
 # ------------------------- 31 y 32. (ZIP) Comprimidos y (MIRADOR) el Mirador
 if parte08 zip; then parte_zip; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Comprimidos)"; fi
 if parte08 mirador; then parte_mirador; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Mirador)"; fi
+# ------------------------- 98. (FONDOS) los Fondos de Hispa-DOS (pruebas_fondos.sh)
+if parte08 fondos; then parte_fondos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los Fondos de Hispa-DOS)"; fi
 # ------------------------- 38. (USUARIOS) los usuarios, la serie del catálogo y el azar
 if parte08 usuarios; then parte_usuarios; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los usuarios)"; fi
 # ------------------------- 58. (REMOTA) la consola remota «Dejar entrar a Claude»
