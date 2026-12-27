@@ -230,6 +230,9 @@ módulo Escritorio
     variable avisado_batería: bool
     variable botones_vistos: nat32 = 0xFFFFFFFF ; las veces que ha dicho el servicio de ACPI que se ha pulsado el botón de encendido
     variable con_imagen: bool                   ; (MIRADOR) el tapiz es una imagen (FONDO.HPM: la llamada 172)
+    variable imagen_a_medida: bool              ; (FONDOS) FONDO.HPM mide lo que la pantalla (si no, se pinta estirada)
+    variable pedida_an, pedida_al: ent32        ; (FONDOS) la medida para la que ya se ha pedido a MINIAT la imagen nítida
+    variable fila_tapiz: arreglo [4096] de nat32   ; (FONDOS) una fila de FONDO.HPM, para estirarla
     variable texto_aviso: arreglo [128] de byte
     variable renglón: arreglo [288] de byte   ; (auditoría 02/12/2026: «/BORRAR » y una ruta de MAX_RUTA; con 96 ya no cabía una de 128)
     público variable lanzados: nat32            ; los programas que ha lanzado el escritorio
@@ -280,13 +283,18 @@ módulo Escritorio
     fin
 
     ; (MIRADOR) la imagen de FONDO.HPM (la del Mirador: «HPMI», ancho, alto y
-    ; sus puntos), en el centro (lo que sobre, cortado; lo que falte, del
-    ; azul de siempre): falso si no está o no vale
+    ; sus puntos), falso si no está o no vale. (FONDOS) Si mide lo que la
+    ; pantalla, tal cual. Si no (ha cambiado la resolución, o se ha girado la
+    ; pantalla), estirada hasta llenarla, cortando por igual lo que sobra
+    ; (como la hace el Mirador): cada punto, el más cercano de la imagen; y,
+    ; si se sabe de dónde salió (FONDO.ORI), se pide otra vez a la medida
+    ; (pide_tapiz_a_medida: MINIAT /TAPIZ). Antes iba en el centro, cortada o
+    ; con el azul de siempre alrededor
     función pinta_imagen_tapiz(): bool
         variable ruta: arreglo [24] de byte
         variable cab: arreglo [3] de nat32
-        variable m, w, h: nat32
-        variable x0, y0, dx, dy, n, yy: ent32
+        variable m, w, h, vw, vh, sx0, sy0, sy, leída: nat32
+        variable an, al, x, yy: ent32
         variable p: puntero a nat32
         si del_sistema = NINGUNA entonces devolver falso fin
         ruta_del_tapiz(ruta)
@@ -302,25 +310,108 @@ módulo Escritorio
         fin
         w := cab[1]
         h := cab[2]
-        degradado(tapiz, 0, 0, tapiz.ancho, tapiz.alto, 0x16468E, 0x4E9FE6)
-        ; x0, y0: desde dónde de la imagen; dx, dy: a dónde del tapiz
-        x0 := 0
-        dx := 0
-        si ent32(w) > tapiz.ancho entonces x0 := (ent32(w) - tapiz.ancho) div 2 sino dx := (tapiz.ancho - ent32(w)) div 2 fin
-        y0 := 0
-        dy := 0
-        si ent32(h) > tapiz.alto entonces y0 := (ent32(h) - tapiz.alto) div 2 sino dy := (tapiz.alto - ent32(h)) div 2 fin
-        n := ent32(w) - x0
-        si n > tapiz.ancho - dx entonces n := tapiz.ancho - dx fin
+        an := tapiz.ancho
+        al := tapiz.alto
+        si an < 1 o al < 1 o an > 4096 o al > 4096 entonces
+            cerrar_archivo(m)
+            devolver falso
+        fin
+        imagen_a_medida := ent32(w) = an y ent32(h) = al
+        degradado(tapiz, 0, 0, an, al, 0x16468E, 0x4E9FE6)     ; (por si el archivo se acaba antes)
+        ; la parte de la imagen que se ve: la de la forma de la pantalla, en
+        ; el centro (w, h, an y al, hasta 4096: los productos caben en 32 bits)
+        si w * nat32(al) > h * nat32(an) entonces
+            vh := h
+            vw := h * nat32(an) div nat32(al)
+        sino
+            vw := w
+            vh := w * nat32(al) div nat32(an)
+        fin
+        si vw < 1 entonces vw := 1 fin
+        si vh < 1 entonces vh := 1 fin
+        sx0 := (w - vw) div 2
+        sy0 := (h - vh) div 2
+        leída := 0xFFFFFFFF
         yy := 0
-        mientras yy < ent32(h) - y0 y yy + dy < tapiz.alto hacer
-            p := tapiz.puntos + ((yy + dy) * ent32(tapiz.salto) + dx)
-            mover_archivo(m, 12 + (nat32(yy + y0) * w + nat32(x0)) * 4, DESDE_INICIO)
-            si leer_archivo(m, puntero(nat32(p)), nat32(n) * 4) <> nat32(n) * 4 entonces romper fin
+        mientras yy < al hacer
+            p := tapiz.puntos + (yy * ent32(tapiz.salto))
+            si imagen_a_medida entonces
+                mover_archivo(m, 12 + nat32(yy) * w * 4, DESDE_INICIO)
+                si leer_archivo(m, puntero(nat32(p)), w * 4) <> w * 4 entonces romper fin
+            sino
+                sy := sy0 + (2 * nat32(yy) + 1) * vh div (2 * nat32(al))
+                si sy <> leída entonces
+                    mover_archivo(m, 12 + sy * w * 4, DESDE_INICIO)
+                    si leer_archivo(m, puntero(nat32(dirección(fila_tapiz[0]))), w * 4) <> w * 4 entonces romper fin
+                    leída := sy
+                fin
+                x := 0
+                mientras x < an hacer
+                    p[x] := fila_tapiz[sx0 + (2 * nat32(x) + 1) * vw div (2 * nat32(an))]
+                    x := x + 1
+                fin
+            fin
             yy := yy + 1
         fin
         cerrar_archivo(m)
         devolver cierto
+    fin
+
+    ; (FONDOS) si la imagen del tapiz no mide lo que la pantalla y se sabe de
+    ; dónde salió (FONDO.ORI, que escribe el núcleo con la 172, a = 2: MINIAT
+    ; /TAPIZ), se le pide a MINIAT otra vez, a la medida nueva (una vez por
+    ; medida: si no puede, se queda estirada). La ruta, la que guardó el
+    ; núcleo (con su letra y sin nada por debajo del espacio)
+    función pide_tapiz_a_medida()
+        variable ruta: arreglo [24] de byte
+        variable orden: arreglo [272] de byte
+        variable m, n, i: nat32
+        si no con_imagen o imagen_a_medida o puesta entonces devolver fin
+        si pedida_an = tapiz.ancho y pedida_al = tapiz.alto entonces devolver fin
+        pedida_an := tapiz.ancho
+        pedida_al := tapiz.alto
+        si del_sistema = NINGUNA entonces devolver fin
+        ruta_del_origen(ruta)
+        m := abrir_archivo(del_sistema, ruta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver fin
+        copiar(orden, "/TAPIZ ")
+        n := leer_archivo(m, dirección(orden[7]), 262)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR o n < 4 o n > 261 entonces devolver fin
+        orden[7 + n] := 0
+        si orden[8] <> ':' o orden[9] <> '\\' entonces devolver fin
+        para i desde 7 hasta 6 + n hacer
+            si orden[i] < 32 entonces devolver fin
+        fin
+        tomar_consola()
+        imprimir2("escritorio: el tapiz, otra vez a la medida (%u x %u)\n", nat32(tapiz.ancho), nat32(tapiz.alto))
+        soltar_consola()
+        lanza_callado("\\MINIAT.BIN", orden)
+    fin
+
+    ; (FONDOS) lanza un programa sin ventana (MINIAT /TAPIZ): como lanza(),
+    ; pero sin la flecha de espera ni el aviso si no puede (lo dice por la
+    ; consola). Lo de siempre: que el usuario lo pueda lanzar y que haya sitio
+    función lanza_callado(ruta: puntero a byte, args: puntero a byte)
+        variable t: puntero a Tarea
+        variable e: nat32
+        si no usuario_puede_lanzar(sesión, del_sistema, ruta) o no hay_sitio() entonces
+            tomar_consola()
+            imprimir1("escritorio: no se puede lanzar %s\n", nat32(ruta))
+            soltar_consola()
+            devolver
+        fin
+        t := cargar_archivo(ruta, args, e)
+        si t = nulo entonces
+            tomar_consola()
+            imprimir2("escritorio: no se puede lanzar %s: %s\n", nat32(ruta), nat32(texto_error(e)))
+            soltar_consola()
+            devolver
+        fin
+        t.padre := 0
+        tomar_consola()
+        imprimir2("escritorio: lanzo %s (la tarea %u)\n", nat32(ruta), t.id)
+        soltar_consola()
     fin
 
     ; (MIRADOR) lo que ha pedido un programa con la llamada 172
@@ -350,6 +441,8 @@ módulo Escritorio
         variable ruta: arreglo [24] de byte
         si con_imagen y del_sistema <> NINGUNA entonces
             ruta_del_tapiz(ruta)
+            borrar_archivo(del_sistema, ruta)
+            ruta_del_origen(ruta)               ; (FONDOS)
             borrar_archivo(del_sistema, ruta)
         fin
         con_imagen := falso
@@ -2532,6 +2625,7 @@ módulo Escritorio
         página := 0
         coloca_iconos("pantalla")
         pinta_tapiz()
+        pide_tapiz_a_medida()                   ; (FONDOS) la imagen, nítida a la medida nueva
         si v_config <> 0 entonces centrar_ventana(v_config) fin
         si v_aviso <> 0 entonces centrar_ventana(v_aviso) fin
         si v_apagar <> 0 entonces centrar_ventana(v_apagar) fin
@@ -5474,6 +5568,7 @@ módulo Escritorio
             pinta_tapiz()
         fin
         anota_tapiz(falso)
+        pide_tapiz_a_medida()                   ; (FONDOS) con otra pantalla que la de la última vez
         lee_puntero()                           ; (PUNTEROS) el puntero del ratón (PUNTERO.INI; con usuarios, al entrar cada uno)
         Tecladop.letra_t := ajuste_leído(AJ_LETRA_TABLETA)     ; (TABLETA)
         arranque_forma := tics
