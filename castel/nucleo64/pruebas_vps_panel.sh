@@ -207,6 +207,12 @@ if grep -q "^guia_ssh: bien" <<< "$gB" && grep -q "El Panel: solo por Tailscale"
   ok "[B] como en el cx23: la primera entrada sin nginx ni php, el Panel «solo por Tailscale»; desde fuera, el 8443 ni contesta"
 else ko "[B] la primera entrada sin paquetes: 8443 «$c84b»; $(grep -aE 'guia_ssh|El Panel|MAL' <<< "$gB" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
 sleep 61
+# (PV-4) con CONOCIDOS sin el servidor: no se conecta (StrictHostKeyChecking=yes)
+: > "$T/khVacio"
+pvx=$(HISPA_CLAVE=$CL PUERTO=$P22 LLAVE=$T/k CONOCIDOS=$T/khVacio timeout 60 bash "$AQUI/panel_vps.sh" evasin@127.0.0.1 todos 2>&1 | tail -1)
+if grep -q "^panel_vps: MAL: \[127.0.0.1\]:$P22 no está en CONOCIDOS" <<< "$pvx" && [ ! -s "$T/khVacio" ]; then
+  ok "[B] PV-4: panel_vps.sh con CONOCIDOS sin el servidor no se conecta (ni lo añade): «$(cut -c1-90 <<< "$pvx")…»"
+else ko "[B] PV-4: con CONOCIDOS vacío: «$pvx»; el archivo, $(wc -c < "$T/khVacio") octetos"; fi
 HISPA_CLAVE=$CL PUERTO=$P22 LLAVE=$T/k CONOCIDOS=$T/khB bash "$AQUI/panel_vps.sh" evasin@127.0.0.1 todos > "$T/panel_vps.txt" 2>&1
 pv=$(tr -d '\r' < "$T/panel_vps.txt")
 hub=$(grep -oE "huella SHA-256 del certificado: ([0-9A-F]{2}:){31}[0-9A-F]{2}" <<< "$pv" | sed 's/^.*: //')
