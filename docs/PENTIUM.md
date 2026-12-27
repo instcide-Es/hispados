@@ -757,7 +757,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 135 | (REPRODUCTOR) **el icono de la ventana** EBX (suya) **en la bandeja**: ECX, 16 x 16 puntos, la ayuda y las opciones de su menú; 0, quitarlo. Los clics le llegan como `EV_BANDEJA` | — | 0 |
 | 170 | (explorador, 21/11) **los atributos** del archivo o la carpeta de nombre EBX: con ECX = 0xFFFFFFFF, solo leerlos; si no, poner los de solo lectura, oculto, de sistema y archivo (`0x27`: los de carpeta y volumen no se tocan) | `atributos_de`, `poner_atributos` | los que quedan, o un error |
 | 171 | (explorador) **lo soltado fuera de la ventana**: EBX, la ventana (suya); ECX, una `Suelta` (el punto, dentro de la ventana, y una ruta entera con su letra). Lo recoge el escritorio: en el dock, se fija (o va a la Papelera); en el tapiz, un acceso nuevo | `soltar_fuera` | 0 (`EN_USO` si aún no ha recogido el de antes) |
-| 172 | (MIRADOR) **una imagen como tapiz**: EBX = 1, la de ECX (una `Imagen_tapiz`: el ancho, el alto y sus puntos 0x00RRGGBB, ya a la medida de la pantalla), que el núcleo guarda en `FONDO.HPM` (al lado de `DOCK.INI`: `\HISPA` instalado, la raíz si no) y pinta el escritorio; EBX = 0, quitarla (vuelve el de siempre) | — | 0, o el error |
+| 172 | (MIRADOR) **una imagen como tapiz**: EBX = 1, la de ECX (una `Imagen_tapiz`: el ancho, el alto y sus puntos 0x00RRGGBB, ya a la medida de la pantalla), que el núcleo guarda en `FONDO.HPM` (al lado de `DOCK.INI`: `\HISPA` instalado, la raíz si no) y pinta el escritorio; EBX = 0, quitarla (vuelve el de siempre). (FONDOS) EBX = 2, apuntar de qué archivo ha salido la que está puesta (ECX: su ruta, «X:\...»; en `FONDO.ORI`, al lado), para rehacerla si cambia la medida de la pantalla; poner o quitar una imagen sin más lo borra | — | 0, o el error |
 | 80 | **colocar la ventana** EBX (suya) con su esquina en (ECX, EDX) de la pantalla; con ECX = 0xFFFFFFFF, en el centro (encima de la barra de tareas). La usa HVPRUN (sección 10, «La oficina de Hispa-386») | — | 0 |
 | 90-98 | **la red**: pedir al servicio de red (90) y lo del propio servicio (91 a 96, 98); cómo está (97). Las cuenta la sección 14 | `redes.cas` | |
 
@@ -19680,6 +19680,121 @@ de antes de los dos últimos retoques, que son de los textos de COPY y del
 guion de la parte 97); y correo 201 y 1: la que falla es que en ese PC no se
 compila el arnés del servidor hostil (`gcc -m32` no encuentra
 `asm/errno.h`), no el programa.
+
+## 14 sexagies. Los Fondos de Hispa-DOS (rama pentium-fondos, 27/12/2026, «(FONDOS)»)
+
+Los seis fondos de [hispados.es/fondos](https://hispados.es/fondos)
+(Brasa, Consola, La familia, Rejilla, Claro y Rescoldo) en Hispa-Pentium,
+como **paquete opcional** (datos aparte: ni en la base ni dentro de ningún
+programa), con su renglón en el Panel de control. El fondo de siempre sigue
+siendo Olas, y el fondo es **del equipo** (uno para todos los usuarios, como
+`FONDO.HPM`).
+
+### Cómo se usa
+
+- **Panel de control > Personalización > «Fondos de Hispa-DOS»**: la lista
+  de los que hay instalados; al elegir uno, el Panel lanza `MINIAT /TAPIZ`
+  con él y espera a que acabe para decir cómo ha ido («Puesto el fondo La
+  familia (y se queda para el arranque)», o por qué no: desde la visita u
+  otra sesión, sin memoria, el paquete a medias...). Debajo, la atribución
+  que pide la licencia: «(C) 2026 Carlos Sanz y contribuidores. CC BY-SA
+  4.0. De hispados.es/fondos». Sin el paquete, lo dice («No están
+  instalados: el paquete «fondos», en Programas y actualizaciones.») con un
+  botón que abre Programas y actualizaciones. El de la lista sale elegido
+  si es el que está puesto (`FONDO.ORI` y el tapiz «imagen»).
+- **Desde la Consola**, sin ventana: `MINIAT /TAPIZ RUTA` (cualquier imagen
+  que lea stb_image: JPG, PNG, BMP, GIF, TGA, PSD, PNM). Sale con 0 (puesto),
+  1 (la imagen: no está, vacía, no se sabe leer, demasiado grande), 2 (el
+  núcleo no deja: la visita, otra sesión, el disco protegido o lleno), 3 (sin
+  escritorio, o una pantalla de medida rara), 4 (sin memoria) o 5 (la orden
+  mal escrita), y lo dice en español en la Consola y por el puerto serie
+  («miniat: ...»).
+- **Con el Mirador**, como cualquier imagen: «Usar como fondo de escritorio».
+
+### El paquete «fondos»
+
+| Paquete | Versión | Tipo | Lleva | Necesita |
+|---|---|---|---|---|
+| `fondos` | 1.0 | multimedia | `\HISPA\FONDOS\169\`, `1610\`, `43\` y `54\` con `BRASA.JPG`, `CONSOLA.JPG`, `FAMILIA.JPG`, `REJILLA.JPG`, `CLARO.JPG` y `RESCOLDO.JPG` (24); `\HISPA\FONDOS\FONDOS.LST` (la lista, «ARCHIVO\|Nombre») y `LEEME.TXT` (la atribución y cómo se usan) | base >= 0.8.6 |
+
+`FONDOS.HPQ` pesa unos 2,6 MB. Cada fondo va en **cuatro proporciones**
+(16:9 a 1920 x 1080, 16:10 a 1680 x 1050, 4:3 a 1600 x 1200 y 5:4 a
+1280 x 1024) y no en una sola: uno de 16:9 recortado a 4:3 pierde la cuarta
+parte del ancho, y en La familia se cortaban los nombres de los lados. Se
+pide siempre el de `169` y `MINIAT /TAPIZ` toma, de las cuatro carpetas, el
+de la proporción más parecida a la pantalla (`…\FONDOS\{169,1610,43,54}\NOMBRE`;
+si ese no está, el siguiente más parecido); el resto se corta por igual a
+los dos lados. Las medidas de origen: lo bastante grandes para las
+pantallas de los equipos del taller (hasta 1920 x 1080) sin pasarse de
+memoria con 32 MB: con 4:2:0, un JPEG de 1920 x 1080 pide a stb_image unos
+1,5 octetos por punto, más los 3 del resultado; un 16:10 de 1920 x 1200
+pediría un 11 % más para casi nada (se agranda poco a 1920 x 1200).
+
+Son JPEG «baseline» (no progresivos) con calidad 88 y el color a la mitad
+(4:2:0), que es lo que menos memoria pide al descodificarlos. **No están en
+el repositorio** (2,7 MB de binarios que cambian poco): los hace
+`castel/nucleo32/fondos/prepara.sh` de los PNG del generador de la web
+(`genera.mjs`, con Chrome; Brasa y Rescoldo, con un poco de ruido antes de
+comprimir, que sus degradados grandes y oscuros salían a bandas en JPEG
+hasta con calidad 95) y se publican en `hispados.es/fondos/pentium/`.
+`fondos/paquete.sh SALIDA` los toma de `FONDOS_ORIGEN=carpeta` o de esa
+dirección, comprueba cada uno con `fondos/SHA256SUMS` (la del repositorio
+manda: uno cambiado o a medias para el paquete) y hace `FONDOS.HPQ` y su
+línea del catálogo. Licencia: **CC BY-SA 4.0**, «© 2026 Carlos Sanz y
+contribuidores» (`fondos/LEEME.txt`, que va en el paquete en CP437).
+
+### Cómo va por dentro
+
+- **`MINIAT /TAPIZ`** (`miniat/tapiz.c`; `miniat.c` solo reparte la orden).
+  La imagen no es de fiar: el archivo, 16 MB como mucho; la medida se mira
+  **antes** de descodificar (`stbi_info`: 8192 de lado y 16 millones de
+  puntos como mucho; una bomba PNG de 7000 x 7000 en 200 KB, «demasiado
+  grande» sin pedir nada); luego, si cabe: la imagen (3 por punto) y la
+  pantalla (4 por punto) más 4 MB para los demás tienen que caber en la
+  memoria libre (llamada 15, 0), o «No hay memoria bastante para esta imagen
+  (A x B): hacen falta unos N MB y hay M MB libres.»; y a stb_image se le
+  pone un tope (la memoria libre menos eso), que si lo pasa, devuelve que no
+  hay memoria en vez de comerse la del sistema. Todas las multiplicaciones,
+  con su tope antes, en 32 bits sin desbordarse (y sin divisiones de 64
+  bits: el programa no lleva libgcc). La ruta: 260 letras como mucho, sin
+  caracteres de control; la abre el núcleo como cualquier otra, con sus
+  permisos. **Llenar la pantalla**: la parte de la imagen con la forma de la
+  pantalla, centrada (lo que sobra, cortado por igual); al achicar, la media
+  de los puntos de cada caja; al agrandar, bilineal (16.16). Luego la 172 con
+  `EBX = 1` y, si sale bien, con `EBX = 2` y la ruta pedida.
+- **El núcleo** (`usuario.cas`, `atender_tapiz`): la 172 con 2 (pasa por la
+  misma puerta que las demás: ni la visita ni otra sesión) guarda la ruta en
+  `FONDO.ORI` (`\HISPA` instalado, la raíz si no), con la letra de la unidad,
+  solo si hay `FONDO.HPM`; poner o quitar una imagen lo borra (el Mirador no
+  lo apunta: su imagen ya no se rehace).
+- **Cuando cambia la pantalla** (`escritorio.cas`): si `FONDO.HPM` no es de
+  la medida nueva, el escritorio lo pinta enseguida estirado (el punto más
+  cercano, llenando la pantalla con lo que sobra cortado por igual: antes
+  salía centrado, con bordes) y, si hay `FONDO.ORI`, lanza `MINIAT /TAPIZ`
+  con esa ruta (sin esperar, una vez por medida), que lo rehace bien a la
+  medida nueva y del archivo de la proporción nueva: al cambiarla en marcha
+  (Configuración > Pantalla) y al arrancar a otra medida.
+- **El Panel** (`upanel.cas`): lee `\HISPA\FONDOS\FONDOS.LST` (12 como
+  mucho; el nombre del archivo, de 1 a 8 letras A-Z, 0-9, «-» y «_»; el que
+  se ve, de 1 a 24, sin «|» ni caracteres de control; lo demás no sale).
+
+### Las pruebas (la parte 98, SOLO=fondos, pruebas_fondos.sh)
+
+`FONDOS_ORIGEN=carpeta SOLO=fondos ./pruebas.sh` (sin `FONDOS_ORIGEN`, los
+baja de la web). En el anfitrión, `miniat/prueba/prueba_tapiz.c` (con ASan
+y UBSan, las llamadas del sistema de mentira y la memoria contada) y
+`casos_tapiz.py`: cortar por igual (más ancha y más alta que la pantalla),
+agrandar, la proporción más parecida en ocho pantallas, las variantes que
+lee (alfa, gris, paleta, 16 bits, entrelazada, JPEG progresivo, BMP de
+arriba abajo), las malas (vacía, texto, cortada, la bomba PNG, más de 8192 de
+lado, más de 16 MB), sin memoria (antes de descodificar y con el tope de
+stb_image), la orden mal escrita, el núcleo que dice que no, pantallas
+raras, y los seis de verdad en ocho medidas con 24 MB libres; y 4500
+vueltas de fuzz. Luego `paquete.sh` y, en QEMU **con 32 MB**: MINIAT /TAPIZ
+desde la Consola (uno bien, uno que no está, la bomba PNG), Personalización
+con el renglón, la atribución y elegir La familia, la pantalla a 1024 x 768
+en marcha (el fondo, rehecho), y al arrancar a 1280 x 800 (rehecho con el de
+16:10) sin la lista del paquete (el Panel lo dice).
 
 ## 15. Las pruebas
 
