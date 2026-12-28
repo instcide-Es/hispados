@@ -13465,3 +13465,31 @@ tardan 50 ms cada una, por el reloj, a medio escribir; por la serie, ni una
 partida. Y el mutante, `prueba=consolavieja` (lo de un programa espera solo
 las 200.000 vueltas): todas las del núcleo salen partidas. (Solo con KVM:
 emulado, esas vueltas duran más que los 50 ms y el mutante no falla.)
+
+**Lo que este arreglo NO cubre** (visto en la segunda vuelta, 28/12/2026; sin
+arreglar): el cerrojo de la línea vale por cada `escribir` del núcleo y por
+cada `write` de un programa, no por la línea entera. Una línea del núcleo
+hecha con varios `escribir` (la de «Red: eth0: IPv6 ...», que saca la
+dirección por trozos), o la de un programa hecha con varios `write` (el
+gestor de servicios: «[cortafuegos] » y, aparte, el texto), sigue pudiendo
+salir con la otra en medio: «Red: eth0: IPv6 fec0::5054:ff:fe12:3456/64
+(SLAAC), de enlace [cortafuegos] fe80::5054:ffSEGURIDAD: el cortafuegos,
+encendido; abierto: 22/tcp:todos; ping: si:fe12...». En 12 arranques de la
+parte «qemu» de `pruebas_servidor.sh` (KVM, 2 procesadores) salió en 3 de 4
+con este núcleo, en 3 de 4 con el de antes y en 4 de 4 con
+`prueba=consolavieja`: es de antes y sigue. Cuando cae sobre una línea que
+la prueba mira («el cortafuegos de serie», «los límites», «el usuario del
+servicio»), esa fila sale mal: con este núcleo, en 6 de 14 arranques de esa
+parte (PC de Albinyana, máquina sin carga). El arreglo de fondo sería que la línea tenga
+dueño hasta su salto de línea (y no hasta el final de cada `escribir`), con
+un tope por reloj para quien deja una línea sin acabar (una pregunta como
+«Nombre (por ejemplo, Carlos): »): toca `castel_linea_ini` y
+`castel_linea_fin` (el dueño hoy se reconoce por el RSP exacto del
+`escribir`) y lo que escribe en la consola; queda propuesto, sin hacer.
+
+**Dos filas de `pruebas_servidor.sh` que dependían del tiempo** (vistas
+también en la segunda vuelta, con el núcleo de antes igual que con este): «el
+registro» pedía las dos últimas líneas de un servicio que escribe una cada
+2 s sin esperar a la segunda; y «SERVICIO por SSH» miraba el estado de
+«arriba» (que arranca después que «sshd») sin esperar a que arrancase (4 de
+12). Ahora esperan las dos.

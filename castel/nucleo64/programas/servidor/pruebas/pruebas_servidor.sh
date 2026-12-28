@@ -763,6 +763,9 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   if hay "\[cortafuegos\] SEGURIDAD: el cortafuegos, encendido; abierto: 22/tcp:todos; ping: si" && hay "^Cortafuegos: encendido \(la línea del núcleo\)"; then
     ok "[QEMU] el cortafuegos, encendido de serie desde el arranque; el servicio «cortafuegos» abre solo SSH (22/tcp:todos)"
   else ko "[QEMU] el cortafuegos de serie: $(serie "$Q/serie.txt" | grep -E 'cortafuegos|Cortafuegos' | head -4 | paste -sd '|')"; fi
+  # ([sección 77] «arriba» necesita a «base» y arranca un poco después que
+  # «sshd»: se espera, que en un equipo rápido la orden llegaba antes)
+  esperas "«arriba» arranca" 30
   st=$(sh_ SERVICIO); c=$?
   if [ $c = 0 ] && grep -q "^cortafuegos  *hecho" <<< "$st" && grep -q "^sshd  *en marcha" <<< "$st" && grep -q "^hora  *en marcha" <<< "$st" \
      && grep -q "^eco  *en marcha .*El eco (ñ, €)$" <<< "$st" && grep -q "^arriba  *en marcha" <<< "$st"; then
@@ -802,6 +805,11 @@ if [[ " $PARTES " == *" qemu "* ]]; then
       ok "[QEMU] los límites de un servicio (limite_memoria=64, limite_archivos=40, limite_procesos=5, usuario de usuarios.txt): un mmap de más de 64 MB, ENOMEM; 40 descriptores (y subirse el máximo, EPERM); 5 procesos de su uid (4 hijos y EAGAIN)"
     else ko "[QEMU] los límites: $ls_"; fi
   else ko "[QEMU] los límites: no acaba: $(serie "$Q/serie.txt" | grep -a 'limites' | tail -4 | paste -sd '|')"; fi
+  # ([sección 77] «eco» escribe una línea cada 2 s y aquí se piden dos: hay que
+  # esperar a la segunda. Sin esperarla, la prueba dependía de que las órdenes
+  # de antes tardaran más de 2 s: en un equipo rápido llegaba con una sola
+  # («el registro: … eco 0 hola-ñ»), con el núcleo de antes igual que con este)
+  esperas "^\[eco\] eco 1 hola-ñ" 30
   r=$(sh_ SERVICIO registro eco 2)
   if [ "$(grep -cE '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} eco [0-9]+ hola-ñ$' <<< "$r")" = 2 ]; then
     ok "[QEMU] el registro, en la casa, con la fecha y la hora: «$(tail -1 <<< "$r")»"
