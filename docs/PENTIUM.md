@@ -19862,12 +19862,17 @@ origen de Ana no se rehace (ni se lanza MINIAT ni cambia `FONDO.HPM`); el
 del paquete, aunque lo pusiera Ana, sí; y Ana, con el suyo, sí, al entrar.
 La visita, en `pruebas_remota.sh`: la 172 con 2 le dice «acceso denegado».
 
-Pasada el 27/12/2026 en el PC de pruebas (QEMU 10.2): `SOLO=fondos` 84 bien
-y 0 mal (55 casos del anfitrión); y las de antes que toca, `SOLO=mirador` 77
-y 0 y `SOLO=panel` 110 y 0. Con 32 MB a 1024 x 768, el registro dice «no cabe
-en la memoria; pruebo con otra proporción» y pone la de 1280 x 1024. Lo que
-no se ha probado en QEMU: la visita y otra sesión (la puerta de la 172 es la
-de siempre: `del_escritorio()`; en el anfitrión, `-niega`). `FONDOS.HPQ`,
+Pasada el 28/12/2026 en el PC de pruebas (QEMU 10.2), con F-1 a F-3:
+`SOLO=fondos` 95 bien y 0 mal (55 casos del anfitrión y las dos cuentas); y
+las de antes que toca, `SOLO=mirador` 77 y 0, `SOLO=panel` 110 y 0,
+`SOLO=remota` 91 y 0 (la visita y la 172) y `SOLO=usuarios` 210 y 0. La
+batería entera, en el otro equipo de pruebas (sin `FONDOS_ORIGEN`: la parte
+98, SALTADA): 4284 bien y 10 mal, todos de allí (seis arneses de `gcc -m32`
+sin la libc de 32 bits, un `install` que no puede cambiar el dueño, y tres
+de tiempos con el equipo cargado que pasan solos: `SOLO=btuart` 106 y 0 en
+el PC, y «dos programas que escriben a la vez», bien al repetirla). Con 32 MB
+a 1024 x 768, el registro dice «no cabe en la memoria; pruebo con otra
+proporción» y pone la de 1280 x 1024. `FONDOS.HPQ`,
 2 706 541 octetos (Brasa y Consola ya con Hispa-ARM en su lista de la
 familia). `MINIAT.BIN` pasa de 70 605 a 80 113 octetos.
 
