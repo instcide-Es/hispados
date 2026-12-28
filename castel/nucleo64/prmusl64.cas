@@ -70,6 +70,23 @@ módulo PrMusl64
         quiénes := quiénes + 1
     fin
 
+    constante LARGA = 200
+    variable larga: arreglo [LARGA + 1] de byte
+
+    ; un argumento de «escribir» que tarda 50 ms (por el reloj) en salir: la
+    ; línea, tomada y a medio escribir todo ese rato (los argumentos se
+    ; calculan uno a uno, con la línea ya tomada y lo anterior ya escrito)
+    función tarda(): puntero a byte
+        variable t0: nat64
+        t0 := ahora_ns()
+        mientras ahora_ns() - t0 < 50000000 hacer
+            ensamblador
+                db 0xF3, 0x90               ; pause
+            fin
+        fin
+        devolver dirección(larga[0])
+    fin
+
     ; «traza=memoria»: de cada programa, la memoria libre al empezar y la menor
     ; mientras corría (Fisica64.mínimos), y lo que esperaba en la cuarentena
     público variable traza_memoria: bool
@@ -77,6 +94,7 @@ módulo PrMusl64
     función corre(línea: puntero a byte, esperado: nat64)
         variable p: puntero a Proceso
         variable r, t0, ag0, lib0: nat64
+        variable k: nat32
         ag0 := agotadas
         lib0 := libres
         mínimos := libres
@@ -95,6 +113,25 @@ módulo PrMusl64
                 escribir("Programa «", línea, "»: no acaba en 20 s; sus hilos:\n")
                 dice_hilos()
             fin
+        fin
+        ; (MLINEAS, las líneas de la consola: mientras escribe, el núcleo saca
+        ; desde aquí, otro procesador, líneas que tardan 50 ms cada una, por el
+        ; reloj, con la línea ya empezada (tarda); pruebas.sh mira que ni unas ni
+        ; otras salgan partidas: sección 77)
+        si línea[0] = 'M' y línea[1] = 'L' y línea[2] = 'I' y línea[3] = 'N' y línea[4] = 'E' y línea[5] = 'A' y línea[6] = 'S' entonces
+            k := 0
+            mientras k < LARGA hacer
+                larga[k] := 'n'
+                k := k + 1
+            fin
+            larga[LARGA] := 0
+            k := 0
+            mientras no ha_acabado(p) hacer
+                escribir("NUCLEO: linea ", k, " ", tarda(), " fin\n")
+                k := k + 1
+                espera_fin(p, 10)
+            fin
+            escribir("  las líneas de la consola: ", k, " líneas lentas del núcleo (50 ms cada una, a medio escribir) mientras MLINEAS escribía las suyas\n")
         fin
         r := espera_proceso(p)
         apunta_agotadas(línea, ag0)

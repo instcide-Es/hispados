@@ -5535,7 +5535,7 @@ castel_pon_car:
 ; castel_linea_ini: [etapa 13] empieza un escribir: el cerrojo de la línea
 ; (C_linea: el RSP de quien lo tiene). Lo anidado (una interrupción en la
 ; misma pila, o un escribir dentro de los argumentos: RSP por debajo y a menos
-; de 64 KB) entra sin esperar; si no se suelta en unos ms (un procesador
+; de 32 KB) entra sin esperar; si no se suelta en unos ms (un procesador
 ; parado), se sigue sin él. Lo conserva todo menos las banderas.
 castel_linea_ini:
     push rax
@@ -5548,7 +5548,7 @@ castel_linea_ini:
     test rax, rax
     jz .toma
     sub rax, rcx
-    cmp rax, 65536
+    cmp rax, 32768
     jb .fin
 .toma:
     mov edx, 2000000

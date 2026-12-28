@@ -572,6 +572,33 @@ if [ -x "$T/prog/MAPURO" ]; then
     ok "[sección 77] la memoria apurada (MAPURO, 128 MB): «$(serie $S | grep '^  la memoria apurada:' | sed 's/^  la memoria apurada: //')»; el núcleo: «$(serie $S | grep '^  sin marcos libres:' | sed 's/^  //')»; y con el núcleo de antes («prueba=cuarentenavieja») fallan: «$(serie "$T/apurov.txt" | grep -m1 '^MAPURO: ronda' | cut -c9-)»"
   else ko "[sección 77] la memoria apurada (códigos $c y $cv): $(serie $S | grep -E '^MAPURO|^  MAL|sin marcos|apurada|parado' | head -5 | paste -sd '|' | cut -c1-500) / con el de antes: $(serie "$T/apurov.txt" | grep -E '^MAPURO|^  MAL|sin marcos|parado' | head -4 | paste -sd '|' | cut -c1-400)"; fi
 fi
+# [sección 77] las líneas de la consola, enteras (MLINEAS sola, KVM, 4
+# procesadores): tres hilos de un programa escriben líneas cortas mientras el
+# núcleo saca desde otro procesador líneas que tardan 50 ms cada una (por el
+# reloj, con la línea a medio escribir); por la serie, ni una partida. Y con
+# lo de antes («prueba=consolavieja»: el programa espera la línea del núcleo
+# solo 200.000 vueltas de «pause», unos ms con KVM), salen partidas. Solo con
+# KVM: emulado, esas 200.000 vueltas duran más que los 50 ms
+líneas_dice() {   # SALIDA: «N del núcleo enteras (de L), M del programa enteras (de D), K partidas»
+  serie "$1" | awk '
+    /^NUCLEO: linea [0-9]+ n+ fin$/ && length($4) == 200 { nu++; next }
+    /^MLINEAS: hilo [0-9], linea [0-9]+, entera de principio a fin$/ { pr++; next }
+    /^MLINEAS: [0-9]+ lineas escritas$/ { dicho = $2; next }
+    /^  las líneas de la consola: [0-9]+ líneas lentas/ { lentas = $6; next }
+    /NUCLEO: linea|MLINEAS: hilo|nnnnnnnnnnnnnnnnnnnn|principio a fin/ { rotas++ }
+    END { printf "%d del núcleo enteras (de %d), %d del programa enteras (de %d), %d partidas\n", nu, lentas, pr, dicho, rotas }'
+}
+if [ -x "$T/prog/MLINEAS" ] && [ -w /dev/kvm ]; then
+  mb1 "apagar sinred musl=MLINEAS" "$T/lineas.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; c=$?
+  mb1 "apagar sinred prueba=consolavieja musl=MLINEAS" "$T/lineasv.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; cv=$?
+  LD=$(líneas_dice "$T/lineas.txt"); LV=$(líneas_dice "$T/lineasv.txt")
+  if [ $c = 85 ] && hay "$T/lineas.txt" "^Programa «MLINEAS»: acaba con el código 0, como debe" \
+     && grep -qE "^([2-9][0-9]|[1-9][0-9]{2,}) del núcleo enteras \(de [0-9]+\), ([2-9][0-9]|[1-9][0-9]{2,}) del programa enteras \(de [0-9]+\), 0 partidas$" <<< "$LD" \
+     && [ "$(sed -E 's/^([0-9]+) del núcleo enteras \(de ([0-9]+)\), ([0-9]+) del programa enteras \(de ([0-9]+)\).*/\1=\2 \3=\4/' <<< "$LD" | awk '{ split($1, a, "="); split($2, b, "="); print (a[1] == a[2] && b[1] == b[2]) }')" = 1 ] \
+     && [ $cv = 85 ] && grep -qE ", [1-9][0-9]* partidas$" <<< "$LV"; then
+    ok "[sección 77] las líneas de la consola (MLINEAS, KVM, 4 procesadores; el núcleo saca líneas de 50 ms mientras tres hilos escriben las suyas): $LD; y con lo de antes («prueba=consolavieja»): $LV"
+  else ko "[sección 77] las líneas de la consola (códigos $c y $cv): $LD / con lo de antes: $LV"; fi
+fi
 # con «q35», 4 procesadores y un puerto PCIe con un xHCI detrás (el bus 1)
 PCIQ="-machine q35 -smp 4 -device pcie-root-port,id=rp1,bus=pcie.0,chassis=1 -device qemu-xhci,bus=rp1"
 # shellcheck disable=SC2086

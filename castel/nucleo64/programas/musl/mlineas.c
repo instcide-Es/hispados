@@ -1,0 +1,55 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/musl/mlineas.c - Hispa-64 (docs/64/HISPA-64.md, sección
+ * 77): MLINEAS, las líneas de la consola, enteras. Tres hilos escriben líneas
+ * cortas por la salida (un write por línea, cada 0,3 ms) durante 3 segundos
+ * mientras el núcleo (PRMUSL, que lo sabe por el nombre) saca desde otro
+ * procesador líneas que tardan 50 ms cada una, a medio escribir. Ni una línea
+ * del núcleo puede salir con la de un programa en medio, ni al revés: lo mira
+ * pruebas.sh en lo que sale por la serie (aquí no se puede ver). Con
+ * «prueba=consolavieja» (lo de un programa espera la línea del núcleo solo
+ * 200.000 vueltas, como antes), las del núcleo salen partidas.
+ * Hace falta más de un procesador. Acaba con «MLINEAS: N lineas escritas». */
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define HILOS 3
+#define SEGUNDOS 3
+
+static long hechas[HILOS];
+static struct timespec t0;
+
+static double pasado(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)(t.tv_sec - t0.tv_sec) + (double)(t.tv_nsec - t0.tv_nsec) / 1e9;
+}
+
+static void *hilo(void *a)
+{
+	int h = (int)(long)a;
+	char l[96];
+	while (pasado() < SEGUNDOS) {
+		int n = snprintf(l, sizeof l, "MLINEAS: hilo %d, linea %ld, entera de principio a fin\n", h, hechas[h]);
+		if (write(1, l, n) == n) hechas[h]++;
+		usleep(300);
+	}
+	return NULL;
+}
+
+int main(void)
+{
+	pthread_t t[HILOS];
+	long total = 0;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (long i = 0; i < HILOS; i++) pthread_create(&t[i], NULL, hilo, (void *)i);
+	for (int i = 0; i < HILOS; i++) { pthread_join(t[i], NULL); total += hechas[i]; }
+	char l[96];
+	int n = snprintf(l, sizeof l, "MLINEAS: %ld lineas escritas\n", total);
+	write(1, l, n);
+	return 0;
+}

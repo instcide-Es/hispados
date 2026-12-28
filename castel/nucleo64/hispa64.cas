@@ -1290,6 +1290,7 @@ módulo Hispa64
         Procesos.dice_al_matar := tiene("trazamata")      ; [etapa 10 h] con SIGKILL, dónde estaba cada hilo
         Procesos.traza_señales := tiene("traza=senales")   ; [0.14.1] las señales y cómo acaba cada programa
         Estado64.con_hilos := tiene("traza=hilos")          ; [0.14.1] con «estado=N», lo que hace cada hilo
+        Tty64.prueba_consola_vieja := tiene("prueba=consolavieja")   ; (lo de un programa no espera a la línea del núcleo: sección 77)
         PrMusl64.traza_memoria := tiene("traza=memoria")    ; (de cada programa de prueba, la memoria libre y la menor: sección 77)
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)
         Fisica64.sin_recuperar := tiene("prueba=cuarentenavieja")   ; sin marcos libres no se devuelve lo de la cuarentena, como antes (para ver el fallo)
