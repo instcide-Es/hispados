@@ -82,6 +82,11 @@ empaqueta() {
   python3 -I "$PAQ/terceros.py" oferta "$n" > "$c/licencias/FUENTES.TXT" || return 1
   local pp
   for pp in "$PAQ/$n"/*.patch; do [ -f "$pp" ] && cp "$pp" "$c/licencias/parche-$(basename "$pp")"; done
+  # [licencias, L-7] todo va estático con musl (MIT) y libgcc de GCC 14.3 (GPL-3.0
+  # con la GCC Runtime Library Exception 3.1): sus textos, en todos
+  cp "$R/terceros/musl/COPYRIGHT" "$c/licencias/musl-COPYRIGHT.txt"
+  cp "$R/castel/nucleo64/licencias/GCC-RUNTIME-EXCEPTION-3.1.txt" "$c/licencias/gcc-RUNTIME-EXCEPTION-3.1.txt"
+  cp "$R/castel/nucleo64/licencias/GPL-3.0.txt" "$c/licencias/gcc-GPL-3.0.txt"
   python3 -I - "$s" "$n" "$v" "$d" "$c" <<'PY'
 import hashlib, io, os, sys, tarfile
 s, n, v, d, c = sys.argv[1:6]

@@ -13312,6 +13312,12 @@ firmarla). La hace `castel/nucleo64/licencias/licencias64.py`, que llama
 
 Unos 0,75 MB (1,5 MB con el Navegador: las crates).
 
+**La fecha del cambio** (la GPL-3.0 pide decir qué se cambió y cuándo): Hispa
+cambia relocator.mod al hacer la imagen, y esa fecha (UTC; con
+`SOURCE_DATE_EPOCH`, la de esa variable: reproducible) va en `GRUB/GRUB.TXT`
+(«CAMBIADO EL AAAA-MM-DD») y en la primera línea de `RELOCATOR-CAMBIO.TXT`
+(«Cambiado por Hispa-64 el AAAA-MM-DD»); el arreglo existe desde el 06/12/2026.
+
 **GRUB no se fija** (es el del sistema del equipo que hace la imagen; fijarlo
 pediría instalar otro, y no se instala nada en los equipos de pruebas): se
 **apunta** su versión exacta en `GRUB/GRUB.TXT`, y `licencias/grub.fijo` dice

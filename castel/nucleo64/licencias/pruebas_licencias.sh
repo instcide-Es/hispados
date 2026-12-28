@@ -114,12 +114,67 @@ done | paste -sd ' ')
 if [ -z "$falta" ]; then ok "terceros/: cada «ver ARCHIVO» de los LEEME.txt está ($(cd "$R/terceros" && grep -ohE "ver [A-Z][A-Za-z0-9_.-]*[A-Za-z0-9]" */LEEME.txt | wc -l) referencias)"
 else ko "terceros/: los LEEME.txt dicen «ver» archivos que no están: $falta"; fi
 
+# [L-2] la fecha del cambio de relocator.mod (la de la imagen), en GRUB.TXT y
+# RELOCATOR-CAMBIO.TXT de una LICENCIAS sacada de una imagen
+mira_fecha() {   # CARPETA QUÉ
+  local f; f=$(tr -d '\r' < "$1/GRUB/RELOCATOR-CAMBIO.TXT" | grep -oE '^Cambiado por Hispa-64 el [0-9]{4}-[0-9]{2}-[0-9]{2}')
+  if [ -n "$f" ] && tr -d '\r' < "$1/GRUB/GRUB.TXT" | grep -q "CAMBIADO EL ${f##* el }"; then ok "$2: la fecha del cambio de relocator.mod, la de la imagen (${f##* el }), en RELOCATOR-CAMBIO.TXT y en GRUB.TXT"
+  else ko "$2: sin la fecha del cambio de relocator.mod en RELOCATOR-CAMBIO.TXT o GRUB.TXT"; fi
+}
+# [L-7] cada .H64P, el texto de cada licencia de lo que lleva (de LICENCIAS/PAQUETES)
+mira_paquetes() {   # CARPETA (LICENCIAS/PAQUETES)
+  local P=$1 falta="" l p a t
+  while read -r p a t; do
+    [ -d "$P/$p" ] || continue
+    grep -qF -- "$t" "$P/$p/$a" 2> /dev/null || falta="$falta $p/$a(«$t»)"
+  done <<'L'
+nginx nginx-LICENSE.txt Redistribution and use in source and binary forms
+nginx openssl-LICENSE.txt Apache License
+nginx pcre2-LICENCE.md PCRE2 Licence
+nginx zlib-LICENSE.txt Jean-loup Gailly
+nginx musl-COPYRIGHT.txt musl as a whole is licensed under the following standard MIT license
+nginx gcc-RUNTIME-EXCEPTION-3.1.txt GCC RUNTIME LIBRARY EXCEPTION
+nginx gcc-GPL-3.0.txt GNU GENERAL PUBLIC LICENSE
+nginx FUENTES.TXT SHA-256:
+php php-LICENSE.txt The PHP License, version 3.01
+php openssl-LICENSE.txt Apache License
+php curl-COPYING.txt COPYRIGHT AND PERMISSION NOTICE
+php zlib-LICENSE.txt Jean-loup Gailly
+php autoridades-mozilla-MPL-2.0.txt Mozilla Public License Version 2.0
+php musl-COPYRIGHT.txt musl as a whole is licensed under the following standard MIT license
+php gcc-RUNTIME-EXCEPTION-3.1.txt GCC RUNTIME LIBRARY EXCEPTION
+php gcc-GPL-3.0.txt GNU GENERAL PUBLIC LICENSE
+php FUENTES.TXT OFERTA DE LAS FUENTES
+acme acme.sh-LICENSE.md GNU GENERAL PUBLIC LICENSE
+acme busybox-LICENSE.txt GNU GENERAL PUBLIC LICENSE
+acme openssl-LICENSE.txt Apache License
+acme musl-COPYRIGHT.txt musl as a whole is licensed under the following standard MIT license
+acme gcc-RUNTIME-EXCEPTION-3.1.txt GCC RUNTIME LIBRARY EXCEPTION
+acme gcc-GPL-3.0.txt GNU GENERAL PUBLIC LICENSE
+acme FUENTES.TXT OFERTA DE LAS FUENTES
+mariadb MARIADB-LICENCIA.TXT ========== COPYING de MariaDB
+mariadb MARIADB-LICENCIA.TXT MariaDB Server
+mariadb MARIADB-LICENCIA.TXT ========== COPYING de ncurses
+mariadb MARIADB-LICENCIA.TXT ========== LICENSE de {fmt}
+mariadb MARIADB-LICENCIA.TXT ========== LICENCE.md de PCRE2
+mariadb MARIADB-LICENCIA.TXT musl as a whole is licensed under the following standard MIT license
+mariadb MARIADB-LICENCIA.TXT GCC RUNTIME LIBRARY EXCEPTION
+mariadb MARIADB-FUENTES.TXT OFERTA DE LAS FUENTES
+L
+  # (y la excepción de wolfSSL, tal cual)
+  if [ -d "$P/mariadb" ] && ! grep -qF "When this wolfSSL Software is combined with the" "$P/mariadb/MARIADB-LICENCIA.TXT"; then falta="$falta mariadb/MARIADB-LICENCIA.TXT(la excepción de wolfSSL)"; fi
+  if [ -z "$falta" ]; then ok "LICENCIAS/PAQUETES: cada paquete con el texto de cada licencia de lo que lleva (nginx BSD-2, OpenSSL Apache-2.0, PCRE2, zlib, PHP-3.01, curl, MPL-2.0, acme.sh y BusyBox GPL, MariaDB, la excepción de wolfSSL, ncurses, {fmt}, musl y la excepción de GCC) y su oferta"
+  else ko "LICENCIAS/PAQUETES: falta:$falta"; fi
+}
+
 # la imagen y el CD
 if [ -n "$IMG" ]; then
   E=$T/img-licencias; rm -rf "$E"; mkdir -p "$E"
   off=$(( $(sgdisk -i 1 "$IMG" | awk '/First sector/ {print $3}') * 512 ))
   if MTOOLS_SKIP_CHECK=1 mcopy -s -n -i "$IMG@@$off" ::LICENCIAS "$E/" 2> "$T/mcopy.txt"; then
     mira_lic "$E/LICENCIAS" "la imagen $(basename "$IMG") (partición EFI, \\LICENCIAS: $(find "$E/LICENCIAS" -type f | wc -l) archivos)"
+    mira_fecha "$E/LICENCIAS" "la imagen $(basename "$IMG")"
+    [ -d "$E/LICENCIAS/PAQUETES" ] && mira_paquetes "$E/LICENCIAS/PAQUETES"
     if MTOOLS_SKIP_CHECK=1 mdir -i "$IMG@@$off" ::LICENCIAS/PAQUETES > /dev/null 2>&1; then
       ok "la imagen lleva LICENCIAS/PAQUETES: $(ls "$E/LICENCIAS/PAQUETES" | paste -sd ' ') ($(ls "$E"/LICENCIAS/PAQUETES/*/ | grep -c 'FUENTES.TXT') con FUENTES.TXT)"
     fi
@@ -129,6 +184,7 @@ if [ -n "$CD" ]; then
   E=$T/cd-licencias; rm -rf "$E"; mkdir -p "$E"
   if xorriso -osirrox on -indev "$CD" -extract /LICENCIAS "$E/LICENCIAS" > "$T/xorriso.txt" 2>&1; then
     mira_lic "$E/LICENCIAS" "el CD $(basename "$CD") (/LICENCIAS: $(find "$E/LICENCIAS" -type f | wc -l) archivos)"
+    mira_fecha "$E/LICENCIAS" "el CD $(basename "$CD")"
   else ko "el CD no lleva /LICENCIAS: $(tail -3 "$T/xorriso.txt" | paste -sd ' ')"; fi
 fi
 

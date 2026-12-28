@@ -3001,6 +3001,10 @@ Cada `.H64P` lleva en `licencias/` (en el de `mariadb`, en `prog/`):
   años desde la última vez que se reparta esa versión);
 - los **parches de Hispa** que se les ponen (`parche-*.patch`), que también
   están en el repositorio.
+- en todos, como van estáticos: el `COPYRIGHT` de musl (MIT) y la GCC Runtime
+  Library Exception 3.1 con la GPL-3.0 (libgcc y, en `mariadb`, libstdc++);
+  `castel/nucleo64/licencias/GCC-RUNTIME-EXCEPTION-3.1.txt`, sacada del
+  `copyright` de libgcc-s1 de Ubuntu.
 
 La imagen de Hispa-Servidor copia además las licencias de cada paquete que
 lleva el CD a `LICENCIAS/PAQUETES/NOMBRE/` (en la partición EFI y en la raíz

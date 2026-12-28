@@ -103,6 +103,12 @@ def comprueba_grub(gv):
             for p, s, v in gv if fijo.get(p) != (s, v)]
 
 
+def fecha_imagen():
+    """La fecha en que se hace la imagen (y Hispa cambia relocator.mod), en UTC:
+    SOURCE_DATE_EPOCH si está (reproducible), si no, hoy."""
+    return time.strftime("%Y-%m-%d", time.gmtime(int(os.environ.get("SOURCE_DATE_EPOCH", time.time()))))
+
+
 def texto_grub(gv, cambio_hecho):
     l = ["GRUB EN ESTA IMAGEN DE Hispa-64",
          "",
@@ -131,8 +137,9 @@ def texto_grub(gv, cambio_hecho):
         l += ["  - relocator.mod (x86_64-efi): una marca en la cabecera de una sección",
               "    (SHF_WRITE), nada de su código. El detalle, octeto a octeto, con el",
               "    SHA-256 del original y del cambiado, en RELOCATOR-CAMBIO.TXT. Lo hace",
-              "    castel/nucleo64/grubmods.py, en el repositorio de Hispa (fecha del",
-              "    cambio: 06/12/2026; docs/64/HISPA-64.md, sección 71).",
+              "    castel/nucleo64/grubmods.py, en el repositorio de Hispa, al hacer",
+              "    esta imagen: CAMBIADO EL %s (fecha de esta imagen, UTC). El" % fecha_imagen(),
+              "    arreglo existe desde el 06/12/2026 (docs/64/HISPA-64.md, sección 71).",
               ]
     else:
         l += ["  - nada en esta imagen (relocator.mod va como lo da el paquete: ver",
@@ -154,9 +161,13 @@ def texto_grub(gv, cambio_hecho):
         l.append("      https://launchpad.net/ubuntu/+source/%s/%s" % (s, v))
         l.append("      (o, en un Ubuntu: apt-get source %s=%s)" % (s, v))
     if any(s == "grub2-unsigned" for _, s, _ in gv):
-        l += ["    (grub2-unsigned no lleva el código de GRUB: se compila con el de grub2,",
-              "    del paquete grub2-source; su página de Launchpad dice de qué versión,",
-              "    y esas fuentes de grub2 son también las de este GRUB de UEFI.)"]
+        l += ["    (grub2-unsigned es un paquete de fuentes completo: su .dsc trae el",
+              "    código de GRUB, su orig.tar.xz, y los parches de Debian y Ubuntu, su",
+              "    debian.tar.xz.)"]
+        if any(s == "grub2-unsigned" and v == "2.14-2ubuntu1" for _, s, v in gv):
+            l += ["    (En la 2.14-2ubuntu1, su orig.tar.xz es el mismo que el de grub2 2.14:",
+                  "    SHA-256 bc8d3c73535b8838d8c8e2654d73edc4e6ae8c8acdb45d5df5dc9a1547446d43,",
+                  "    7.725.668 octetos.)"]
     l += ["  - el cambio y cómo se hace la imagen: castel/nucleo64/grubmods.py e",
           "    imagen.sh, en " + REPO_PUBLICO + ";",
           "  - y las mismas fuentes, con el cambio, en " + FUENTES_HISPADOS,
@@ -169,7 +180,7 @@ def texto_grub(gv, cambio_hecho):
 
 
 def texto_leeme(gv, crates, paqs=(), cambio=True):
-    hoy = time.strftime("%Y-%m-%d", time.gmtime(int(os.environ.get("SOURCE_DATE_EPOCH", time.time()))))
+    hoy = fecha_imagen()
     vers = ", ".join(sorted({"%s %s" % (s, v) for _, s, v in gv}))
     l = ["LICENCIAS DE ESTA IMAGEN DE Hispa-64 (hecha el %s)" % hoy,
          "",
@@ -370,6 +381,8 @@ def main(a):
         exp = "relocator.mod va como lo da el paquete (grubmods.py no se usó en esta imagen).\n"
     else:
         exp = "Este equipo no tiene los módulos de GRUB x86_64-efi en %s.\n" % os.path.dirname(org)
+    if cambio:
+        exp = exp.replace("\n", "\nCambiado por Hispa-64 el %s (al hacer esta imagen, UTC; SOURCE_DATE_EPOCH\nsi se da), con castel/nucleo64/grubmods.py.\n" % fecha_imagen(), 1)
     escribe(os.path.join(g, "RELOCATOR-CAMBIO.TXT"), exp)
     escribe(os.path.join(g, "GRUB.TXT"), texto_grub(gv, cambio))
     copia_terceros(sal)

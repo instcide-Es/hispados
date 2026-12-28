@@ -183,6 +183,10 @@ cp "$AQUI/mariadb.servicio" "$PQ/mariadb.servicio"
   echo; echo "========== COPYING de ncurses 6.5 =========="; tar xzOf "$D/ncurses-6.5.tar.gz" ncurses-6.5/COPYING
   echo; echo "========== LICENSE de {fmt} 12.2.0 =========="; unzip -p "$D/fmt-12.2.0.zip" fmt-12.2.0/LICENSE
   echo; echo "========== LICENCE.md de PCRE2 10.49 =========="; unzip -p "$D/pcre2-10.49.zip" pcre2-10.49/LICENCE.md
+  # [licencias, L-7] estático con musl y con libgcc y libstdc++ de GCC 14.3
+  echo; echo "========== COPYRIGHT de musl 1.2.6 =========="; cat "$R/terceros/musl/COPYRIGHT"
+  echo; echo "========== GCC RUNTIME LIBRARY EXCEPTION 3.1 (libgcc y libstdc++ de GCC 14.3) =========="; cat "$N64/licencias/GCC-RUNTIME-EXCEPTION-3.1.txt"
+  echo; echo "========== GPL-3.0 (la de libgcc y libstdc++, con la excepción de arriba) =========="; cat "$N64/licencias/GPL-3.0.txt"
 } > "$PQ/prog/MARIADB-LICENCIA.TXT"
 # [licencias] las fuentes: lo de otros que va dentro, con la URL exacta, su
 # SHA-256 y la oferta de las fuentes (terceros.py oferta), y los parches de Hispa
