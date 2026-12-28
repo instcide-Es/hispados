@@ -2999,7 +2999,10 @@ módulo Sistema
             i := i + 1
         fin
         t[0] := ahora_ns() div 1000000000
-        t[4] := marcos * 4096
+        ; (28/12/2026, visto en el cx23: 4 GB y el panel decía 6.048 MB) la RAM
+        ; de verdad, lo que el firmware da por disponible; no «marcos», que
+        ; llega hasta la RAM más alta y cuenta el hueco de PCI de debajo de 4 GB
+        t[4] := disponible
         t[5] := libres * 4096
         t[10] := en_tabla
         t[13] := 1                      ; mem_unit
