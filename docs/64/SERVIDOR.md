@@ -2939,3 +2939,58 @@ entre conexiones (`openssl s_client -reconnect` con TLS 1.2: sesiones
 reutilizadas); PHP por PHP-FPM sigue contestando.
 
 Los resultados de las baterías con esta rama, en el informe de la entrega.
+
+### 20.12 La junta: PV-1…PV-5, las pruebas de los «mal» y K-1 (28/12/2026)
+
+Rama `h64srv-junta`: `h64-k1-compartida` (hasta b1a41561, MCOMUN con 39
+pruebas), `h64srv-panel-vps` y `h64srv-pruebas-3mal`. El núcleo, el de
+b1a41561 (la junta no toca ningún .cas). Las baterías:
+
+| batería | resultado | máquina | commit |
+|---|---|---|---|
+| vps-panel | 50 bien, 0 mal | portátil (Ubuntu 26.04) | 45094772 |
+| vps-panel | 47 bien, 0 mal | PC de Albinyana | 900ee8d7 |
+| servidor entera (anfitrion pq firma qemu tls panel panel-pila panel-sftp edicion) | 304 bien, 0 mal | portátil | 45094772 |
+| pila | 21 bien, 0 mal | portátil | 45094772 |
+| [tls] sola, tres veces | 21 bien, 0 mal cada una | portátil | 45094772 |
+| vps64 | 44 bien, 0 mal | PC | 900ee8d7 |
+| actualiza (desde la ENSAYO 348a5fca) | 12 bien, 0 mal | PC | 900ee8d7 |
+| virtio | 21 bien, 0 mal | PC | 900ee8d7 |
+| discos | 16 bien, 0 mal | PC | 900ee8d7 |
+| pruebas.sh (con el compilador cruzado) | 617 bien, 14 mal | PC | 900ee8d7 (45094772 solo cambia prueba_vps_panel.py) |
+
+MCOMUN: «todo bien (39 pruebas)», estático y dinámico, en los seis arranques
+de la etapa 7 (multiboot con 1, 4 y 8 procesadores, UEFI con 1 y 4, KVM).
+
+Los 14 «mal» de pruebas.sh, ninguno de la junta:
+
+- **seis, de un solo arranque** (multiboot, 128 MB, 1 procesador: las
+  comprobaciones de 128 MB, etapas 2, 3, 4, 6 y 7 miran todas la misma salida
+  y piden el código 85): `MLIBS` dio «MAL: sqlite: un archivo en /tmp» (2.000
+  filas, cerrado y abierto otra vez: la cuenta, −1; `integrity_check`, ok) y
+  el arranque acabó con 87. Repetido suelto, con el mismo prog y el mismo
+  arranque: con el núcleo de la junta, 3 de 3 bien; con el MCOMUN de 38
+  pruebas, bien; con el núcleo de 36772a57, bien; con el núcleo de 36772a57
+  **y** el MCOMUN de 38, **mal** (el mismo −1). Es un fallo que va y viene,
+  de antes de la junta y de b1a41561; queda por mirar (que `MLIBS` diga el
+  error de sqlite);
+- cuatro de la etapa 12, por `libstdc++.so.6` en `prog/` (un nombre que no
+  vale para GRUB: la copia B no se usa): conocido, y solo sale con el
+  compilador cruzado (sin él no hay programas de C++ y la etapa 12 pasa);
+- `[etapa 11 a]` «montada 3 veces» y `[h64-archivos]` (la batería en tmpfs:
+  `equipo/ops.c` se salta esos volúmenes): conocidos;
+- `[etapa 13]` el Wi-Fi del escritorio: la línea «VENTANAS: la barra: el
+  Wi-Fi, sin conectar» salió pegada a la del Escudo en la consola serie (no al
+  principio de la línea) y la prueba, que la busca con «^», no siguió;
+- NTFS, el corte de luz: la prueba mata QEMU tras «cerrado 60» y depende de
+  dónde caiga el corte (en pruebas.sh, «$MFTMirr» distinto en el registro 3;
+  `pruebas_ntfs64.sh` suelta, tres veces: 2 bien y 1 con el volumen
+  «limpio»). Ni la junta ni K-1 tocan NTFS.
+
+La batería del servidor de la cola del PC (167 bien, 4 mal) y la pila (0 y 1)
+no valen: no se copió `prog/` a su carpeta y las partes de QEMU no corrieron;
+la pila sin pebble en `build/descargas` (18 y 1) no instala acme ni BUSYBOX y
+no puede mandar el SIGHUP de la recarga. La 1.ª servidor del portátil (303 y
+1): `[tls]` datos grandes, s_server con 2.916.352 de 3.000.000 octetos al
+pararlo, con otro agente compilando a la vez; luego, sola tres veces y la
+servidor entera, bien.

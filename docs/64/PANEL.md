@@ -703,6 +703,15 @@ propio, hecho en el servidor) y `ADMIN PANEL desde …`; y acaba con la huella.
   6), con **429**; y `ssl_session_cache shared:PANEL:1m`. Son zonas de
   memoria compartida de nginx: con K-1 se rompían al recargar (por eso
   estuvieron quitados entre 339df897 y el arreglo del núcleo).
+  **Las dos subidas también van con estos topes** (las `location =` de
+  `/api/archivo-sube` y `/api/importa` y sus internas de `auth_request` no
+  llevan topes propios: heredan los del server). Cada subida son dos
+  peticiones (la de permiso, una subpetición, y la de verdad), pero nginx
+  cuenta los topes una vez por petición principal: medido en `vps-panel`, 20
+  subidas seguidas y 30 a la vez pasan todas, y con 19 peticiones a medias de
+  la IP la subida pasa (con 20, la siguiente, 429). **Más de 41 subidas de
+  golpe desde una IP → 429** (la ráfaga de 40 más una; luego, 10 por segundo):
+  medido, 45 en 0,1 s, 4 con 429 (justo 45 − 41).
 - **Al arrancar el ayudante** (`panel_conf_al_arrancar`): si hay nginx delante
   del panel y su configuración no es la que escribiría ahora (un servidor que
   se actualiza), se rehace, `nginx -t` y se recarga; queda en el registro.
@@ -839,7 +848,10 @@ La imagen del VPS en la máquina como el cx23 (como `pruebas_vps64.sh`), con
   entrar (un código malo, no; el bueno, sí), la galleta, otro Origin y sin
   CSRF no, el cuerpo (413), las cabeceras y el saludo de TLS a medias (se
   cierran a los ~10 s), **las conexiones a la vez por IP (de 26, 6 con 429) y
-  las entradas seguidas (429)**.
+  las entradas seguidas (429)**; y las subidas con los topes (PV-5 junto con
+  K-1): 20 seguidas y 30 a la vez, todas pasan; con 19 peticiones a medias,
+  la subida pasa y con 20 la siguiente es 429 (la interna de `auth_request`
+  no cuenta doble).
 - **A2**: con un `nginx.conf` de antes (sin topes ni plazos) en la casa, al arrancar
   queda igual que el nuevo; se entra; contraseñas malas vetan la IP **entera**
   (ni el 8443 ni SSH le contestan).
@@ -855,3 +867,14 @@ Resultado en QEMU/KVM (PC de Albinyana, 27/12/2026, punta 339df897):
 **`vps-panel: 34 bien, 0 mal`**. Con PV-1…PV-5 y las pruebas nuevas (punta
 3c330a82, PC de Albinyana): **`vps-panel: 40 bien, 0 mal`**. (Antes del esquive de K-1: 28 bien, 2 mal:
 el panel mudo tras la recarga y un texto mal buscado en la prueba.)
+
+**La junta** (rama `h64srv-junta`: PV-1…PV-5 con K-1 arreglado en el núcleo,
+la caché de sesiones compartida y los `limit_*` otra vez, 28/12/2026): en el
+portátil (Ubuntu 26.04, KVM), punta 45094772, **`vps-panel: 50 bien, 0 mal`**
+(en el PC, con 900ee8d7, sin las pruebas de las subidas: 47 bien, 0 mal). La
+configuración generada lleva `ssl_session_cache shared:PANEL:1m;`, las tres
+zonas (`limit_conn_zone … hispa_panel_con:1m`, `limit_req_zone …
+hispa_panel_api:1m rate=10r/s`, `… hispa_panel_entra:1m rate=12r/m`),
+`limit_conn hispa_panel_con 20;` y `limit_req zone=hispa_panel_api burst=40
+nodelay;` en el server, `limit_req zone=hispa_panel_entra burst=6 nodelay;`
+en entrar y `auth_request` en las dos subidas.
