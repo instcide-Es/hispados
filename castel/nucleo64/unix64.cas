@@ -153,7 +153,7 @@ módulo Unix64
     público variable unix_sin_sitio: nat64      ; las veces que no ha cabido por ese tope
 
     función tope_colas(): nat64
-        devolver (marcos * 4096) div 8
+        devolver disponible div 8           ; (28/12/2026: la RAM de verdad, no hasta la más alta)
     fin
 
     ; (con el cerrojo o sin él) un mensaje de n octetos, fuera de las colas

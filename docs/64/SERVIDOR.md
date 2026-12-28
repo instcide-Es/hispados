@@ -3019,3 +3019,28 @@ desde fuera (sí en QEMU). Memoria tras desplegar (lo que enseña el panel):
 Lo visto en el cx23 y arreglado en la rama (sin desplegar; con la siguiente
 junta): el 502 entre el tope de nginx (33 MB) y el de PANELD (32 MB + 1 KB),
 y el texto de `ADMIN PANEL nginx` (PANEL.md §15.5).
+
+### 20.14 La memoria total, la RAM de verdad (rama `h64srv-memtotal`, 28/12/2026)
+
+En el cx23 (4 GB), el Panel decía «6.048 MB» de memoria total. `sysinfo`
+(sistema.cas, `sysinfo_`) daba `marcos * 4096`, y `marcos` (fisica64.cas,
+`prepara_marcos`) llega hasta la dirección de RAM más alta: con q35 y 4 GB,
+la RAM queda partida (unos 2 GB por debajo del hueco de PCI y el resto por
+encima de 4 GB) y se contaba también el hueco. Ahora `totalram` es
+`disponible`: la suma de los tramos que el firmware da por disponibles (lo
+mismo que ya enseñaba `/proc/hispa/estado`). Lo usan el Panel (`mem_total`) y
+Ajustes (el tamaño de la memoria).
+
+**Cambio de comportamiento del núcleo:** el tope de lo que cabe en las colas
+de los sockets de Unix (unix64.cas, `tope_colas`) era `(marcos * 4096) div 8`
+y ahora es `disponible div 8`. En una máquina de 4 GB como el cx23 **baja de
+unos 756 MB a unos 512 MB** (6.048 / 8 y 4.095 / 8). Por debajo del hueco de
+PCI (las máquinas de menos de ~2,75 GB con q35, o 3 GB con «pc») no cambia
+nada, porque ahí la RAM más alta y la disponible casi coinciden. Llena, la
+cola se comporta como hasta ahora (EAGAIN o esperar).
+
+La prueba, en `prueba_vps_panel.py` (la máquina de `pruebas_vps_panel.sh`, q35
+con `-m 4096`, que tiene hueco): la memoria total del Panel tiene que estar
+entre 3.584 y 4.096 MB. En el portátil (c4b418e2): **`vps-panel: 52 bien, 0
+mal`**, con «4095 MB». Sin desplegar: va con la siguiente junta, tras pasar
+`pruebas.sh` entera.

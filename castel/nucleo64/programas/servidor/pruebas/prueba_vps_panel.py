@@ -145,6 +145,13 @@ def entra(n, secreto, clave, cuenta, con_malo):
     mira(ok, 'contraseña y código del 2FA (el secreto de la primera entrada): dentro', j)
     j = n.api('estado')
     mira(j['estado'] == 'bien' and j['_http'] == 200, 'dentro: Inicio (/api/estado)', j)
+    if con_malo:
+        # (28/12/2026, visto en el cx23: 4 GB y el panel decía 6.048 MB) la máquina tiene 4 GB
+        # (q35: 2 GB por debajo del hueco de PCI y 2 GB por encima de 4 GB): la memoria total es la
+        # RAM de verdad, no la dirección más alta
+        mt = j.get('datos', {}).get('mem_total', 0)
+        mira(3584 << 20 <= mt <= 4096 << 20 and 0 < j['datos'].get('mem_libre', 0) <= mt,
+             'la memoria total que da el panel: %d MB, la RAM de la máquina (4096 MB con -m 4096), sin el hueco de PCI' % (mt >> 20), j.get('datos', {}).get('mem_total'))
     return ok
 
 
