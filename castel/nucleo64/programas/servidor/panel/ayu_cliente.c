@@ -500,12 +500,24 @@ static void recarga_si_hace_falta(const char *por)
 		p_apunta("mTLS: %s; el nginx del panel no la coge: %s", por, m);
 }
 
+static int crl_nueva_al_arrancar;
+
 void cliente_tic(void)
 {
 	static int64_t proxima;
 	const char *e = p_env("HISPA_PANEL_CRL_TIC_S");
 	int64_t ah = ahora_s(), cada = e && atoi(e) > 0 ? atoi(e) : 3600;
 	char err[4200];
+	if (crl_nueva_al_arrancar) {
+		/* (la lista nueva de al arrancar: si el nginx del panel ya estaba en
+		 * marcha —se ha reiniciado solo el ayudante—, que la lea; si no, la
+		 * leerá al arrancar) */
+		char m[4300], r[500];
+		crl_nueva_al_arrancar = 0;
+		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
+		if (access(r, F_OK) == 0 && panel_nginx_si_va(m, sizeof m) < 0)
+			p_apunta("mTLS: la lista de revocados nueva de al arrancar; el nginx del panel no la coge: %s", m);
+	}
 	if (!proxima)
 		proxima = ah + 60;
 	if (ah < proxima)
@@ -538,8 +550,10 @@ void cliente_al_arrancar(void)
 	if (crl_hasta() - ahora_s() <= CLI_CRL_MARGEN) {
 		if (crl_haz(err, sizeof err) < 0)
 			p_apunta("mTLS: al arrancar, la lista de revocados no se ha podido poner al día: %s", err);
-		else
+		else {
 			p_apunta("al arrancar: mTLS: la lista de revocados de los certificados de cliente, al día (vale %d días)", CLI_CRL_DIAS);
+			crl_nueva_al_arrancar = strcmp(panel_cliente(), "apagado") != 0;
+		}
 	} else
 		publica("crl.pem", cliente_crl_publica());
 	idx_lee(1);

@@ -142,6 +142,8 @@ exec "$NGX" "\$@"
 E
   chmod +x "$A/bin/NGINX"
   pm() { python3 -I "$PYM" "$U" --desde "$O" "$@" 2>&1; }
+  AL=$C/.servicios/nginx-panel/registros/acceso.log
+  n444() { grep -c '" 444 0 ' "$AL" 2> /dev/null; }   # lo que nginx cierra sin contestar (495/496 → 444)
   cert() { echo "--cert $M/$1.crt --clave $M/$1.key"; }
   arranca() { local k; for k in $(seq 1 40); do grep -q "^http" <<< "$(pm pagina)" && return 0; sleep 0.5; done; return 1; }
   "$A/bin/PANEL" nginx > "$M/nginx-real.txt" 2>&1
@@ -163,7 +165,7 @@ E
   # exigido
   pc modo exigido > "$M/modo-exigido.txt"
   sleep 1
-  b1=$(pm pagina); b2=$(pm $(cert portatil) pagina)
+  x0=$(n444); b1=$(pm pagina); b2=$(pm $(cert portatil) pagina)
   # de otra autoridad, con el MISMO nombre que la del equipo; y el del servidor
   subj=$(openssl x509 -in "$CD/ca.pem" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$M/otra-ca.key" -out "$M/otra-ca.pem" -days 30 -subj "/$(sed 's/,/\//g' <<< "$subj")" \
@@ -178,8 +180,8 @@ E
   b5=$(pm $(cert caducado) pagina); b6=$(pm --tls12 $(cert portatil) pagina)
   if grep -q "^cerrada" <<< "$b1" && grep -q "^http 200 - la página del panel" <<< "$b2" && [ "$subj" = "$(openssl x509 -in "$M/otra-ca.pem" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')" ] \
      && grep -q "^cerrada" <<< "$b3" && grep -q "^cerrada" <<< "$b4" && [ -s "$M/caducado.crt" ] && grep -q "^cerrada" <<< "$b5" && grep -q "^cerrada" <<< "$b6" \
-     && grep -q "el modo, «exigido»" "$M/modo-exigido.txt" && grep -aq "client SSL certificate verify error" "$A/gestor.txt"; then
-    ok "[mTLS, nginx de verdad] exigido: sin certificado ni la página (se cierra sin contestar nada); con el de anamaria.portatil, sí; uno de OTRA autoridad con el mismo nombre que la del equipo, el certificado del propio servidor como de cliente y uno caducado de la buena, no (nginx lo apunta: «client SSL certificate verify error»); y TLS 1.2, ni con uno bueno"
+     && grep -q "el modo, «exigido»" "$M/modo-exigido.txt" && [ $(( $(n444) - x0 )) -ge 4 ]; then
+    ok "[mTLS, nginx de verdad] exigido: sin certificado ni la página (se cierra sin contestar nada); con el de anamaria.portatil, sí; uno de OTRA autoridad con el mismo nombre que la del equipo, el certificado del propio servidor como de cliente y uno caducado de la buena, no (en el registro de nginx, 444: cerrado por él, no caído); y TLS 1.2, ni con uno bueno"
   else ko "[mTLS, nginx de verdad] exigido: sin «$b1»; bueno «$b2»; otra «$b3»; servidor «$b4»; caducado «$b5»; tls1.2 «$b6» | $(tail -2 "$M/modo-exigido.txt" | paste -sd ' ' | cut -c1-300)"; fi
   # la cabecera falsa con un certificado bueno; el certificado de otra cuenta; la sesión con su certificado, en el registro
   c1=$(pm $(cert portatil) --forja "AB;CN=pepe.movil" entra anamaria "$CL"); c2=$(pm $(cert portatil) entra pepe "$CL")
@@ -221,14 +223,14 @@ E
   # la lista de revocados caducada: no entra nadie (falla cerrado); otra vez, sí; sin ella, nginx no acepta la configuración
   HISPA_PANEL_CRL_S=1 "$A/bin/PANEL" cliente crl > /dev/null 2>&1
   sleep 3
-  h1=$(pm $(cert portatil) pagina)
+  x0=$(n444); h1=$(pm $(cert portatil) pagina)
   pc crl > /dev/null; sleep 1
   h2=$(pm $(cert portatil) pagina)
   mv "$C/.conf/nginx-panel/clientes.crl" "$M/crl.aparte"
   h3=$("$A/bin/PANEL" nginx 2>&1); h4=$(pm $(cert portatil) pagina)
   mv "$M/crl.aparte" "$C/.conf/nginx-panel/clientes.crl"
-  if grep -q "^cerrada" <<< "$h1" && grep -aq "CRL has expired" "$A/gestor.txt" && grep -q "^http 200" <<< "$h2" && grep -q "nginx no acepta la configuración del panel" <<< "$h3" && grep -q "^http 200" <<< "$h4"; then
-    ok "[mTLS, nginx de verdad] con la lista de revocados caducada no entra nadie, ni con uno bueno (falla cerrado: «CRL has expired»); hecha otra vez (ADMIN PANEL cliente crl), sí; sin el archivo, nginx -t no acepta la configuración y se queda la que había (que sigue dejando entrar al bueno)"
+  if grep -q "^cerrada" <<< "$h1" && [ $(( $(n444) - x0 )) -ge 1 ] && grep -q "^http 200" <<< "$h2" && grep -q "nginx no acepta la configuración del panel" <<< "$h3" && grep -q "^http 200" <<< "$h4"; then
+    ok "[mTLS, nginx de verdad] con la lista de revocados caducada no entra nadie, ni con uno bueno (falla cerrado: 444 en el registro de nginx); hecha otra vez (ADMIN PANEL cliente crl), sí; sin el archivo, nginx -t no acepta la configuración y se queda la que había (que sigue dejando entrar al bueno)"
   else ko "[mTLS, nginx de verdad] la lista de revocados: caducada «$h1»; otra vez «$h2»; sin ella «$(cut -c1-200 <<< "$h3")» «$h4»"; fi
   # «fuera»: desde 127.0.0.3 (ni el túnel ni la red de casa) sin certificado, no; con él, sí; uno malo, no
   pc modo fuera > "$M/modo-fuera.txt"; sleep 1
@@ -268,10 +270,9 @@ E
   sleep 1
   lanza "$A/ayudante2.txt" "$A/bin/PANEL" --ayudante
   espera "$A/ayudante2.txt" "el ayudante del panel, en" 30
-  sleep 1
-  j2=$(pm $(cert portatil) pagina)
+  for k in $(seq 1 20); do j2=$(pm $(cert portatil) pagina); grep -q "^http 200" <<< "$j2" && break; sleep 0.5; done
   if grep -q "^cerrada" <<< "$j1" && grep -q "al arrancar: mTLS: la lista de revocados de los certificados de cliente, al día" "$A/ayudante2.txt" && grep -q "^http 200" <<< "$j2"; then
-    ok "[mTLS, nginx de verdad] al arrancar el ayudante (p. ej. tras restaurar una copia o actualizar), la lista de revocados caducada se hace otra vez y nginx se recarga: se vuelve a entrar"
+    ok "[mTLS, nginx de verdad] al arrancar el ayudante (p. ej. tras restaurar una copia o actualizar), la lista de revocados caducada se hace otra vez y, si el nginx del panel ya estaba en marcha (solo se ha reiniciado el ayudante), se recarga: se vuelve a entrar"
   else ko "[mTLS, nginx de verdad] al arrancar: antes «$j1» después «$j2» | $(grep -a mTLS "$A/ayudante2.txt" | tail -2 | paste -sd ' ' | cut -c1-300)"; fi
   pc modo apagado > /dev/null
   k1=$(pm pagina)

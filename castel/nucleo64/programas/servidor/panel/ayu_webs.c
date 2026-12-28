@@ -1465,6 +1465,7 @@ static int panel_servicio_pon(char *err, size_t cabe)
 /* recargar el nginx del panel con lo suyo: mira la configuración, nginx -t y
  * -s reload (como «panel»); si no estaba en marcha, el gestor lo activa (y
  * arranca). 0 bien, 1 sin nginx, -1 mal (msg dice) */
+static int solo_recarga;	/* (mTLS) panel_nginx_si_va: recargar si está en marcha; si no, nada */
 static int panel_nginx_recarga(char *msg, size_t cabe)
 {
 	const char *argv[8];
@@ -1505,6 +1506,10 @@ static int panel_nginx_recarga(char *msg, size_t cabe)
 		snprintf(msg, cabe, "el nginx del panel, recargado con lo nuevo (sin cortar las conexiones).");
 		return 0;
 	}
+	if (solo_recarga) {
+		snprintf(msg, cabe, "el nginx del panel no está en marcha: lo leerá al arrancar.");
+		return 0;
+	}
 	/* (no estaba en marcha: que el gestor lo active, y así arranca también al encender) */
 	if (gestor("lee", s, sizeof s) != 0 || gestor("activa nginx-panel", s, sizeof s) != 0) {
 		snprintf(msg, cabe, "la configuración del panel está bien, pero el servicio nginx-panel no arranca: %s", s);
@@ -1514,15 +1519,28 @@ static int panel_nginx_recarga(char *msg, size_t cabe)
 	return 0;
 }
 
+/* (mTLS) para ayu_cliente.c: la configuración al día y nginx recargado (o
+ * activado, si no estaba); _si_va: solo si ya está en marcha (al arrancar el
+ * ayudante, antes que el nginx del panel) */
+int panel_nginx_al_dia(char *msg, size_t cabe)
+{
+	return panel_nginx_recarga(msg, cabe);
+}
+
+int panel_nginx_si_va(char *msg, size_t cabe)
+{
+	int x;
+	solo_recarga = 1;
+	x = panel_nginx_recarga(msg, cabe);
+	solo_recarga = 0;
+	return x;
+}
+
 /* (VPS, 27/12/2026) la huella del certificado del panel, también donde la lee
  * cualquiera (/casa/.conf/nginx-panel/huella.txt, de root, 644): no es secreta
  * y así «PANEL huella» la da a una cuenta por SSH sin ADMIN (ssh CUENTA@IP
  * PANEL huella), para compararla con la del navegador la primera vez. La
  * clave sigue solo en la carpeta del uid 150. */
-int panel_nginx_al_dia(char *msg, size_t cabe)
-{
-	return panel_nginx_recarga(msg, cabe);
-}
 
 void panel_huella_publica(void)
 {

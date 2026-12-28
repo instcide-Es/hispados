@@ -147,5 +147,6 @@ void cliente_tic(void);			/* (cada segundo, en el bucle del ayudante) la lista d
 void cliente_al_arrancar(void);		/* lo publicado, igual que lo de la autoridad; la lista, al día */
 int cliente_consola(int argc, char **argv);	/* ADMIN PANEL cliente ... */
 int panel_nginx_al_dia(char *msg, size_t cabe);	/* (ayu_webs.c) configuración, nginx -t y recarga; 0, 1 sin nginx, -1 */
+int panel_nginx_si_va(char *msg, size_t cabe);	/* lo mismo, solo si ya está en marcha */
 int panel_puerto_reto(void);		/* 8089 (las pruebas del anfitrión lo cambian) */
 #endif
