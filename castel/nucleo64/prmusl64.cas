@@ -49,9 +49,37 @@ módulo PrMusl64
     fin
 
     ; arranca la línea, espera a que acabe y mira su código
+    ; en qué programas se ha quedado la memoria sin un marco libre, y cuántas
+    ; veces en cada uno (los 12 primeros): para saber a quién le ha tocado
+    constante QUIÉNES = 12
+    variable quién: arreglo [QUIÉNES * 24] de byte
+    variable quién_veces: arreglo [QUIÉNES] de nat64
+    variable quiénes: nat32
+
+    función apunta_agotadas(línea: puntero a byte, antes: nat64)
+        variable i, b: nat32
+        si agotadas = antes o quiénes >= QUIÉNES entonces devolver fin
+        b := quiénes * 24
+        i := 0
+        mientras i < 23 y línea[i] <> 0 hacer
+            quién[b + i] := línea[i]
+            i := i + 1
+        fin
+        quién[b + i] := 0
+        quién_veces[quiénes] := agotadas - antes
+        quiénes := quiénes + 1
+    fin
+
+    ; «traza=memoria»: de cada programa, la memoria libre al empezar y la menor
+    ; mientras corría (Fisica64.mínimos), y lo que esperaba en la cuarentena
+    público variable traza_memoria: bool
+
     función corre(línea: puntero a byte, esperado: nat64)
         variable p: puntero a Proceso
-        variable r, t0: nat64
+        variable r, t0, ag0, lib0: nat64
+        ag0 := agotadas
+        lib0 := libres
+        mínimos := libres
         t0 := ahora_ns()
         p := lanza(línea)
         si p = nulo entonces
@@ -69,6 +97,10 @@ módulo PrMusl64
             fin
         fin
         r := espera_proceso(p)
+        apunta_agotadas(línea, ag0)
+        si traza_memoria entonces
+            escribir("  la memoria con «", línea, "»: al empezar, ", lib0 * 4, " KB libres; la menor, ", mínimos * 4, " KB; sin marcos, ", agotadas - ag0, " veces\n")
+        fin
         escribir("Programa «", línea, "»: acaba con el código ", r)
         si r = esperado entonces
             escribir(", como debe (en ", (ahora_ns() - t0) div 1000000, " ms)\n")
@@ -115,9 +147,34 @@ módulo PrMusl64
     público variable tormenta: arreglo [210] de byte
     variable tormenta_línea: arreglo [48] de byte
 
+    ; las veces que la memoria se ha quedado sin un marco libre (Fisica64.pide)
+    ; y las que se han arreglado devolviendo lo de la cuarentena del montón
+    ; (solo si ha pasado: en un equipo con poca memoria)
+    función dice_agotadas()
+        variable i: nat32
+        si agotadas = 0 entonces devolver fin
+        escribir("  sin marcos libres: ", agotadas, " veces (")
+        i := 0
+        mientras i < quiénes hacer
+            si i > 0 entonces escribir(", ") fin
+            escribir("«", dirección(quién[i * 24]), "» ", quién_veces[i])
+            i := i + 1
+        fin
+        escribir("); ", recuperadas, " arregladas devolviendo lo que esperaba en la cuarentena del montón")
+        si sin_recuperar entonces escribir(" («prueba=cuarentenavieja»: sin devolverla, como antes)") fin
+        escribir("\n")
+    fin
+
+    ; «musl=LÍNEA,LÍNEA...» (con «+» por cada espacio: «musl=MIMG,MLIBS+sqlite+50»):
+    ; esos programas, en ese orden, en vez de los de siempre, y nada más. Para
+    ; repetir una sola prueba muchas veces, sola o en otra compañía (un fallo
+    ; que va y viene: docs/64/HISPA-64.md, sección 77)
+    público variable lista_musl: arreglo [210] de byte
+    variable lista_línea: arreglo [64] de byte
+
         público función pruebas_musl()
         variable mem0, montón0, pilas0, t0: nat64
-        variable i: nat32
+        variable i, j: nat32
         variable nombre_t: puntero a byte
         variable seg_t: nat64
         pon_color(14, 0)
@@ -183,6 +240,24 @@ módulo PrMusl64
             corre_tormenta(dirección(tormenta_línea[0]), seg_t)
             devolver
         fin
+        si lista_musl[0] <> 0 entonces
+            i := 0
+            mientras lista_musl[i] <> 0 hacer
+                j := 0
+                mientras lista_musl[i] <> 0 y lista_musl[i] <> ',' hacer
+                    si j < 62 entonces
+                        si lista_musl[i] = '+' entonces lista_línea[j] := ' ' sino lista_línea[j] := lista_musl[i] fin
+                        j := j + 1
+                    fin
+                    i := i + 1
+                fin
+                lista_línea[j] := 0
+                si lista_musl[i] = ',' entonces i := i + 1 fin
+                si j > 0 entonces corre(dirección(lista_línea[0]), 0) fin
+            fin
+            dice_agotadas()
+            devolver
+        fin
         mem0 := memoria_ahora()
         montón0 := en_uso
         pilas0 := nat64(n_pilas)
@@ -207,6 +282,8 @@ módulo PrMusl64
         si busca_archivo("MCASA") >= 0 entonces corre("MCASA", 0) fin          ; [etapa 11 a] la casa (/casa), si la hay
         si busca_archivo("MENERGIA") >= 0 entonces corre("MENERGIA", 0) fin    ; [etapa 11 a] /dev/energia
         si busca_archivo("MPOSIX") >= 0 entonces corre("MPOSIX", 0) fin        ; [etapa 10 g] enlaces, descriptores, memfd, madvise, mremap, EDEADLK
+        ; (MAPURO, la memoria apurada, no va aquí: deja el equipo sin memoria
+        ; libre un momento; pruebas.sh la corre sola, con «musl=MAPURO»)
         si busca_archivo("MRELOJ") >= 0 entonces corre("MRELOJ", 0) fin        ; [etapa 10 f] el vDSO y la hora
         si busca_archivo("MRELOJD") >= 0 entonces corre("MRELOJD", 0) fin      ; [etapa 10 f] lo mismo, dinámico (el vDSO, una biblioteca más)
         si busca_archivo("MCANDADOS") >= 0 entonces corre("MCANDADOS", 0) fin  ; [etapa 10 f] los cerrojos de fcntl (y sqlite)
@@ -277,6 +354,7 @@ módulo PrMusl64
         si nat64(n_pilas) = pilas0 entonces escribir(" (las de antes)") sino escribir(" (antes, ", pilas0, ")") fin
         escribir("\n")
         si medidas entonces cuenta_medidas() fin
+        dice_agotadas()
         si vivos <> 0 o en_tabla <> 0 o n_espacios <> 0 o tablas_usuario <> 0 o Tubos64.tubos <> 0 entonces mal("quedan procesos, espacios o tuberías") fin
         si memoria_ahora() <> mem0 entonces mal("se ha perdido memoria") fin
         si en_uso <> montón0 entonces mal("se han perdido bloques del montón") fin

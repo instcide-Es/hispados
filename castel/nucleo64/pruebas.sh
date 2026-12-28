@@ -556,6 +556,22 @@ if e3_bien $S 1; then
 else ko "etapa 3 con 1 procesador no dice lo que debe: $(e3_dice $S)"; fi
 e4_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
 e7_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
+# [sección 77] la memoria apurada (MAPURO sola: «musl=MAPURO»): con 128 MB,
+# ocupada hasta dejar 3 MB, ninguna llamada al sistema falla porque lo que
+# espera en la cuarentena del montón se devuelve cuando no queda un marco
+# libre; y con el núcleo de antes («prueba=cuarentenavieja»), fallan (ENOMEM)
+if [ -x "$T/prog/MAPURO" ]; then
+  mb1 "apagar sinred musl=MAPURO" "$T/apuro.txt" 128; c=$?
+  mb1 "apagar sinred prueba=cuarentenavieja musl=MAPURO" "$T/apurov.txt" 128; cv=$?
+  S=$T/apuro.txt
+  if [ $c = 85 ] && hay $S "^MAPURO: todo bien (4 pruebas)$" && hay $S "^Programa «MAPURO»: acaba con el código 0, como debe" \
+     && hay $S "^  la memoria apurada: [0-9]* MB ocupados hasta dejar 3 MB libres, 8 rondas de 120 vueltas; 2[0-9]* llamadas (pread, pwrite y pread a una página sin poner), 0 fallos, 0 lecturas distintas; " \
+     && serie $S | grep -qE "^  sin marcos libres: [1-9][0-9]* veces \(«MAPURO» [1-9][0-9]*\); [1-9][0-9]* arregladas devolviendo lo que esperaba en la cuarentena del montón$" \
+     && [ $cv = 87 ] && hay "$T/apurov.txt" "^MAPURO: ronda [0-9]*, vuelta [0-9]*: p\(read\|write\) .*da -1 (errno \(12\|14\|5\): " && hay "$T/apurov.txt" "^  MAL: ninguna llamada falla con la memoria apurada$" \
+     && hay "$T/apurov.txt" "^Programa «MAPURO»: acaba con el código 1$"; then
+    ok "[sección 77] la memoria apurada (MAPURO, 128 MB): «$(serie $S | grep '^  la memoria apurada:' | sed 's/^  la memoria apurada: //')»; el núcleo: «$(serie $S | grep '^  sin marcos libres:' | sed 's/^  //')»; y con el núcleo de antes («prueba=cuarentenavieja») fallan: «$(serie "$T/apurov.txt" | grep -m1 '^MAPURO: ronda' | cut -c9-)»"
+  else ko "[sección 77] la memoria apurada (códigos $c y $cv): $(serie $S | grep -E '^MAPURO|^  MAL|sin marcos|apurada|parado' | head -5 | paste -sd '|' | cut -c1-500) / con el de antes: $(serie "$T/apurov.txt" | grep -E '^MAPURO|^  MAL|sin marcos|parado' | head -4 | paste -sd '|' | cut -c1-400)"; fi
+fi
 # con «q35», 4 procesadores y un puerto PCIe con un xHCI detrás (el bus 1)
 PCIQ="-machine q35 -smp 4 -device pcie-root-port,id=rp1,bus=pcie.0,chassis=1 -device qemu-xhci,bus=rp1"
 # shellcheck disable=SC2086
