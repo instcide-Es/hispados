@@ -74,8 +74,19 @@ corre() {
   rm -f "$s"
   setsid nice -n 10 timeout "${PLAZO:-2400}" qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m" -append "$l" -display none \
     -serial file:"$s" -monitor none -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -nic none -m 512 ${NTFS_QEMU:-} "$@" > /dev/null 2>&1 &
-  local q=$!
-  ps -o pgid= -p $q | tr -d ' ' > "$s.pgid"
+  local q=$! g
+  # el grupo de QEMU: el suyo (setsid: su grupo es su propio número). Hasta que
+  # setsid no lo ha hecho, ps da todavía el grupo de este guion: apuntarlo
+  # entonces era matar después a este guion y a quien lo lanzó, y dejar QEMU
+  # suelto (pasó una vez, con el equipo cargado). Se espera a que sea el suyo;
+  # si no llega, no se apunta ninguno.
+  rm -f "$s.pgid"
+  for _ in $(seq 1 100); do
+    g=$(ps -o pgid= -p $q 2> /dev/null | tr -d ' ')
+    [ "$g" = "$q" ] && { echo "$g" > "$s.pgid"; break; }
+    kill -0 $q 2> /dev/null || break
+    sleep 0.05
+  done
   wait $q 2> /dev/null
 }
 # los volúmenes (de hazntfs64.py): IMAGEN MB opciones...
@@ -178,7 +189,8 @@ corta() {
   for _ in $(seq 1 6000); do hay $S "$2" && { visto=0; break; }; kill -0 $q 2> /dev/null || break; sleep 0.2; done
   sleep 1          # (parado: no escribe nada más; lo último mandado al disco, ya en la imagen)
   G=$(cat "$S.pgid" 2> /dev/null)
-  if [ -n "$G" ] && [ "$G" -gt 1 ] 2> /dev/null && [ "$G" != "$$" ]; then kill -9 -- "-$G" 2> /dev/null; fi
+  if [ -n "$G" ] && [ "$G" -gt 1 ] 2> /dev/null && [ "$G" != "$$" ] && [ "$G" != "$(ps -o pgid= -p $$ | tr -d ' ')" ]; then kill -9 -- "-$G" 2> /dev/null
+  else visto=1; kill -9 $q 2> /dev/null; fi       # (sin grupo propio que matar: no se ha cortado; se dice)
   wait $q 2> /dev/null
   return $visto
 }
