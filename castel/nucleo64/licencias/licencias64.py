@@ -46,7 +46,8 @@ import time
 AQUI = os.path.dirname(os.path.abspath(__file__))
 N64 = os.path.dirname(AQUI)
 R = os.path.dirname(os.path.dirname(N64))
-TERCEROS = os.path.join(R, "terceros")
+# (LICENCIAS_TERCEROS=CARPETA: otra carpeta de terceros, solo para las pruebas)
+TERCEROS = os.environ.get("LICENCIAS_TERCEROS") or os.path.join(R, "terceros")
 REPO_PUBLICO = "https://github.com/instcide-Es/hispados"
 FUENTES_HISPADOS = "https://hispados.es/fuentes/"
 # de terceros/, lo que no va nunca en Hispa-64 (es de Hispa-Pentium/486)
@@ -56,6 +57,10 @@ LIC = re.compile(r"^(LICEN[CS]E.*|COPYING.*|COPYRIGHT.*|OFL.*|LGPL.*|MPL.*|NOTIC
 AL_FINAL = {"dr_flac": ("dr_flac.h", "This software is available"),
             "stb_vorbis": ("stb_vorbis.c", "This software is available"),
             "lua": ("src/lua.h", "Copyright (C) 1994")}
+# las que no traen archivo de licencia aparte y la dicen en su LEEME.txt (o en
+# el propio código: AL_FINAL). Una carpeta nueva de terceros/ sin archivo de
+# licencia que no esté aquí PARA la construcción: nada de otros entra callado.
+EN_EL_LEEME = {"pl_mpeg": "MIT, el texto en su LEEME.txt", "sqlite": "dominio público (su LEEME.txt)"}
 # además de lo de arriba, estos archivos de dentro de una carpeta
 EXTRA = {"freetype": ["docs/FTL.TXT", "docs/GPLv2.TXT"]}
 GRUB_PAQUETES = ("grub-efi-amd64-bin", "grub-pc-bin", "grub-common")
@@ -251,11 +256,24 @@ def copia_terceros(dest):
             i = t.rfind(marca)
             if i >= 0:
                 escribe(os.path.join(o, "LICENCIA-%s.txt" % os.path.basename(a)), "(el final de %s)\n\n%s" % (a, t[i:]))
-        if len(os.listdir(o)) == 0:
-            raise SystemExit("licencias64.py: terceros/%s no tiene ni LEEME.txt ni licencia" % n)
+        if not any(f != "LEEME.txt" for f in os.listdir(o)) and n not in EN_EL_LEEME:
+            raise SystemExit("licencias64.py: terceros/%s no trae archivo de licencia (LICENSE, COPYING...) y "
+                             "no está en EN_EL_LEEME ni en AL_FINAL: no entra callado" % n)
         hechos.append(n)
     # de rust-crates, siempre su LEEME (las licencias de cada crate, con el
     # Navegador: copia_crates)
+    # cada .crate, con su línea en rust-crates/LEEME.txt (uso y licencia): una
+    # crate nueva sin ella PARA la construcción
+    rc = os.path.join(TERCEROS, "rust-crates")
+    dichas = set()
+    for l in open(os.path.join(rc, "LEEME.txt"), encoding="utf-8"):
+        m = re.match(r"^(\S+) (\d\S*)\s+(dentro|compilar|resolver)\S*\s+\S", l)
+        if m:
+            dichas.add("%s-%s" % (m.group(1), m.group(2)))
+    sin = sorted(f[:-6] for f in os.listdir(rc) if f.endswith(".crate") and f[:-6] not in dichas)
+    if sin:
+        raise SystemExit("licencias64.py: crates de terceros/rust-crates sin su línea (uso y licencia) en su "
+                         "LEEME.txt: %s: no entran calladas" % ", ".join(sin))
     o = os.path.join(dest, "TERCEROS", "rust-crates")
     os.makedirs(o, exist_ok=True)
     shutil.copyfile(os.path.join(TERCEROS, "rust-crates", "LEEME.txt"), os.path.join(o, "LEEME.txt"))

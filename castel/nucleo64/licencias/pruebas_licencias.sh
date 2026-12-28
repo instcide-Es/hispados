@@ -86,6 +86,22 @@ rm -f "$P/WebContent"
 python3 -I "$AQUI/licencias64.py" "$T/L2" "$P" > /dev/null 2>&1
 if [ -d "$T/L2/TERCEROS/rust-crates" ] && [ "$(find "$T/L2/TERCEROS/rust-crates" -mindepth 1 -type d | wc -l)" = 0 ]; then ok "sin el Navegador, sin las licencias de cada crate (solo el LEEME de rust-crates)"
 else ko "sin el Navegador también van las crates"; fi
+# [nada de otros entra callado] una carpeta nueva de terceros/ sin archivo de
+# licencia, o una .crate nueva sin su línea en rust-crates/LEEME.txt: no se hace
+F3=$(mktemp -d "$T/terceros-falso.XXXXXX")
+for d in "$R"/terceros/*/; do [ "$(basename "$d")" = rust-crates ] || ln -s "$d" "$F3/$(basename "$d")"; done
+mkdir "$F3/rust-crates" "$F3/nuevo"
+for f in "$R"/terceros/rust-crates/*; do ln -s "$f" "$F3/rust-crates/"; done
+printf 'Una biblioteca nueva, con su licencia sin traer.\n' > "$F3/nuevo/LEEME.txt"
+o1=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L4" "$P" 2>&1); c1=$?
+rm -r "$F3/nuevo"; cp "$R"/terceros/rust-crates/adler2-2.0.1.crate "$F3/rust-crates/nueva-9.9.9.crate"
+o2=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L5" "$P" 2>&1); c2=$?
+rm -f "$F3/rust-crates/nueva-9.9.9.crate"
+o3=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L6" "$P" 2>&1); c3=$?
+if [ $c1 != 0 ] && grep -q "terceros/nuevo no trae archivo de licencia" <<< "$o1" && [ $c2 != 0 ] && grep -q "nueva-9.9.9" <<< "$o2" && [ $c3 = 0 ]; then
+  ok "nada de otros entra callado: una carpeta nueva de terceros/ sin licencia y una .crate sin su línea en el LEEME paran licencias64.py; sin ellas, va"
+else ko "lo nuevo de terceros/ sin licencia entra callado: ($c1) $(tail -1 <<< "$o1") | ($c2) $(tail -1 <<< "$o2") | ($c3) $(tail -1 <<< "$o3")"; fi
+
 # GRUB_FIJO=1 con un GRUB distinto del fijado: no se hace
 v=$(python3 -I "$AQUI/licencias64.py" --grub 2>&1); cv=$?
 if [ $cv = 0 ]; then ok "el GRUB de este equipo es el de grub.fijo: $(head -1 <<< "$v")"
