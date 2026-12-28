@@ -336,6 +336,7 @@ if grep -q "^http 200 - la página" <<< "$m0" && grep -q "el modo, «exigido»" 
    && grep -q "^cerrada" <<< "$c3" && grep -q "^cerrada" <<< "$c4" && grep -q "^http 200 bien Ahora" <<< "$c5" && [ "$c6" = "sesion bien" ] && grep -q "^http 200 bien" <<< "$c7"; then
   ok "[C] ADMIN PANEL cliente modo exigido en Hispa-64 (el NGINX del CD lo acepta y recarga): sin certificado, ni la página (se cierra); con el de evasin.portatil, sí, y se entra con la contraseña y el 2FA; uno de otra autoridad con el mismo nombre, no; TLS 1.2, no; una X-Hispa-Cliente falsa del cliente no cuenta"
 else ko "[C] exigido: antes «$m0»; «$(grep -m1 PANEL <<< "$me" | cut -c1-200)»; sin «$c1»; bueno «$c2»; otra «$c3»; tls1.2 «$c4»; forja «$c5»; sesión «$c6» «$c7»"; fi
+sleep 61   # (SSHD: 10 conexiones por minuto; arriba van 9)
 sp=$(openssl x509 -in "$MC/portatil.crt" -noout -serial | cut -d= -f2 | sed 's/^0*//')
 st=$(openssl x509 -in "$MC/tableta.crt" -noout -serial | cut -d= -f2 | sed 's/^0*//')
 d1=$(pmc --cert "$MC/tableta.crt" --clave "$MC/tableta.key" pagina)
