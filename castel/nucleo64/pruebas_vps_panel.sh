@@ -342,12 +342,13 @@ d1=$(pmc --cert "$MC/tableta.crt" --clave "$MC/tableta.key" pagina)
 q=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente quita "$st")
 sleep 3
 d2=$(pmc --cert "$MC/tableta.crt" --clave "$MC/tableta.key" pagina); d3=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
-rg=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX grep -a certificado.de.cliente /casa/.hispa/registro/panel-ayudante.log)
-[ -n "$(grep -a "evasin.portatil" <<< "$rg")" ] || rg=$(SQ "$T/sB.txt" | grep -a "certificado de cliente")
+# (las líneas largas llegan partidas a 80 columnas por la terminal de la sesión: se juntan)
+printf '%s\n' "$q" > "$MC/quita.txt"; q=$(tr -d '\n' <<< "$q")
+adm "$T/khB" evasin@127.0.0.1 SERVICIO registro panel-ayudante 300 > "$MC/registro.txt"; rg=$(tr -d '\n' < "$MC/registro.txt")
 if grep -q "^http 200" <<< "$d1" && grep -q "revocado: ya no entra" <<< "$q" && grep -q "^cerrada" <<< "$d2" && grep -q "^http 200" <<< "$d3" \
    && grep -aq "entra (sesión [0-9a-f]*, con el certificado de cliente «evasin.portatil», serie $sp)" <<< "$rg"; then
   ok "[C] ADMIN PANEL cliente quita (tableta): nginx recargado con la lista nueva, tableta ya no llega y portatil sigue; la entrada, en el registro del ayudante con su certificado («evasin.portatil», serie ${sp:0:12}…)"
-else ko "[C] revocar: antes «$d1»; «$(grep -m1 PANEL <<< "$q" | cut -c1-200)»; después «$d2»; portatil «$d3»; registro «$(grep -a 'certificado' <<< "$rg" | tail -1 | cut -c1-200)»"; fi
+else ko "[C] revocar: antes «$d1»; «$(grep -m1 PANEL <<< "$q" | cut -c1-200)»; después «$d2»; portatil «$d3»; registro «$(grep -ao 'entra (sesión[^)]*)' <<< "$rg" | tail -1 | cut -c1-200)»"; fi
 sleep 61
 ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
 sleep 2
