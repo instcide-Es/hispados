@@ -1810,8 +1810,21 @@ void a_panel_nginx(pet *p, resp *r)
 		/* (y en la consola: el registro del ayudante; ADMIN PANEL huella la repite) */
 		p_apunta("el certificado del panel: huella SHA-256 %s", h);
 		auditoria(p, "nginx delante del panel, en el puerto %d", puerto);
-		r_bien(r, "El panel, detrás de su nginx con TLS en el puerto %d (%s). La huella del certificado: %s. Compárala con la que enseña el navegador y con «ADMIN PANEL huella» en la consola. %s",
-		       puerto, strcmp(panel_desde(), "todos") ? "solo por Tailscale" : "abierto a Internet", h, m);
+		/* (28/12/2026) lo abierto, de lo que dice el cortafuegos del núcleo
+		 * ahora mismo (no de los ajustes): en el cx23 salía «solo por
+		 * Tailscale» y el paso siguiente lo abría a todos */
+		{
+			char de[8] = "", ab[160];
+			int c = cf_abierto_desde(puerto, de, sizeof de);
+			if (c > 0)
+				snprintf(ab, sizeof ab, "ahora, según el cortafuegos: %s; se cambia con «PANEL desde»", desde_texto(de));
+			else if (c == 0)
+				snprintf(ab, sizeof ab, "ahora, según el cortafuegos: cerrado; se abre con «PANEL desde»");
+			else
+				snprintf(ab, sizeof ab, "no se puede leer el cortafuegos; lo guardado: %s", desde_texto(panel_desde()));
+			r_bien(r, "El panel, detrás de su nginx con TLS en el puerto %d (%s). La huella del certificado: %s. Compárala con la que enseña el navegador y con «ADMIN PANEL huella» en la consola. %s",
+			       puerto, ab, h, m);
+		}
 	}
 }
 

@@ -122,4 +122,5 @@ int ayudante_desde(const char *desde, char *msg, size_t cabe);
 const char *panel_desde(void);		/* tunel|local|todos */
 int desde_valido(const char *d);	/* tunel, local o todos */
 const char *desde_texto(const char *d);	/* «solo por Tailscale (o WireGuard)»... */
+int cf_abierto_desde(int puerto, char *de, size_t cabe);	/* lo que dice /dev/cortafuegos: 1 abierto, 0 cerrado, -1 no se lee */
 #endif

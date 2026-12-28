@@ -174,6 +174,20 @@ printf '    # cambiada por otro\n' >> "$NC"
 if grep -q "no es la que escribió el ayudante" "$A/nginx2.txt" && ! grep -q "cambiada por otro" "$NC" && grep -q "El panel, detrás de su nginx" "$A/nginx2.txt"; then
   ok "[auditoría A1] la configuración del nginx del panel cambiada por otro: antes de recargar, el ayudante lo ve (su BLAKE2b no es el apuntado) y la rehace"
 else ko "[auditoría A1] el hash de la configuración: $(paste -sd ' ' "$A/nginx2.txt" | cut -c1-300)"; fi
+# (28/12/2026, lo visto en el cx23) lo abierto que cuenta «PANEL nginx» sale de
+# lo que dice el cortafuegos del núcleo, no de lo guardado: sin el 8443,
+# «cerrado»; con 8443 a todos, «desde cualquier sitio»; por el túnel, Tailscale
+cp "$A/cf-lee.txt" "$A/cf-lee.antes"
+printf 'abrir=8443/tcp:todos\n' >> "$A/cf-lee.txt"
+"$A/bin/PANEL" nginx > "$A/nginx3.txt" 2>&1
+sed -i 's|^abrir=8443/tcp:todos$|abrir=8443/tcp:tunel|' "$A/cf-lee.txt"
+"$A/bin/PANEL" nginx > "$A/nginx4.txt" 2>&1
+cp "$A/cf-lee.antes" "$A/cf-lee.txt"
+if grep -q "puerto 8443 (ahora, según el cortafuegos: cerrado; se abre con «PANEL desde»)" "$A/nginx2.txt" \
+   && grep -q "puerto 8443 (ahora, según el cortafuegos: desde cualquier sitio (Internet); se cambia con «PANEL desde»)" "$A/nginx3.txt" \
+   && grep -q "puerto 8443 (ahora, según el cortafuegos: solo por Tailscale (o WireGuard); se cambia" "$A/nginx4.txt" && ! grep -qh "solo por Tailscale" "$A/nginx2.txt" "$A/nginx3.txt"; then
+  ok "[cx23] «PANEL nginx» cuenta lo abierto según el cortafuegos del núcleo (/dev/cortafuegos), no lo guardado: cerrado, a todos y por el túnel, cada uno con su texto"
+else ko "[cx23] lo abierto en «PANEL nginx»: $(grep -h 'puerto 8443' "$A/nginx2.txt" "$A/nginx3.txt" "$A/nginx4.txt" | cut -c1-200 | paste -sd '|')"; fi
 # la huella del certificado del panel (PANEL huella): la de openssl
 h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$NP/fullchain.pem" | cut -d= -f2)
 if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado del nginx del panel, la misma que da openssl ($h1)"

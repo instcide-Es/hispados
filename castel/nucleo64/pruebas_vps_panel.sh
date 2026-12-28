@@ -271,7 +271,7 @@ else ko "[B, entre procesos] el registro de nginx-panel no enseña la recarga co
 [ "$(grep -c "^vps-panel:" "$T/pyB1.txt")" = 2 ] || ko "[B] prueba_vps_panel.py llena/sigue no acaban: $(tail -2 "$T/pyB1.txt" | paste -sd ' ')"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB1.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/pyB1.txt")))
 cfb=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /dev/cortafuegos)
-if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "en el puerto 8443 (abierto a Internet)" <<< "$o"; then
+if grep -q "8443/tcp:todos" <<< "$cfb" && grep -q "en el puerto 8443 (ahora, según el cortafuegos: desde cualquier sitio (Internet)" <<< "$o"; then
   ok "[B] «ADMIN PANEL nginx» otra vez, con el Panel abierto a todos: sigue «abrir=8443/tcp:todos» («…$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)…»)"
 else ko "[B] «ADMIN PANEL nginx» otra vez: «$(grep -o 'en el puerto 8443 ([^)]*)' <<< "$o" | head -1)»; cortafuegos «$(grep -o '[^ ]*8443[^ ]*' <<< "$cfb" | paste -sd ' ')»"; fi
 sleep 45   # (la cuenta de entradas, llena por lo de arriba, se vacía a una cada 5 s)

@@ -268,6 +268,30 @@ static char *lee_cf(void)
 	return b;
 }
 
+/* (28/12/2026, lo visto en el cx23) desde dónde está abierto DE VERDAD un
+ * puerto TCP: lo que dice el cortafuegos del núcleo (sus líneas
+ * «abrir=PUERTO/tcp:DESDE»), no lo guardado en los ajustes. 1 abierto (DESDE
+ * en «de»: tunel, local o todos), 0 cerrado, -1 no se puede leer */
+int cf_abierto_desde(int puerto, char *de, size_t cabe)
+{
+	char *t = lee_cf(), *l, *q;
+	int hay = 0;
+	if (!t)
+		return -1;
+	for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
+		char pr[8] = "", d[8] = "todos";
+		int pu = 0;
+		if (strncmp(l, "abrir=", 6) || sscanf(l + 6, "%d/%7[a-z0-9]:%7[a-z]", &pu, pr, d) < 2 || pu != puerto || strcmp(pr, "tcp"))
+			continue;
+		/* (si hubiera dos, la más abierta: todos > local > tunel) */
+		if (!hay || !strcmp(d, "todos") || (!strcmp(d, "local") && strcmp(de, "todos")))
+			copia(de, d, cabe);
+		hay = 1;
+	}
+	free(t);
+	return hay;
+}
+
 void a_cortafuegos(pet *p, resp *r)
 {
 	char *t = lee_cf(), *l, *q, guardado[400], sshp[16];
