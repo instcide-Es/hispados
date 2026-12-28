@@ -22,7 +22,7 @@
 ; =============================================================================
 módulo Monton64
 
-    importar Cifras64, Cerrojo, Fisica64, Pagina64, Excep64
+    importar Cifras64, Cerrojo, Fisica64, Pagina64, Excep64, Reloj64
 
     constante CLASES = 7                    ; 32, 64, 128, 256, 512, 1024, 2048
     constante CABECERA = 16
@@ -54,6 +54,7 @@ módulo Monton64
     variable cua_cerrojo: nat64
     público variable cuarentenas: nat64     ; las veces que se ha vaciado
     variable cua_vuelo: nat64               ; las físicas sacadas de la cuarentena que aún no están libres (un vaciado en marcha)
+    constante ESPERA_VUELO = 200000000      ; (ns) lo más que se espera a ese vaciado de otro procesador
     ; [estable] Los sitios de la zona de los grandes, que se vuelven a usar.
     ; Antes no se reutilizaba nunca una dirección (así una entrada vieja de
     ; la TLB de otro procesador nunca llegaba a otro bloque): cada bloque
@@ -319,6 +320,24 @@ módulo Monton64
         devolver q
     fin
 
+    ; Para quien se ha quedado sin memoria fuera de aquí (Procesos.toca_): lo
+    ; de la cuarentena, devuelto; cuántas páginas (0: nada, o no se puede). Solo
+    ; con las interrupciones puestas, como pide() y reserva(): el vaciado avisa
+    ; a los demás procesadores y los espera, y con las interrupciones quitadas
+    ; (un cerrojo de espera activa tomado) dos que lo hicieran a la vez se
+    ; esperarían el uno al otro para siempre.
+    público función recupera(): nat64
+        variable rf: nat64
+        si sin_recuperar entonces devolver 0 fin
+        ensamblador
+            db 0x9C                     ; pushfq
+            pop rax
+            mov {rf}, rax
+        fin
+        si rf yb 0x200 = 0 entonces devolver 0 fin
+        devolver vacía_cuarentena_n()
+    fin
+
     función reserva_(n: nat64): puntero a byte
         variable b, d, t: nat64
         variable c: nat32
@@ -387,7 +406,7 @@ módulo Monton64
     ; [etapa 10 g] lo mismo, y cuántas páginas ha devuelto (sin memoria para un
     ; programa: antes de cerrarlo, lo de la cuarentena, que puede ser hasta 8 MB)
     público función vacía_cuarentena_n(): nat64
-        variable b, k, j, total, vez, rf: nat64
+        variable b, k, j, total, vez, rf, t0: nat64
         variable f: arreglo [256] de nat64
         total := 0
         mientras cierto hacer
@@ -419,11 +438,15 @@ módulo Monton64
                         mov {rf}, rax
                     fin
                     si rf yb 0x200 <> 0 entonces
-                        mientras cua_vuelo > 0 hacer
+                        ; (con tope, por el reloj: si el otro se ha quedado parado
+                        ; a medio vaciado, no se le espera para siempre: «sin memoria»)
+                        t0 := ahora_ns()
+                        mientras cua_vuelo > 0 y ahora_ns() - t0 < ESPERA_VUELO hacer
                             ensamblador
                                 db 0xF3, 0x90       ; pause
                             fin
                         fin
+                        si cua_vuelo > 0 entonces devolver 0 fin
                         devolver 1
                     fin
                 fin

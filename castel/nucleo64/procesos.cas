@@ -908,8 +908,9 @@ módulo Procesos
                 ; (sin memoria: antes de dar EFAULT, lo que espera en la cuarentena
                 ; del montón, devuelto, y otra vez; como el fallo de página, al_fallo_.
                 ; Fisica64.pide ya lo hace si le toca a ella; aquí, si lo que faltaba
-                ; era una tabla de páginas, que se pide con un cerrojo tomado)
-                si Fisica64.sin_recuperar o vacía_cuarentena_n() = 0 entonces devolver nob nat64(0) fin
+                ; era una tabla de páginas, que se pide con un cerrojo tomado.
+                ; Monton64.recupera mira las interrupciones: con ellas quitadas, nada)
+                si recupera() = 0 entonces devolver nob nat64(0) fin
                 si no pon_página(p, v, prot) entonces devolver nob nat64(0) fin
             fin
             x := pte(espacio_de(p), v)
@@ -924,7 +925,7 @@ módulo Procesos
             prot := p.reg_prot[nat32(i)]
             si prot yb ESCRIBE = 0 entonces devolver nob nat64(0) fin
             si no rompe_copia(espacio_de(p), abajo(v), marcas(prot)) entonces
-                si Fisica64.sin_recuperar o vacía_cuarentena_n() = 0 entonces devolver nob nat64(0) fin
+                si recupera() = 0 entonces devolver nob nat64(0) fin
                 si no rompe_copia(espacio_de(p), abajo(v), marcas(prot)) entonces devolver nob nat64(0) fin
             fin
             x := pte(espacio_de(p), v)
