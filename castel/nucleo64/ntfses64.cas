@@ -318,6 +318,13 @@ módulo NtfsEs64
             fin
         fin
         si no espejo_antes y n < vols[v].mirr_regs entonces
+            ; (la marca de sucio: también asentada la MFT antes de tocar el
+            ; espejo. Sin esa orden, un disco de verdad puede asentar antes el
+            ; espejo, y un corte ahí dejaría «MFT limpio, espejo sucio»)
+            si barrera_marca entonces
+                asienta(v)
+                si fallo entonces devolver falso fin
+            fin
             si no escribe_sec(v, sec_de(v, vols[v].mirr_lcn, 0) + nat64((n * t) >> 9), t >> 9, wbuf) entonces devolver falso fin
         fin
         op_escrito := cierto
@@ -1482,6 +1489,7 @@ módulo NtfsEs64
     función marca(v: nat32, sucio: bool): bool
         variable b: puntero a byte
         variable off, vo, f: nat32
+        variable bien: bool
         b := dirección(wbuf2[0])
         si no lee_r(v, 3, b) entonces devolver falso fin
         off := busca_en_reg(b, vols[v].reg_tam, AT_VOL_INFO, "", 0)
@@ -1498,8 +1506,14 @@ módulo NtfsEs64
         si sucio entonces f := f ob 1 sino f := f yb 0xFFFE fin
         pon16(b + off + vo + 10, f)
         ; (al ensuciar, primero la MFT; al limpiar, primero $MFTMirr: escribe_r_)
-        devolver escribe_r_(v, 3, b, no sucio y no prueba_ntfs_espejo)   ; (prueba_ntfs_espejo: el orden de antes, para las pruebas)
+        ; (y entre las dos escrituras, siempre, una orden de vaciar: barrera_marca;
+        ; prueba_ntfs_espejo: el orden de antes y sin barrera, para las pruebas)
+        barrera_marca := no prueba_ntfs_espejo
+        bien := escribe_r_(v, 3, b, no sucio y no prueba_ntfs_espejo)
+        barrera_marca := falso
+        devolver bien
     fin
+    variable barrera_marca: bool
     variable wbuf2: arreglo [MAX_REG] de byte
 
     ; antes de cambiar nada: el volumen, sucio (y eso, ya en el disco)

@@ -281,6 +281,10 @@ def main():
             if not vaciado:
                 mal(p, 'la MFT pasa a «limpio» sin una orden de vaciar entre la escritura de $MFTMirr y la suya')
         if antes is False and ahora is True:
+            # (la siguiente, p, es la de $MFTMirr: antes de ella, vaciar; si no, un disco
+            # de verdad puede asentar el espejo antes que la MFT)
+            if p < len(esc) and not esc[p][3] and not solo_orden:
+                mal(p, 'tras ensuciar la MFT no hay una orden de vaciar antes de la escritura de $MFTMirr')
             # (después viene la de $MFTMirr, p; la siguiente, p + 1, ya cambia algo: antes, vaciar)
             if p + 1 < len(esc) and not esc[p + 1][3]:
                 mal(p, 'tras ensuciar no hay una orden de vaciar antes de la primera escritura que cambia algo')
