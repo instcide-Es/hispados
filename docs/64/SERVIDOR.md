@@ -2994,3 +2994,28 @@ no puede mandar el SIGHUP de la recarga. La 1.ª servidor del portátil (303 y
 1): `[tls]` datos grandes, s_server con 2.916.352 de 3.000.000 octetos al
 pararlo, con otro agente compilando a la vez; luego, sola tres veces y la
 servidor entera, bien.
+
+### 20.13 La junta en el cx23 (28/12/2026)
+
+Desplegada con `actualiza_vps.sh local` (la ENSAYO acepta sistemas sin
+firma) y el panel con `panel_vps.sh claude@IP todos`. Antes, una copia de la
+casa (`/casa/.hispa`, grub, grubenv y las VERSION de A y B) fuera del
+servidor. La vuelta atrás, **probada de verdad**: junta a la copia A (arranca
+A), la ENSAYO 348a5fca a la B (arranca B, con su núcleo y su PANEL, y los
+servicios como antes) y la junta otra vez a la A (arranca A). Queda la B con
+la 348a5fca, de vuelta atrás.
+
+Desde fuera, solo contesta el 8443 (el 22 abierto a todos, **solo con
+llave**: ni contraseña ni teclado interactivo; para la estable, **valorar
+limitarlo** —a Tailscale o a unas IP— o al menos moverlo; en el de pruebas
+se deja así para poder entrar desde cualquier sitio). El resto de puertos
+probados (21, 23, 25, 53, 80, 110, 143, 443, 445, 993, 2222, 3306, 5432, 8080,
+8888, 9000, 10000), sin respuesta. El certificado del panel es autofirmado:
+quien entre compara la huella (PANEL.md §15.5); TLS 1.2 se deja con un solo
+cifrado moderno a propósito; el grupo poscuántico no se ha podido comprobar
+desde fuera (sí en QEMU). Memoria tras desplegar (lo que enseña el panel):
+6.048 MB, libres ~3.900 MB; `/sistema` 1.022 MB con 863 libres.
+
+Lo visto en el cx23 y arreglado en la rama (sin desplegar; con la siguiente
+junta): el 502 entre el tope de nginx (33 MB) y el de PANELD (32 MB + 1 KB),
+y el texto de `ADMIN PANEL nginx` (PANEL.md §15.5).

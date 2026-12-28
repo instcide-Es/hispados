@@ -878,3 +878,60 @@ hispa_panel_api:1m rate=10r/s`, `… hispa_panel_entra:1m rate=12r/m`),
 `limit_conn hispa_panel_con 20;` y `limit_req zone=hispa_panel_api burst=40
 nodelay;` en el server, `limit_req zone=hispa_panel_entra burst=6 nodelay;`
 en entrar y `auth_request` en las dos subidas.
+
+### 15.5 En el cx23 de verdad (28/12/2026): lo que se ve desde fuera
+
+La junta (351484a8) en el cx23, con el 8443 abierto a todos y probado desde
+otro servidor de Internet (salida entera en el informe del despliegue, sin
+secretos). Tres cosas que, vistas desde fuera, **parecen** raras y no son
+fallos:
+
+- **403 o 401, según lo que lleve la petición.** Sin `Origin` (o con el de
+  otro sitio) y sin la marca CSRF, el panel corta **antes**, en el filtro de
+  origen: 403. Con `Origin` y CSRF buenos pero sin sesión, llega a la
+  comprobación de la sesión: 401 «entra». En las dos subidas (`archivo-sube` e
+  `importa`) las dos respuestas salen **antes de leer el cuerpo** (anunciando
+  30 MB y sin mandar ni uno: 401 en 0,08 s), por el `auth_request` de PV-5.
+  Que un `curl` a pelo reciba 403 y el navegador 401 es lo esperado.
+- **El certificado de pruebas es autofirmado** (CN «Panel Hispa», 10 años):
+  el navegador avisa, y quien entre **tiene que comparar la huella SHA-256**
+  que enseña el navegador con la de `ADMIN PANEL huella` (o `PANEL huella`)
+  en la consola o con la que dio `panel_vps.sh`. Con un dominio,
+  `ADMIN PANEL dominio` pone uno de Let's Encrypt (§15.2).
+- **TLS 1.2 se deja a propósito**, con **un solo cifrado moderno**
+  (ECDHE-ECDSA-AES256-GCM-SHA384): por los navegadores y clientes que aún no
+  hablan 1.3. TLS 1.0 y 1.1, rechazados. Por omisión se negocia TLS 1.3
+  (TLS_AES_256_GCM_SHA384). **El grupo poscuántico (X25519MLKEM768) no se
+  ha podido comprobar desde fuera**: el `openssl` del otro servidor no lo
+  conoce y negoció X25519. En QEMU sí está probado (§15.4).
+
+Y una que **sí** era un fallo, arreglada en la rama (sin desplegar: va con la
+siguiente junta): **el tope de las subidas.** nginx dejaba pasar hasta 33 MB
+(`client_max_body_size 33m`) y PANELD lee como mucho 32 MB y 1 KB
+(`PANEL_MAX_SUBIDA + 1024`): entre los dos, PANELD cerraba la conexión y
+nginx contestaba **502 Bad Gateway** (en el cx23: 32 MB + 2 KB a las dos
+subidas, con sesión: 502 a los ~9,5 s). Ahora nginx corta en
+`client_max_body_size 33555456` (lo de PANELD, con un `_Static_assert` que
+lo ata a `PANEL_MAX_SUBIDA`) y contesta **413 en JSON** («Demasiado grande
+(32 MB como mucho).»). `importa` mira también el tope (antes intentaba leer
+32 MB y pico como SQLite). Medido en el cx23 antes del arreglo, con sesión:
+
+| subida | 32 MB − 1 KB | 32 MB + 512 B | 32 MB + 2 KB | 33 MB + 1 KB |
+|---|---|---|---|---|
+| `archivo-sube` (en una web de prueba) | 200 «Hecho.» (12,9 s) | 422 «Demasiado grande» | **502** | 413 (nginx, HTML) |
+| `importa` (ceros) | 422 «no es una base de SQLite» | 422 (igual: sin tope propio) | **502** | 413 (nginx, HTML) |
+
+Las pruebas: `pruebas_panel.sh` (la configuración: 4 × `33555456`, 2 ×
+`error_page 413`, el JSON; `importa` con 32 MB + 512 B: «Demasiado
+grande»), `pruebas_vps_panel.sh` (la configuración) y `prueba_vps_panel.py`
+(con sesión y CSRF, 32 MB + 1025 octetos anunciados: 413 «Demasiado grande»
+en JSON enseguida, en las dos).
+
+`ADMIN PANEL nginx` decía «en el puerto 8443 (solo por Tailscale)» por lo
+**guardado**, y en el cx23 el paso siguiente de `panel_vps.sh` lo abría a
+todos (y con «local» también decía Tailscale). Ahora lo cuenta de lo que
+dice **el cortafuegos del núcleo** en ese momento (`/dev/cortafuegos`,
+líneas `abrir=8443/tcp:…`): «ahora, según el cortafuegos: desde cualquier
+sitio (Internet)», «… solo por Tailscale (o WireGuard)», «… solo desde la red
+de casa» o «… cerrado; se abre con «PANEL desde»» (prueba en
+`pruebas_panel.sh`: cerrado, a todos y por el túnel).
