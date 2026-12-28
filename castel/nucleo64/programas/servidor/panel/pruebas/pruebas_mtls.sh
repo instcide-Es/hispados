@@ -36,6 +36,14 @@ if len(sys.argv) > 4: h['X-Hispa-Cliente'] = sys.argv[4]
 c.request('POST', '/api/' + sys.argv[2], body=sys.argv[3].encode(), headers=h)
 r = c.getresponse(); j = json.loads(r.read())
 print(r.status, j.get('estado'), j.get('texto'))" "$P2" "$@" 2>&1; }
+espera_cuenta() {   # las pruebas de antes dejan a anamaria frenada (fallos a propósito): que pase la espera
+  local k o n
+  for k in 1 2 3 4 5 6; do
+    o=$(directo entra "usuario=anamaria&clave=$CL"); n=$(sed -n 's/.*espera \([0-9]*\) segundos.*/\1/p' <<< "$o")
+    [ -z "$n" ] && return 0
+    sleep $((n + 1))
+  done
+}
 echo "== el certificado de cliente (mTLS) =="
 
 # ---- la autoridad ----
@@ -104,6 +112,7 @@ if [ "$(grep -cF "$xc" "$M/conf-apagado")" = 3 ] && grep -qF 'SUCCESS "$ssl_clie
   ok "[mTLS] la configuración: apagado, sin pedir certificado pero la cabecera X-Hispa-Cliente siempre la pone nginx (3 sitios: el server y las dos internas del auth_request); exigido: ssl_verify_client on, solo la autoridad del equipo, ssl_crl, profundidad 1, solo TLS 1.3, sin caché de sesiones, 495/496 → 444; fuera: optional, el túnel sin certificado (100.64.0.0/10…; ni 127.0.0.1 ni ::1) y lo demás 444; vuelta a apagado = la misma de antes"
 else ko "[mTLS] la configuración: $o | $o2 | $o3 | $(grep -c "X-Hispa-Cliente" "$M/conf-apagado") cabeceras"; fi
 # el ayudante no se fía solo de nginx: con «exigido», por TCP (sin nginx, sin certificado) no se entra; la cabecera por TCP no se cree
+espera_cuenta
 pc modo exigido > /dev/null
 d1=$(directo entra "usuario=anamaria&clave=$CL"); d2=$(directo entra "usuario=anamaria&clave=$CL" "$(openssl x509 -in "$M/portatil.crt" -noout -serial | cut -d= -f2);CN=anamaria.portatil")
 pc modo apagado > /dev/null
@@ -117,12 +126,13 @@ else ko "[mTLS] el ayudante sin certificado: «$d1» «$d2» «$d3»"; fi
 if [ -x "$NGX" ] && "$NGX" -V 2>&1 | grep -q "http_auth_request_module"; then
   PT=$((30000 + RANDOM % 9000)); PR=$((PT + 1)); U="https://127.0.0.1:$PT"; O=127.0.0.3
   "$A/bin/SERVICIO" para nginx-panel > /dev/null 2>&1
+  SED=$(command -v sed)   # (el ayudante lanza NGINX con un PATH fijo)
   cat > "$A/bin/NGINX" <<E
 #!/bin/sh
 # (la prueba) el NGINX del paquete con la configuración del panel, en otros puertos (y, si hay, un mutante)
 printf '%s\n' "\$*" >> "$A/nginx-llamadas.txt"
-sed -e 's/listen 8443 ssl;/listen 127.0.0.1:$PT ssl;/' -e '/listen \[::\]:8443 ssl;/d' -e 's/listen 127.0.0.1:8089;/listen 127.0.0.1:$PR;/' "$NC" > "$M/nginx-prueba.conf"
-[ -f "$M/mutante.sed" ] && sed -i -f "$M/mutante.sed" "$M/nginx-prueba.conf"
+$SED -e 's/listen 8443 ssl;/listen 127.0.0.1:$PT ssl;/' -e '/listen \[::\]:8443 ssl;/d' -e 's/listen 127.0.0.1:8089;/listen 127.0.0.1:$PR;/' "$NC" > "$M/nginx-prueba.conf"
+[ -f "$M/mutante.sed" ] && $SED -i -f "$M/mutante.sed" "$M/nginx-prueba.conf"
 for x do
   shift
   [ "\$x" = "$NC" ] && x="$M/nginx-prueba.conf"
@@ -136,7 +146,7 @@ E
   arranca() { local k; for k in $(seq 1 40); do grep -q "^http" <<< "$(pm pagina)" && return 0; sleep 0.5; done; return 1; }
   "$A/bin/PANEL" nginx > "$M/nginx-real.txt" 2>&1
   "$A/bin/SERVICIO" arranca nginx-panel > /dev/null 2>&1
-  arranca
+  arranca; espera_cuenta
   S2=$(sed -n 's/^anamaria:\([A-Z2-7]*\):.*/\1/p' "$C/.hispa/panel/2fa.txt"); echo $(( $(date +%s) / 30 )) > "$M/ses.pasos"
   # apagado: como antes (sin certificado, la página; la cabecera del cliente no llega)
   a1=$(pm pagina); a2=$(pm --forja "01;CN=anamaria.portatil" entra anamaria "$CL")
@@ -224,11 +234,13 @@ E
   pc modo fuera > "$M/modo-fuera.txt"; sleep 1
   i1=$(pm pagina); i2=$(pm $(cert portatil) pagina); i3=$(pm --cert "$M/otra.crt" --clave "$M/otra.key" pagina)
   geo1=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf")
-  "$A/bin/PANEL" desde todos > "$M/desde-todos.txt" 2>&1
+  # abierto a todos según el cortafuegos del núcleo (aunque lo guardado diga otra cosa): sin la red de casa
+  cp "$A/cf-lee.txt" "$M/cf-lee.antes"; printf 'abrir=8443/tcp:todos\n' >> "$A/cf-lee.txt"
+  "$A/bin/PANEL" nginx > "$M/desde-todos.txt" 2>&1
   geo2=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf"); geo3=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
-  "$A/bin/PANEL" desde tunel > /dev/null 2>&1
+  cp "$M/cf-lee.antes" "$A/cf-lee.txt"; "$A/bin/PANEL" nginx > /dev/null 2>&1
   if grep -q "^cerrada" <<< "$i1" && grep -q "^http 200" <<< "$i2" && grep -q "^cerrada" <<< "$i3" && [ "$geo1" = 1 ] && [ "$geo2" = 0 ] && [ "$geo3" = 1 ]; then
-    ok "[mTLS, nginx de verdad] fuera: desde una dirección que no es del túnel, sin certificado se cierra; con uno bueno, la página; con uno de otra autoridad, no. La red de casa no pide certificado solo si el panel no está abierto a todos: con «PANEL desde todos», nginx se recarga sin ella (el túnel sigue)"
+    ok "[mTLS, nginx de verdad] fuera: desde una dirección que no es del túnel, sin certificado se cierra; con uno bueno, la página; con uno de otra autoridad, no. La red de casa no pide certificado solo si el panel no está abierto a todos, según el cortafuegos del núcleo de verdad: abierto a todos, nginx se recarga sin ella (el túnel sigue)"
   else ko "[mTLS, nginx de verdad] fuera: «$i1» «$i2» «$i3»; geo casa $geo1→$geo2, túnel $geo3 | $(head -2 "$M/desde-todos.txt" | paste -sd ' ')"; fi
   # ---- los mutantes: la configuración cambiada, y alguna prueba de arriba lo caza ----
   pc modo exigido > /dev/null

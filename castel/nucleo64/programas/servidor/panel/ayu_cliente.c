@@ -27,6 +27,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include "ayudante.h"
 #include "cuentas.h"
@@ -87,6 +88,20 @@ static int hay_ca(void)
 static const char *const EXENTAS_TUNEL[] = { "100.64.0.0/10", "fd7a:115c:a1e0::/48", 0 };
 static const char *const EXENTAS_LOCAL[] = { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7", 0 };
 
+/* la red de casa sin certificado: solo si el puerto del panel NO está abierto
+ * a todos, ni en los ajustes (PANEL desde) ni en el cortafuegos del núcleo de
+ * verdad (lo visto en el cx23: lo guardado y lo abierto pueden no casar; p. ej.
+ * con ADMIN SEGURIDAD). Si el cortafuegos no se puede leer, no (falla cerrado) */
+static int local_exenta(void)
+{
+	char de[8] = "";
+	int r;
+	if (!strcmp(panel_desde(), "todos"))
+		return 0;
+	r = cf_abierto_desde(panel_puerto_publico(), de, sizeof de);
+	return r == 0 || (r > 0 && strcmp(de, "todos"));
+}
+
 static int en_red(const char *ip, const char *red)
 {
 	unsigned char a[16], b[16];
@@ -116,7 +131,7 @@ int cliente_ip_exenta(const char *ip)
 	for (i = 0; EXENTAS_TUNEL[i]; i++)
 		if (en_red(ip, EXENTAS_TUNEL[i]))
 			return 1;
-	if (strcmp(panel_desde(), "todos"))
+	if (local_exenta())
 		for (i = 0; EXENTAS_LOCAL[i]; i++)
 			if (en_red(ip, EXENTAS_LOCAL[i]))
 				return 1;
@@ -145,7 +160,7 @@ void cliente_conf_http(jb *j)
 		  "    geo $hispa_sin_certificado_vale {\n        default 0;\n");
 	for (i = 0; EXENTAS_TUNEL[i]; i++)
 		jb_fmt(j, "        %s 1;\n", EXENTAS_TUNEL[i]);
-	if (strcmp(panel_desde(), "todos"))
+	if (local_exenta())
 		for (i = 0; EXENTAS_LOCAL[i]; i++)
 			jb_fmt(j, "        %s 1;\n", EXENTAS_LOCAL[i]);
 	jb_txt(j, "    }\n"
@@ -291,6 +306,32 @@ int cliente_vale_serie(const char *serie)
 	return e && vale_ahora(e);
 }
 
+/* ---- el cerrojo de la autoridad: la consola (emitir, revocar) y el ayudante
+ * (la lista de revocados, cada hora) no tocan index.txt a la vez. Anidable;
+ * si el núcleo no sabe flock, sigue sin él (lo apunta una vez) ---- */
+static int cerr_fd = -1, cerr_n;
+static void cierra_ca(void)
+{
+	char r[500];
+	static int avisado;
+	if (cerr_n++)
+		return;
+	en_dir(r, sizeof r, ".cerrojo");
+	cerr_fd = open(r, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (cerr_fd >= 0 && flock(cerr_fd, LOCK_EX) < 0 && !avisado) {
+		avisado = 1;
+		p_apunta("mTLS: el cerrojo de la autoridad (flock) no va: %s", strerror(errno));
+	}
+}
+static void abre_ca(void)
+{
+	if (--cerr_n)
+		return;
+	if (cerr_fd >= 0)
+		close(cerr_fd);
+	cerr_fd = -1;
+}
+
 /* ---- OPENSSL ---- */
 static int openssl(const char *const *args, char *sal, size_t cabe)
 {
@@ -394,7 +435,17 @@ static int publica(const char *de, const char *a)
 
 /* la lista de revocados nueva (CLI_CRL_DIAS; en las pruebas del anfitrión, los
  * segundos de HISPA_PANEL_CRL_S), y a la vista del nginx del panel */
+static int crl_haz_(char *err, size_t cabe);
 static int crl_haz(char *err, size_t cabe)
+{
+	int x;
+	cierra_ca();
+	x = crl_haz_(err, cabe);
+	abre_ca();
+	return x;
+}
+
+static int crl_haz_(char *err, size_t cabe)
 {
 	char sal[4000], r[500], t[40], seg[16];
 	const char *e = p_env("HISPA_PANEL_CRL_S");
@@ -535,10 +586,13 @@ static int c_ca(void)
 	}
 	azar_hex(id, 4);
 	snprintf(cn, sizeof cn, "/CN=Panel Hispa - clientes (%s)", id);
-	if (openssl(a, sal, sizeof sal) != 0) {
-		printf("PANEL: OPENSSL no hace la autoridad: %s\n", sal);
+	cierra_ca();
+	if (hay_ca() || openssl(a, sal, sizeof sal) != 0) {
+		abre_ca();
+		printf("PANEL: OPENSSL no hace la autoridad: %s\n", hay_ca() ? "ya está hecha" : sal);
 		return 1;
 	}
+	abre_ca();
 	en_dir(r, sizeof r, "ca.key");
 	chmod(r, 0600);
 	en_dir(r, sizeof r, "index.txt");
@@ -582,7 +636,21 @@ static void clave_p12(char *d)
 }
 
 /* uno nuevo para CUENTA.APARATO: 0 bien (y su serie en serie_nueva) */
+static int emite_(const char *cuenta, const char *aparato, int dias, int compatible, char *serie_nueva, size_t cs);
 static int emite(const char *cuenta, const char *aparato, int dias, int compatible, char *serie_nueva, size_t cs)
+{
+	int x;
+	if (prepara_dir() < 0) {
+		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
+		return -1;
+	}
+	cierra_ca();
+	x = emite_(cuenta, aparato, dias, compatible, serie_nueva, cs);
+	abre_ca();
+	return x;
+}
+
+static int emite_(const char *cuenta, const char *aparato, int dias, int compatible, char *serie_nueva, size_t cs)
 {
 	char sal[4000], subj[80], nd[16], nombre[120], clave[40], r[500], dest[700], fe[16], ser[80] = "";
 	unsigned uid = 0;
@@ -688,7 +756,17 @@ static int emite(const char *cuenta, const char *aparato, int dias, int compatib
 	return 0;
 }
 
+static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe);
 static int revoca(struct emitido *e, const char *motivo, char *err, size_t cabe)
+{
+	int x;
+	cierra_ca();
+	x = revoca_(e, motivo, err, cabe);
+	abre_ca();
+	return x;
+}
+
+static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe)
 {
 	char sal[4000], f[200];
 	const char *a[] = { "ca", "-config", "ca.cnf", "-revoke", f, "-crl_reason", motivo, 0 };
@@ -768,7 +846,7 @@ static int c_estado(void)
 		printf(" (exigido salvo desde:");
 		for (i = 0; EXENTAS_TUNEL[i]; i++)
 			printf(" %s", EXENTAS_TUNEL[i]);
-		if (strcmp(panel_desde(), "todos"))
+		if (local_exenta())
 			for (i = 0; EXENTAS_LOCAL[i]; i++)
 				printf(" %s", EXENTAS_LOCAL[i]);
 		printf(").\n");
