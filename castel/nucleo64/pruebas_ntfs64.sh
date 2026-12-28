@@ -19,10 +19,14 @@
 #      los de solo leer, iguales octeto a octeto; los escritos, limpios y
 #      sanos para ntfsmira y ntfs-3g; lo que ve ntfs-3g, lo esperado (también
 #      los de más de 4 GB); y lo que ve Hispa-64, igual;
-#   2. el corte de luz: QEMU matado de golpe (kill -9 a su grupo) a mitad de
-#      una copia de 300 archivos: el volumen, sucio; ntfsfix lo procesa,
-#      ningún cluster cruzado; todo lo ya cerrado, entero; y arrancado otra
-#      vez, Hispa-64 lo monta de solo leer («sucio») sin cambiar un octeto.
+#   2. el corte de luz, a mitad de una copia de archivos de 64 KB: QEMU
+#      matado de golpe (kill -9 a su grupo) a medias de un archivo (sucio;
+#      ntfsfix lo procesa, ningún cluster cruzado, lo ya cerrado, entero;
+#      arrancado otra vez, de solo leer sin cambiar un octeto) y entre dos
+#      archivos (limpio y entero; arrancado otra vez, de leer y escribir); y
+#      el corte en TODOS los puntos (programas/ntfs/cortes.py: el disco de
+#      después de cada escritura, con lo que QEMU apunta por blklogwrites:
+#      CORTES_N archivos, 6 si no se dice), y el mutante que lo hace fallar.
 # NTFS_QEMU: más opciones de QEMU (en el PC de Albinyana, «-accel kvm»).
 # Los procesos de QEMU van en su propio grupo (setsid) y se paran con
 # kill -- -GRUPO (norma-matar: nunca por nombre).
@@ -146,35 +150,101 @@ if $E compara "$N/ntfs1.esperado" "$N/h-sata0.a" "${IGN[@]}" --grandes-sin-crc >
   ok "lo que lee Hispa-64 (NTFSPRB arbol: los comprimidos LZNT1, los dispersos, los de muchos nombres), lo esperado: $(tail -1 "$N/h-sata0.c" | cut -d' ' -f1) + $(tail -1 "$N/h-sata2.c" | cut -d' ' -f1) + $(tail -1 "$N/h-nvme0.c" | cut -d' ' -f1) archivos"
 else ko "lo que lee Hispa-64 no es lo esperado: $(cat "$N"/h-*.c | grep -v '^[0-9]* archivos' | head -5 | paste -sd '|')"; fi
 
-# ---- 2. el corte de luz: QEMU matado a mitad de una copia ----
-cp --sparse=always "$N/img/vacio.img" "$N/w/corte.img"
-S=$N/s2.txt
-SIN_ARCHIVOS=1 corre "$S" "apagar escribir sinmusl sinacpica programa=/NTFSPRB" "copia /nvme0p1 300\n" -- \
-  -machine q35 -smp 2 -drive file="$N/w/corte.img",if=none,id=n0,format=raw -device nvme,serial=ntfs,drive=n0 &
-q=$!
-for _ in $(seq 1 3000); do hay $S "^NTFSPRB: cerrado 60$" && break; sleep 0.2; done
-G=$(cat "$S.pgid" 2> /dev/null)
-# (el corte: kill -9 al grupo de QEMU, el suyo y nada más; nunca el 0 ni el 1)
-if [ -n "$G" ] && [ "$G" -gt 1 ] 2> /dev/null && [ "$G" != "$$" ]; then kill -9 -- "-$G" 2> /dev/null; fi
-wait $q 2> /dev/null
+# ---- 2. el corte de luz ----
+# El controlador marca el volumen «sucio» antes de cambiar nada y lo limpia al
+# acabar cada operación si no queda nada abierto para escribir (ntfses64.cas:
+# ensucia y acaba). A mitad de una copia el volumen está, pues, unas veces
+# sucio (un archivo abierto, una operación a medias) y otras limpio y entero
+# (entre un archivo y el siguiente). Un corte «cuando caiga» (como se hacía:
+# kill tras ver «cerrado 60» en el serie, unas décimas después) daba unas
+# veces sucio y otras limpio, y alguna vez caía entre las dos escrituras de
+# la marca (la MFT y $MFTMirr). Ahora se corta donde se sabe:
+#   2 a. a medias de un archivo (NTFSPRB parado con él abierto): sucio;
+#   2 b. entre dos archivos (parado sin nada abierto): limpio y entero;
+#   2 c. en TODOS los puntos: QEMU apunta cada escritura de una copia entera
+#        (blklogwrites) y cortes.py rehace el disco de después de cada una y
+#        mira los invariantes; y con el orden de antes de la marca
+#        («prueba=ntfsespejo»), cortes.py lo tiene que cazar.
+NV="-machine q35 -smp 2 -drive file=$N/w/corte.img,if=none,id=n0,format=raw -device nvme,serial=ntfs,drive=n0"
+# corta LÍNEA_DE_NTFSPRB SEÑAL: arranca la copia, espera la SEÑAL en el serie
+# (NTFSPRB se queda parado tras decirla) y mata QEMU de golpe (kill -9 a su
+# grupo, el suyo y nada más; nunca el 0 ni el 1). ¿Llegó la señal?
+corta() {
+  cp --sparse=always "$N/img/vacio.img" "$N/w/corte.img"
+  S=$N/s2.txt
+  # shellcheck disable=SC2086
+  SIN_ARCHIVOS=1 corre "$S" "apagar escribir sinmusl sinacpica programa=/NTFSPRB" "$1\n" -- $NV &
+  local q=$! G visto=1
+  for _ in $(seq 1 6000); do hay $S "$2" && { visto=0; break; }; kill -0 $q 2> /dev/null || break; sleep 0.2; done
+  sleep 1          # (parado: no escribe nada más; lo último mandado al disco, ya en la imagen)
+  G=$(cat "$S.pgid" 2> /dev/null)
+  if [ -n "$G" ] && [ "$G" -gt 1 ] 2> /dev/null && [ "$G" != "$$" ]; then kill -9 -- "-$G" 2> /dev/null; fi
+  wait $q 2> /dev/null
+  return $visto
+}
+# otra_vez: arrancado otra vez con ese disco
+otra_vez() {
+  S=$N/s3.txt
+  # shellcheck disable=SC2086
+  SIN_ARCHIVOS=1 corre "$S" "apagar escribir sinmusl sinacpica programa=/NTFSPRB" "$1\n" -- $NV
+}
+# 2 a. a medias del archivo 60 (los 0..59, cerrados; el 60, abierto con su primera mitad)
+corta "copia /nvme0p1 300 medias 60" "^NTFSPRB: a medias 60$"; visto=$?
 k=$(serie $S | grep -o '^NTFSPRB: cerrado [0-9]*$' | tail -1 | grep -o '[0-9]*$')
-$E copia $((k + 1)) "$N/corte.esperado"
-if [ -n "$k" ] && [ "$k" -ge 60 ] && [ "$k" -lt 299 ] && bash "$F/juez.sh" "$N/w/corte.img" --inicio 2048 --sucio-vale > "$N/corte.juez" 2>&1; then
-  sano=1
-else sano=0; fi
-if [ -n "$k" ] && [ "$k" -ge 60 ] && [ "$k" -lt 299 ] && grep -qi "^ntfsmira: .*, sucio, " "$N/w/corte.img.juez.mira" \
+$E copia 60 "$N/corte.esperado"
+if [ $visto = 0 ] && [ "$k" = 59 ] && bash "$F/juez.sh" "$N/w/corte.img" --inicio 2048 --sucio-vale > "$N/corte.juez" 2>&1; then sano=1; else sano=0; fi
+if [ $visto = 0 ] && [ "$k" = 59 ] && grep -qi "^ntfsmira: .*, sucio, " "$N/w/corte.img.juez.mira" \
    && grep -q "processed successfully" "$N/w/corte.img.juez.fix" && ! grep -qi "cruzad" "$N/w/corte.img.juez.mira" \
-   && $E compara "$N/corte.esperado" "$N/w/corte.img.juez.ntfs3g" --ignora "\\Copia\\archivo $(printf %04d $((k + 1)))" --solo '\Copia\' > "$N/corte.compara" 2>&1; then
-  ok "el corte de luz (QEMU matado de golpe tras cerrar el archivo $k de 300): el volumen, sucio; ntfsfix lo procesa, ntfsmira sin clusters cruzados$([ $sano = 1 ] && echo ', sano del todo para los jueces'); los $((k + 1)) ya cerrados, enteros (ntfs-3g)"
-else ko "el corte de luz (tras el $k): $(grep -h '^MAL\|^ntfsmira' "$N/w/corte.img.juez.mira" 2> /dev/null | head -4 | paste -sd '|') $(tail -2 "$N/w/corte.img.juez.fix" 2> /dev/null | paste -sd ' ') $(grep -v '^[0-9]* archivos' "$N/corte.compara" 2> /dev/null | head -3 | paste -sd '|')"; fi
+   && $E compara "$N/corte.esperado" "$N/w/corte.img.juez.ntfs3g" --ignora '\Copia\archivo 0060' --solo '\Copia\' > "$N/corte.compara" 2>&1; then
+  ok "el corte de luz a medias de un archivo (QEMU matado de golpe con el archivo 60 de 300 abierto y a medio escribir): el volumen, sucio; ntfsfix lo procesa, ntfsmira sin clusters cruzados$([ $sano = 1 ] && echo ', sano del todo para los jueces'); los 60 ya cerrados, enteros (ntfs-3g)"
+else ko "el corte de luz a medias (señal $visto, tras el $k): $(grep -h '^MAL\|^ntfsmira' "$N/w/corte.img.juez.mira" 2> /dev/null | head -4 | paste -sd '|') $(tail -2 "$N/w/corte.img.juez.fix" 2> /dev/null | paste -sd ' ') $(grep -v '^[0-9]* archivos' "$N/corte.compara" 2> /dev/null | head -3 | paste -sd '|')"; fi
 # y arrancado otra vez: de solo leer (sucio), sin cambiar un octeto
 antes=$(md5sum < "$N/w/corte.img")
-S=$N/s3.txt
-SIN_ARCHIVOS=1 corre "$S" "apagar escribir sinmusl sinacpica programa=/NTFSPRB" "ro /nvme0p1\n" -- \
-  -machine q35 -smp 2 -drive file="$N/w/corte.img",if=none,id=n0,format=raw -device nvme,serial=ntfs,drive=n0; c=$?
+otra_vez "ro /nvme0p1"; c=$?
 if [ $c = 85 ] && hay $S "^  /nvme0p1: NTFS 3.1 .*; de solo leer: no se cerró bien (sucio): que lo revise Windows$" && hay $S "^NTFSPRB: /nvme0p1: motivo 4$" \
    && hay $S "^NTFSPRB: todo bien" && [ "$(md5sum < "$N/w/corte.img")" = "$antes" ]; then
-  ok "después del corte, Hispa-64 lo monta de solo leer («no se cerró bien (sucio): que lo revise Windows», motivo 4) y no cambia ni un octeto"
-else ko "después del corte: $(serie $S | grep -E '^  /nvme|^NTFSPRB|MAL' | paste -sd '|')"; fi
+  ok "después del corte a medias, Hispa-64 lo monta de solo leer («no se cerró bien (sucio): que lo revise Windows», motivo 4) y no cambia ni un octeto"
+else ko "después del corte a medias: $(serie $S | grep -E '^  /nvme|^NTFSPRB|MAL' | paste -sd '|')"; fi
+# 2 b. entre dos archivos (cerrado el 60; nada abierto): limpio y entero, con los 61
+corta "copia /nvme0p1 300 entre 60" "^NTFSPRB: parado tras 60$"; visto=$?
+$E copia 61 "$N/corte.esperado"
+if [ $visto = 0 ] && bash "$F/juez.sh" "$N/w/corte.img" --inicio 2048 > "$N/corte.juez" 2>&1 && grep -q "^ntfsmira: .*, limpio, 0 errores" "$N/w/corte.img.juez.mira" \
+   && $E compara "$N/corte.esperado" "$N/w/corte.img.juez.ntfs3g" --solo '\Copia\' > "$N/corte.compara" 2>&1; then
+  ok "el corte de luz entre dos archivos (QEMU matado de golpe tras cerrar el 60, sin nada abierto): el volumen, limpio y entero para los jueces (ntfsmira con 0 errores y \$MFTMirr igual, ntfsfix -n, ntfsresize --check, ntfs-3g); los 61 cerrados, enteros y ni uno más"
+else ko "el corte de luz entre dos archivos (señal $visto): $(grep -h '^MAL\|^ntfsmira' "$N/w/corte.img.juez.mira" 2> /dev/null | head -4 | paste -sd '|') $(tail -3 "$N/corte.juez" 2> /dev/null | paste -sd ' ') $(grep -v '^[0-9]* archivos' "$N/corte.compara" 2> /dev/null | head -3 | paste -sd '|')"; fi
+# y arrancado otra vez: de leer y escribir (estaba limpio), y Hispa-64 lee los 61
+otra_vez "arbol /nvme0p1"; c=$?
+serie $S | sed -n '/^ARBOL \/nvme0p1$/,/^FIN ARBOL$/p' > "$N/h-corte.a"
+if [ $c = 85 ] && hay $S "^  /nvme0p1: NTFS 3.1 .*; de leer y escribir$" \
+   && $E compara "$N/corte.esperado" "$N/h-corte.a" --solo '\Copia\' > "$N/h-corte.c" 2>&1; then
+  ok "después del corte entre dos archivos, Hispa-64 lo monta de leer y escribir (estaba limpio) y lee los 61 archivos, enteros"
+else ko "después del corte entre dos archivos (código $c): $(serie $S | grep -E '^  /nvme|MAL' | paste -sd '|') $(grep -v '^[0-9]* archivos' "$N/h-corte.c" 2> /dev/null | head -3 | paste -sd '|')"; fi
+# 2 c. en todos los puntos: cada escritura de una copia de CORTES_N archivos,
+# apuntada por QEMU (blklogwrites); cortes.py corta después de cada una
+CN=${CORTES_N:-6}
+# apunta LÍNEA_DEL_NÚCLEO: la copia entera sobre corte.img, apuntada en corte.log
+apunta_copia() {
+  cp --sparse=always "$N/img/vacio.img" "$N/w/corte.img"
+  rm -f "$N/w/corte.log"; truncate -s 1G "$N/w/corte.log"
+  S=$N/s4.txt
+  SIN_ARCHIVOS=1 corre "$S" "apagar escribir sinmusl sinacpica programa=/NTFSPRB $1" "copia /nvme0p1 $CN\n" -- -machine q35 -smp 2 \
+    -drive driver=blklogwrites,file.driver=file,file.filename="$N/w/corte.img",log.driver=file,log.filename="$N/w/corte.log",if=none,id=n0 -device nvme,serial=ntfs,drive=n0
+}
+if qemu-system-x86_64 -drive driver=blklogwrites,help 2>&1 | grep -q 'must be specified'; then
+  apunta_copia ""; c=$?
+  if [ $c = 85 ] && hay $S "^NTFSPRB: cerrado $((CN - 1))$" \
+     && nice python3 -I "$F/cortes.py" "$N/img/vacio.img" "$N/w/corte.log" "$N/cortes" "$CN" --inicio 2048 > "$N/cortes.txt" 2>&1; then
+    ok "el corte de luz en todos los puntos: $(tail -1 "$N/cortes.txt" | sed 's/^CORTES: //; s/; 0 mal$//') de 64 KB; en cada uno, limpio = entero para los jueces, sucio = sin daño y ntfsfix lo arregla, lo ya cerrado no se pierde, y la MFT nunca dice «limpio» con \$MFTMirr distinto"
+  else ko "el corte de luz en todos los puntos (código $c): $(grep '^MAL' "$N/cortes.txt" 2> /dev/null | head -4 | paste -sd '|' | cut -c1-700) $(tail -1 "$N/cortes.txt" 2> /dev/null)"; fi
+  # el orden de antes de la marca (la MFT antes que $MFTMirr también al limpiar): cortes.py lo caza
+  apunta_copia "prueba=ntfsespejo"; c=$?
+  nice python3 -I "$F/cortes.py" "$N/img/vacio.img" "$N/w/corte.log" "$N/cortes-m" "$CN" --inicio 2048 --solo-orden > "$N/cortes-m.txt" 2>&1; cm=$?
+  if [ $c = 85 ] && [ $cm = 1 ] && grep -q "^MAL en el corte [0-9]* .*: la MFT dice «limpio» y \$MFTMirr «sucio»$" "$N/cortes-m.txt"; then
+    ok "con el orden de antes de la marca de sucio («prueba=ntfsespejo»: la MFT antes que \$MFTMirr también al limpiar), cortes.py lo caza: «$(grep -m1 '^MAL en el corte' "$N/cortes-m.txt" | cut -c1-160)»"
+  else ko "con el orden de antes de la marca («prueba=ntfsespejo»), cortes.py no lo caza (código $c, cortes.py $cm): $(tail -2 "$N/cortes-m.txt" 2> /dev/null | paste -sd '|' | cut -c1-400)"; fi
+  rm -f "$N/w/corte.log"
+else
+  echo "  (este QEMU no tiene blklogwrites: sin el corte en todos los puntos)"
+fi
 rm -f "$N"/w/*.img "$N"/img/*.img
 fin_

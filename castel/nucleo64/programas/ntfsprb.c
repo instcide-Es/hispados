@@ -17,8 +17,15 @@
  *                 --arbol; los de más de 256 MB, sin CRC: «-»);
  *   ordenes RUTA ARCHIVO  las órdenes de azarntfs.py (pon, añade, corta,
  *                 hueco, borra, ren, md, rd; las fuentes, de «/»);
- *   copia RUTA N  N archivos de 64 KB en RUTA/Copia (cada uno cerrado dice
- *                 «NTFSPRB: cerrado K»: las pruebas del corte de luz);
+ *   copia RUTA N [medias K | entre K]  N archivos de 64 KB en RUTA/Copia
+ *                 (cada uno cerrado dice «NTFSPRB: cerrado K»: las pruebas
+ *                 del corte de luz). Con «medias K», al llegar al archivo K
+ *                 escribe su primera mitad, dice «NTFSPRB: a medias K» y se
+ *                 queda ahí parado, con el archivo abierto (el volumen ha
+ *                 de estar sucio); con «entre K», tras cerrar el K dice
+ *                 «NTFSPRB: parado tras K» y se queda parado (nada abierto:
+ *                 el volumen ha de estar limpio y entero). Así el corte cae
+ *                 en un punto que se sabe, no en uno al azar;
  *   ro RUTA       que nada se escribe en él (EROFS) y su motivo.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sis.h"
@@ -427,7 +434,12 @@ static void órdenes(const char *m, const char *archivo)
 }
 
 /* ---- copia: N archivos de 64 KB (el corte de luz) ---- */
-static void copia(const char *m, i64 total)
+static void parado(void)
+{
+	i64 t[2] = { 3600, 0 };
+	for (;;) sis(35 /* nanosleep */, t, 0, 0);
+}
+static void copia(const char *m, i64 total, int modo, i64 para)
 {
 	i64 k, i, fd;
 	junta(base, m, "Copia");
@@ -439,9 +451,13 @@ static void copia(const char *m, i64 total)
 		fd = abre(ruta, O_CREAT | O_WRONLY | O_TRUNC);
 		if (fd < 0) { pon("NTFSPRB: no se crea "); pon(nom); pon("\n"); fallos++; return; }
 		for (i = 0; i < 65536; i++) buf[i] = (char)patrón2((u64)i, (u64)k);
-		for (i = 0; i < 4; i++) sis(S_WRITE, fd, buf + i * 16384, 16384);
+		for (i = 0; i < 4; i++) {
+			if (modo == 1 && k == para && i == 2) { pon("NTFSPRB: a medias "); pon_n(k); pon("\n"); parado(); }
+			sis(S_WRITE, fd, buf + i * 16384, 16384);
+		}
 		sis(S_CLOSE, fd, 0, 0);
 		pon("NTFSPRB: cerrado "); pon_n(k); pon("\n");
+		if (modo == 2 && k == para) { pon("NTFSPRB: parado tras "); pon_n(k); pon("\n"); parado(); }
 	}
 }
 
@@ -476,7 +492,8 @@ static void haz(int argc, char **argv)
 	if (argc >= 2 && igual(argv[1], "auto")) automático();
 	else if (argc >= 3 && igual(argv[1], "arbol")) { pon("ARBOL "); pon(argv[2]); pon("\n"); árbol(argv[2], "", 0); pon("FIN ARBOL\n"); }
 	else if (argc >= 4 && igual(argv[1], "ordenes")) órdenes(argv[2], argv[3]);
-	else if (argc >= 4 && igual(argv[1], "copia")) copia(argv[2], num(argv[3]));
+	else if (argc >= 6 && igual(argv[1], "copia")) copia(argv[2], num(argv[3]), igual(argv[4], "medias") ? 1 : igual(argv[4], "entre") ? 2 : 0, num(argv[5]));
+	else if (argc >= 4 && igual(argv[1], "copia")) copia(argv[2], num(argv[3]), 0, 0);
 	else if (argc >= 3 && igual(argv[1], "ro")) { struct estfs s; if (sis(S_STATFS, argv[2], &s, 0) == 0) { pon("NTFSPRB: "); pon(argv[2]); pon(": motivo "); pon_n(s.spare[0]); pon("\n"); } solo_leer(argv[2]); }
 	else { pon("NTFSPRB: no s\xc3\xa9 qu\xc3\xa9 es «"); pon(argc >= 2 ? argv[1] : ""); pon("»\n"); fallos++; }
 }
