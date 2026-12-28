@@ -13342,9 +13342,14 @@ unidad en memoria crece unos megas más, faltará memoria de verdad.)
 - `Monton64.reserva()`: lo mismo por fuera de su cerrojo (dentro, los marcos
   se piden con él tomado y `pide()` no puede).
 - `Procesos.toca_` (lo de `copia_a` y `copia_de`): si poner la página falla,
-  se vacía y se prueba otra vez antes de dar `EFAULT`.
+  se vacía y se prueba otra vez antes de dar `EFAULT`; por
+  `Monton64.recupera()`, que mira lo mismo que `pide()` y `reserva()`: solo
+  con las interrupciones puestas (con un cerrojo de espera activa tomado, dos
+  procesadores vaciando a la vez se esperarían el uno al otro el aviso de la
+  TLB).
 - `vacía_cuarentena_n`: si no hay nada que sacar pero otro procesador está
-  devolviendo las suyas (`cua_vuelo`), se le espera.
+  devolviendo las suyas (`cua_vuelo`), se le espera, con tope (200 ms por el
+  reloj: si el otro se ha quedado parado, «sin memoria» y no un cuelgue).
 - PRMUSL dice al final, si ha pasado, «sin marcos libres: N veces («programa»
   n, ...); M arregladas devolviendo lo que esperaba en la cuarentena del
   montón».
@@ -13384,8 +13389,13 @@ limpio y que ntfs-3g no monta (`$MFTMirr` no coincide), y que Hispa-64 monta
 de solo leer. Ahora, al limpiar, primero `$MFTMirr`, se asienta (una
 barrera: FLUSH) y luego la MFT: un corte en medio deja «MFT sucio, espejo
 limpio», que es un volumen sucio como cualquier otro (y `ntfsfix` copia el
-registro). Al ensuciar, como antes: la MFT primero. Y si la marca o su
-asentado fallan, el volumen se da por roto (de solo leer) en vez de seguir.
+registro). Al ensuciar, como antes: la MFT primero, y también asentada
+antes de tocar el espejo (sin esa orden un disco de verdad puede asentar
+antes el espejo, y un corte ahí dejaría el mismo estado malo). Y si la marca
+o su asentado fallan, el volumen se da por roto (de solo leer) en vez de
+seguir. (cortes.py corta entre escrituras en el orden en que se mandaron: no
+imita un disco que las reordene; por eso mira aparte que las órdenes de
+vaciar estén donde deben, también esta.)
 
 **La prueba, determinista y con más**: (a) el corte «a medias» de un archivo
 (`NTFSPRB copia ... medias K`: el programa se para dentro de la escritura):
@@ -13416,13 +13426,31 @@ reordene sin respetar el FLUSH no se prueban; chkdsk de Windows, tampoco
 **Lo que se veía**: «Escudo: el proceso 7 lee los avisos del núcleVENTANAS:
 la barra: ...»: una línea del núcleo partida, con la de un programa en medio.
 
-**La causa** (`tty64.cas`, `tty_escribe`): cada `escribir` del núcleo toma
-el cerrojo de la línea (`C_linea`); lo que escribe un programa lo esperaba,
-pero dentro del cerrojo de la consola, con las interrupciones quitadas y
-solo 200.000 vueltas de «pause»: si el que escribía la línea tardaba más
-(varios procesadores emulados, o un equipo cargado que le quita el
-procesador a media línea), las vueltas se acababan y el programa escribía
-en medio. Ahora la espera se hace **antes** de tomar nada, con las
-interrupciones como estén y por el reloj (hasta 200 ms); la de dentro
-queda, corta, como estaba.
+**Las causas**, dos:
+- `tty64.cas`, `tty_escribe`: cada `escribir` del núcleo toma el cerrojo de
+  la línea (`C_linea`); lo que escribe un programa lo esperaba, pero dentro
+  del cerrojo de la consola, con las interrupciones quitadas y solo 200.000
+  vueltas de «pause» (unos ms): si la línea tardaba más (un equipo cargado
+  que le quita el procesador a media línea, una línea lenta), las vueltas se
+  acababan y el programa escribía en medio. Ahora, con las interrupciones
+  puestas, espera por el reloj (hasta 200 ms) y sin ningún cerrojo: aguarda a
+  que la línea quede libre, toma el cerrojo de la consola e intenta la línea
+  una vez; si otro la ha tomado entre tanto, suelta la consola y vuelve a
+  esperar. Con las interrupciones quitadas, o pasados los 200 ms, como
+  antes.
+- `ccastel.py` (y `compilador/32/apoyo64.cas`), `castel_linea_ini`: un
+  `escribir` «anidado» (una interrupción en la misma pila, o uno dentro de
+  los argumentos de otro) entra sin esperar, y se reconocía por tener el RSP
+  a menos de 64 KB por debajo del dueño. Pero las pilas de los hilos van en
+  sitios de 64 KB (32 de guarda y 32 de pila): un hilo con la pila en el
+  sitio de al lado quedaba a menos de 64 KB y entraba como si fuese anidado,
+  letra a letra en medio de la línea del otro. Ahora, a menos de 32 KB: lo
+  que mide una pila, que dos pilas distintas no pueden cumplir.
 
+**La prueba** (`pruebas.sh`, con KVM y 4 procesadores; MLINEAS,
+`programas/musl/mlineas.c`): tres hilos de un programa escriben líneas
+cortas durante 3 s mientras el núcleo saca desde otro procesador líneas que
+tardan 50 ms cada una, por el reloj, a medio escribir; por la serie, ni una
+partida. Y el mutante, `prueba=consolavieja` (lo de un programa espera solo
+las 200.000 vueltas): todas las del núcleo salen partidas. (Solo con KVM:
+emulado, esas vueltas duran más que los 50 ms y el mutante no falla.)
