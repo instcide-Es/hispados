@@ -675,7 +675,7 @@ void a_web_cambia(pet *p, resp *r)
 		w.www = !strcmp(x, "si");
 	if ((x = arg(p, "https"))[0])
 		w.https = !strcmp(x, "si");
-	if (msg_arg(p->m, 5, "redir", 0)) {
+	if (msg_arg(p->m, PANEL_CAMPOS_FIJOS, "redir", 0)) {
 		x = arg(p, "redir");
 		if (!redir_valida(x)) {
 			r_mal(r, "La dirección de la redirección no vale: tiene que empezar por https:// o http://, sin espacios ni comillas.");
@@ -1287,14 +1287,23 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_api:1m rate=10r/s;\n"
 		  "    limit_req_zone $binary_remote_addr zone=hispa_panel_entra:1m rate=12r/m;\n"
 		  "    limit_conn_status 429;\n    limit_req_status 429;\n    limit_conn_log_level warn;\n    limit_req_log_level warn;\n\n"
-		  "    map $http_upgrade $hispa_panel_upgrade {\n        default upgrade;\n        ''      close;\n    }\n\n"
-		  "    # el panel: TLS aquí, y a PANELD por su socket de Unix (la IP, en X-Real-IP)\n"
+		  "    map $http_upgrade $hispa_panel_upgrade {\n        default upgrade;\n        ''      close;\n    }\n\n");
+	/* (mTLS, 28/12/2026) quién entra con certificado de cliente (y, en
+	 * «fuera», desde dónde no hace falta): ayu_cliente.c */
+	cliente_conf_http(j);
+	jb_fmt(j, "    # el panel: TLS aquí, y a PANELD por su socket de Unix (la IP, en X-Real-IP)\n"
 		  "    server {\n        listen %d ssl;\n        listen [::]:%d ssl;\n        http2 on;\n        server_name _;\n"
-		  "        ssl_certificate     %s/fullchain.pem;\n        ssl_certificate_key %s/clave.pem;\n"
-		  "        client_max_body_size 64k;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "        ssl_certificate     %s/fullchain.pem;\n        ssl_certificate_key %s/clave.pem;\n",
+		  puerto, puerto, P, P);
+	cliente_conf_server(j);
+	jb_fmt(j, "        client_max_body_size 64k;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
 		  "        limit_conn hispa_panel_con 20;\n        limit_req zone=hispa_panel_api burst=40 nodelay;\n"
 		  "        proxy_http_version 1.1;\n        proxy_set_header Host $http_host;\n        proxy_set_header X-Real-IP $remote_addr;\n"
 		  "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $hispa_panel_upgrade;\n"
+		  "        # (mTLS) el certificado de cliente, lo dice nginx: el que mande el cliente no pasa nunca\n"
+		  "        # (con un proxy_set_header, nginx no pasa la cabecera del mismo nombre que trae la petición;\n"
+		  "        # vacía, no la manda). Cada location con proxy_set_header propios la lleva también\n"
+		  "        proxy_set_header X-Hispa-Cliente $hispa_cliente;\n"
 		  "        proxy_read_timeout 300s;\n        proxy_request_buffering on;\n"
 		  "        location / {\n            proxy_pass http://unix:%s:;\n        }\n"
 		  "        # entrar (contraseña, 2FA, alta): pocas por minuto y por IP (los vetos, en el ayudante)\n"
@@ -1318,11 +1327,13 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "            client_max_body_size 33555456;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
 		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
 		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
+		  "            proxy_set_header X-Hispa-Cliente $hispa_cliente;\n"
 		  "            proxy_pass http://unix:%s:/api/puede-subir?para=archivo-sube;\n        }\n"
 		  "        location = /_hispa/puede-importa {\n            internal;\n"
 		  "            client_max_body_size 33555456;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
 		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
 		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
+		  "            proxy_set_header X-Hispa-Cliente $hispa_cliente;\n"
 		  "            proxy_pass http://unix:%s:/api/puede-subir?para=importa;\n        }\n"
 		  "        location @hispa_sube_401 {\n            default_type \"application/json; charset=utf-8\";\n"
 		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
@@ -1341,7 +1352,15 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "    server {\n        listen 127.0.0.1:%d;\n        server_name _;\n"
 		  "        location ^~ /.well-known/acme-challenge/ {\n            root %s/reto;\n            default_type text/plain;\n"
 		  "            try_files $uri =404;\n        }\n        location / {\n            return 404;\n        }\n    }\n}\n",
-		  puerto, puerto, P, P, p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), PANEL_PUERTO_RETO, P);
+		  p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), p_sock_nginx(), panel_puerto_reto(), P);
+}
+
+/* el puerto del reto de acme del panel (127.0.0.1): 8089; en las pruebas del
+ * anfitrión, el que digan (para no chocar con otras pruebas en el mismo equipo) */
+int panel_puerto_reto(void)
+{
+	const char *e = p_env("HISPA_PANEL_PUERTO_RETO");
+	return e && atoi(e) > 1024 && atoi(e) < 65536 ? atoi(e) : PANEL_PUERTO_RETO;
 }
 
 static void hex32(const uint8_t h[32], char *d)
@@ -1500,6 +1519,11 @@ static int panel_nginx_recarga(char *msg, size_t cabe)
  * y así «PANEL huella» la da a una cuenta por SSH sin ADMIN (ssh CUENTA@IP
  * PANEL huella), para compararla con la del navegador la primera vez. La
  * clave sigue solo en la carpeta del uid 150. */
+int panel_nginx_al_dia(char *msg, size_t cabe)
+{
+	return panel_nginx_recarga(msg, cabe);
+}
+
 void panel_huella_publica(void)
 {
 	char *t = lee_archivo(panel_cert(), 1 << 20, 0), h[100], d[400], l[200];

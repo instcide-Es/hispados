@@ -190,13 +190,13 @@ static void accion(void (*fn)(pet *, resp *), resp *r, const char *const *kv)
 	memset(r, 0, sizeof *r);
 	jb_ini(&r->j);
 	r->estado = "mal";
-	for (i = 0; i < 5; i++) {
+	for (i = 0; i < PANEL_CAMPOS_FIJOS; i++) {
 		m.v[i] = "-";
 		m.l[i] = 1;
 	}
-	for (; kv && kv[i - 5] && i < PANEL_MAX_CAMPOS; i++) {
-		m.v[i] = kv[i - 5];
-		m.l[i] = (uint32_t)strlen(kv[i - 5]);
+	for (; kv && kv[i - PANEL_CAMPOS_FIJOS] && i < PANEL_MAX_CAMPOS; i++) {
+		m.v[i] = kv[i - PANEL_CAMPOS_FIJOS];
+		m.l[i] = (uint32_t)strlen(kv[i - PANEL_CAMPOS_FIJOS]);
 	}
 	m.n = i;
 	p.m = &m;

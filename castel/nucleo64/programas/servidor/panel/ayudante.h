@@ -26,6 +26,10 @@ struct sesion;
 typedef struct {
 	const msg *m;
 	const char *accion, *ip, *nav;
+	/* (mTLS) el certificado de cliente con el que ha llegado (lo dice el nginx
+	 * del panel; vacío si no trae): su serie (hexadecimal, sin ceros delante),
+	 * la cuenta y el aparato de su CN («cuenta.aparato») */
+	char cli_serie[72], cli_cuenta[24], cli_aparato[24];
 	struct sesion *s;
 } pet;
 
@@ -123,4 +127,25 @@ const char *panel_desde(void);		/* tunel|local|todos */
 int desde_valido(const char *d);	/* tunel, local o todos */
 const char *desde_texto(const char *d);	/* «solo por Tailscale (o WireGuard)»... */
 int cf_abierto_desde(int puerto, char *de, size_t cabe);	/* lo que dice /dev/cortafuegos: 1 abierto, 0 cerrado, -1 no se lee */
+
+/* ---- (mTLS, 28/12/2026) entrar al panel con certificado de cliente (ayu_cliente.c) ----
+ * la autoridad de los clientes del panel, en /casa/.hispa/panel/clientes (de
+ * root, 0700; la clave, 0600); su certificado y su lista de revocados, a la
+ * vista del nginx del panel en /casa/.conf/nginx-panel (de root, 644) */
+const char *panel_cliente(void);		/* apagado|exigido|fuera (panel.txt «cliente=») */
+int cliente_modo_valido(const char *m);
+int panel_cliente_pon(const char *m);	/* guarda panel.txt con ese modo: 0 o -1 */
+void ayudante_ajustes_al_dia(void);	/* panel.txt otra vez si ha cambiado (lo cambia la consola) */
+int cliente_ip_exenta(const char *ip);	/* «fuera»: por el túnel (y, si no está abierto a todos, la red de casa) no hace falta */
+int cliente_hace_falta(const char *ip);	/* según el modo y la IP: ¿hace falta el certificado? */
+int cliente_vale_serie(const char *serie);	/* 1 si es de un certificado emitido aquí, sin revocar y sin caducar */
+void cliente_conf_http(jb *j);		/* lo del bloque http de la configuración del nginx del panel */
+void cliente_conf_server(jb *j);	/* lo del server del 8443 (según el modo) */
+const char *cliente_ca_publica(void);	/* /casa/.conf/nginx-panel/clientes-ca.pem */
+const char *cliente_crl_publica(void);	/* /casa/.conf/nginx-panel/clientes.crl */
+void cliente_tic(void);			/* (cada segundo, en el bucle del ayudante) la lista de revocados al día */
+void cliente_al_arrancar(void);		/* lo publicado, igual que lo de la autoridad; la lista, al día */
+int cliente_consola(int argc, char **argv);	/* ADMIN PANEL cliente ... */
+int panel_nginx_al_dia(char *msg, size_t cabe);	/* (ayu_webs.c) configuración, nginx -t y recarga; 0, 1 sin nginx, -1 */
+int panel_puerto_reto(void);		/* 8089 (las pruebas del anfitrión lo cambian) */
 #endif

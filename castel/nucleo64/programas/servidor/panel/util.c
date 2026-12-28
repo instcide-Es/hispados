@@ -281,6 +281,61 @@ int nombre_valido(const char *s, size_t max)
 	return 1;
 }
 
+/* (mTLS, 28/12/2026) el aparato de un certificado de cliente del panel
+ * («movil», «portatil-2»): a-z, 0-9 y «-» (no al principio), de 1 a 16 */
+int aparato_valido(const char *s)
+{
+	size_t i;
+	if (!s[0] || strlen(s) > 16 || s[0] == '-')
+		return 0;
+	for (i = 0; s[i]; i++)
+		if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-'))
+			return 0;
+	return 1;
+}
+
+/* (mTLS) lo que pone el nginx del panel en X-Hispa-Cliente con un certificado
+ * de cliente bueno: «$ssl_client_serial;$ssl_client_s_dn», es decir
+ * «SERIE;CN=cuenta.aparato» (el sujeto, solo el CN que puso «PANEL cliente
+ * nuevo»). Nada más vale: ni otros campos del sujeto, ni comas, ni espacios */
+int cliente_valido(const char *s, char *serie, size_t cs, char *cuenta, size_t cc, char *aparato, size_t ca)
+{
+	const char *pc = strchr(s, ';'), *pu;
+	char cu[32], ap[32], se[72];
+	size_t ns, i, k;
+	if (!pc)
+		return 0;
+	ns = (size_t)(pc - s);
+	if (ns < 2 || ns > 64)
+		return 0;
+	for (i = 0; i < ns; i++)
+		if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'A' && s[i] <= 'F')))
+			return 0;
+	if (strncmp(pc + 1, "CN=", 3))
+		return 0;
+	pu = strchr(pc + 4, '.');
+	if (!pu || (size_t)(pu - (pc + 4)) >= sizeof cu || strlen(pu + 1) >= sizeof ap)
+		return 0;
+	memcpy(cu, pc + 4, (size_t)(pu - (pc + 4)));
+	cu[pu - (pc + 4)] = 0;
+	copia(ap, pu + 1, sizeof ap);
+	if (!nombre_valido(cu, 23) || !aparato_valido(ap))
+		return 0;
+	/* (la serie, sin ceros delante: nginx y index.txt no siempre la escriben igual) */
+	for (i = 0; i + 1 < ns && s[i] == '0'; i++)
+		;
+	for (k = 0; i < ns && k + 1 < sizeof se; i++)
+		se[k++] = s[i];
+	se[k] = 0;
+	if (serie)
+		copia(serie, se, cs);
+	if (cuenta)
+		copia(cuenta, cu, cc);
+	if (aparato)
+		copia(aparato, ap, ca);
+	return 1;
+}
+
 /* un nombre de archivo (sin «/», ni «..», ni letras de control) */
 int nombre_valido_archivo(const char *s)
 {
@@ -819,6 +874,11 @@ int http_analiza(const char *cab, size_t n, http_pet *p, size_t max_cuerpo)
 				return 400;
 		} else if (cab_es(l, ln, "Sec-Fetch-Site", &v, &nv)) {
 			if (pon_cab(p->sitio, sizeof p->sitio, v, nv) < 0)
+				return 400;
+		} else if (cab_es(l, ln, "X-Hispa-Cliente", &v, &nv)) {
+			/* (mTLS) la pone el nginx del panel (y quita la del cliente);
+			 * dos veces, o con algo raro, no */
+			if (p->n_cliente++ || pon_cab(p->cliente, sizeof p->cliente, v, nv) < 0)
 				return 400;
 		} else if (cab_es(l, ln, "X-Real-IP", &v, &nv)) {
 			if (pon_cab(p->real_ip, sizeof p->real_ip, v, nv) < 0)
