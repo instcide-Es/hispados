@@ -755,6 +755,11 @@ void a_importa(pet *p, resp *r)
 	char err[600];
 	int aplica = !strcmp(arg(p, "aplica"), "si"), nw = 0, nb = 0;
 	im.datos = arg_n(p, "datos", &im.n);
+	/* (28/12/2026) el mismo tope que archivo-sube (PANELD lee hasta 1 KB más) */
+	if (im.n > PANEL_MAX_SUBIDA) {
+		r_mal(r, "Demasiado grande (32 MB como mucho).");
+		return;
+	}
 	jb_ini(&s);
 	if (en_hijo(UID_NADIE, h_importa, &im, &s, err, sizeof err) < 0 || !s.n) {
 		jb_lib(&s);

@@ -296,6 +296,12 @@ if MODO in ('completo', 'entra'):
     mira(a5[0] in (200, 403, 422) and a5[1].get('estado') in ('bien', 'mal', '2fa') and 'No se puede subir' not in a5[1].get('texto', '')
          and 'entrar' not in a5[1].get('texto', ''),
          'PV-5: /api/importa con la sesión y el CSRF también pasa a PANELD (contesta él: HTTP %d, «%s», «%s»)' % (a5[0], a5[1].get('estado'), a5[1].get('texto', '')[:60]), a5)
+    # (28/12/2026, visto en el cx23) por encima de lo que lee PANELD (32 MB + 1 KB), nginx ya no lo pasa:
+    # 413 en JSON enseguida, sin leer el cuerpo (antes, 33m: entre los dos topes, PANELD cortaba y nginx daba 502)
+    g1 = solo_cabeceras('/api/archivo-sube?ruta=no-hay.example%2Fpublico&nombre=g.bin', (32 << 20) + 1025, galleta=n.galleta, csrf=n.csrf)
+    g2 = solo_cabeceras('/api/importa', (32 << 20) + 1025, galleta=n.galleta, csrf=n.csrf)
+    mira(all(g[0] == 413 and g[1].get('estado') == 'mal' and 'Demasiado grande' in g[1].get('texto', '') and g[2] < 5 for g in (g1, g2)),
+         'el tope de las subidas (con sesión y CSRF): 32 MB + 1025 octetos anunciados, 413 «Demasiado grande» en JSON en %.1f s (archivo-sube) y %.1f s (importa), sin leer el cuerpo' % (g1[2], g2[2]), (g1, g2))
     # (junta PV-5 + K-1) las subidas siguen bajo los topes del server (limit_req de la API, 10 por
     # segundo con ráfaga de 40, y limit_conn 20), y cada una son dos peticiones: la de permiso
     # (auth_request, una subpetición) y la de verdad. nginx cuenta los topes una vez por petición

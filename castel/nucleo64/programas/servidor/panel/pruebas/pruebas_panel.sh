@@ -158,6 +158,12 @@ if grep -q "El panel, detrás de su nginx" "$A/nginx1.txt" && [ -f "$NC" ] && gr
    && grep -qF -- "-t -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -qF -- "-s reload -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -q "en marcha" <<< "$sv"; then
   ok "[auditoría A1] el nginx del panel, aparte: su configuración en $C/.conf/nginx-panel (de root; sin secretos: a PANELD por el socket de Unix y X-Real-IP), su clave y su certificado (EC, el par bueno) en su carpeta (del uid «panel»), su .servicio (usuario=panel), nginx -t y -s reload, y el gestor lo tiene en marcha"
 else ko "[auditoría A1] el nginx del panel: $(tail -3 "$A/nginx1.txt" | paste -sd ' ' | cut -c1-300) | $(head -3 "$A/nginx-llamadas.txt" 2> /dev/null | paste -sd '|') | $sv"; fi
+# (28/12/2026, visto en el cx23) el tope de las dos subidas en nginx, el de PANELD (32 MB + 1 KB):
+# antes 33m, y entre los dos PANELD cortaba y nginx daba 502; ahora, más que eso, 413 en JSON
+if [ "$(grep -c 'client_max_body_size 33555456;' "$NC")" = 4 ] && ! grep -q 'client_max_body_size 33m' "$NC" \
+   && [ "$(grep -c 'error_page 413 = @hispa_sube_413;' "$NC")" = 2 ] && grep -qF '"texto":"Demasiado grande (32 MB como mucho)."' "$NC"; then
+  ok "[cx23] el nginx del panel corta las dos subidas en 32 MB + 1 KB (lo que lee PANELD), con un 413 en JSON: sin el 502 de entre los dos topes"
+else ko "[cx23] el tope de las subidas en el nginx del panel: $(grep -n 'client_max_body_size\|error_page 413' "$NC" | paste -sd '|' | cut -c1-300)"; fi
 # lo que PHP (uid «web») puede tocar: las webs, su open_basedir de fuera, y las carpetas de «web»
 # (nginx, php-fpm, acme); el núcleo decide el dueño por la ruta: nada del panel puede estar ahí
 fuera=1
@@ -325,6 +331,8 @@ d = open(db, 'rb').read()
 j = api('importa', cuerpo=d, consulta={'aplica': 'no'}); print('mira', j['estado'], json.dumps(j['datos'], ensure_ascii=False))
 j = api('importa', cuerpo=d, consulta={'aplica': 'si'}); print('importa', j['estado'], j['texto'])
 j = api('importa', cuerpo=b'no soy sqlite' * 20, consulta={'aplica': 'no'}); print('basura', j['estado'], j['texto'])
+# (28/12/2026, visto en el cx23) 32 MB y 512 octetos: PANELD los lee (hasta 1 KB más), importa dice que no
+j = api('importa', cuerpo=bytes((32 << 20) + 512), consulta={'aplica': 'no'}); print('grande', j['estado'], j['texto'])
 E
 timeout 120 python3 -I "$A/mas.py" "http://127.0.0.1:$P2" "$A" "$c1" > "$A/mas.txt" 2>&1
 if grep -q "^bases bien .*\"tienda\"" "$A/mas.txt" && grep -q "^crea bien [0-9a-f]\{32\}$" "$A/mas.txt" && grep -q "^crea-mala mal" "$A/mas.txt" \
@@ -342,6 +350,9 @@ if grep -q '^mira bien .*"nombre": "tienda.es".*"dominio": "tienda.es", "www": 1
    && [ -f "$A/webs/blog.com/publico/index.html" ] && grep -q '^basura mal' "$A/mas.txt" && grep -q 'CREATE DATABASE `tienda_db`' "$A/mariadb.txt"; then
   ok "[importar] un default.db de aaPanel (SQLite, leído en memoria por un hijo de solo leer): 3 webs (una con un nombre malo, fuera) y 2 bases (una mala, fuera); importadas tienda.es (con www) y blog.com, y la base tienda_db; algo que no es SQLite, no"
 else ko "[importar] $(grep -E '^(mira|importa|basura)' "$A/mas.txt" | cut -c1-300 | paste -sd '|')"; fi
+if grep -q '^grande mal Demasiado grande (32 MB como mucho).$' "$A/mas.txt"; then
+  ok "[cx23] importar 32 MB y 512 octetos: «Demasiado grande» (el mismo tope que archivo-sube; antes lo intentaba leer como SQLite)"
+else ko "[cx23] importar 32 MB y 512 octetos: $(grep -E '^grande' "$A/mas.txt" | cut -c1-200)"; fi
 para_grupos
 echo "panel-anfitrion: $BIEN bien, $MAL mal"
 [ $MAL = 0 ]

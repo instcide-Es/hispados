@@ -131,8 +131,9 @@ conf=$(shq anamaria@127.0.0.1 "mostrar /casa/.conf/nginx-panel/nginx.conf" | tr 
 if grep -q "limit_conn hispa_panel_con 20;" <<< "$conf" && grep -q "limit_req zone=hispa_panel_entra burst=6 nodelay;" <<< "$conf" && grep -q "ssl_session_cache shared:PANEL:1m;" <<< "$conf" \
    && grep -q "limit_req zone=hispa_panel_api burst=40 nodelay;" <<< "$conf" && grep -q "client_header_timeout 10s;" <<< "$conf" \
    && grep -q "client_max_body_size 64k;" <<< "$conf" && grep -qF 'location = /api/archivo-sube {' <<< "$conf" \
-   && grep -q "auth_request /_hispa/puede-archivo-sube;" <<< "$conf" && grep -q "auth_request /_hispa/puede-importa;" <<< "$conf"; then
-  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de la API y de las entradas, la caché de sesiones de TLS compartida (K-1 arreglado: las zonas de memoria compartida, otra vez), plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas, y en ellas auth_request antes de leer el cuerpo (PV-5)"
+   && grep -q "auth_request /_hispa/puede-archivo-sube;" <<< "$conf" && grep -q "auth_request /_hispa/puede-importa;" <<< "$conf" \
+   && [ "$(grep -c "client_max_body_size 33555456;" <<< "$conf")" = 4 ] && [ "$(grep -c "error_page 413 = @hispa_sube_413;" <<< "$conf")" = 2 ]; then
+  ok "[A] la configuración del nginx del panel (la lee cualquiera; la escribe el ayudante): limit_conn 20 por IP, limit_req de la API y de las entradas, la caché de sesiones de TLS compartida (K-1 arreglado: las zonas de memoria compartida, otra vez), plazos cortos (client_header_timeout 10s...), 64 KB de cuerpo salvo las dos subidas, y en ellas auth_request antes de leer el cuerpo (PV-5) y el tope de PANELD (32 MB + 1 KB, 413 en JSON)"
 else ko "[A] la configuración del nginx del panel: $(grep -cE 'limit_|timeout|client_max' <<< "$conf") líneas de topes; $(head -c 300 <<< "$conf" | paste -sd ' ')"; fi
 adm() { HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$1" "$2" "${@:3}" 2>&1 | tr -d '\r'; }
 cfo=$(adm "$T/kh" anamaria@127.0.0.1 BUSYBOX cat /dev/cortafuegos)

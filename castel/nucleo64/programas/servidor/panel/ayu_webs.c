@@ -1062,6 +1062,11 @@ void a_archivo_escribe(pet *p, resp *r)
 	corre(p, r, h_escribe, &o, 0, "guarda");
 }
 
+/* (28/12/2026, visto en el cx23) el nginx del panel corta las dos subidas en
+ * PANEL_MAX_SUBIDA + 1024 octetos (lo que PANELD lee), escrito tal cual en su
+ * configuración: si no casan, entre los dos topes PANELD corta y nginx da 502 */
+_Static_assert(PANEL_MAX_SUBIDA + 1024 == 33555456, "client_max_body_size del nginx del panel");
+
 void a_archivo_sube(pet *p, resp *r)
 {
 	struct op o;
@@ -1297,23 +1302,25 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "            proxy_pass http://unix:%s:;\n        }\n"
 		  "        # las dos subidas (con sesión, CSRF y, la de importar, el 2FA reciente: lo mira el ayudante).\n"
 		  "        # (PV-5) Antes de leer el cuerpo, auth_request se lo pregunta a PANELD (puede-subir, sin\n"
-		  "        # cuerpo): sin sesión o sin CSRF, 401/403 y no se leen los 33 MB. (Las internas, con el mismo\n"
-		  "        # client_max_body_size: nginx lo mira también en la subpetición)\n"
+		  "        # cuerpo): sin sesión o sin CSRF, 401/403 y no se leen los 32 MB. (Las internas, con el mismo\n"
+		  "        # client_max_body_size: nginx lo mira también en la subpetición.) El tope, el de PANELD\n"
+		  "        # (32 MB y 1 KB, PANEL_MAX_SUBIDA + 1024): más, 413 de aquí, sin pasárselo (antes, 33m: entre\n"
+		  "        # los dos, PANELD cortaba y nginx daba 502)\n"
 		  "        location = /api/archivo-sube {\n            auth_request /_hispa/puede-archivo-sube;\n"
-		  "            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
-		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n"
+		  "            client_max_body_size 33555456;\n            client_body_timeout 60s;\n"
+		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n            error_page 413 = @hispa_sube_413;\n"
 		  "            proxy_pass http://unix:%s:;\n        }\n"
 		  "        location = /api/importa {\n            auth_request /_hispa/puede-importa;\n"
-		  "            client_max_body_size 33m;\n            client_body_timeout 60s;\n"
-		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n"
+		  "            client_max_body_size 33555456;\n            client_body_timeout 60s;\n"
+		  "            error_page 401 = @hispa_sube_401;\n            error_page 403 = @hispa_sube_403;\n            error_page 413 = @hispa_sube_413;\n"
 		  "            proxy_pass http://unix:%s:;\n        }\n"
 		  "        location = /_hispa/puede-archivo-sube {\n            internal;\n"
-		  "            client_max_body_size 33m;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
+		  "            client_max_body_size 33555456;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
 		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
 		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
 		  "            proxy_pass http://unix:%s:/api/puede-subir?para=archivo-sube;\n        }\n"
 		  "        location = /_hispa/puede-importa {\n            internal;\n"
-		  "            client_max_body_size 33m;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
+		  "            client_max_body_size 33555456;\n            proxy_method POST;\n            proxy_pass_request_body off;\n"
 		  "            proxy_set_header Content-Length 0;\n            proxy_set_header Host $http_host;\n"
 		  "            proxy_set_header X-Real-IP $remote_addr;\n            proxy_set_header Connection \"\";\n"
 		  "            proxy_pass http://unix:%s:/api/puede-subir?para=importa;\n        }\n"
@@ -1321,6 +1328,10 @@ static void panel_conf_texto(jb *j, int puerto)
 		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
 		  "            add_header X-Content-Type-Options nosniff always;\n"
 		  "            return 401 '{\"estado\":\"entra\",\"texto\":\"Tienes que entrar (o la sesión ha caducado).\",\"datos\":{}}';\n        }\n"
+		  "        location @hispa_sube_413 {\n            default_type \"application/json; charset=utf-8\";\n"
+		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "            add_header X-Content-Type-Options nosniff always;\n"
+		  "            return 413 '{\"estado\":\"mal\",\"texto\":\"Demasiado grande (32 MB como mucho).\",\"datos\":{}}';\n        }\n"
 		  "        location @hispa_sube_403 {\n            default_type \"application/json; charset=utf-8\";\n"
 		  "            add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
 		  "            add_header X-Content-Type-Options nosniff always;\n"
