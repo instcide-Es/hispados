@@ -164,7 +164,7 @@ E
   else ko "[mTLS, nginx de verdad] apagado: «$a1» «$a2» «$sesA» «$a3» «$a4» reanudar «$r2» | $(grep -a 'emerg\|error' "$A/gestor.txt" | tail -2 | paste -sd ' ' | cut -c1-300)"; fi
   # exigido
   pc modo exigido > "$M/modo-exigido.txt"
-  sleep 1
+  sleep 2
   x0=$(n444); b1=$(pm pagina); b2=$(pm $(cert portatil) pagina)
   # de otra autoridad, con el MISMO nombre que la del equipo; y el del servidor
   subj=$(openssl x509 -in "$CD/ca.pem" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')
@@ -233,7 +233,7 @@ E
     ok "[mTLS, nginx de verdad] con la lista de revocados caducada no entra nadie, ni con uno bueno (falla cerrado: 444 en el registro de nginx); hecha otra vez (ADMIN PANEL cliente crl), sí; sin el archivo, nginx -t no acepta la configuración y se queda la que había (que sigue dejando entrar al bueno)"
   else ko "[mTLS, nginx de verdad] la lista de revocados: caducada «$h1»; otra vez «$h2»; sin ella «$(cut -c1-200 <<< "$h3")» «$h4»"; fi
   # «fuera»: desde 127.0.0.3 (ni el túnel ni la red de casa) sin certificado, no; con él, sí; uno malo, no
-  pc modo fuera > "$M/modo-fuera.txt"; sleep 1
+  pc modo fuera > "$M/modo-fuera.txt"; sleep 2
   i1=$(pm pagina); i2=$(pm $(cert portatil) pagina); i3=$(pm --cert "$M/otra.crt" --clave "$M/otra.key" pagina)
   geo1=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf")
   # abierto a todos según el cortafuegos del núcleo (aunque lo guardado diga otra cosa): sin la red de casa
@@ -247,12 +247,12 @@ E
   # ---- los mutantes: la configuración cambiada, y alguna prueba de arriba lo caza ----
   pc modo exigido > /dev/null
   mutante() {   # SED: en la configuración que lee nginx (no en la del panel)
-    printf '%s\n' "$1" > "$M/mutante.sed"; "$A/bin/PANEL" nginx > /dev/null 2>&1; sleep 1
+    printf '%s\n' "$1" > "$M/mutante.sed"; "$A/bin/PANEL" nginx > /dev/null 2>&1; sleep 2
   }
   mutante '/ssl_crl /d'; m1=$(pm $(cert tableta) pagina)
   mutante 's/ssl_verify_client on;/ssl_verify_client optional;/'; m2=$(pm pagina); m2b=$(pm entra anamaria "$CL")
   mutante '/proxy_set_header X-Hispa-Cliente/d'; m3=$(pm $(cert portatil) --forja "01;CN=anamaria.portatil" entra anamaria "$CL"); m3b=$(pm $(cert portatil) entra anamaria "$CL")
-  rm -f "$M/mutante.sed"; "$A/bin/PANEL" nginx > /dev/null 2>&1; sleep 1
+  rm -f "$M/mutante.sed"; "$A/bin/PANEL" nginx > /dev/null 2>&1; sleep 2
   m0=$(pm $(cert tableta) pagina)
   if grep -q "^http 200" <<< "$m1" && grep -q "^cerrada" <<< "$m0"; then
     ok "[mutante 1: sin ssl_crl] la prueba lo caza: el certificado revocado (tableta) llega a la página («$m1»); sin el mutante, no"
@@ -275,7 +275,8 @@ E
     ok "[mTLS, nginx de verdad] al arrancar el ayudante (p. ej. tras restaurar una copia o actualizar), la lista de revocados caducada se hace otra vez y, si el nginx del panel ya estaba en marcha (solo se ha reiniciado el ayudante), se recarga: se vuelve a entrar"
   else ko "[mTLS, nginx de verdad] al arrancar: antes «$j1» después «$j2» | $(grep -a mTLS "$A/ayudante2.txt" | tail -2 | paste -sd ' ' | cut -c1-300)"; fi
   pc modo apagado > /dev/null
-  k1=$(pm pagina)
+  # (la recarga de nginx es suave: los procesos de antes pueden coger aún alguna conexión un momento)
+  for k in $(seq 1 20); do k1=$(pm pagina); grep -q "^http 200" <<< "$k1" && break; sleep 0.5; done
   if grep -q "^http 200 - la página" <<< "$k1" && cmp -s "$NC" "$M/conf-apagado"; then
     ok "[mTLS, nginx de verdad] ADMIN PANEL cliente modo apagado (el camino de vuelta, por la consola): sin certificado, la página otra vez; la configuración, la misma que antes de tocar nada"
   else ko "[mTLS, nginx de verdad] vuelta a apagado: «$k1»"; fi
