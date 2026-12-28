@@ -23,6 +23,7 @@
 #include <tiffio.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -209,25 +210,86 @@ static void prueba_mimalloc()
 }
 
 // ---- sqlite ----
+// Cuando algo de sqlite no sale, se dice de verdad qué ha pasado (el error
+// de sqlite, el extendido, el errno del sistema y lo que sqlite apunta en su
+// registro: «os_unix.c:NNN: (errno) read(...)»). Las líneas no empiezan con
+// dos espacios: no son de las que se comparan con las de Linux.
+static void sql_registro(void *, int código, const char *texto)
+{
+	printf("MLIBS: sqlite apunta: (%d) %s\n", código, texto);
+}
+static void sql_dice(sqlite3 *db, const char *dónde, int rc)
+{
+	int e = errno;
+	printf("MLIBS: sqlite: %s: rc=%d, errcode=%d, extendido=%d, errno del sistema=%d, errno=%d (%s): %s\n", dónde, rc,
+	       db ? sqlite3_errcode(db) : -1, db ? sqlite3_extended_errcode(db) : -1, db ? sqlite3_system_errno(db) : -1,
+	       e, strerror(e), db ? sqlite3_errmsg(db) : "(sin base)");
+}
 static int sql_cuenta(sqlite3 *db, const char *q, std::string *texto = nullptr)
 {
 	sqlite3_stmt *st;
-	int n = -1;
-	if (sqlite3_prepare_v2(db, q, -1, &st, nullptr) != SQLITE_OK) return -2;
-	if (sqlite3_step(st) == SQLITE_ROW) {
+	int n = -1, rc;
+	errno = 0;
+	if ((rc = sqlite3_prepare_v2(db, q, -1, &st, nullptr)) != SQLITE_OK) { sql_dice(db, q, rc); return -2; }
+	if ((rc = sqlite3_step(st)) == SQLITE_ROW) {
 		n = sqlite3_column_int(st, 0);
 		if (texto) {
 			const unsigned char *t = sqlite3_column_text(st, 0);
 			*texto = t ? (const char *)t : "";
 		}
-	}
+	} else sql_dice(db, q, rc);
 	sqlite3_finalize(st);
 	return n;
+}
+static bool sql_haz(sqlite3 *db, const char *q)
+{
+	errno = 0;
+	int rc = sqlite3_exec(db, q, nullptr, nullptr, nullptr);
+	if (rc != SQLITE_OK) sql_dice(db, q, rc);
+	return rc == SQLITE_OK;
+}
+
+// un archivo en /tmp (con «unix-none»: sin los cerrojos de fcntl; con ellos, MCANDADOS):
+// 2.000 filas en una transacción, cerrado y abierto otra vez
+static bool sqlite_en_tmp(int *filas, std::string *integ)
+{
+	const char *ruta = "/tmp/mlibs.db";
+	sqlite3 *db = nullptr;
+	unlink(ruta);
+	*filas = -1;
+	integ->clear();
+	errno = 0;
+	int rc = sqlite3_open_v2(ruta, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, "unix-none");
+	bool okf = rc == SQLITE_OK;
+	if (!okf) sql_dice(db, "abrir para escribir", rc);
+	if (okf) {
+		okf = sql_haz(db, "CREATE TABLE t(a INTEGER, b TEXT); BEGIN;");
+		for (int i = 0; okf && i < 2000; i++) {
+			char q[128];
+			snprintf(q, sizeof q, "INSERT INTO t VALUES(%d, 'fila ñ número %d');", i, i);
+			okf = sql_haz(db, q);
+		}
+		okf = okf && sql_haz(db, "COMMIT;");
+	}
+	sqlite3_close(db);
+	db = nullptr;
+	if (okf) {
+		errno = 0;
+		rc = sqlite3_open_v2(ruta, &db, SQLITE_OPEN_READONLY, "unix-none");
+		if (rc == SQLITE_OK) {
+			*filas = sql_cuenta(db, "SELECT count(*) FROM t WHERE b LIKE '%ñ%'");
+			sql_cuenta(db, "PRAGMA integrity_check", integ);
+		} else sql_dice(db, "abrir para leer", rc);
+		sqlite3_close(db);
+	}
+	unlink(ruta);
+	return okf && *filas == 2000 && *integ == "ok";
 }
 
 static void prueba_sqlite()
 {
 	sqlite3 *db;
+	sqlite3_config(SQLITE_CONFIG_LOG, sql_registro, nullptr);   // (antes de abrir nada)
 	bool ok = sqlite3_open(":memory:", &db) == SQLITE_OK;
 	ok = ok && sqlite3_exec(db,
 		"CREATE TABLE socios(id INTEGER PRIMARY KEY, nombre TEXT, ciudad TEXT, cuota REAL);"
@@ -245,29 +307,10 @@ static void prueba_sqlite()
 	mira(ok && n == 2 && nombres == "García,Ibáñez,Muñoz,Peña" && suma == "69.75", "sqlite: en memoria");
 	mira(js == "{\"ciudad\":\"A Coruña\",\"n\":1}", "sqlite: JSON");
 	mira(fts == 2, "sqlite: FTS5");
-	// un archivo en /tmp (con «unix-none»: sin los cerrojos de fcntl, que Hispa-64 aún no tiene)
-	const char *ruta = "/tmp/mlibs.db";
-	unlink(ruta);
 	int filas = -1;
 	std::string integ;
-	bool okf = sqlite3_open_v2(ruta, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, "unix-none") == SQLITE_OK;
-	if (okf) {
-		okf = sqlite3_exec(db, "CREATE TABLE t(a INTEGER, b TEXT); BEGIN;", nullptr, nullptr, nullptr) == SQLITE_OK;
-		for (int i = 0; okf && i < 2000; i++) {
-			char q[128];
-			snprintf(q, sizeof q, "INSERT INTO t VALUES(%d, 'fila ñ número %d');", i, i);
-			okf = sqlite3_exec(db, q, nullptr, nullptr, nullptr) == SQLITE_OK;
-		}
-		okf = okf && sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr) == SQLITE_OK;
-		sqlite3_close(db);
-	}
-	if (okf && sqlite3_open_v2(ruta, &db, SQLITE_OPEN_READONLY, "unix-none") == SQLITE_OK) {
-		filas = sql_cuenta(db, "SELECT count(*) FROM t WHERE b LIKE '%ñ%'");
-		sql_cuenta(db, "PRAGMA integrity_check", &integ);
-		sqlite3_close(db);
-	}
-	unlink(ruta);
-	mira(okf && filas == 2000 && integ == "ok", "sqlite: un archivo en /tmp");
+	bool okf = sqlite_en_tmp(&filas, &integ);
+	mira(okf, "sqlite: un archivo en /tmp");
 	printf("  sqlite %s: en memoria, 4 socios (ordenados: %s; de Logroño, %d; la suma de las cuotas, %s), JSON %s, FTS5 «ñoquis»: %d; en /tmp, 2.000 filas en una transacción, cerrado y abierto otra vez: %d, integrity_check: %s\n",
 	       sqlite3_libversion(), nombres.c_str(), n, suma.c_str(), js.c_str(), fts, filas, integ.c_str());
 }
@@ -565,6 +608,22 @@ int main(int argc, char **argv)
 	setvbuf(stdout, nullptr, _IOLBF, 0);
 	const char *b = argc > 0 ? strrchr(argv[0], '/') : nullptr;
 	carpeta = b ? std::string(argv[0], b - argv[0] + 1) : std::string("/");
+	// «MLIBS sqlite N»: solo el archivo de sqlite en /tmp, N veces (para cazar
+	// un fallo que va y viene): dice las que salen mal y por qué
+	if (argc > 2 && !strcmp(argv[1], "sqlite")) {
+		int veces = atoi(argv[2]), malas = 0;
+		sqlite3_config(SQLITE_CONFIG_LOG, sql_registro, nullptr);
+		for (int i = 0; i < veces; i++) {
+			int filas;
+			std::string integ;
+			if (!sqlite_en_tmp(&filas, &integ)) {
+				malas++;
+				printf("MLIBS: sqlite en /tmp, vuelta %d: MAL (filas %d, integrity_check «%s»)\n", i, filas, integ.c_str());
+			}
+		}
+		printf("MLIBS: sqlite en /tmp: %d vueltas, %d mal\n", veces, malas);
+		return malas != 0;
+	}
 	printf("MLIBS: las bibliotecas de terceros que pide Ladybird (C y C++ con musl, %s)\n", __VERSION__);
 	prueba_simdutf();
 	prueba_fast_float();

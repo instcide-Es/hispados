@@ -65,6 +65,10 @@ módulo Discos64
     ; 2, la cabecera de la copia; 3, la cabecera y las entradas de delante;
     ; (Casa64) 4, el arranque del FAT32; 5, su copia (el sector 6). 0: nunca
     público variable prueba_corte: nat32
+    ; (las pruebas: «prueba=ntfsespejo») NtfsEs64 escribe la marca de sucio de
+    ; $Volume en el orden de antes (la MFT antes que $MFTMirr también al
+    ; limpiar): programas/ntfs/cortes.py lo caza
+    público variable prueba_ntfs_espejo: bool
     ; [h64-archivos] las memorias USB en marcha: el disco que se ha quitado
     ; (muerto por usb_muere) y si algún montaje lo usa aún (Vfs64: dk_usa); un
     ; hueco muerto, quitado y sin montaje se vuelve a dar a otro (nuevo_disco)

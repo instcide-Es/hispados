@@ -22,7 +22,7 @@
 ; =============================================================================
 módulo Monton64
 
-    importar Cifras64, Cerrojo, Fisica64, Pagina64, Excep64
+    importar Cifras64, Cerrojo, Fisica64, Pagina64, Excep64, Reloj64
 
     constante CLASES = 7                    ; 32, 64, 128, 256, 512, 1024, 2048
     constante CABECERA = 16
@@ -53,6 +53,8 @@ módulo Monton64
     variable cua_n: nat64
     variable cua_cerrojo: nat64
     público variable cuarentenas: nat64     ; las veces que se ha vaciado
+    variable cua_vuelo: nat64               ; las físicas sacadas de la cuarentena que aún no están libres (un vaciado en marcha)
+    constante ESPERA_VUELO = 200000000      ; (ns) lo más que se espera a ese vaciado de otro procesador
     ; [estable] Los sitios de la zona de los grandes, que se vuelven a usar.
     ; Antes no se reutilizaba nunca una dirección (así una entrada vieja de
     ; la TLB de otro procesador nunca llegaba a otro bloque): cada bloque
@@ -132,6 +134,8 @@ módulo Monton64
 
     público función prepara_montón()
         próx_grande := nat64(0xFFFFC800) << 32
+        ; (quien se quede sin marcos, que devuelva antes lo de la cuarentena: Fisica64.pide)
+        al_agotarse := nat64(dirección(vacía_cuarentena_n))
     fin
 
     función estropeado(d: nat64, qué: puntero a byte)
@@ -292,8 +296,49 @@ módulo Monton64
         devolver v + CABECERA
     fin
 
-    ; n octetos (de 1 en adelante); 0 si no hay memoria
+    ; n octetos (de 1 en adelante); 0 si no hay memoria.
+    ; Si no la hay, antes de darlo por perdido se devuelve lo que espera en la
+    ; cuarentena (que es del propio montón: hasta 8 MB) y se prueba otra vez.
+    ; Dentro (reserva_) los marcos se piden con el cerrojo del montón tomado y
+    ; Fisica64.pide no puede hacerlo ella; aquí sí, si quien llama no tiene
+    ; ningún cerrojo de espera activa (las interrupciones, puestas: lo mismo
+    ; que pide libera, que también vacía la cuarentena cuando se llena)
     público función reserva(n: nat64): puntero a byte
+        variable q: puntero a byte
+        variable rf: nat64
+        q := reserva_(n)
+        si q <> nulo o sin_recuperar entonces devolver q fin
+        ensamblador
+            db 0x9C                     ; pushfq
+            pop rax
+            mov {rf}, rax
+        fin
+        si rf yb 0x200 = 0 entonces devolver nulo fin
+        si vacía_cuarentena_n() = 0 entonces devolver nulo fin
+        q := reserva_(n)
+        si q <> nulo entonces suma_atómica(dirección(recuperadas), 1) fin
+        devolver q
+    fin
+
+    ; Para quien se ha quedado sin memoria fuera de aquí (Procesos.toca_): lo
+    ; de la cuarentena, devuelto; cuántas páginas (0: nada, o no se puede). Solo
+    ; con las interrupciones puestas, como pide() y reserva(): el vaciado avisa
+    ; a los demás procesadores y los espera, y con las interrupciones quitadas
+    ; (un cerrojo de espera activa tomado) dos que lo hicieran a la vez se
+    ; esperarían el uno al otro para siempre.
+    público función recupera(): nat64
+        variable rf: nat64
+        si sin_recuperar entonces devolver 0 fin
+        ensamblador
+            db 0x9C                     ; pushfq
+            pop rax
+            mov {rf}, rax
+        fin
+        si rf yb 0x200 = 0 entonces devolver 0 fin
+        devolver vacía_cuarentena_n()
+    fin
+
+    función reserva_(n: nat64): puntero a byte
         variable b, d, t: nat64
         variable c: nat32
         variable i: nat32
@@ -361,7 +406,7 @@ módulo Monton64
     ; [etapa 10 g] lo mismo, y cuántas páginas ha devuelto (sin memoria para un
     ; programa: antes de cerrarlo, lo de la cuarentena, que puede ser hasta 8 MB)
     público función vacía_cuarentena_n(): nat64
-        variable b, k, j, total, vez: nat64
+        variable b, k, j, total, vez, rf, t0: nat64
         variable f: arreglo [256] de nat64
         total := 0
         mientras cierto hacer
@@ -378,8 +423,35 @@ módulo Monton64
                 tlb_ini := tlb_ini + 1
                 vez := tlb_ini
             fin
+            si k > 0 entonces suma_atómica(dirección(cua_vuelo), k) fin
             suelta(dirección(cua_cerrojo), b)
-            si k = 0 entonces devolver total fin
+            si k = 0 entonces
+                ; (nada que sacar; pero si otro procesador está devolviendo las
+                ; suyas ahora mismo -sacadas ya y aún no libres-, se le espera:
+                ; quien se ha quedado sin marcos no debe rendirse con memoria a
+                ; punto de llegar. Solo con las interrupciones puestas: el otro
+                ; espera a que este atienda su aviso de la TLB)
+                si total = 0 y cua_vuelo > 0 entonces
+                    ensamblador
+                        db 0x9C                     ; pushfq
+                        pop rax
+                        mov {rf}, rax
+                    fin
+                    si rf yb 0x200 <> 0 entonces
+                        ; (con tope, por el reloj: si el otro se ha quedado parado
+                        ; a medio vaciado, no se le espera para siempre: «sin memoria»)
+                        t0 := ahora_ns()
+                        mientras cua_vuelo > 0 y ahora_ns() - t0 < ESPERA_VUELO hacer
+                            ensamblador
+                                db 0xF3, 0x90       ; pause
+                            fin
+                        fin
+                        si cua_vuelo > 0 entonces devolver 0 fin
+                        devolver 1
+                    fin
+                fin
+                devolver total
+            fin
             total := total + k
             ; (la TLB entera, también lo global, de todos: también la de este,
             ; que puede no ser el que quitó las páginas)
@@ -394,6 +466,7 @@ módulo Monton64
             páginas := páginas - k
             si vez > tlb_hechas entonces tlb_hechas := vez fin
             suelta(dirección(cerrojo), b)
+            suma_atómica(dirección(cua_vuelo), 0 - k)
         fin
     fin
 

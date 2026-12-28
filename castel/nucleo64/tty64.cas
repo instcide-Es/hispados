@@ -353,23 +353,98 @@ módulo Tty64
     ; nadie espera segundos sin atender los avisos de la TLB (lo que pasó al
     ; probarlo en la 0.13.1). El dueño, la pila de aquí (castel_linea_ini
     ; deja entrar a lo anidado: un escribir desde a_consola).
-    público función tty_escribe(t: puntero a byte, n: nat32)
-        variable b, l: nat64
-        b := toma_atento(dirección(cerrojo_consola))
+    ; ¿tiene otro la línea del núcleo (C_linea)? (lo anidado en esta misma pila
+    ; no cuenta: el eco desde una interrupción en medio de un escribir)
+    público variable prueba_consola_vieja: bool
+
+    función línea_de_otro(): bool
+        variable r: nat64
+        r := 0
         ensamblador
             mov rdx, C_linea
-            mov rcx, rsp
-            mov r8d, 200000
-        .otra:
-            xor eax, eax
-            db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
-            je .tengo
-            db 0xF3, 0x90                        ; pause
-            dec r8d
-            jnz .otra
-            xor ecx, ecx
-        .tengo:
-            mov {l}, rcx
+            mov rax, [rdx]
+            test rax, rax
+            jz .libre
+            sub rax, rsp
+            cmp rax, 32768
+            jb .libre
+            mov rax, 1
+            mov {r}, rax
+        .libre:
+        fin
+        devolver r <> 0
+    fin
+
+    ; Lo de un programa sale con la línea del núcleo tomada (C_linea), para que
+    ; no se meta en medio de un «escribir» de otro procesador ni al revés.
+    ; Antes se esperaba esa línea solo dentro del cerrojo de la consola, con
+    ; las interrupciones quitadas y por vueltas (200.000 «pause»): si el que
+    ; escribía tardaba más (una línea larga, varios procesadores emulados, o un
+    ; equipo cargado que le quita el procesador a media línea), las vueltas se
+    ; acababan y lo del programa salía en medio («Escudo: el proceso 7 lee los
+    ; avisos del núcleVENTANAS: la barra...»: docs/64/HISPA-64.md, sección 77).
+    ; Ahora, con las interrupciones puestas, se espera por el reloj (hasta
+    ; 200 ms) y SIN ningún cerrojo tomado (se siguen atendiendo los avisos de
+    ; la TLB, que es por lo que la espera de dentro no podía ser larga): se
+    ; aguarda a que la línea quede libre, se toma el cerrojo de la consola y se
+    ; intenta la línea una vez; si otro la ha tomado entre tanto, se suelta la
+    ; consola y vuelta a esperar. Pasados los 200 ms (un procesador parado con
+    ; la línea), o con las interrupciones quitadas, como antes: la espera corta
+    ; de dentro, y se escribe. «prueba=consolavieja»: solo lo de antes.
+    público función tty_escribe(t: puntero a byte, n: nat32)
+        variable b, l, t0, rf, vueltas: nat64
+        variable tomada: bool
+        ensamblador
+            db 0x9C                     ; pushfq
+            pop rax
+            mov {rf}, rax
+        fin
+        tomada := falso
+        l := 0
+        si rf yb 0x200 <> 0 y no prueba_consola_vieja entonces
+            t0 := ahora_ns()
+            mientras no tomada y ahora_ns() - t0 < 200000000 hacer
+                mientras línea_de_otro() y ahora_ns() - t0 < 200000000 hacer
+                    ensamblador
+                        db 0xF3, 0x90               ; pause
+                    fin
+                fin
+                b := toma_atento(dirección(cerrojo_consola))
+                ensamblador
+                    mov rdx, C_linea
+                    mov rcx, rsp
+                    xor eax, eax
+                    db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
+                    je .mia
+                    xor ecx, ecx
+                .mia:
+                    mov {l}, rcx
+                fin
+                si l <> 0 entonces
+                    tomada := cierto
+                sino
+                    suelta(dirección(cerrojo_consola), b)
+                fin
+            fin
+        fin
+        si no tomada entonces
+            vueltas := 200000
+            b := toma_atento(dirección(cerrojo_consola))
+            ensamblador
+                mov rdx, C_linea
+                mov rcx, rsp
+                mov r8, {vueltas}
+            .otra:
+                xor eax, eax
+                db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
+                je .tengo
+                db 0xF3, 0x90                        ; pause
+                dec r8
+                jnz .otra
+                xor ecx, ecx
+            .tengo:
+                mov {l}, rcx
+            fin
         fin
         a_consola(t, n)
         si l <> 0 entonces

@@ -842,6 +842,7 @@ módulo Hispa64
         prepara_ahci(tiene("sinmsi"))
         ; [V-6] «prueba=sinaviso»: la primera petición, sin su primer aviso (el segundo la salva)
         Vdisco64.vd_prueba_sin_aviso := tiene("prueba=sinaviso")
+        Discos64.prueba_ntfs_espejo := tiene("prueba=ntfsespejo")     ; (el orden malo de la marca de sucio de NTFS: lo caza cortes.py)
         prepara_vdisco(tiene("sinmsix"))           ; los de virtio (blk y scsi): los VPS de KVM
         si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi"), tiene("sinbt")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)
@@ -1289,7 +1290,11 @@ módulo Hispa64
         Procesos.dice_al_matar := tiene("trazamata")      ; [etapa 10 h] con SIGKILL, dónde estaba cada hilo
         Procesos.traza_señales := tiene("traza=senales")   ; [0.14.1] las señales y cómo acaba cada programa
         Estado64.con_hilos := tiene("traza=hilos")          ; [0.14.1] con «estado=N», lo que hace cada hilo
+        Tty64.prueba_consola_vieja := tiene("prueba=consolavieja")   ; (lo de un programa no espera a la línea del núcleo: sección 77)
+        PrMusl64.sin_mlibs := tiene("sinmlibs")             ; (MLIBS gasta 44 MB: no en el arranque de 128 MB de las pruebas)
+        PrMusl64.traza_memoria := tiene("traza=memoria")    ; (de cada programa de prueba, la memoria libre y la menor: sección 77)
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)
+        Fisica64.sin_recuperar := tiene("prueba=cuarentenavieja")   ; sin marcos libres no se devuelve lo de la cuarentena, como antes (para ver el fallo)
         Candados64.cuenta_vieja := tiene("prueba=candadoviejo")  ; [0.14.1] la cuenta de los candados, como antes (para ver el fallo)
         Procesos.señal_vieja := tiene("prueba=senalvieja")  ; [0.14.1] «interrumpido» puede desdecirse, como antes (para ver el fallo)
         Procesos.reparto_viejo := tiene("prueba=repartoviejo")  ; [0.15] la señal del proceso, al primer hilo de la tabla que no la bloquee (como antes)
@@ -2415,6 +2420,7 @@ módulo Hispa64
         ak_todas := tiene("ak=todas")
         valor_de("mcasa=", dirección(mcasa[0]))   ; [etapa 11 a] (como mucho 200)
         valor_de("tormenta=", dirección(tormenta[0]))  ; [0.14.1] la tormenta de procesos e hilos (MTORMENTA) y nada más
+        valor_de("musl=", dirección(lista_musl[0]))   ; solo esos programas, en ese orden («+» por espacio)
         con_ladybird := tiene("ladybird")      ; [etapa 10 g]
         medidas := tiene("medidas")             ; [etapa 10 f]
         con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA

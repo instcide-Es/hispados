@@ -10194,7 +10194,10 @@ de Microsoft.
   disco, vaciadas.
 - **La marca de sucio**, como en Pentium: puesta (y asentada) antes del
   primer cambio de cada operación, y quitada al acabar si nada ha ido mal y
-  **no queda nada abierto y escrito** en el volumen (los nodos con
+  **no queda nada abierto y escrito** en el volumen. (La marca está dos
+  veces, en el registro 3 de la MFT y en el de `$MFTMirr`: al ensuciar, la
+  MFT primero; al limpiar, `$MFTMirr` primero, asentado, y luego la MFT: la
+  sección 77.) Lo de «nada abierto y escrito» (los nodos con
   `NV_ESCRITO`: lo de cerrarlos —soltar los clusters de más, la hora, sus
   entradas en las carpetas al día— se hace al soltar el último, o en fsync,
   sync y al apagar, que lo dejan todo limpio). Lo que pide el VFS es una
@@ -13285,3 +13288,209 @@ apartado 20.
 - Quitar y poner discos en caliente (virtio-scsi lo avisa por su cola de
   sucesos: no se mira).
 
+## 77. Tres fallos que iban y venían (28/12/2026, rama `h64-sqlite-ntfs`): la memoria apurada, el corte de luz en NTFS y las líneas de la consola
+
+### 1. sqlite da error en /tmp con 128 MB: la cuarentena del montón
+
+**Lo que se veía**: en el arranque de 128 MB de `pruebas.sh`, MLIBS decía a
+veces «MAL: sqlite: un archivo en /tmp» (la cuenta, -1; `integrity_check`,
+«ok»). La base estaba bien escrita: lo que fallaba era la consulta al
+abrirla otra vez.
+
+**Lo primero, que diga su error** (`programas/libs/mlibs.cpp`): `sql_dice`
+(el código de sqlite, el extendido, el errno del sistema y el texto) y el
+registro de sqlite (`SQLITE_CONFIG_LOG`); y cómo repetirlo: `MLIBS sqlite N`
+(N vueltas de esa prueba) y la opción del núcleo `musl=LÍNEA,LÍNEA` (con «+»
+por cada espacio), que corre solo esos programas.
+
+**La causa** (`fisica64.cas`, `pide()`; `monton64.cas`, la cuarentena): los
+bloques grandes del montón del núcleo (de 2 a 128 páginas), al liberarse, no
+devuelven sus marcos en el momento: esperan en una cuarentena (hasta 2048
+páginas, 8 MB) a un vaciado de la TLB de todos los procesadores. Cada `read`
+y `write` de un programa pide un búfer de 16 KB (5 páginas) y lo deja ahí.
+Solo dos cosas vaciaban la cuarentena: llenarse, y el fallo de página de un
+programa que no encontraba marco (`Procesos.al_fallo_`). Todo lo demás que
+pide un marco desde el núcleo —el propio búfer de `read`, la caché de
+bloques, el disco de /tmp, `copia_a`— recibía un 0 con megas esperando, y
+la llamada fallaba: `ENOMEM`, `EFAULT` o `EIO`. Un instante después, un
+fallo de página del programa vaciaba la cuarentena y todo volvía a ir: por
+eso «una vez sí y otra no», y por eso el `integrity_check` siguiente daba
+«ok».
+
+**Reproducido** (PC, QEMU TCG, 128 MB, el mismo núcleo con y sin
+`prueba=cuarentenavieja`): con la memoria ocupada hasta dejar 6 MB
+(`musl=MAPURO+lastre+6+/MLIBS+sqlite+20`), el núcleo de antes da 3 vueltas
+mal de 20, con el mismo síntoma («filas -1, integrity_check «ok»») y este
+error: `SELECT count(*) ...: rc=10, extendido=266 (SQLITE_IOERR_READ), errno
+del sistema=12 (ENOMEM)`; el núcleo dice «sin marcos libres: 7 veces; 0
+arregladas». Con el arreglo, 0 mal de 20, y «3 veces; 3 arregladas».
+
+**Y en el arranque de verdad** (`traza=memoria`: de cada programa de prueba,
+la memoria libre al empezar y la menor mientras corría): con la memoria libre
+del arranque de 128 MB de `pruebas.sh` (58 MB al arrancar), MLIBS empieza con
+45 a 49 MB libres y llega a quedarse con entre 0,09 y 4,5 MB según la vuelta
+(6 medidas): por debajo de los 8 MB que caben en la cuarentena, y con un
+margen que cambia de una vuelta a otra. Por eso iba y venía.
+
+**Lo que no se ha visto**: el fallo, solo, en el arranque entero. En 60
+arranques enteros con el núcleo de antes (40 con esa memoria libre, con el
+núcleo de la junta y el de 36772a57, y MCOMUN de 38 y de 39 pruebas) no
+salió ni una vez. La causa es inferida (el mismo síntoma y el mismo error,
+reproducidos apurando la memoria, y el margen medido): el -1 de la junta
+queda **probablemente cerrado**, no cerrado. Si vuelve, MLIBS dice su error.
+
+**Cada prueba, una cosa**: MLIBS gasta unos 44 MB y en ese arranque iba al
+límite con arreglo o sin él. Ya no se corre en él (`sinmlibs`, que pone
+`pruebas.sh` solo en el arranque de 128 MB; el núcleo dice «MLIBS: no se
+corre en este arranque»): va en los demás, con memoria de sobra. La memoria
+apurada la prueba MAPURO.
+
+**El arreglo**: quien se queda sin marcos devuelve lo que espera.
+- `Fisica64.pide()`: si no hay ningún marco y las interrupciones están
+  puestas (por convenio, quien llama no tiene entonces ningún cerrojo de
+  espera activa), llama a `al_agotarse` (lo pone el montón:
+  `vacía_cuarentena_n`) y busca otra vez.
+- `Monton64.reserva()`: lo mismo por fuera de su cerrojo (dentro, los marcos
+  se piden con él tomado y `pide()` no puede).
+- `Procesos.toca_` (lo de `copia_a` y `copia_de`): si poner la página falla,
+  se vacía y se prueba otra vez antes de dar `EFAULT`; por
+  `Monton64.recupera()`, que mira lo mismo que `pide()` y `reserva()`: solo
+  con las interrupciones puestas (con un cerrojo de espera activa tomado, dos
+  procesadores vaciando a la vez se esperarían el uno al otro el aviso de la
+  TLB).
+- `vacía_cuarentena_n`: si no hay nada que sacar pero otro procesador está
+  devolviendo las suyas (`cua_vuelo`), se le espera, con tope (200 ms por el
+  reloj: si el otro se ha quedado parado, «sin memoria» y no un cuelgue).
+- PRMUSL dice al final, si ha pasado, «sin marcos libres: N veces («programa»
+  n, ...); M arregladas devolviendo lo que esperaba en la cuarentena del
+  montón».
+
+**La prueba fija**: MAPURO (`programas/musl/mapuro.c`), sola en un arranque
+de 128 MB (`pruebas.sh`, «la memoria apurada»): ocupa la memoria hasta dejar
+3 MB y, sin tocar páginas nuevas, 8 rondas de 120 `pread` y `pwrite` de 16 KB
+y `pread` a una página sin poner; ninguna puede fallar. Y el mutante: con
+`prueba=cuarentenavieja` (el núcleo de antes) fallan (`ENOMEM` desde la
+vuelta 46 de la primera ronda) y el arranque acaba con el código 87.
+
+**Lo que queda**: lo que pide marcos con las interrupciones quitadas (dentro
+de un cerrojo de espera activa) sigue sin poder vaciar la cuarentena; y con
+varios procesadores, el reintento es uno solo (otro puede llevarse lo
+devuelto).
+
+### 2. NTFS, «el corte de luz»: la marca de limpio, en el orden que no era
+
+**Lo que se veía**: `pruebas_ntfs64.sh` mataba QEMU «tras cerrar el archivo
+60» y exigía el volumen sucio; a veces quedaba limpio, y alguna vez,
+«$MFTMirr distinto en el registro 3».
+
+**Limpio era legítimo**: la marca es por operación. Se pone antes del primer
+cambio y se quita al acabar si no queda nada abierto y escrito: entre un
+archivo cerrado y el siguiente el volumen está limpio, y entero. La prueba
+cortaba en un instante al azar que unas veces caía dentro de una operación
+(sucio) y otras entre dos (limpio). No es que no se marque: con el corte en
+todos los puntos (abajo), de 293 estados posibles del disco, 10 son limpios
+y en los 10 los jueces de fuera lo dan por sano y todos los archivos están
+enteros; en los 283 restantes está sucio.
+
+**Pero había un defecto en el controlador** (`ntfses64.cas`, `escribe_r` y
+`marca`): la marca está en dos sitios (el registro 3 de la MFT y su copia en
+`$MFTMirr`) y se escribía siempre la MFT primero. Al **limpiar**, un corte
+entre las dos dejaba «MFT limpio, espejo sucio»: un volumen que dice estar
+limpio y que ntfs-3g no monta (`$MFTMirr` no coincide), y que Hispa-64 monta
+de solo leer. Ahora, al limpiar, primero `$MFTMirr`, se asienta (una
+barrera: FLUSH) y luego la MFT: un corte en medio deja «MFT sucio, espejo
+limpio», que es un volumen sucio como cualquier otro (y `ntfsfix` copia el
+registro). Al ensuciar, como antes: la MFT primero, y también asentada
+antes de tocar el espejo (sin esa orden un disco de verdad puede asentar
+antes el espejo, y un corte ahí dejaría el mismo estado malo). Y si la marca
+o su asentado fallan, el volumen se da por roto (de solo leer) en vez de
+seguir. (cortes.py corta entre escrituras en el orden en que se mandaron: no
+imita un disco que las reordene; por eso mira aparte que las órdenes de
+vaciar estén donde deben, también esta.)
+
+**La prueba, determinista y con más**: (a) el corte «a medias» de un archivo
+(`NTFSPRB copia ... medias K`: el programa se para dentro de la escritura):
+sucio, lo cerrado entero, y arrancado otra vez queda de solo leer sin
+cambiar un octeto; (b) el corte «entre» dos archivos: limpio, sano para los
+jueces, y arrancado otra vez, de leer y escribir; (c) **el corte en todos
+los puntos** (`programas/ntfs/cortes.py`): QEMU apunta cada escritura
+(blklogwrites) y se rehace el disco de después de cada una, comprobando: lo
+limpio, sano y entero; lo sucio, sin clusters cruzados, `ntfsfix` lo arregla
+y ntfs-3g lo monta con lo ya cerrado entero; lo cerrado no se pierde; nunca
+«MFT limpio y espejo sucio»; y las barreras, en su sitio. Y el mutante
+(`prueba=ntfsespejo`, el orden de antes), que cortes.py caza: con 4
+archivos, 292 escrituras y 293 puntos, 0 mal con el arreglo y 9 mal con el
+mutante («la MFT dice «limpio» y $MFTMirr «sucio»»).
+
+**Y una carrera en la propia prueba** (`corre`): el grupo de QEMU se apuntaba
+con `ps -o pgid` nada más lanzar `setsid qemu &`; si `setsid` aún no había
+corrido, salía el grupo del propio guion, y el corte mataba al guion (y a
+quien lo lanzó) y dejaba QEMU suelto. Ahora se espera a que el grupo sea el
+de QEMU, y si no, no se mata ningún grupo.
+
+**Lo que queda**: las escrituras partidas dentro de un sector y un disco que
+reordene sin respetar el FLUSH no se prueban; chkdsk de Windows, tampoco
+(los jueces son ntfsmira.py y ntfs-3g).
+
+### 3. La consola: una línea del núcleo cortada por la de un programa
+
+**Lo que se veía**: «Escudo: el proceso 7 lee los avisos del núcleVENTANAS:
+la barra: ...»: una línea del núcleo partida, con la de un programa en medio.
+
+**Las causas**, dos:
+- `tty64.cas`, `tty_escribe`: cada `escribir` del núcleo toma el cerrojo de
+  la línea (`C_linea`); lo que escribe un programa lo esperaba, pero dentro
+  del cerrojo de la consola, con las interrupciones quitadas y solo 200.000
+  vueltas de «pause» (unos ms): si la línea tardaba más (un equipo cargado
+  que le quita el procesador a media línea, una línea lenta), las vueltas se
+  acababan y el programa escribía en medio. Ahora, con las interrupciones
+  puestas, espera por el reloj (hasta 200 ms) y sin ningún cerrojo: aguarda a
+  que la línea quede libre, toma el cerrojo de la consola e intenta la línea
+  una vez; si otro la ha tomado entre tanto, suelta la consola y vuelve a
+  esperar. Con las interrupciones quitadas, o pasados los 200 ms, como
+  antes.
+- `ccastel.py` (y `compilador/32/apoyo64.cas`), `castel_linea_ini`: un
+  `escribir` «anidado» (una interrupción en la misma pila, o uno dentro de
+  los argumentos de otro) entra sin esperar, y se reconocía por tener el RSP
+  a menos de 64 KB por debajo del dueño. Pero las pilas de los hilos van en
+  sitios de 64 KB (32 de guarda y 32 de pila): un hilo con la pila en el
+  sitio de al lado quedaba a menos de 64 KB y entraba como si fuese anidado,
+  letra a letra en medio de la línea del otro. Ahora, a menos de 32 KB: lo
+  que mide una pila, que dos pilas distintas no pueden cumplir.
+
+**La prueba** (`pruebas.sh`, con KVM y 4 procesadores; MLINEAS,
+`programas/musl/mlineas.c`): tres hilos de un programa escriben líneas
+cortas durante 3 s mientras el núcleo saca desde otro procesador líneas que
+tardan 50 ms cada una, por el reloj, a medio escribir; por la serie, ni una
+partida. Y el mutante, `prueba=consolavieja` (lo de un programa espera solo
+las 200.000 vueltas): todas las del núcleo salen partidas. (Solo con KVM:
+emulado, esas vueltas duran más que los 50 ms y el mutante no falla.)
+
+**Lo que este arreglo NO cubre** (visto en la segunda vuelta, 28/12/2026; sin
+arreglar): el cerrojo de la línea vale por cada `escribir` del núcleo y por
+cada `write` de un programa, no por la línea entera. Una línea del núcleo
+hecha con varios `escribir` (la de «Red: eth0: IPv6 ...», que saca la
+dirección por trozos), o la de un programa hecha con varios `write` (el
+gestor de servicios: «[cortafuegos] » y, aparte, el texto), sigue pudiendo
+salir con la otra en medio: «Red: eth0: IPv6 fec0::5054:ff:fe12:3456/64
+(SLAAC), de enlace [cortafuegos] fe80::5054:ffSEGURIDAD: el cortafuegos,
+encendido; abierto: 22/tcp:todos; ping: si:fe12...». En 12 arranques de la
+parte «qemu» de `pruebas_servidor.sh` (KVM, 2 procesadores) salió en 3 de 4
+con este núcleo, en 3 de 4 con el de antes y en 4 de 4 con
+`prueba=consolavieja`: es de antes y sigue. Cuando cae sobre una línea que
+la prueba mira («el cortafuegos de serie», «los límites», «el usuario del
+servicio»), esa fila sale mal: con este núcleo, en 6 de 14 arranques de esa
+parte (PC de Albinyana, máquina sin carga). El arreglo de fondo sería que la línea tenga
+dueño hasta su salto de línea (y no hasta el final de cada `escribir`), con
+un tope por reloj para quien deja una línea sin acabar (una pregunta como
+«Nombre (por ejemplo, Carlos): »): toca `castel_linea_ini` y
+`castel_linea_fin` (el dueño hoy se reconoce por el RSP exacto del
+`escribir`) y lo que escribe en la consola; queda propuesto, sin hacer.
+
+**Dos filas de `pruebas_servidor.sh` que dependían del tiempo** (vistas
+también en la segunda vuelta, con el núcleo de antes igual que con este): «el
+registro» pedía las dos últimas líneas de un servicio que escribe una cada
+2 s sin esperar a la segunda (arreglada en la junta, 55f857c6: lo pide hasta
+cinco veces, cada 2 s); y «SERVICIO por SSH» miraba el estado de
+«arriba» (que arranca después que «sshd») sin esperar a que arrancase (4 de
+12). Ahora esperan las dos.

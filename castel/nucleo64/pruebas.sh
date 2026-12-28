@@ -484,7 +484,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MICU: todo bien (28 pruebas)$" <<< "$v" && grep -q "^MICU: la zona del sistema: Europe/Madrid (readlink de /etc/localtime: /usr/share/zoneinfo/Europe/Madrid)$" <<< "$v" && grep -q "^Programa «MICU»: acaba con el código 0, como debe" <<< "$v" && mismas "$MIC" "$v" \
     && grep -q "^MCURL: todo bien (20 pruebas)$" <<< "$v" && grep -q "^Programa «MCURL»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MIMG: todo bien (16 pruebas)$" <<< "$v" && grep -q "^Programa «MIMG»: acaba con el código 0, como debe" <<< "$v" && mismas "$MIM" "$v" \
-    && { [ -z "$MLB" ] || { grep -q "^MLIBS: todo bien (" <<< "$v" && grep -q "^Programa «MLIBS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MLB" "$v"; }; } \
+    && { [ -z "$MLB" ] || { [ -n "${SIN_MLIBS:-}" ] && grep -q "^MLIBS: no se corre en este arranque («sinmlibs»)$" <<< "$v"; } || { [ -z "${SIN_MLIBS:-}" ] && grep -q "^MLIBS: todo bien (" <<< "$v" && grep -q "^Programa «MLIBS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MLB" "$v"; }; } \
     && grep -q "^MSKIA: todo bien (20 pruebas)$" <<< "$v" && grep -q "^Programa «MSKIA»: acaba con el código 0, como debe" <<< "$v" && skia_bien "$v" \
     && { [ -z "$MRS" ] || { grep -q "^MRUST: todo bien (" <<< "$v" && grep -q "^Programa «MRUST uno dos»: acaba con el código 0, como debe" <<< "$v" && mismas "$MRS" "$v"; }; } \
     && grep -q "^MAK: todo bien (" <<< "$v" && grep -qE "^Programa «MAK( todas)?»: acaba con el código 0, como debe" <<< "$v" && [ -n "$MAKL" ] && [ -n "$MAKT" ] && { grep -qxF "$MAKL" <<< "$v" || grep -qxF "$MAKT" <<< "$v"; } \
@@ -524,7 +524,11 @@ pci_igual() {   # SALIDA opciones de QEMU
 # ([Hispa-Servidor] lo libre con 128 MB depende de lo que va en la unidad en
 # memoria ($MODS): con PANEL, MTLS y SFTPD (1,8 MB más) queda en unos 58,7 MB;
 # por eso 55 o más, y no 60)
-mb1 apagar "$T/mb1.txt" 128; c=$?
+# ([sección 77] sin MLIBS: gasta 44 MB y aquí, con 58 MB libres, llegaba a
+# quedarse con menos de 5: un pread de sqlite fallaba una vez de cada tantas.
+# La memoria apurada la prueba MAPURO, más abajo; MLIBS va en los demás
+# arranques, con memoria de sobra, y si su sqlite falla dice su error)
+mb1 "apagar sinmlibs" "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
 if [ $c = 85 ] && hay $S "^Hispa-64 0.16.4 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: (5[5-9]|[6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
@@ -555,7 +559,50 @@ if e3_bien $S 1; then
   ok "etapa 3 con 1 procesador: «$(serie $S | grep '^Hilos:' | cut -d: -f2 | cut -c1-60)...»; dormir, el suceso, los semáforos y las prioridades, bien"
 else ko "etapa 3 con 1 procesador no dice lo que debe: $(e3_dice $S)"; fi
 e4_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
-e7_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
+SIN_MLIBS=1 e7_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB; sin MLIBS)"
+# [sección 77] la memoria apurada (MAPURO sola: «musl=MAPURO»): con 128 MB,
+# ocupada hasta dejar 3 MB, ninguna llamada al sistema falla porque lo que
+# espera en la cuarentena del montón se devuelve cuando no queda un marco
+# libre; y con el núcleo de antes («prueba=cuarentenavieja»), fallan (ENOMEM)
+if [ -x "$T/prog/MAPURO" ]; then
+  mb1 "apagar sinred musl=MAPURO" "$T/apuro.txt" 128; c=$?
+  mb1 "apagar sinred prueba=cuarentenavieja musl=MAPURO" "$T/apurov.txt" 128; cv=$?
+  S=$T/apuro.txt
+  if [ $c = 85 ] && hay $S "^MAPURO: todo bien (4 pruebas)$" && hay $S "^Programa «MAPURO»: acaba con el código 0, como debe" \
+     && hay $S "^  la memoria apurada: [0-9]* MB ocupados hasta dejar 3 MB libres, 8 rondas de 120 vueltas; 2[0-9]* llamadas (pread, pwrite y pread a una página sin poner), 0 fallos, 0 lecturas distintas; " \
+     && serie $S | grep -qE "^  sin marcos libres: [1-9][0-9]* veces \(«MAPURO» [1-9][0-9]*\); [1-9][0-9]* arregladas devolviendo lo que esperaba en la cuarentena del montón$" \
+     && [ $cv = 87 ] && hay "$T/apurov.txt" "^MAPURO: ronda [0-9]*, vuelta [0-9]*: p\(read\|write\) .*da -1 (errno \(12\|14\|5\): " && hay "$T/apurov.txt" "^  MAL: ninguna llamada falla con la memoria apurada$" \
+     && hay "$T/apurov.txt" "^Programa «MAPURO»: acaba con el código 1$"; then
+    ok "[sección 77] la memoria apurada (MAPURO, 128 MB): «$(serie $S | grep '^  la memoria apurada:' | sed 's/^  la memoria apurada: //')»; el núcleo: «$(serie $S | grep '^  sin marcos libres:' | sed 's/^  //')»; y con el núcleo de antes («prueba=cuarentenavieja») fallan: «$(serie "$T/apurov.txt" | grep -m1 '^MAPURO: ronda' | cut -c9-)»"
+  else ko "[sección 77] la memoria apurada (códigos $c y $cv): $(serie $S | grep -E '^MAPURO|^  MAL|sin marcos|apurada|parado' | head -5 | paste -sd '|' | cut -c1-500) / con el de antes: $(serie "$T/apurov.txt" | grep -E '^MAPURO|^  MAL|sin marcos|parado' | head -4 | paste -sd '|' | cut -c1-400)"; fi
+fi
+# [sección 77] las líneas de la consola, enteras (MLINEAS sola, KVM, 4
+# procesadores): tres hilos de un programa escriben líneas cortas mientras el
+# núcleo saca desde otro procesador líneas que tardan 50 ms cada una (por el
+# reloj, con la línea a medio escribir); por la serie, ni una partida. Y con
+# lo de antes («prueba=consolavieja»: el programa espera la línea del núcleo
+# solo 200.000 vueltas de «pause», unos ms con KVM), salen partidas. Solo con
+# KVM: emulado, esas 200.000 vueltas duran más que los 50 ms
+líneas_dice() {   # SALIDA: «N del núcleo enteras (de L), M del programa enteras (de D), K partidas»
+  serie "$1" | awk '
+    /^NUCLEO: linea [0-9]+ n+ fin$/ && length($4) == 200 { nu++; next }
+    /^MLINEAS: hilo [0-9], linea [0-9]+, entera de principio a fin$/ { pr++; next }
+    /^MLINEAS: [0-9]+ lineas escritas$/ { dicho = $2; next }
+    /^  las líneas de la consola: [0-9]+ líneas lentas/ { lentas = $6; next }
+    /NUCLEO: linea|MLINEAS: hilo|nnnnnnnnnnnnnnnnnnnn|principio a fin/ { rotas++ }
+    END { printf "%d del núcleo enteras (de %d), %d del programa enteras (de %d), %d partidas\n", nu, lentas, pr, dicho, rotas }'
+}
+if [ -x "$T/prog/MLINEAS" ] && [ -w /dev/kvm ]; then
+  mb1 "apagar sinred musl=MLINEAS" "$T/lineas.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; c=$?
+  mb1 "apagar sinred prueba=consolavieja musl=MLINEAS" "$T/lineasv.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; cv=$?
+  LD=$(líneas_dice "$T/lineas.txt"); LV=$(líneas_dice "$T/lineasv.txt")
+  if [ $c = 85 ] && hay "$T/lineas.txt" "^Programa «MLINEAS»: acaba con el código 0, como debe" \
+     && grep -qE "^([2-9][0-9]|[1-9][0-9]{2,}) del núcleo enteras \(de [0-9]+\), ([2-9][0-9]|[1-9][0-9]{2,}) del programa enteras \(de [0-9]+\), 0 partidas$" <<< "$LD" \
+     && [ "$(sed -E 's/^([0-9]+) del núcleo enteras \(de ([0-9]+)\), ([0-9]+) del programa enteras \(de ([0-9]+)\).*/\1=\2 \3=\4/' <<< "$LD" | awk '{ split($1, a, "="); split($2, b, "="); print (a[1] == a[2] && b[1] == b[2]) }')" = 1 ] \
+     && [ $cv = 85 ] && grep -qE ", [1-9][0-9]* partidas$" <<< "$LV"; then
+    ok "[sección 77] las líneas de la consola (MLINEAS, KVM, 4 procesadores; el núcleo saca líneas de 50 ms mientras tres hilos escriben las suyas): $LD; y con lo de antes («prueba=consolavieja»): $LV"
+  else ko "[sección 77] las líneas de la consola (códigos $c y $cv): $LD / con lo de antes: $LV"; fi
+fi
 # con «q35», 4 procesadores y un puerto PCIe con un xHCI detrás (el bus 1)
 PCIQ="-machine q35 -smp 4 -device pcie-root-port,id=rp1,bus=pcie.0,chassis=1 -device qemu-xhci,bus=rp1"
 # shellcheck disable=SC2086

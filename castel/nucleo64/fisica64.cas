@@ -36,6 +36,7 @@ módulo Fisica64
     variable palabras: nat64                ; nat64 del mapa
     público variable marcos: nat64          ; los marcos que cubre (hasta la RAM más alta)
     público variable libres: nat64          ; los marcos libres ahora
+    público variable mínimos: nat64         ; los menos que ha habido libres (quien quiera medir un rato le pone «libres» antes; «traza=memoria»)
     público variable disponible: nat64      ; los octetos que el firmware da por disponibles
     variable pista: nat64                   ; la palabra por la que empezar a buscar
     variable cerrojo: nat64
@@ -136,7 +137,10 @@ módulo Fisica64
         antes := w yb bit <> 0
         si ocupado entonces
             mb[m >> 6] := w ob bit
-            si no antes entonces libres := libres - 1 fin
+            si no antes entonces
+                libres := libres - 1
+                si libres < mínimos entonces mínimos := libres fin
+            fin
         sino
             mb[m >> 6] := w yb (nob bit)
             si antes entonces libres := libres + 1 fin
@@ -159,6 +163,7 @@ módulo Fisica64
                 fin
                 si ocupado entonces
                     libres := libres - (64 - n)
+                    si libres < mínimos entonces mínimos := libres fin
                     mb[a >> 6] := nob nat64(0)
                 sino
                     libres := libres + n
@@ -226,9 +231,41 @@ módulo Fisica64
     fin
 
     ; un marco libre (su dirección física), o 0 si no queda ninguno
-    público función pide(): nat64
+    ; Cuando no queda ni un marco libre puede haber memoria que solo espera
+    ; a ser devuelta: la cuarentena del montón (Monton64: hasta 8 MB de
+    ; bloques grandes ya liberados que aguardan un vaciado de la TLB de todos
+    ; los procesadores). Antes solo la recuperaba el fallo de página de un
+    ; programa (Procesos.al_fallo_); todo lo demás que pide un marco desde el
+    ; núcleo (el búfer de read y write, la caché de bloques, el disco de
+    ; /tmp, copia_a y copia_de...) se quedaba sin él y la llamada al sistema
+    ; fallaba (ENOMEM, EFAULT, EIO) con megas por devolver: en un equipo de
+    ; 128 MB, un pread de sqlite que falla una vez y a la siguiente va
+    ; (docs/64/HISPA-64.md, sección 77). Ahora lo hace quien se queda sin
+    ; marcos: «al_agotarse» (lo pone Monton64: su vacía_cuarentena_n, que dice
+    ; cuántas páginas ha devuelto) se llama desde pide() si las interrupciones
+    ; están puestas (o sea, sin ningún cerrojo de espera activa tomado: el
+    ; vaciado avisa a los demás procesadores y los espera), y se busca otra vez.
+    público variable al_agotarse: nat64         ; la función (0: ninguna)
+    público variable agotadas: nat64            ; las veces que pide() no ha encontrado ningún marco
+    público variable recuperadas: nat64         ; de esas, las que se han arreglado devolviendo lo que esperaba
+    público variable sin_recuperar: bool        ; (las pruebas: «prueba=cuarentenavieja») como antes: sin recuperar nada
+
+    función llama_agotarse(): nat64
+        variable f, r: nat64
+        f := al_agotarse
+        r := 0
+        ensamblador
+            mov rax, {f}
+            call rax
+            mov {r}, rax
+        fin
+        devolver r
+    fin
+
+    función pide_(ref rflags: nat64): nat64
         variable b, i, n, w, m: nat64
         b := toma(dirección(cerrojo))
+        rflags := b
         i := pista
         n := 0
         mientras n < palabras hacer
@@ -250,6 +287,19 @@ módulo Fisica64
         fin
         suelta(dirección(cerrojo), b)
         devolver 0
+    fin
+
+    público función pide(): nat64
+        variable f, rflags: nat64
+        f := pide_(rflags)
+        si f <> 0 entonces devolver f fin
+        suma_atómica(dirección(agotadas), 1)
+        ; (con las interrupciones puestas: nadie tiene un cerrojo aquí)
+        si al_agotarse = 0 o sin_recuperar o rflags yb 0x200 = 0 entonces devolver 0 fin
+        si llama_agotarse() = 0 entonces devolver 0 fin
+        f := pide_(rflags)
+        si f <> 0 entonces suma_atómica(dirección(recuperadas), 1) fin
+        devolver f
     fin
 
     ; n marcos seguidos, el primero en un múltiplo de «alinea» marcos (1, 512...); 0 si no hay
