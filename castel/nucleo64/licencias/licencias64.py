@@ -61,6 +61,9 @@ AL_FINAL = {"dr_flac": ("dr_flac.h", "This software is available"),
 # el propio código: AL_FINAL). Una carpeta nueva de terceros/ sin archivo de
 # licencia que no esté aquí PARA la construcción: nada de otros entra callado.
 EN_EL_LEEME = {"pl_mpeg": "MIT, el texto en su LEEME.txt", "sqlite": "dominio público (su LEEME.txt)"}
+# lo que cuenta como LICENCIA de verdad (LEEME.txt, AUTHORS y README-SDL.txt se
+# copian pero no bastan solos)
+LIC_DE_VERDAD = re.compile(r"^(LICEN[CS]E.*|UNLICENSE.*|COPYING.*|COPYRIGHT.*|OFL.*|LGPL.*|MPL.*|NOTICE.*)$", re.I)
 # además de lo de arriba, estos archivos de dentro de una carpeta
 EXTRA = {"freetype": ["docs/FTL.TXT", "docs/GPLv2.TXT"]}
 GRUB_PAQUETES = ("grub-efi-amd64-bin", "grub-pc-bin", "grub-common")
@@ -254,9 +257,16 @@ def copia_terceros(dest):
             a, marca = AL_FINAL[n]
             t = open(os.path.join(d, a), encoding="utf-8", errors="replace").read()
             i = t.rfind(marca)
-            if i >= 0:
-                escribe(os.path.join(o, "LICENCIA-%s.txt" % os.path.basename(a)), "(el final de %s)\n\n%s" % (a, t[i:]))
-        if not any(f != "LEEME.txt" for f in os.listdir(o)) and n not in EN_EL_LEEME:
+            if i < 0:
+                raise SystemExit("licencias64.py: terceros/%s: en %s ya no está «%s» (AL_FINAL): mira su licencia" % (n, a, marca))
+            escribe(os.path.join(o, "LICENCIA-%s.txt" % os.path.basename(a)), "(el final de %s)\n\n%s" % (a, t[i:]))
+        # se mira la carpeta de ORIGEN: un archivo de licencia de verdad, una
+        # carpeta licencias/ con algo, EXTRA o AL_FINAL; si no, la lista
+        # EN_EL_LEEME. Lo demás (código y un LEEME, un AUTHORS solo...) PARA.
+        tiene = (any(LIC_DE_VERDAD.match(f) and os.path.isfile(os.path.join(d, f)) for f in os.listdir(d))
+                 or (os.path.isdir(os.path.join(d, "licencias")) and os.listdir(os.path.join(d, "licencias")))
+                 or n in EXTRA or n in AL_FINAL)
+        if not tiene and n not in EN_EL_LEEME:
             raise SystemExit("licencias64.py: terceros/%s no trae archivo de licencia (LICENSE, COPYING...) y "
                              "no está en EN_EL_LEEME ni en AL_FINAL: no entra callado" % n)
         hechos.append(n)

@@ -93,14 +93,19 @@ for d in "$R"/terceros/*/; do [ "$(basename "$d")" = rust-crates ] || ln -s "$d"
 mkdir "$F3/rust-crates" "$F3/nuevo"
 for f in "$R"/terceros/rust-crates/*; do ln -s "$f" "$F3/rust-crates/"; done
 printf 'Una biblioteca nueva, con su licencia sin traer.\n' > "$F3/nuevo/LEEME.txt"
+printf 'int nuevo(void) { return 0; }\n' > "$F3/nuevo/nuevo.c"; printf 'Fulano\n' > "$F3/nuevo/AUTHORS"
 o1=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L4" "$P" 2>&1); c1=$?
-rm -r "$F3/nuevo"; cp "$R"/terceros/rust-crates/adler2-2.0.1.crate "$F3/rust-crates/nueva-9.9.9.crate"
+rm -r "$F3/nuevo"
+# pl_mpeg pasa solo por estar en EN_EL_LEEME: lo mismo con otro nombre, para
+ln -s "$R/terceros/pl_mpeg" "$F3/pl_mpeg_fuera_de_la_lista"
+o4=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L7" "$P" 2>&1); c4=$?
+rm "$F3/pl_mpeg_fuera_de_la_lista"; cp "$R"/terceros/rust-crates/adler2-2.0.1.crate "$F3/rust-crates/nueva-9.9.9.crate"
 o2=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L5" "$P" 2>&1); c2=$?
 rm -f "$F3/rust-crates/nueva-9.9.9.crate"
 o3=$(LICENCIAS_TERCEROS=$F3 python3 -I "$AQUI/licencias64.py" "$T/L6" "$P" 2>&1); c3=$?
-if [ $c1 != 0 ] && grep -q "terceros/nuevo no trae archivo de licencia" <<< "$o1" && [ $c2 != 0 ] && grep -q "nueva-9.9.9" <<< "$o2" && [ $c3 = 0 ]; then
-  ok "nada de otros entra callado: una carpeta nueva de terceros/ sin licencia y una .crate sin su línea en el LEEME paran licencias64.py; sin ellas, va"
-else ko "lo nuevo de terceros/ sin licencia entra callado: ($c1) $(tail -1 <<< "$o1") | ($c2) $(tail -1 <<< "$o2") | ($c3) $(tail -1 <<< "$o3")"; fi
+if [ $c1 != 0 ] && grep -q "terceros/nuevo no trae archivo de licencia" <<< "$o1" && [ $c4 != 0 ] && grep -q "pl_mpeg_fuera_de_la_lista no trae" <<< "$o4" && [ $c2 != 0 ] && grep -q "nueva-9.9.9" <<< "$o2" && [ $c3 = 0 ]; then
+  ok "nada de otros entra callado: una carpeta nueva con código, LEEME y AUTHORS pero sin licencia, pl_mpeg fuera de EN_EL_LEEME y una .crate sin su línea en el LEEME paran licencias64.py; sin ellas, va"
+else ko "lo nuevo de terceros/ sin licencia entra callado: ($c1) $(tail -1 <<< "$o1") | ($c4) $(tail -1 <<< "$o4") | ($c2) $(tail -1 <<< "$o2") | ($c3) $(tail -1 <<< "$o3")"; fi
 
 # GRUB_FIJO=1 con un GRUB distinto del fijado: no se hace
 v=$(python3 -I "$AQUI/licencias64.py" --grub 2>&1); cv=$?
