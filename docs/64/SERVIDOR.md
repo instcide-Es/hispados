@@ -3019,3 +3019,22 @@ desde fuera (sí en QEMU). Memoria tras desplegar (lo que enseña el panel):
 Lo visto en el cx23 y arreglado en la rama (sin desplegar; con la siguiente
 junta): el 502 entre el tope de nginx (33 MB) y el de PANELD (32 MB + 1 KB),
 y el texto de `ADMIN PANEL nginx` (PANEL.md §15.5).
+
+### 20.14 Entrar al Panel con certificado de cliente (28/12/2026): rama `h64srv-mtls`
+
+Una segunda cerradura delante de la contraseña y el 2FA (PANEL.md §16): una
+autoridad propia del equipo (P-256, con el `OPENSSL` del paquete `acme`),
+`ADMIN PANEL cliente ca|nuevo|lista|quita|renueva|modo|crl`, un `.p12` por
+cuenta y aparato (clave que sale una vez), la lista de revocados al día sola,
+y tres modos: `apagado` (como antes), `exigido` (sin certificado, el nginx del
+panel ni contesta; solo TLS 1.3) y `fuera` (exigido salvo por el túnel). El
+ayudante, además, mira que el certificado sea de la cuenta que entra, ata la
+sesión a él y la cierra si se revoca. Si te quedas fuera: por SSH o la
+consola, `ADMIN PANEL cliente modo apagado`. Sin dependencias nuevas.
+
+El protocolo entre PANELD y el ayudante gana un **sexto campo fijo** (el
+certificado; `PANEL_CAMPOS_FIJOS` en `comun.h`): PANELD y el ayudante van en
+el mismo binario (PANEL), así que no se mezclan versiones. Pruebas:
+`pruebas_panel.sh` (con `NGINX_PAQ`, contra el NGINX del paquete de verdad) y
+`pruebas_vps_panel.sh` parte C. Sin desplegar: pendiente de la revisión de
+Claude 1.
