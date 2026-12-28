@@ -90,6 +90,7 @@ módulo PrMusl64
     ; «traza=memoria»: de cada programa, la memoria libre al empezar y la menor
     ; mientras corría (Fisica64.mínimos), y lo que esperaba en la cuarentena
     público variable traza_memoria: bool
+    público variable sin_mlibs: bool
 
     función corre(línea: puntero a byte, esperado: nat64)
         variable p: puntero a Proceso
@@ -334,7 +335,15 @@ módulo PrMusl64
         ; cada página de sus búferes (la cuarentena de Monton64 lo arregla)
         si busca_archivo("MICU") >= 0 entonces corre("MICU", 0) fin            ; ICU (con icudt78l.dat)
         si busca_archivo("MIMG") >= 0 entonces corre("MIMG", 0) fin            ; [etapa 10 e] zlib, libpng, libjpeg-turbo y libwebp
-        si busca_archivo("MLIBS") >= 0 entonces corre("MLIBS", 0) fin          ; [etapa 10 e] las demás bibliotecas que pide Ladybird
+        ; («sinmlibs»: MLIBS gasta 44 MB y en el arranque de 128 MB de las pruebas
+        ; iba al límite; allí no se corre: la memoria apurada la prueba MAPURO)
+        si busca_archivo("MLIBS") >= 0 entonces
+            si sin_mlibs entonces
+                escribir("MLIBS: no se corre en este arranque («sinmlibs»)\n")
+            sino
+                corre("MLIBS", 0)
+            fin
+        fin
         si busca_archivo("MSKIA") >= 0 entonces corre("MSKIA", 0) fin          ; [etapa 10 e] Skia, con el procesador
         si busca_archivo("MCRIPTO") >= 0 entonces corre("MCRIPTO", 0) fin      ; [etapa 10 i] la WebCrypto de Ladybird (BearSSL y monocypher)
         ; [etapa 10 e] las pruebas de AK de Ladybird (TestAK): 12 grupos; con

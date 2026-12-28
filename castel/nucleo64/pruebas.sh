@@ -484,7 +484,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MICU: todo bien (28 pruebas)$" <<< "$v" && grep -q "^MICU: la zona del sistema: Europe/Madrid (readlink de /etc/localtime: /usr/share/zoneinfo/Europe/Madrid)$" <<< "$v" && grep -q "^Programa «MICU»: acaba con el código 0, como debe" <<< "$v" && mismas "$MIC" "$v" \
     && grep -q "^MCURL: todo bien (20 pruebas)$" <<< "$v" && grep -q "^Programa «MCURL»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MIMG: todo bien (16 pruebas)$" <<< "$v" && grep -q "^Programa «MIMG»: acaba con el código 0, como debe" <<< "$v" && mismas "$MIM" "$v" \
-    && { [ -z "$MLB" ] || { grep -q "^MLIBS: todo bien (" <<< "$v" && grep -q "^Programa «MLIBS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MLB" "$v"; }; } \
+    && { [ -z "$MLB" ] || { [ -n "${SIN_MLIBS:-}" ] && grep -q "^MLIBS: no se corre en este arranque («sinmlibs»)$" <<< "$v"; } || { [ -z "${SIN_MLIBS:-}" ] && grep -q "^MLIBS: todo bien (" <<< "$v" && grep -q "^Programa «MLIBS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MLB" "$v"; }; } \
     && grep -q "^MSKIA: todo bien (20 pruebas)$" <<< "$v" && grep -q "^Programa «MSKIA»: acaba con el código 0, como debe" <<< "$v" && skia_bien "$v" \
     && { [ -z "$MRS" ] || { grep -q "^MRUST: todo bien (" <<< "$v" && grep -q "^Programa «MRUST uno dos»: acaba con el código 0, como debe" <<< "$v" && mismas "$MRS" "$v"; }; } \
     && grep -q "^MAK: todo bien (" <<< "$v" && grep -qE "^Programa «MAK( todas)?»: acaba con el código 0, como debe" <<< "$v" && [ -n "$MAKL" ] && [ -n "$MAKT" ] && { grep -qxF "$MAKL" <<< "$v" || grep -qxF "$MAKT" <<< "$v"; } \
@@ -524,7 +524,11 @@ pci_igual() {   # SALIDA opciones de QEMU
 # ([Hispa-Servidor] lo libre con 128 MB depende de lo que va en la unidad en
 # memoria ($MODS): con PANEL, MTLS y SFTPD (1,8 MB más) queda en unos 58,7 MB;
 # por eso 55 o más, y no 60)
-mb1 apagar "$T/mb1.txt" 128; c=$?
+# ([sección 77] sin MLIBS: gasta 44 MB y aquí, con 58 MB libres, llegaba a
+# quedarse con menos de 5: un pread de sqlite fallaba una vez de cada tantas.
+# La memoria apurada la prueba MAPURO, más abajo; MLIBS va en los demás
+# arranques, con memoria de sobra, y si su sqlite falla dice su error)
+mb1 "apagar sinmlibs" "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
 if [ $c = 85 ] && hay $S "^Hispa-64 0.16.4 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: (5[5-9]|[6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
@@ -555,7 +559,7 @@ if e3_bien $S 1; then
   ok "etapa 3 con 1 procesador: «$(serie $S | grep '^Hilos:' | cut -d: -f2 | cut -c1-60)...»; dormir, el suceso, los semáforos y las prioridades, bien"
 else ko "etapa 3 con 1 procesador no dice lo que debe: $(e3_dice $S)"; fi
 e4_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
-e7_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB)"
+SIN_MLIBS=1 e7_ok $S 1 "por multiboot con 1 procesador («pc», 128 MB; sin MLIBS)"
 # [sección 77] la memoria apurada (MAPURO sola: «musl=MAPURO»): con 128 MB,
 # ocupada hasta dejar 3 MB, ninguna llamada al sistema falla porque lo que
 # espera en la cuarentena del montón se devuelve cuando no queda un marco

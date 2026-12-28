@@ -13330,9 +13330,20 @@ la memoria libre al empezar y la menor mientras corría): con la memoria libre
 del arranque de 128 MB de `pruebas.sh` (58 MB al arrancar), MLIBS empieza con
 45 a 49 MB libres y llega a quedarse con entre 0,09 y 4,5 MB según la vuelta
 (6 medidas): por debajo de los 8 MB que caben en la cuarentena, y con un
-margen que cambia de una vuelta a otra. Por eso iba y venía. (MLIBS gasta
-unos 44 MB: con 128 MB esa prueba va al límite con arreglo o sin él; si la
-unidad en memoria crece unos megas más, faltará memoria de verdad.)
+margen que cambia de una vuelta a otra. Por eso iba y venía.
+
+**Lo que no se ha visto**: el fallo, solo, en el arranque entero. En 60
+arranques enteros con el núcleo de antes (40 con esa memoria libre, con el
+núcleo de la junta y el de 36772a57, y MCOMUN de 38 y de 39 pruebas) no
+salió ni una vez. La causa es inferida (el mismo síntoma y el mismo error,
+reproducidos apurando la memoria, y el margen medido): el -1 de la junta
+queda **probablemente cerrado**, no cerrado. Si vuelve, MLIBS dice su error.
+
+**Cada prueba, una cosa**: MLIBS gasta unos 44 MB y en ese arranque iba al
+límite con arreglo o sin él. Ya no se corre en él (`sinmlibs`, que pone
+`pruebas.sh` solo en el arranque de 128 MB; el núcleo dice «MLIBS: no se
+corre en este arranque»): va en los demás, con memoria de sobra. La memoria
+apurada la prueba MAPURO.
 
 **El arreglo**: quien se queda sin marcos devuelve lo que espera.
 - `Fisica64.pide()`: si no hay ningún marco y las interrupciones están
