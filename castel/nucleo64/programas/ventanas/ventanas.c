@@ -1777,6 +1777,23 @@ static void pinta_entrada(void)
 	lz_rect(&L, x, y + 40, ENT_AN, 12, 0x23527C);
 	lz_ui_negrita(&L, x + 22, y + 33, ent_admin == 3 ? "Hispa-64: bloqueado" : ent_admin ? "Hispa-64: como administrador" : base_rota ? "Hispa-64: no se puede entrar" : "Hispa-64: entrar", 0xFFFFFF);
 	y += 64;
+	if (base_rota && !ent_admin) {
+		/* [cuentas E0-1] cerrada: ni cuentas ni campo de contraseña (no hay nada
+		 * que teclear); lo que pasa, en renglones que caben en la caja (antes,
+		 * un solo renglón que se salía de ella, encima del tapiz, y debajo de
+		 * un campo «La contraseña:» y un botón «Entrar» que no eran verdad) */
+		const char *b = "Mirar otra vez";
+
+		lz_ui_negrita(&L, x + 22, y + 18, "La base de cuentas está dañada.", 0xA01818);
+		lz_ui(&L, x + 22, y + 42, "Por seguridad, así no se entra: ni sin contraseña.", 0x1A1E24);
+		lz_ui(&L, x + 22, y + 64, "Repárela arrancando desde otro medio (el de", 0x1A1E24);
+		lz_ui(&L, x + 22, y + 86, "instalación), o restáurela de una copia.", 0x1A1E24);
+		y += 16 + 62 + 24;
+		lz_redondeado(&L, x + ENT_AN - 156, y, 136, 34, 6, C_INICIO);
+		lz_ui_negrita(&L, x + ENT_AN - 156 + 68 - lz_ui_ancho_negrita(b) / 2, y + 23, b, 0xFFFFFF);
+		lz_ui(&L, x + 22, y + 23, "Intro: mirar otra vez", 0x5A6470);
+		return;
+	}
 	for (k = 0; k < n_cu; k++) {
 		if (k == ent_sel) {
 			lz_redondeado(&L, x + 16, y, ENT_AN - 32, ENT_FILA - 4, 6, 0x23527C);
