@@ -1857,6 +1857,9 @@ static void lee_cuentas(void)
 	}
 	if (n_cu > 0 && cu_aviso_tocada(&le, pq, sizeof pq))
 		di("aviso: %s", pq);
+	/* [cuentas E0] (y si no se ha podido poner la marca de que aquí hay cuentas) */
+	if (n_cu > 0 && le.marca_mal && geteuid() == 0)
+		di("aviso: no se puede poner la marca de que aquí hay cuentas (" CU_HUBO ": %s): si la base se perdiera, el equipo se tomaría por uno sin cuentas", strerror(le.marca_mal));
 	if (n_cu == 0)
 		n_cu = -1;		/* (no existe: sin cuentas de verdad) */
 	if (n_cu < 0 && access("/sistema", F_OK) == 0 && cu_nucleo(3, NULL) >= 0) {

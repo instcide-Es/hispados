@@ -1407,16 +1407,22 @@ todos dentro de la de «usuario», administrador sin contraseña). Ahora hay
 una marca al lado de la base, **`/casa/.hispa/usuarios.hubo`**, para todas
 las ediciones (en el servidor ya estaba `primera-entrada.txt`, que sigue):
 
-- la ponen, **antes** de escribir la base, `cu_escribe` (si no puede, no
-  escribe) y el núcleo (`casa_migra_`, el paso 4); y `cu_hay` al leer una
-  base con cuentas que aún no la tenía (las de antes de este cambio: la
-  primera vez que arrancan ENTRAR o VENTANAS, que son uid 0);
+- la ponen `cu_escribe`, **antes** de escribir la base (si no puede, no
+  escribe; siempre hay ya una base: la primera la hace el núcleo), y el
+  núcleo (`casa_migra_`) **nada más nacer la base** y antes de quitar la
+  marca de la migración (con un corte entre medias, la pone al arrancar); y
+  `cu_hay` al leer, si aún no estaba y hay algo donde la base, con cuentas o
+  dañado (las bases de antes de este cambio: la primera vez que arrancan
+  ENTRAR o VENTANAS, que son uid 0; si no se puede poner, lo dicen en el
+  registro);
 - `cu_hay`: **sin base pero con la marca = dañada** («ha desaparecido»). Lo
   usan ENTRAR, VENTANAS, USUARIOS y SSHD, que fallan cerrado igual que con
   la base rota;
 - ORDENES pasa a ENTRAR también si solo queda la marca;
-- el núcleo no pasa la casa a nadie si la marca está y la base no (salvo una
-  migración cortada a medias, que se acaba).
+- el núcleo no pasa la casa a nadie si la marca está y la base no, **tampoco
+  si sigue una marca de la migración**: en una migración a medias de verdad
+  «hubo» aún no está (va después de la base), así que las dos juntas y sin
+  base son una marca vieja que no se pudo quitar y una base perdida después.
 
 La marca solo se quita a mano, como uid 0 desde otro medio (o con la casa
 entera, al formatear): quitarla con la base perdida vuelve a ser «sin

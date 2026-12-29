@@ -118,18 +118,13 @@ static int hubo_pon(void)
 	fd = open(CU_HUBO, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return errno == EEXIST ? 0 : -1;
+	/* (lo que cuenta es que esté, no lo que diga: si escribir falla, se queda
+	 * —otro que llegue a la vez ya la ha visto puesta— y se dice que ha ido mal) */
 	bien = write(fd, t, sizeof t - 1) == (ssize_t)(sizeof t - 1) && fsync(fd) == 0;
 	if (close(fd))
 		bien = 0;
-	if (!bien) {
-		int e = errno;
-
-		unlink(CU_HUBO);
-		errno = e;
-		return -1;
-	}
 	carpeta_al_disco(CU_HUBO);
-	return 0;
+	return bien ? 0 : -1;
 }
 
 int cu_hay(cu_usuario *u, int max, cu_leida *e)
@@ -141,23 +136,28 @@ int cu_hay(cu_usuario *u, int max, cu_leida *e)
 	errno = 0;
 	n = cu_lee_e(u, max, &x);
 	er = errno;
-	if (e)
-		*e = x;
-	if (n >= 1) {
-		/* (una base de antes de la marca: se le pone ahora, si se puede;
-		 * quien entra y quien abre la pantalla de entrada son uid 0) */
-		hubo_pon();
-		return n;
-	}
-	/* (sin cuentas de verdad: ni el archivo ni nada que se llame así... */
 	if (n < 0 && er == ENOENT && lstat(CU_BASE, &st) < 0 && errno == ENOENT) {
-		/* ...ni la marca de que las hubo: con ella, la base ha desaparecido) */
+		/* (sin cuentas de verdad: ni el archivo, ni nada que se llame así, ni
+		 * la marca de que las hubo: con ella, la base ha desaparecido) */
+		if (e)
+			*e = x;
 		if (lstat(CU_HUBO, &st) == 0 || errno != ENOENT) {
 			errno = ENOENT;
 			return CU_MAL_ROTA;
 		}
 		return 0;
 	}
+	/* (hay algo donde la base, con cuentas o dañado: aquí hay o hubo cuentas.
+	 * A una base de antes de la marca se le pone ahora, también si está
+	 * dañada —que quitar el archivo roto para arreglarlo no la deje en «sin
+	 * cuentas»—; quien entra y quien abre la pantalla de entrada son uid 0.
+	 * Si no se puede, queda dicho en marca_mal) */
+	if (hubo_pon() < 0)
+		x.marca_mal = errno ? errno : EIO;
+	if (e)
+		*e = x;
+	if (n >= 1)
+		return n;
 	errno = n < 0 ? (er && er != ENOENT ? er : EIO) : 0;
 	return CU_MAL_ROTA;
 }
@@ -237,7 +237,7 @@ int cu_lee_e(cu_usuario *u, int max, cu_leida *e)
 	size_t cabe = 0;
 	ssize_t ll;
 	int n = 0, nl = 0, k;
-	cu_leida x = { 0, 0, 0 };
+	cu_leida x = { 0, 0, 0, 0 };
 
 	if (e)
 		*e = x;

@@ -328,7 +328,7 @@ static int primera_cuenta(void)
 int main(void)
 {
 	cu_usuario U[CU_MAX];
-	int n, k, malas = 0, avisada = 0;
+	int n, k, malas = 0, avisada = 0, sin_marca = 0;
 	char nom[64], c[200], c2[200];
 
 	/* [fase 3] el CD de instalación de Hispa-Servidor: solo instalar */
@@ -373,6 +373,12 @@ int main(void)
 		if (n >= 1 && !avisada && cu_aviso_tocada(&le, pq, sizeof pq)) {
 			printf("ENTRAR: aviso: %s\n", pq);
 			avisada = 1;
+		}
+		/* [cuentas E0] (y si no se ha podido poner la marca de que aquí hay cuentas) */
+		if (n >= 1 && !sin_marca && le.marca_mal && geteuid() == 0) {
+			printf("ENTRAR: aviso: no se puede poner la marca de que aquí hay cuentas (" CU_HUBO ": %s): si la base se perdiera, el equipo se tomaría por uno sin cuentas\n",
+			       strerror(le.marca_mal));
+			sin_marca = 1;
 		}
 		/* [H-3] por SSH, ENTRAR solo crea la primera cuenta: con cuentas (la
 		 * acaba de crear, o la creó otra sesión), se acaba la sesión. Antes

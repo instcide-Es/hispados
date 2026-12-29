@@ -680,6 +680,14 @@ módulo Casa64
     ; espera, y luego ve /casa/.hispa/usuarios y le da EEXIST (sin el
     ; cerrojo, podía tomar la marca a medias del primero por un corte de luz
     ; y seguirla como suya)
+    ; [cuentas E0] la marca «aquí hubo cuentas» (/casa/.hispa/usuarios.hubo): 0 o el error
+    función pon_hubo_(t: puntero a byte): ent64
+        devolver escribe_entero("/casa/.hispa/usuarios.hubo", t, nat64(largo(t)))
+    fin
+    función pon_hubo(): ent64
+        devolver pon_hubo_("Hispa-64: aquí hubo cuentas. Si /casa/.hispa/usuarios desaparece, con esta marca no se entra sin contraseña.\n")
+    fin
+
     variable migra_m: Mutex
     público función casa_migra(pedido: puntero a byte): ent64
         variable r: ent64
@@ -717,15 +725,23 @@ módulo Casa64
                 si r < 0 entonces escribir("no se puede quitar (", r, "); ") sino escribir("quitada; ") fin
                 escribir("ni la base ni las casas se tocan\n")
             fin
+            ; (y la marca de que aquí hay cuentas, si el corte fue antes de ponerla)
+            si no está_casa("/.hispa/usuarios.hubo") entonces pon_hubo() fin
             devolver EEXIST
         fin
         ; [cuentas E0] «aquí hubo cuentas» (la marca /casa/.hispa/usuarios.hubo,
-        ; que se pone antes de escribir la base: abajo, y cuentas.c) y la base
+        ; que se pone nada más escribir la base: abajo, y cuentas.c) y la base
         ; ya no está: no es una casa de antes que pasar al primer usuario. Si
         ; se pasara, las casas de todos acababan dentro de la de «usuario»,
-        ; administrador y sin contraseña. Se deja como está, para repararla
-        si no a_medias y está_casa("/.hispa/usuarios.hubo") entonces
-            escribir("Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y la base /casa/.hispa/usuarios no está: la casa no se pasa a nadie; repare la base desde otro medio\n")
+        ; administrador y sin contraseña. Se deja como está, para repararla.
+        ; También si sigue la marca de la migración: en una migración a medias
+        ; de verdad aún no hay «hubo» (va después de la base); si están las
+        ; dos y no hay base, es una marca vieja que no se pudo quitar, y la
+        ; base se ha perdido después
+        si está_casa("/.hispa/usuarios.hubo") entonces
+            escribir("Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y la base /casa/.hispa/usuarios no está: la casa no se pasa a nadie")
+            si a_medias entonces escribir(" (tampoco con la marca de la migración, /casa/.hispa/migra, que seguía)") fin
+            escribir("; repare la base desde otro medio\n")
             devolver EEXIST
         fin
         b := reserva(LARGO_BASE)
@@ -826,16 +842,7 @@ módulo Casa64
             fin
             si quedan = n entonces romper fin
         fin
-        ; 4. la base, con el primero (administrador, sin contraseña); y antes,
-        ; la marca de que aquí hay cuentas ([cuentas E0]: si no se puede, no
-        ; hay base)
-        copia_texto(b, "Hispa-64: aquí hubo cuentas. Si /casa/.hispa/usuarios desaparece, con esta marca no se entra sin contraseña.\n", 1024)
-        r := escribe_entero("/casa/.hispa/usuarios.hubo", b, nat64(largo(b)))
-        si r < 0 entonces
-            escribir("Casa: no se puede escribir /casa/.hispa/usuarios.hubo (", r, ")\n")
-            libera(b)
-            devolver r
-        fin
+        ; 4. la base, con el primero (administrador, sin contraseña)
         copia_texto(b, "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano.\n", 1024)
         junta(b, dirección(cuenta[0]), 1024)
         junta(b, ":1000:1:", 1024)
@@ -848,6 +855,11 @@ módulo Casa64
             libera(b)
             devolver r
         fin
+        ; 4 b. [cuentas E0] y nada más nacer la base, la marca de que aquí hay
+        ; cuentas (después de la base y antes de quitar la de la migración: con
+        ; un corte entre medias, arriba se pone al arrancar)
+        r := pon_hubo()
+        si r < 0 entonces escribir("Casa: no se puede escribir /casa/.hispa/usuarios.hubo (", r, "): se pondrá al entrar\n") fin
         ; 5. fuera la marca; y lo de siempre en la suya
         vfs_borra(nulo, "/casa/.hispa/migra", falso)
         copia_texto(dirección(t[0]), "/casa/", 320)

@@ -171,8 +171,27 @@ static void hubo(void)
 	r = symlink(CU_CASA "/.hispa/no-existe", CU_BASE);
 	errno = 0;
 	n = cu_hay(u, CU_MAX, &e);
-	mira(r == 0 && n == CU_MAL_ROTA && errno && errno != ENOENT && access(CU_HUBO, F_OK) < 0, "cu_hay: un enlace colgante en el sitio de la base no es «sin cuentas»: dañada (no se puede leer), y no pone la marca");
+	mira(r == 0 && n == CU_MAL_ROTA && errno && errno != ENOENT && access(CU_HUBO, F_OK) == 0, "cu_hay: un enlace colgante en el sitio de la base no es «sin cuentas»: dañada (no se puede leer); y pone la marca (algo hay)");
 	unlink(CU_BASE);
+	/* (una base de antes, dañada y sin marca: se le pone, para que quitar el archivo roto no sea «sin cuentas») */
+	unlink(CU_HUBO);
+	pon_base("esto no es una cuenta\n");
+	n = cu_hay(u, CU_MAX, &e);
+	unlink(CU_BASE);
+	r = cu_hay(u, CU_MAX, &e);
+	mira(n == CU_MAL_ROTA && r == CU_MAL_ROTA && access(CU_HUBO, F_OK) == 0, "hubo: una base dañada sin marca: cu_hay se la pone, y si luego se quita el archivo roto sigue sin ser «sin cuentas»");
+	/* (si la marca no se puede poner, se sabe: marca_mal) */
+	unlink(CU_HUBO);
+	pon_base(antes);
+	if (geteuid() != 0 && chmod(CU_CASA "/.hispa", 0500) == 0) {
+		n = cu_hay(u, CU_MAX, &e);
+		chmod(CU_CASA "/.hispa", 0700);
+		mira(n == 2 && e.marca_mal == EACCES && access(CU_HUBO, F_OK) < 0, "hubo: si la marca no se puede poner (la carpeta, de solo leer), se entra igual y queda dicho (marca_mal)");
+	}
+	n = cu_hay(u, CU_MAX, &e);
+	mira(n == 2 && e.marca_mal == 0 && access(CU_HUBO, F_OK) == 0, "hubo: puesta, sin nada que decir");
+	unlink(CU_BASE);
+	unlink(CU_HUBO);
 	/* el contador de uid: bien, no está, con basura, vacío */
 	unlink(CU_BASE ".uid");
 	mira(cu_uid_contador(t, sizeof t) == 0, "el contador de uid: si no lo hay, no es un fallo (una base de antes)");

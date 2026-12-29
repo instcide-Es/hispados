@@ -44,7 +44,8 @@
 #define CU_BASE CU_CASA "/.hispa/usuarios"
 #endif
 /* [cuentas E0] «aquí hubo cuentas»: una marca al lado de la base, que se pone al
- * escribirla (y al leerla con cuentas, si aún no estaba: las de antes). Si la
+ * escribirla (y al leerla, si aún no estaba y hay algo en su sitio, con cuentas
+ * o dañado: las de antes; si no se puede, cu_leida.marca_mal). Si la
  * base DESAPARECE y la marca sigue, no es «sin cuentas» (el escritorio abierto,
  * la casa pasada otra vez «al primer usuario»): es una base dañada. Solo se
  * quita a mano, como uid 0 (o con la casa entera, al formatear) */
@@ -78,6 +79,7 @@ typedef struct {
 	int raras;		/* líneas que no son ni cuenta, ni comentario, ni vacías */
 	int linea_rara;		/* la primera (desde 1), o 0 */
 	int sobran;		/* cuentas buenas que no han cabido en «max» */
+	int marca_mal;		/* (cu_hay) el errno de no poder poner la marca CU_HUBO; 0, puesta o no tocaba */
 } cu_leida;
 int cu_lee_e(cu_usuario *u, int max, cu_leida *e);	/* como cu_lee, y en e (o NULL) cómo ha ido */
 /* [E0-1] para quien decide «¿hay cuentas?» (ENTRAR, VENTANAS, USUARIOS, SSHD):
