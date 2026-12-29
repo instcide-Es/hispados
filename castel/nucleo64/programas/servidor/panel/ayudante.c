@@ -59,14 +59,23 @@ static int alta_s(void)
 /* ---- los ajustes (panel.txt) ---- */
 static int aj_puerto = 8443, aj_sesion_min = 30;
 static char aj_desde[8] = "tunel", aj_alta[8] = "codigo";
+/* (mTLS, 28/12/2026) el certificado de cliente: «apagado» (como antes),
+ * «exigido» (sin uno bueno, el nginx del panel ni enseña la página) o «fuera»
+ * (exigido salvo por el túnel; docs/64/PANEL.md §16) */
+static char aj_cliente[10] = "apagado";
+static struct stat aj_visto;
 
 static void lee_ajustes(void)
 {
 	char r[400], *t, *l, *q;
 	snprintf(r, sizeof r, "%s/panel.txt", p_dir_panel());
+	if (stat(r, &aj_visto) < 0)
+		memset(&aj_visto, 0, sizeof aj_visto);
 	t = lee_archivo(r, 65536, 0);
 	if (!t)
 		return;
+	/* (mTLS) el modo, lo que diga el archivo: sin la línea, apagado */
+	copia(aj_cliente, "apagado", sizeof aj_cliente);
 	for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
 		char *v = strchr(l, '=');
 		if (!v || l[0] == '#')
@@ -80,6 +89,8 @@ static void lee_ajustes(void)
 			copia(aj_desde, v, sizeof aj_desde);
 		else if (!strcmp(l, "alta_web") && (!strcmp(v, "si") || !strcmp(v, "no") || !strcmp(v, "codigo")))
 			copia(aj_alta, v, sizeof aj_alta);
+		else if (!strcmp(l, "cliente") && cliente_modo_valido(v))
+			copia(aj_cliente, v, sizeof aj_cliente);
 	}
 	free(t);
 }
@@ -87,9 +98,48 @@ static void lee_ajustes(void)
 static int guarda_ajustes(void)
 {
 	char r[400], t[400];
-	int n = snprintf(t, sizeof t, "# el Panel Hispa (lo escribe el panel)\npuerto=%d\ndesde=%s\nalta_web=%s\nsesion_min=%d\n", aj_puerto, aj_desde, aj_alta, aj_sesion_min);
+	int n = snprintf(t, sizeof t, "# el Panel Hispa (lo escribe el panel)\npuerto=%d\ndesde=%s\nalta_web=%s\nsesion_min=%d\ncliente=%s\n", aj_puerto, aj_desde, aj_alta, aj_sesion_min, aj_cliente);
 	snprintf(r, sizeof r, "%s/panel.txt", p_dir_panel());
-	return escribe_archivo(r, t, n, 0600);
+	if (escribe_archivo(r, t, n, 0600) < 0)
+		return -1;
+	if (stat(r, &aj_visto) < 0)
+		memset(&aj_visto, 0, sizeof aj_visto);
+	return 0;
+}
+
+/* (mTLS) el modo del certificado de cliente */
+const char *panel_cliente(void) { return aj_cliente; }
+int cliente_modo_valido(const char *m)
+{
+	return !strcmp(m, "apagado") || !strcmp(m, "exigido") || !strcmp(m, "fuera");
+}
+int panel_cliente_pon(const char *m)
+{
+	char antes[sizeof aj_cliente];
+	if (!cliente_modo_valido(m))
+		return -1;
+	lee_ajustes();
+	copia(antes, aj_cliente, sizeof antes);
+	copia(aj_cliente, m, sizeof aj_cliente);
+	if (guarda_ajustes() < 0) {
+		copia(aj_cliente, antes, sizeof aj_cliente);
+		return -1;
+	}
+	return 0;
+}
+
+/* panel.txt lo cambia también la consola (ADMIN PANEL cliente modo, desde...):
+ * si ha cambiado desde la última vez, otra vez */
+void ayudante_ajustes_al_dia(void)
+{
+	char r[400];
+	struct stat st;
+	snprintf(r, sizeof r, "%s/panel.txt", p_dir_panel());
+	if (stat(r, &st) < 0)
+		memset(&st, 0, sizeof st);
+	if (st.st_mtim.tv_sec != aj_visto.st_mtim.tv_sec || st.st_mtim.tv_nsec != aj_visto.st_mtim.tv_nsec || st.st_size != aj_visto.st_size
+	    || st.st_ino != aj_visto.st_ino)
+		lee_ajustes();
 }
 
 int panel_puerto_publico(void) { return aj_puerto; }
@@ -134,7 +184,7 @@ void r_mal(resp *r, const char *fmt, ...)
 
 const char *arg_n(const pet *p, const char *clave, uint32_t *n)
 {
-	const char *v = msg_arg(p->m, 5, clave, n);
+	const char *v = msg_arg(p->m, PANEL_CAMPOS_FIJOS, clave, n);
 	return v ? v : "";
 }
 const char *arg(const pet *p, const char *clave)
@@ -147,6 +197,7 @@ struct sesion {
 	int vivo;
 	char tok[65], csrf[33], id[9];
 	char usuario[24], ip[64], nav[100];
+	char serie[72], cn[50];	/* (mTLS) el certificado de cliente con el que entró («» sin él) */
 	int64_t creada, usada, t2fa;
 	int fallos2fa;		/* [auditoría M4] códigos malos en «reconfirma» */
 };
@@ -199,6 +250,11 @@ static void ses_barre(void)
 		if (s->vivo && (t - s->usada > aj_sesion_min * 60 || t - s->creada > SES_MAX_S)) {
 			p_apunta("%s: la sesión %s caduca", s->usuario, s->id);
 			ses_borra(s, "la sesión caduca");
+		} else if (s->vivo && s->serie[0] && !cliente_vale_serie(s->serie)) {
+			/* (mTLS) su certificado, revocado (o caducado): la sesión y su
+			 * terminal, fuera ya, sin esperar a la próxima petición */
+			p_apunta("%s: la sesión %s se cierra: su certificado de cliente (serie %s, «%s») ya no vale", s->usuario, s->id, s->serie, s->cn);
+			ses_borra(s, "su certificado de cliente ya no vale");
 		}
 	}
 }
@@ -206,6 +262,7 @@ static void ses_barre(void)
 struct pend {
 	int vivo, alta, revelado, intentos;
 	char tok[65], usuario[24], ip[64];
+	char serie[72];		/* (mTLS) el certificado del primer paso: el segundo, con el mismo */
 	int64_t hasta;
 	uint8_t secreto[20];
 };
@@ -869,6 +926,38 @@ static struct pend *nuevo_pend(const char *usuario, const char *ip)
 	return &PEND[libre];
 }
 
+/* (mTLS, 28/12/2026) el certificado de cliente al entrar. nginx ya lo ha
+ * comprobado (la autoridad del equipo, la lista de revocados, las fechas);
+ * aquí, por si acaso y con lo que nginx no sabe: que sea de esta cuenta
+ * (anamaria.movil solo vale para anamaria), que esté en la lista de lo
+ * emitido aquí y sin revocar (aunque la lista que tiene nginx sea de antes), y
+ * que, si el modo lo pide, venga. 1 sigue; 0 no (r dice por qué) */
+static int cliente_vale(pet *p, resp *r, const char *usuario)
+{
+	ayudante_ajustes_al_dia();
+	if (p->cli_serie[0]) {
+		if (!cliente_vale_serie(p->cli_serie)) {
+			cuenta_fallo(p->ip, 0);
+			p_apunta("entrada con un certificado de cliente que ya no vale (serie %s, «%s.%s») desde %s: no", p->cli_serie, p->cli_cuenta, p->cli_aparato, p->ip);
+			r_mal(r, "Ese certificado de cliente ya no vale (revocado o caducado). Pide otro al administrador (ADMIN PANEL cliente nuevo).");
+			return 0;
+		}
+		if (strcmp(p->cli_cuenta, usuario)) {
+			cuenta_fallo(p->ip, 0);
+			p_apunta("entrada como «%s» con el certificado de «%s» (serie %s) desde %s: no", nombre_valido(usuario, 23) ? usuario : "?", p->cli_cuenta, p->cli_serie, p->ip);
+			r_mal(r, "Este certificado de cliente es de la cuenta «%s»: con él solo se entra como «%s».", p->cli_cuenta, p->cli_cuenta);
+			return 0;
+		}
+		return 1;
+	}
+	if (cliente_hace_falta(p->ip)) {
+		p_apunta("entrada sin certificado de cliente desde %s, con el modo «%s»: no (¿el nginx del panel no lo pide?)", p->ip, aj_cliente);
+		r_mal(r, "Para entrar en este panel hace falta el certificado de cliente (instalado en el navegador).");
+		return 0;
+	}
+	return 1;
+}
+
 static void da_sesion(pet *p, resp *r, const char *usuario)
 {
 	struct sesion *s = nueva_ses(usuario, p->ip, p->nav);
@@ -877,7 +966,33 @@ static void da_sesion(pet *p, resp *r, const char *usuario)
 	jb_kc(&r->j, "csrf", s->csrf);
 	apunta_conocida(usuario, p->ip);
 	p->s = s;
-	auditoria(p, "entra (sesión %s)", s->id);
+	if (p->cli_serie[0]) {
+		copia(s->serie, p->cli_serie, sizeof s->serie);
+		snprintf(s->cn, sizeof s->cn, "%s.%s", p->cli_cuenta, p->cli_aparato);
+		auditoria(p, "entra (sesión %s, con el certificado de cliente «%s», serie %s)", s->id, s->cn, s->serie);
+	} else
+		auditoria(p, "entra (sesión %s%s)", s->id, strcmp(aj_cliente, "apagado") ? ", sin certificado de cliente: por el túnel" : "");
+}
+
+/* (mTLS) cada petición con sesión: con el mismo certificado con el que entró
+ * (o ninguno, si entró sin él y ahora no hace falta), y que siga valiendo */
+static int ses_cliente_sigue(const pet *p, char *por, size_t cabe)
+{
+	const struct sesion *s = p->s;
+	ayudante_ajustes_al_dia();
+	if (strcmp(s->serie, p->cli_serie)) {
+		snprintf(por, cabe, "la petición llega con otro certificado de cliente (o sin el de la sesión)");
+		return 0;
+	}
+	if (s->serie[0] && !cliente_vale_serie(s->serie)) {
+		snprintf(por, cabe, "su certificado de cliente ya no vale (revocado o caducado)");
+		return 0;
+	}
+	if (!s->serie[0] && cliente_hace_falta(p->ip)) {
+		snprintf(por, cabe, "ahora hace falta el certificado de cliente (modo «%s»)", aj_cliente);
+		return 0;
+	}
+	return 1;
 }
 
 static void a_entra(pet *p, resp *r)
@@ -893,6 +1008,8 @@ static void a_entra(pet *p, resp *r)
 		r_mal(r, "Esta dirección está bloqueada por intentos fallidos: prueba dentro de %d minutos.", (v + 59) / 60);
 		return;
 	}
+	if (!cliente_vale(p, r, u))
+		return;
 	snprintf(cu, sizeof cu, "@%s", u);
 	f = nombre_valido(u, 23) ? fallo_de(cu, 0) : 0;
 	if (f && f->hasta > t && !conocida(u, p->ip)) {
@@ -909,6 +1026,7 @@ static void a_entra(pet *p, resp *r)
 	lee_2fa();
 	d = df_de(u, 0);
 	pe = nuevo_pend(u, p->ip);
+	copia(pe->serie, p->cli_serie, sizeof pe->serie);
 	jb_kc(&r->j, "pend", pe->tok);
 	if (d && d->secreto[0]) {
 		jb_kc(&r->j, "paso", "2fa");
@@ -947,8 +1065,12 @@ static void a_alta_2fa(pet *p, resp *r)
 {
 	struct pend *pe = busca_pend(arg(p, "pend"), p->ip);
 	struct dosf *d;
-	if (!pe || !pe->alta) {
+	if (!pe || !pe->alta || strcmp(pe->serie, p->cli_serie)) {
 		r_mal(r, "Ha pasado demasiado tiempo: vuelve a empezar.");
+		return;
+	}
+	if (!cliente_vale(p, r, pe->usuario)) {
+		memset(pe, 0, sizeof *pe);
 		return;
 	}
 	lee_2fa();
@@ -998,8 +1120,13 @@ static void a_entra_2fa(pet *p, resp *r)
 		r_mal(r, "Esta dirección está bloqueada por intentos fallidos: prueba dentro de %d minutos.", (v + 59) / 60);
 		return;
 	}
-	if (!pe) {
+	if (!pe || strcmp(pe->serie, p->cli_serie)) {
+		/* (mTLS) el segundo paso, con el mismo certificado que el primero */
 		r_mal(r, "Ha pasado demasiado tiempo: vuelve a empezar.");
+		return;
+	}
+	if (!cliente_vale(p, r, pe->usuario)) {
+		memset(pe, 0, sizeof *pe);
 		return;
 	}
 	copia(usuario, pe->usuario, sizeof usuario);
@@ -1144,6 +1271,7 @@ static void a_sesiones(pet *p, resp *r)
 		jb_kc(&r->j, "usuario", s->usuario);
 		jb_kc(&r->j, "ip", s->ip);
 		jb_kc(&r->j, "navegador", s->nav);
+		jb_kc(&r->j, "certificado", s->cn);
 		jb_kn(&r->j, "desde", s->creada);
 		jb_kn(&r->j, "usada", s->usada);
 		jb_kn(&r->j, "esta", s == p->s);
@@ -1998,7 +2126,7 @@ static void atiende(int fd)
 	const struct accion *a = 0;
 	memset(&r, 0, sizeof r);
 	jb_ini(&r.j);
-	if (msg_lee(fd, &m, PANEL_MAX_MSG, 15000) < 0 || m.n < 5)
+	if (msg_lee(fd, &m, PANEL_MAX_MSG, 15000) < 0 || m.n < PANEL_CAMPOS_FIJOS)
 		goto fin_sin;
 	memset(&p, 0, sizeof p);
 	p.m = &m;
@@ -2010,6 +2138,13 @@ static void atiende(int fd)
 			nav[i] = ' ';
 	p.ip = ip;
 	p.nav = nav;
+	/* (mTLS) el certificado de cliente que dice el nginx del panel (PANELD
+	 * ya lo ha mirado; aquí otra vez: con otra forma, la petición no vale) */
+	if (m.v[5][0] && !cliente_valido(m.v[5], p.cli_serie, sizeof p.cli_serie, p.cli_cuenta, sizeof p.cli_cuenta, p.cli_aparato, sizeof p.cli_aparato)) {
+		p_apunta("desde %s: %s con un certificado de cliente de forma rara: no", ip, p.accion);
+		r_mal(&r, "La petición no vale.");
+		goto fin;
+	}
 	for (i = 0; i < sizeof ACC / sizeof *ACC; i++)
 		if (!strcmp(ACC[i].n, p.accion))
 			a = &ACC[i];
@@ -2026,6 +2161,14 @@ static void atiende(int fd)
 			p_apunta("«%s» ya no es una cuenta de administrador con 2FA: sus sesiones se cierran", p.s->usuario);
 			cierra_ses_de(p.s->usuario, 0, "la cuenta ya no es de administrador (o no tiene 2FA)");
 			p.s = 0;
+		}
+		if (p.s) {
+			char por[160];
+			if (!ses_cliente_sigue(&p, por, sizeof por)) {
+				p_apunta("%s (desde %s): la sesión %s se cierra: %s", p.s->usuario, ip, p.s->id, por);
+				ses_borra(p.s, por);
+				p.s = 0;
+			}
 		}
 		if (!p.s) {
 			r.estado = "entra";
@@ -2225,6 +2368,16 @@ int ayudante_desde(const char *de, char *m, size_t cabe)
 	}
 	p_apunta("consola: el panel (puerto %d), %s", aj_puerto, desde_texto(de));
 	snprintf(m, cabe, "el puerto %d, abierto %s", aj_puerto, desde_texto(de));
+	/* (mTLS) en «fuera», lo que no pide certificado depende de esto (el
+	 * túnel solo con «tunel»): la configuración de nginx, ya */
+	if (!strcmp(aj_cliente, "fuera")) {
+		char r[400], t[4300];
+		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
+		if (access(r, F_OK) == 0 && panel_nginx_al_dia(t, sizeof t) < 0) {
+			snprintf(m, cabe, "el puerto %d está abierto %s, pero el nginx del panel no coge lo de «fuera»: %s", aj_puerto, desde_texto(de), t);
+			return -1;
+		}
+	}
 	return 0;
 }
 
@@ -2266,6 +2419,9 @@ int ayudante_consola(int argc, char **argv)
 		return primera_main(argc - 1, argv + 1);
 	if (argc >= 1 && !strcmp(argv[0], "nginx"))
 		return primera_nginx();
+	/* (mTLS, 28/12/2026) los certificados de cliente del panel */
+	if (argc >= 1 && !strcmp(argv[0], "cliente"))
+		return cliente_consola(argc - 1, argv + 1);
 	if (argc >= 2 && !strcmp(argv[0], "desde")) {
 		char m[300];
 		int x = ayudante_desde(argv[1], m, sizeof m);
@@ -2513,6 +2669,10 @@ int ayudante_main(void)
 	php_webs_ini();
 	/* [fase 3] lo que dejó la primera entrada (nginx delante del panel) */
 	ayudante_pendiente();
+	/* (mTLS) la autoridad de los clientes del panel: lo publicado para nginx,
+	 * igual que lo suyo, y la lista de revocados al día (antes de mirar la
+	 * configuración: nginx -t la lee) */
+	cliente_al_arrancar();
 	/* (VPS) si ya había nginx delante: su configuración, la de ahora */
 	panel_conf_al_arrancar();
 	/* (la contraseña falsa: para que una cuenta que no existe tarde lo mismo) */
@@ -2541,8 +2701,10 @@ int ayudante_main(void)
 		struct pollfd q = { lfd, POLLIN, 0 };
 		int r = poll(&q, 1, 1000);
 		tareas_mira();
+		ayudante_ajustes_al_dia();
 		ses_barre();
 		ayudante_pendiente_tic();
+		cliente_tic();
 		if (r > 0 && (q.revents & POLLIN)) {
 			int fd = accept4(lfd, 0, 0, SOCK_CLOEXEC);
 			struct ucred u;

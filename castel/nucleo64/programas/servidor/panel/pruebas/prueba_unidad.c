@@ -221,6 +221,29 @@ int main(void)
 	     && !dominio_valido(".a.es") && !dominio_valido("a.es."),
 	     "dominios: los buenos sí; con «-» al principio o al final de una parte, sin punto, «..», mayúsculas, «_», «;», salto de línea, espacio: no");
 	MIRA(nombre_valido("web-1_a", 31) && !nombre_valido("Web", 31) && !nombre_valido("a/b", 31) && !nombre_valido("", 31), "nombres de servicio");
+	/* (mTLS) lo que pone el nginx del panel en X-Hispa-Cliente, y el aparato */
+	{
+		char se[72], cu[24], ap[24];
+		MIRA(cliente_valido("00A1B2;CN=anamaria.movil", se, sizeof se, cu, sizeof cu, ap, sizeof ap) && !strcmp(se, "A1B2") && !strcmp(cu, "anamaria") && !strcmp(ap, "movil"),
+		     "mTLS: «00A1B2;CN=anamaria.movil»: la serie sin ceros, la cuenta y el aparato");
+		MIRA(!cliente_valido("", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=anamaria", 0, 0, 0, 0, 0, 0) && !cliente_valido("a1;CN=ana.movil", 0, 0, 0, 0, 0, 0)
+		     && !cliente_valido("A1;CN=ana.movil,O=x", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;O=x,CN=ana.movil", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=Ana.movil", 0, 0, 0, 0, 0, 0)
+		     && !cliente_valido("A1;CN=ana.mo vil", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=ana.-movil", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=ana.movil.x", 0, 0, 0, 0, 0, 0)
+		     && !cliente_valido("A;CN=ana.movil", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1 ;CN=ana.movil", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=.movil", 0, 0, 0, 0, 0, 0)
+		     && !cliente_valido("A1;CN=ana.", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=ana.12345678901234567", 0, 0, 0, 0, 0, 0)
+		     && !cliente_valido("A1;CN=ana.movil\"", 0, 0, 0, 0, 0, 0) && !cliente_valido("A1;CN=ana;CN=b.c", 0, 0, 0, 0, 0, 0),
+		     "mTLS: sin serie, sin aparato, serie en minúsculas o de una cifra, otros campos del sujeto, mayúsculas, espacios, «-» al principio, dos puntos, comillas, de más de 16: no");
+		MIRA(aparato_valido("movil") && aparato_valido("portatil-2") && !aparato_valido("-x") && !aparato_valido("") && !aparato_valido("a_b") && !aparato_valido("a.b")
+		     && !aparato_valido("móvil") && !aparato_valido("12345678901234567"),
+		     "mTLS: el aparato, a-z 0-9 y «-» (no al principio), hasta 16");
+	}
+	{
+		const char *t = "POST /api/entra HTTP/1.1\r\nHost: p\r\nX-Hispa-Cliente: A1;CN=a.b\r\nX-Hispa-Cliente: B2;CN=c.d\r\nContent-Length: 0\r\n\r\n";
+		const char *t2 = "POST /api/entra HTTP/1.1\r\nHost: p\r\nX-Hispa-Cliente: A1;CN=a.b\r\nContent-Length: 0\r\n\r\n";
+		http_pet q;
+		MIRA(http_analiza(t, strlen(t), &q, 100) == 400 && http_analiza(t2, strlen(t2), &q, 100) == 0 && !strcmp(q.cliente, "A1;CN=a.b"),
+		     "mTLS: X-Hispa-Cliente dos veces, 400; una, se lee");
+	}
 	/* el QR: lo lee zbarimg en pruebas_panel.sh; aquí, el tamaño */
 	{
 		static uint8_t m[QR_MAX][QR_MAX];

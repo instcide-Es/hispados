@@ -817,7 +817,7 @@ int main(int argc, char **argv)
 		}
 		return primera_main(argc - 2, argv + 2);
 	}
-	if (argc >= 2 && (!strcmp(argv[1], "primera") || !strcmp(argv[1], "nginx")))
+	if (argc >= 2 && (!strcmp(argv[1], "primera") || !strcmp(argv[1], "nginx") || !strcmp(argv[1], "cliente")))
 		return ayudante_consola(argc - 1, argv + 1);
 	printf("PANEL, el Panel Hispa (la administración del servidor por la web).\n"
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
@@ -827,6 +827,7 @@ int main(int argc, char **argv)
 	       "                                (solo Tailscale, la red de casa, o Internet)\n"
 	       "  ADMIN PANEL nginx             nginx delante del panel (TLS en el puerto 8443)\n"
 	       "  ADMIN PANEL primera           repetir la primera entrada guiada\n"
+	       "  ADMIN PANEL cliente ...       entrar con certificado de cliente (mTLS): «ADMIN PANEL cliente ayuda»\n"
 	       "  PANEL huella                  la huella SHA-256 del certificado del panel\n"
 	       "Los servicios: «panel» (PANEL --servicio), «panel-ayudante» (PANEL --ayudante) y «cron» (PANEL --cron).\n");
 	return argc >= 2 && strcmp(argv[1], "--ayuda") ? 2 : 0;

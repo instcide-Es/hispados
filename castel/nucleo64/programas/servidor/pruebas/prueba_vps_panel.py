@@ -152,6 +152,13 @@ def entra(n, secreto, clave, cuenta, con_malo):
         mt = j.get('datos', {}).get('mem_total', 0)
         mira(3584 << 20 <= mt <= 4096 << 20 and 0 < j['datos'].get('mem_libre', 0) <= mt,
              'la memoria total que da el panel: %d MB, la RAM de la máquina (4096 MB con -m 4096), sin el hueco de PCI' % (mt >> 20), j.get('datos', {}).get('mem_total'))
+        # (29/12/2026, visto en el cx23) «El sistema» es /sistema (las copias A/B), con su tamaño;
+        # «/» (la unidad en memoria, 0 bloques) no sale como disco
+        ds = j.get('datos', {}).get('discos', [])
+        si = [d for d in ds if d.get('nombre') == 'El sistema']
+        mira(len(si) == 1 and si[0].get('ruta') == '/sistema' and si[0].get('total', 0) > (256 << 20) and 0 < si[0].get('libre', 0) <= si[0]['total']
+             and all(d.get('total', 0) > 0 for d in ds),
+             'los discos del panel: «El sistema» es /sistema (%d MB, %d libres), ninguno con total 0' % ((si[0]['total'] >> 20, si[0]['libre'] >> 20) if si else (0, 0)), ds)
     return ok
 
 

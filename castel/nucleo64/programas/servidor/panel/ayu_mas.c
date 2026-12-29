@@ -802,19 +802,19 @@ void a_importa(pet *p, resp *r)
 					memset(&m2, 0, sizeof m2);
 					{
 						int i;
-						for (i = 0; i < 5; i++) {
+						for (i = 0; i < PANEL_CAMPOS_FIJOS; i++) {
 							m2.v[i] = p->m->v[i];
 							m2.l[i] = p->m->l[i];
 						}
 					}
 					snprintf(a1, sizeof a1, "dominio=%s", dom);
-					m2.v[5] = a1;
-					m2.l[5] = strlen(a1);
-					m2.v[6] = www ? "www=si" : "www=no";
-					m2.l[6] = 6;
-					m2.v[7] = "php=si";
-					m2.l[7] = 6;
-					m2.n = 8;
+					m2.v[PANEL_CAMPOS_FIJOS] = a1;
+					m2.l[PANEL_CAMPOS_FIJOS] = strlen(a1);
+					m2.v[PANEL_CAMPOS_FIJOS + 1] = www ? "www=si" : "www=no";
+					m2.l[PANEL_CAMPOS_FIJOS + 1] = 6;
+					m2.v[PANEL_CAMPOS_FIJOS + 2] = "php=si";
+					m2.l[PANEL_CAMPOS_FIJOS + 2] = 6;
+					m2.n = PANEL_CAMPOS_FIJOS + 3;
 					q.m = &m2;
 					a_web_crea(&q, &rr);
 					jb_kc(&r->j, "hecho", rr.texto);
@@ -853,17 +853,17 @@ void a_importa(pet *p, resp *r)
 					memset(&rr, 0, sizeof rr);
 					jb_ini(&rr.j);
 					memset(&m2, 0, sizeof m2);
-					for (i = 0; i < 5; i++) {
+					for (i = 0; i < PANEL_CAMPOS_FIJOS; i++) {
 						m2.v[i] = p->m->v[i];
 						m2.l[i] = p->m->l[i];
 					}
 					snprintf(a1, sizeof a1, "nombre=%s", nom);
 					snprintf(a2, sizeof a2, "usuario=%s", us[0] ? us : nom);
-					m2.v[5] = a1;
-					m2.l[5] = strlen(a1);
-					m2.v[6] = a2;
-					m2.l[6] = strlen(a2);
-					m2.n = 7;
+					m2.v[PANEL_CAMPOS_FIJOS] = a1;
+					m2.l[PANEL_CAMPOS_FIJOS] = strlen(a1);
+					m2.v[PANEL_CAMPOS_FIJOS + 1] = a2;
+					m2.l[PANEL_CAMPOS_FIJOS + 1] = strlen(a2);
+					m2.n = PANEL_CAMPOS_FIJOS + 2;
 					q.m = &m2;
 					a_base_crea(&q, &rr);
 					jb_kc(&r->j, "hecho", rr.texto);

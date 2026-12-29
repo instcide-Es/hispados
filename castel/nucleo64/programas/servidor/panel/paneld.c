@@ -168,7 +168,7 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 	const char *acc = p->ruta + 5, *v[PANEL_MAX_CAMPOS];
 	uint32_t l[PANEL_MAX_CAMPOS];
 	char *dec = 0, extra[400] = "";
-	int k = 5, codigo = 200, r;
+	int k = PANEL_CAMPOS_FIJOS, codigo = 200, r;
 	msg m;
 	jb j;
 	if (!nombre_accion(acc))
@@ -182,6 +182,7 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 	v[2] = p->csrf;
 	v[3] = ip;
 	v[4] = p->navegador;
+	v[5] = p->cliente;
 	if (!strncmp(p->tipo, "application/octet-stream", 24)) {
 		/* el cuerpo tal cual (subir un archivo, importar): los argumentos, en la consulta */
 		const char *c = p->consulta;
@@ -241,7 +242,7 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 		}
 		{
 			int x;
-			for (x = 0; x < 5; x++)
+			for (x = 0; x < PANEL_CAMPOS_FIJOS; x++)
 				l[x] = strlen(v[x]);
 		}
 	}
@@ -354,7 +355,7 @@ static int ws_manda(int fd, uint8_t op, const uint8_t *d, size_t n)
 static void terminal(int fd, const http_pet *p, const char *ip, int tls)
 {
 	static const char GUID[] = "258EAFA5-E914-47DA-95CA-C5AB0DC11B65";
-	const char *v[5];
+	const char *v[PANEL_CAMPOS_FIJOS];
 	char csrf[80] = "", t[200], acc[64], cab[400];
 	uint8_t h[20];
 	struct sockaddr_un a;
@@ -393,13 +394,14 @@ static void terminal(int fd, const http_pet *p, const char *ip, int tls)
 	v[2] = csrf;
 	v[3] = ip;
 	v[4] = p->navegador;
+	v[5] = p->cliente;
 	/* (como al_ayudante, pero sin cerrar: detrás del mensaje llega el pty) */
 	s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	memset(&a, 0, sizeof a);
 	a.sun_family = AF_UNIX;
 	copia(a.sun_path, p_sock(), sizeof a.sun_path);
 	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0 || getsockopt(s, SOL_SOCKET, SO_PEERCRED, &u, &lu) < 0 || (u.uid != 0 && !p_prueba())
-	    || msg_manda(s, 5, v, 0) < 0 || msg_lee(s, &m, PANEL_MAX_MSG, 30000) < 0 || m.n < 4) {
+	    || msg_manda(s, PANEL_CAMPOS_FIJOS, v, 0) < 0 || msg_lee(s, &m, PANEL_MAX_MSG, 30000) < 0 || m.n < 4) {
 		if (s >= 0)
 			close(s);
 		error_json(fd, 502, "El ayudante del panel no contesta.", 1);
@@ -560,6 +562,17 @@ static void conexion(int fd, const char *ip_par, int por_nginx)
 		copia(ip, ip_par, sizeof ip);
 		if (por_nginx && ip_de_nginx(p.real_ip, ip, sizeof ip) < 0) {
 			error_json(fd, 400, "Falta la IP (X-Real-IP) del nginx del panel.", 1);
+			return;
+		}
+		/* (mTLS, 28/12/2026) quién dice el nginx del panel que entra (su
+		 * certificado de cliente): solo por su socket (por TCP, en las
+		 * pruebas, no se cree), y solo con la forma que pone nginx; con otra,
+		 * 400: algo no cuadra entre los dos */
+		if (!por_nginx)
+			p.cliente[0] = 0;
+		else if (p.cliente[0] && !cliente_valido(p.cliente, 0, 0, 0, 0, 0, 0)) {
+			p_apunta("%s: X-Hispa-Cliente con una forma que no es la del nginx del panel: no", ip);
+			error_json(fd, 400, "La petición no vale.", 1);
 			return;
 		}
 		if (p.largo) {

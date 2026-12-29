@@ -134,7 +134,10 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
 
 | Dónde | Qué | Quién |
 |---|---|---|
-| `/casa/.hispa/panel/panel.txt` | los ajustes: `puerto=8443`, `desde=tunel\|todos`, `alta_web=codigo\|si\|no`, `sesion_min=30` | ayudante |
+| `/casa/.hispa/panel/panel.txt` | los ajustes: `puerto=8443`, `desde=tunel\|todos`, `alta_web=codigo\|si\|no`, `sesion_min=30`, `cliente=apagado\|exigido\|fuera` (§16) | ayudante |
+| `/casa/.hispa/panel/clientes/` | (§16) la autoridad de los certificados de cliente: `ca.key` (0600), `ca.pem`, `ca.cnf`, `index.txt` (lo emitido), `emitidos/`, `crl.pem`, `.cerrojo` | ayudante y la consola (root, 0700) |
+| `/casa/.conf/nginx-panel/clientes-ca.pem`, `clientes.crl` | (§16) el certificado de la autoridad y la lista de revocados, a la vista del nginx del panel | ayudante (root, 644) |
+| `/casa/CUENTA/panel-CUENTA.APARATO.p12` | (§16) el certificado de cliente recién hecho, para bajarlo por SFTP (y borrarlo) | la consola (de la cuenta, 0600) |
 | `/casa/.hispa/panel/conocidas.txt` | las IP desde las que ha entrado bien cada cuenta (las 200 últimas) | ayudante |
 | `/casa/.hispa/panel/nginx-panel.hash` | el BLAKE2b de la configuración del nginx del panel (se mira antes de cada recarga) | ayudante (0600) |
 | `/casa/.conf/nginx-panel/nginx.conf`, `openssl.cnf` | la configuración del nginx del panel (sin secretos) | ayudante (root; la leen todos) |
@@ -668,8 +671,9 @@ No es un fallo: es lo que se eligió.
    `ADMIN TAILSCALE conectar` en el servidor (la primera vez da una
    dirección para darlo de alta en la red de Carlos) y el Panel en
    `https://IP-100.x:8443/`. Desde Internet, el puerto ni contesta.
-2. **Desde Internet con certificado de cliente** (propuesto, no hecho:
-   abajo).
+2. **Desde Internet con certificado de cliente** (`ADMIN PANEL cliente
+   modo exigido`, o `fuera`: hecho, §16): quien no lo tiene no pasa del
+   saludo de TLS; además, la contraseña y el 2FA.
 3. **Desde Internet** (`ADMIN PANEL desde todos`, o la 3 y «SI» en la guía):
    contraseña (Argon2id) + 2FA TOTP siempre, vetos por IP en el cortafuegos,
    y desde ahora los **plazos y el tope de cuerpo** de nginx de abajo.
@@ -792,7 +796,8 @@ Panel → Seguridad; el reto HTTP-01 por el 80). Sin probar contra pebble.
 - Let's Encrypt para direcciones IP (certificados de pocos días; necesita
   el 80 o el 443 abiertos y que acme.sh lo admita): **comprobar** que ya se
   dan a todo el mundo antes de contar con ello;
-- **certificado de cliente (mTLS) como segundo candado** para `desde=todos`:
+- ~~**certificado de cliente (mTLS) como segundo candado**~~ **hecho
+  (28/12/2026): §16.** Lo que se proponía: para `desde=todos`,
   lo que parece querer decir Carlos con «crear el certificado para entrar con
   él». nginx ya lo sabe hacer (`ssl_verify_client on`,
   `ssl_client_certificate`): una autoridad propia P-256 (su clave, solo de
@@ -935,3 +940,212 @@ líneas `abrir=8443/tcp:…`): «ahora, según el cortafuegos: desde cualquier
 sitio (Internet)», «… solo por Tailscale (o WireGuard)», «… solo desde la red
 de casa» o «… cerrado; se abre con «PANEL desde»» (prueba en
 `pruebas_panel.sh`: cerrado, a todos y por el túnel).
+
+## 16. Entrar con certificado de cliente (mTLS, 28/12/2026)
+
+Una **segunda cerradura delante** de la contraseña y el 2FA: el navegador
+enseña un certificado hecho por **este** equipo, y sin él el nginx del panel
+ni contesta (cierra la conexión en el saludo de TLS o justo después, sin
+mandar nada). La contraseña (Argon2id) y el 2FA (TOTP) **siguen haciendo
+falta siempre**: el certificado se suma, no los sustituye.
+
+### 16.1 Cómo va
+
+- **La autoridad** es del equipo y solo para esto: P-256, 10 años,
+  `CA:TRUE, pathlen:0`, solo firma certificados y listas. Su clave, en
+  `/casa/.hispa/panel/clientes/ca.key` (root, 0700/0600; sin cifrar, para que
+  la lista de revocados se renueve sola). Se hace con el `OPENSSL` del paquete
+  `acme` (el mismo que usa acme.sh): nada de fuera.
+- **Cada certificado** es de **una cuenta de administrador y un aparato**:
+  `CN=cuenta.aparato` (el aparato: `a-z 0-9 -`, hasta 16, sin `-` al
+  principio). P-256, `CA:FALSE`, solo `clientAuth`, una serie al azar de 159
+  bits, **365 días** por omisión (`dias=N`, de 1 a 825). Va en un `.p12` con
+  una clave de 20 letras al azar (~100 bits) que **sale una sola vez** en la
+  consola (no queda en ningún registro).
+- **La lista de revocados** (CRL) vale 30 días y el ayudante la rehace sola
+  cuando quedan menos de 15 (al arrancar y cada hora). **Si caduca o falta, no
+  entra nadie con certificado** (falla cerrado; el camino de vuelta, abajo).
+- **nginx** (`/casa/.conf/nginx-panel/nginx.conf`, lo escribe el ayudante):
+  `ssl_client_certificate` con **solo** la autoridad del equipo (ni las del
+  sistema ni la del certificado del servidor), `ssl_crl`,
+  `ssl_verify_client on` (u `optional` en «fuera»), `ssl_verify_depth 1`,
+  **solo TLS 1.3** (sin renegociar, y el certificado del cliente va cifrado),
+  sin caché de sesiones ni tiques (cada conexión se mira con la lista de
+  ahora), y 495/496 → `return 444`. La cabecera **`X-Hispa-Cliente`**
+  («SERIE;CN=cuenta.aparato», o vacía) **la pone siempre nginx**, en todos
+  los modos y también en las dos `location` internas del `auth_request` de las
+  subidas: la que mande el navegador se pisa.
+- **PANELD** solo la cree si llega por el socket de nginx (SO_PEERCRED); dos
+  veces o con otra forma, 400. **El ayudante no se fía solo de nginx**: mira
+  que el certificado sea de la cuenta que entra, que esté en `index.txt` sin
+  revocar ni caducar, que el modo lo pida desde esa IP, que el segundo paso
+  (2FA) llegue con el mismo certificado; ata la sesión a su certificado (con
+  otro, o sin él, la sesión se cierra) y cada segundo cierra las sesiones
+  cuyo certificado se ha revocado. Al registro: «entra (sesión X, con el
+  certificado de cliente «ana.movil», serie …)».
+
+**Los modos** (`ADMIN PANEL cliente modo …`, en `panel.txt`: `cliente=`):
+
+| modo | qué hace |
+|---|---|
+| `apagado` (por omisión) | como antes: basta la contraseña y el 2FA (pero la cabecera la sigue poniendo nginx) |
+| `exigido` | sin un certificado bueno, nada; desde cualquier sitio |
+| `fuera` (**en pruebas**) | exigido salvo desde el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), y **solo con el 8443 abierto solo al túnel** (`PANEL desde tunel`, y `:tunel` en el cortafuegos del núcleo, que mira la interfaz). Con `todos` o `local` no se deja poner y, si se cambia luego por otro camino, no exime a nadie (como `exigido`). La red de casa por dirección no se exime. Nunca `127.0.0.1` ni `::1` |
+
+> **Aviso sobre «fuera» (en pruebas).** nginx no sabe por qué interfaz
+> llega una conexión: la excepción del túnel es **por dirección de origen**
+> (`100.64.0.0/10`). Ese rango es el de Tailscale, pero **también lo usan
+> operadores con CGNAT**, y cualquier aparato de la red de casa se lo puede
+> poner. Por eso «fuera» **solo vale con el panel abierto solo al túnel**
+> (`ADMIN PANEL desde tunel`): el cortafuegos del núcleo, que sí mira la
+> interfaz, no deja llegar al 8443 a nada que no venga por el túnel, tenga la
+> dirección que tenga. Con `todos` o `local`, `modo fuera` se niega; y si
+> luego se cambia por otro camino (`ADMIN SEGURIDAD`, a mano), el ayudante lo
+> ve en cada petición y en 10 s rehace la configuración de nginx sin
+> exención (como `exigido`); si nginx no la coge, lo intenta en cada repaso.
+> Lo que queda: si se abre a mano otra regla del 8443 para otra interfaz, la
+> dirección vuelve a ser lo único que mira nginx. El arreglo de fondo
+> (pendiente) está en el núcleo: tirar todo lo que llegue con origen
+> `100.64.0.0/10` o `fd7a:115c:a1e0::/48` por una interfaz que no sea la del
+> túnel (`castel/nucleo64/cortaf64.cas`, en `cf_entra`, línea 285, entre los
+> vetos y la línea 308 `si no cf_activo`; con cuidado con los equipos cuya
+> propia red sea CGNAT: solo si hay interfaz de túnel, o solo para el 8443).
+> **Para un servidor en Internet sin túnel, lo recomendado es `exigido`.**
+
+`exigido` y `fuera` no se dejan poner sin la autoridad, sin nginx delante
+(PANELD no tiene TLS ni escucha en la red: solo su socket de Unix para el
+nginx del panel; sin nginx, el certificado no llegaría nunca), y `exigido`
+tampoco sin ningún certificado que valga (te quedarías fuera); si nginx no
+acepta la configuración nueva, el modo vuelve al de antes.
+
+### 16.2 Hacerlo (en la consola o por SSH, con ADMIN)
+
+```
+ADMIN PANEL cliente ca                          la autoridad (una vez)
+ADMIN PANEL cliente nuevo ana portatil          → /casa/ana/panel-ana.portatil.p12 y su clave (apúntala)
+ADMIN PANEL cliente nuevo ana iphone compatible (para iPhone/Mac de antes de 2023: 3DES y SHA-1 en el .p12)
+ADMIN PANEL cliente lista                       nombre, serie, hasta cuándo, si vale
+ADMIN PANEL cliente modo exigido                (o «fuera»)
+```
+
+Baja el `.p12` por SFTP (`sftp ana@servidor`, `get panel-ana.portatil.p12`)
+y **bórralo del servidor** después (`rm panel-ana.portatil.p12`): con el
+archivo y su clave, cualquiera tiene el certificado.
+
+### 16.3 Instalarlo
+
+- **Firefox** (cualquier sistema): Ajustes → Privacidad y seguridad →
+  Certificados → *Ver certificados* → pestaña **Sus certificados** →
+  *Importar…* → el `.p12` y su clave. Al abrir el panel, Firefox pregunta qué
+  certificado enseñar: «ana.portatil».
+- **Chrome / Edge / Chromium**: en Windows, doble clic en el `.p12` (asistente
+  de importación, «Usuario actual»); en Linux, `chrome://certificate-manager`
+  → *Tus certificados* → *Importar*; en macOS, doble clic (lo pone en el
+  Llavero «inicio de sesión»). Al abrir el panel, elige el certificado.
+- **Android**: copia el `.p12` al teléfono → Ajustes → Seguridad → *Cifrado y
+  credenciales* → *Instalar un certificado* → **Certificado de usuario de VPN
+  y aplicaciones** (o «de cliente»; el nombre cambia según la marca) → la
+  clave. Chrome lo ofrece al abrir el panel.
+- **iPhone / iPad**: mándate el `.p12` (AirDrop, Archivos) → ábrelo → Ajustes
+  → *Perfil descargado* → *Instalar* → la clave. Safari lo usa solo. Si iOS
+  dice que la clave no vale o que el perfil no es válido, haz otro con
+  `compatible` (los iOS/macOS anteriores a 2023 no abren el `.p12` moderno, con
+  AES-256).
+
+La primera vez el navegador sigue avisando del certificado **del servidor**
+(autofirmado, §15.2): eso es aparte; compara la huella.
+
+### 16.4 Quitar, renovar
+
+```
+ADMIN PANEL cliente quita ana.portatil      (o la serie): revocado, nginx recargado
+ADMIN PANEL cliente renueva ana.portatil    uno nuevo (otro .p12) y el viejo revocado
+ADMIN PANEL cliente crl                     rehacer la lista de revocados ya
+```
+
+Al quitarlo: la conexión nueva no pasa del saludo; la sesión que tenía
+abierta, el ayudante la cierra en un segundo. **Los procesos viejos de nginx
+conservan las conexiones que ya tenían** (la recarga es suave: keep-alive, la
+terminal web) hasta que se cierran, y por ellas el certificado ya no se
+vuelve a mirar: **eso lo cubre el ayudante**, que en cada petición mira que
+el certificado siga valiendo (index.txt) y cierra la sesión. Esa segunda
+comprobación no sobra: no se quita.
+
+`renueva` acepta también `compatible`. Al borrar una cuenta o quitarle
+ADMIN, el ayudante revoca sus certificados: solo si lo ve en **dos repasos
+seguidos** (10 s y 20 s), con la base de cuentas leída entera y sin líneas
+que no entienda (ni con 32 cuentas, el tope de lo que lee), y como mucho 4
+por repaso (con una sola lista de revocados al final). **Revocar no tiene
+vuelta: quitarle ADMIN a una cuenta más de 20 s le revoca los certificados
+para siempre** (devolvérselo no los recupera: hay que hacer otros). Una cuenta sin ADMIN
+no entra al panel de ninguna manera (la contraseña solo vale si es de
+administrador, y además hace falta su 2FA). `ADMIN PANEL cliente estado`
+avisa de los `.p12` que siguen en las casas. **Mejora futura**: admitir una
+petición (CSR) hecha en el propio aparato, para que la clave no salga nunca
+de él (hoy se hace en el servidor y viaja en el `.p12`).
+
+### 16.5 Si te quedas fuera
+
+Por **SSH** (o la consola del proveedor, o el teclado):
+
+```
+ADMIN PANEL cliente modo apagado
+```
+
+y se entra como antes (contraseña y 2FA). No hay ninguna puerta en la web:
+ni una acción para emitir o cambiar el modo, ni una cabecera ni una IP que se
+salte el certificado (salvo el túnel en «fuera», que es a propósito). Si la
+lista de revocados ha caducado (el equipo estuvo apagado más de un mes),
+`ADMIN PANEL cliente crl` (o reiniciar el ayudante: la rehace al arrancar).
+
+### 16.6 Lo que hay que saber
+
+- **Volver a una versión de antes** (la otra copia A/B, sin mTLS) rehace la
+  configuración de nginx **sin** certificado de cliente: se queda en
+  contraseña y 2FA (abierto, no cerrado).
+- «fuera» y la dirección 100.64.x: el aviso de §16.1.
+- Con `apagado`, la configuración de nginx **no** es idéntica a la de antes
+  del mTLS: lleva siempre el `map` del certificado y el
+  `proxy_set_header X-Hispa-Cliente` (para que la cabecera del navegador no
+  pase nunca); lo que es idéntico es la de `apagado` antes y después de pasar
+  por los otros modos.
+- `index.txt` solo crece: la tabla del ayudante crece con él y `nuevo` se
+  niega, con aviso, pasados 3 MB (unos 25.000 certificados). Una línea rota o
+  con una fecha rara no vale y no estropea las demás (y `openssl ca` mismo se
+  niega a seguir con un `index.txt` roto).
+- Solo TLS 1.3 en `exigido` y `fuera` (los navegadores de los últimos años, sí).
+- La clave de la autoridad está sin cifrar (solo root la lee): quien sea root
+  en el equipo puede hacer certificados, como puede hacer todo lo demás.
+- **El cerrojo de la autoridad**: emitir, revocar y rehacer la lista de
+  revocados toman `clientes/.cerrojo` (flock; el núcleo de Hispa-64 lo tiene).
+  Una orden de la consola espera hasta 150 s si otra lo tiene (y lo dice); el
+  ayudante espera 2 s y, si no, lo intenta en un minuto (medido en QEMU: en
+  Hispa-64, la segunda orden espera de verdad); al leer `index.txt`
+  con el cerrojo ocupado se queda con lo leído antes. Si el cerrojo no se
+  puede tomar, la orden **no se hace** (falla cerrado).
+  `ADMIN PANEL cliente cerrojo-prueba N` lo tiene N segundos (para probarlo).
+
+### 16.7 Las pruebas
+
+`pruebas_panel.sh` lee `pruebas_mtls.sh` al final (con el `NGINX` del paquete
+de verdad si se le da: `NGINX_PAQ=…/paquetes/nginx/paq/prog/NGINX`, y
+`OPENSSL_PAQ` para emitir con el del paquete): la autoridad, emitir, los
+nombres raros, los modos en la configuración, el ayudante sin certificado
+y, por HTTPS de verdad, sin certificado / bueno / de otra autoridad con el
+mismo nombre / el del servidor / caducado / revocado / TLS 1.2 / reanudar /
+cabecera falsa / otra cuenta / sesión atada / CRL caducada o ausente /
+«fuera» / vuelta a apagado; y tres mutantes de la configuración (sin
+`ssl_crl`, `verify optional`, sin la cabecera) que alguna prueba caza.
+Además, el cerrojo: una orden espera a otra, y 4 emisiones y una revocación a
+la vez con el ayudante rehaciendo la lista cada segundo dejan `index.txt` y la
+lista enteros. `pruebas_vps_panel.sh` (parte C): lo principal en Hispa-64 con
+`ADMIN` por SSH, el cerrojo entre dos sesiones, y «fuera»: con el 8443
+abierto a todos o a la red de casa se niega; desde 127.0.0.1 no se entra;
+con `desde tunel` se pone, y ni desde 10.0.2.2 ni desde 100.64.0.2 (la red
+de QEMU puesta en 100.64.0.0/24, que no es la interfaz del túnel) se llega,
+aunque nginx eximiría esa dirección; y abierto luego a todos con
+`ADMIN SEGURIDAD`, la configuración pierde la exención (desde 100.64.0.2, sin
+certificado no; con él, sí). La exención con un túnel de verdad (Tailscale)
+no está probada en QEMU. En el anfitrión, además: las cuentas sin ADMIN (ida y
+vuelta en 4 s, base con una línea rara, 32 cuentas, 5 certificados en dos
+repasos) y nginx que no coge la configuración de «fuera».

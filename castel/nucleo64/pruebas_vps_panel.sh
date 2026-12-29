@@ -25,6 +25,11 @@
 #      recarga): sigue abierto a todos, nadie se cae (K-1: las zonas de memoria
 #      compartida de nginx, la caché de sesiones de TLS y los topes por IP, se
 #      heredan en la recarga), se sigue entrando y los topes siguen dando 429.
+#   C. (mTLS) En la máquina de B: sin ADMIN no se emite; la autoridad y dos
+#      certificados (bajados por SFTP); «exigido»: sin certificado ni la
+#      página, con uno bueno se entra, de otra autoridad y TLS 1.2 no, la
+#      cabecera falsa no cuenta; revocar uno (nginx recargado); el registro
+#      con el certificado; y vuelta a «apagado».
 # Última línea: «vps-panel: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -287,5 +292,131 @@ BIEN=$((BIEN + $(grep -c "^  bien:" "$T/pyB0.txt") + $(grep -c "^  bien:" "$T/py
 if [ "$(SQ "$T/sB.txt" | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
   ok "[B] con tráfico por HTTPS y una recarga del nginx del panel, ningún proceso de NGINX se cae (antes de arreglar K-1 en el núcleo, SIGSEGV en el proceso nuevo y el panel mudo)"
 else ko "[B] NGINX se cae: $(SQ "$T/sB.txt" | grep -a 'NGINX (proceso' | tail -2 | paste -sd '|')"; fi
+
+# ---------- C. (mTLS, 28/12/2026) entrar con certificado de cliente (docs/64/PANEL.md §16) ----------
+# en la máquina de B (nginx delante, abierto a todos), con el NGINX y el OPENSSL del CD
+sleep 61   # (SSHD: 10 conexiones por minuto; y la cuenta de entradas de nginx, vacía)
+PYM=$PY/prueba_mtls.py; UM="https://127.0.0.1:$P84"; MC=$T/mtls; mkdir -p "$MC"
+pmc() { python3 -I "$PYM" "$UM" "$@" 2>&1; }
+sinadm1=$(shq evasin@127.0.0.1 "PANEL cliente nuevo evasin portatil" | tr -d '\r'); sinadm2=$(shq evasin@127.0.0.1 "PANEL cliente ca" | tr -d '\r')
+ca=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente ca)
+n1=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente nuevo evasin portatil); n2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente nuevo evasin tableta)
+n3=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente nuevo evasin mo/vil)
+for n in portatil tableta; do
+  timeout 60 scp -q -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$T/khB -o BatchMode=yes -o IdentitiesOnly=yes -P $P22 -i "$T/k" "evasin@127.0.0.1:panel-evasin.$n.p12" "$MC/$n.p12" 2>> "$T/ssh-err.txt"
+done
+for n in portatil tableta; do
+  o=$n1; [ $n = tableta ] && o=$n2
+  k=$(sed -n 's/^  La clave del archivo (sale SOLO AHORA; apúntala): \([a-z2-9-]*\).*/\1/p' <<< "$o" | head -1)
+  openssl pkcs12 -in "$MC/$n.p12" -passin "pass:$k" -nodes -clcerts -nokeys 2> /dev/null | sed -n '/BEGIN/,/END/p' > "$MC/$n.crt"
+  openssl pkcs12 -in "$MC/$n.p12" -passin "pass:$k" -nodes -nocerts 2> /dev/null | sed -n '/BEGIN/,/END/p' > "$MC/$n.key"
+done
+if grep -q "hace falta ser administrador" <<< "$sinadm1" && grep -q "hace falta ser administrador" <<< "$sinadm2" && grep -q "Hecha la autoridad" <<< "$ca" \
+   && grep -q "Hecho el certificado de cliente «evasin.portatil»" <<< "$n1" && grep -q "no vale como nombre del aparato" <<< "$n3" \
+   && openssl x509 -in "$MC/portatil.crt" -noout -subject 2> /dev/null | grep -q "CN *= *evasin.portatil" && [ -s "$MC/tableta.key" ]; then
+  ok "[C] mTLS en Hispa-64: una cuenta sin ADMIN no puede ni hacer la autoridad ni emitir; con ADMIN, la autoridad (OPENSSL del CD) y dos certificados de evasin, bajados por SFTP de su casa (el .p12 se abre con su clave); un aparato «mo/vil», no"
+else ko "[C] la autoridad y emitir: «$(head -1 <<< "$sinadm1")» «$(grep -m1 -E 'Hecha|PANEL' <<< "$ca")» «$(grep -m1 -E 'Hecho|PANEL' <<< "$n1")» «$(grep -m1 PANEL <<< "$n3")» | $(tail -2 "$T/ssh-err.txt" | paste -sd ' ')"; fi
+# otra autoridad (con el mismo nombre que la del equipo)
+openssl x509 -in "$MC/portatil.crt" -noout -issuer -nameopt RFC2253 | sed 's/^issuer=//' > "$MC/subj"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$MC/otra-ca.key" -out "$MC/otra-ca.pem" -days 30 -subj "/$(sed 's/,/\//g' "$MC/subj")" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" > /dev/null 2>&1
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$MC/otra.key" -out "$MC/otra.csr" -subj "/CN=evasin.portatil" > /dev/null 2>&1
+printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > "$MC/ext.txt"
+openssl x509 -req -in "$MC/otra.csr" -CA "$MC/otra-ca.pem" -CAkey "$MC/otra-ca.key" -CAcreateserial -days 30 -extfile "$MC/ext.txt" -out "$MC/otra.crt" > /dev/null 2>&1
+m0=$(pmc pagina)
+me=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo exigido)
+sleep 2
+c1=$(pmc pagina); c2=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina); c3=$(pmc --cert "$MC/otra.crt" --clave "$MC/otra.key" pagina)
+c4=$(pmc --tls12 --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
+c5=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" --forja "AB;CN=pepe.movil" entra evasin "$CL")
+echo $(( $(date +%s) / 30 )) > "$MC/ses.pasos"
+c6=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" sesion evasin "$CL" "$SECB" "$MC/ses")
+c7=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" api "$MC/ses" estado)
+if grep -q "^http 200 - la página" <<< "$m0" && grep -q "el modo, «exigido»" <<< "$me" && grep -q "^cerrada" <<< "$c1" && grep -q "^http 200 - la página" <<< "$c2" \
+   && grep -q "^cerrada" <<< "$c3" && grep -q "^cerrada" <<< "$c4" && grep -q "^http 200 bien Ahora" <<< "$c5" && [ "$c6" = "sesion bien" ] && grep -q "^http 200 bien" <<< "$c7"; then
+  ok "[C] ADMIN PANEL cliente modo exigido en Hispa-64 (el NGINX del CD lo acepta y recarga): sin certificado, ni la página (se cierra); con el de evasin.portatil, sí, y se entra con la contraseña y el 2FA; uno de otra autoridad con el mismo nombre, no; TLS 1.2, no; una X-Hispa-Cliente falsa del cliente no cuenta"
+else ko "[C] exigido: antes «$m0»; «$(grep -m1 PANEL <<< "$me" | cut -c1-200)»; sin «$c1»; bueno «$c2»; otra «$c3»; tls1.2 «$c4»; forja «$c5»; sesión «$c6» «$c7»"; fi
+sleep 61   # (SSHD: 10 conexiones por minuto; arriba van 9)
+sp=$(openssl x509 -in "$MC/portatil.crt" -noout -serial | cut -d= -f2 | sed 's/^0*//')
+st=$(openssl x509 -in "$MC/tableta.crt" -noout -serial | cut -d= -f2 | sed 's/^0*//')
+d1=$(pmc --cert "$MC/tableta.crt" --clave "$MC/tableta.key" pagina)
+q=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente quita "$st")
+sleep 3
+d2=$(pmc --cert "$MC/tableta.crt" --clave "$MC/tableta.key" pagina); d3=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
+# (las líneas largas llegan partidas a 80 columnas por la terminal de la sesión: se juntan)
+printf '%s\n' "$q" > "$MC/quita.txt"; q=$(tr -d '\n' <<< "$q")
+adm "$T/khB" evasin@127.0.0.1 SERVICIO registro panel-ayudante 300 > "$MC/registro.txt"; rg=$(tr -d '\n' < "$MC/registro.txt")
+if grep -q "^http 200" <<< "$d1" && grep -q "revocado: ya no entra" <<< "$q" && grep -q "^cerrada" <<< "$d2" && grep -q "^http 200" <<< "$d3" \
+   && grep -aq "entra (sesión [0-9a-f]*, con el certificado de cliente «evasin.portatil», serie $sp)" <<< "$rg"; then
+  ok "[C] ADMIN PANEL cliente quita (tableta): nginx recargado con la lista nueva, tableta ya no llega y portatil sigue; la entrada, en el registro del ayudante con su certificado («evasin.portatil», serie ${sp:0:12}…)"
+else ko "[C] revocar: antes «$d1»; «$(grep -m1 PANEL <<< "$q" | cut -c1-200)»; después «$d2»; portatil «$d3»; registro «$(grep -ao 'entra (sesión[^)]*)' <<< "$rg" | tail -1 | cut -c1-200)»"; fi
+sleep 61
+# el cerrojo de la autoridad en el núcleo de Hispa-64 (flock): con una orden que la tiene
+# (cerrojo-prueba 15), otra a la vez espera (lo dice) y acaba bien cuando se suelta
+( HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I -u "$PY/admin_ssh.py" "$P22" "$T/k" "$T/khB" evasin@127.0.0.1 PANEL cliente cerrojo-prueba 15 2>&1 | tr -d '\r' > "$MC/cerrojo1.txt" ) &
+cpq=$!
+for k in $(seq 1 120); do grep -q "ocupada 15 s" "$MC/cerrojo1.txt" 2> /dev/null && break; sleep 0.5; done
+t0=$(date +%s); cn2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente nuevo evasin espera); tn2=$(( $(date +%s) - t0 ))
+wait "$cpq"
+cn2j=$(tr -d '\n' <<< "$cn2")
+if grep -q "ocupada 15 s" "$MC/cerrojo1.txt" && grep -q "autoridad, libre" "$MC/cerrojo1.txt" && grep -q "la autoridad está ocupada por otra orden: espero" <<< "$cn2j" \
+   && grep -q "Hecho el certificado de cliente «evasin.espera»" <<< "$cn2j" && [ "$tn2" -ge 5 ]; then
+  ok "[C] el cerrojo (flock) en el núcleo de Hispa-64: con la autoridad tomada por otra orden (cerrojo-prueba 15, otra sesión de SSH), «cliente nuevo» espera (lo dice; $tn2 s en total) y acaba bien al soltarse"
+else ko "[C] el cerrojo en Hispa-64: «$(grep -a 'PANEL' "$MC/cerrojo1.txt" | tail -2 | paste -sd ' ' | cut -c1-200)» «$(grep -ao 'PANEL: la autoridad[^.]*\|Hecho el certificado[^.]*\|PANEL: [^.]*' <<< "$cn2j" | tail -3 | paste -sd ' ' | cut -c1-300)» $tn2 s"; fi
+sleep 61   # (el SSHD: 10 conexiones por minuto y dirección)
+# «fuera» (MT-3, F-1; EN PRUEBAS): exime por dirección (100.64.0.0/10, que es también el CGNAT de
+# los operadores y que cualquiera de la red de casa se puede poner), así que solo vale con el panel
+# abierto solo al túnel. Con el 8443 abierto a todos (B: PANEL desde todos), se niega; y desde el
+# propio equipo (127.0.0.1, CURL por SSH), con «exigido», no se entra (sin certificado, nginx corta
+# el saludo de TLS: CURL dice (35); en «fuera» cerraría con 444: (52))
+mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
+f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
+# con el panel para la red de casa (PANEL desde local), tampoco
+dl=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde local | tr -d '\n')
+mf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
+# con el panel solo para el túnel (PANEL desde tunel), sí; y entonces desde 10.0.2.2 (la puerta de
+# QEMU, que no es la interfaz del túnel) no se llega ni con certificado: lo corta el cortafuegos
+dt=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde tunel | tr -d '\n')
+mf3=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
+sleep 2
+f1=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
+if grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mf" && grep -qi "(52)\|(35)\|empty reply" <<< "$f3" && grep -q "abierto" <<< "$dl" \
+   && grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mf2" && grep -q "el modo, «fuera»" <<< "$mf3" && grep -q "^cerrada" <<< "$f1"; then
+  ok "[C] «fuera» en Hispa-64 (en pruebas): con el 8443 abierto a todos, se niega (el CGNAT de 100.64.0.0/10), y con «PANEL desde local» también (uno de casa se puede poner una 100.64.x); desde el propio equipo (CURL a 127.0.0.1) no se entra; con «PANEL desde tunel», sí se pone, y desde 10.0.2.2 no se llega ni con certificado (el cortafuegos del núcleo)"
+else ko "[C] «fuera»: abierto a todos «$(grep -ao 'PANEL: [^.]*' <<< "$mf" | tail -1 | cut -c1-120)»; localhost «$(cut -c1-120 <<< "$f3")»; desde local «$(grep -ao 'PANEL[^.]*' <<< "$dl" | tail -1 | cut -c1-100)» → «$(grep -ao 'PANEL: [^.]*' <<< "$mf2" | tail -1 | cut -c1-120)»; desde tunel «$(grep -ao 'PANEL: [^.]*' <<< "$mf3" | tail -1 | cut -c1-120)»; con certificado «$f1»"; fi
+# desde una dirección del rango del túnel que NO llega por la interfaz del túnel: B otra vez, con la
+# red de QEMU en 100.64.0.0/24 (las conexiones reenviadas llegan desde 100.64.0.2). nginx la eximiría
+# (la configuración lleva 100.64.0.0/10), pero el cortafuegos («:tunel», por interfaz) ni la deja llegar
+para
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,net=100.64.0.0/24,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
+maquina "$T/sB3.txt" "$D2"
+esperaq "$T/sB3.txt" "Bienvenido a Hispa-Servidor" 300
+stB3=$(en_marcha evasin)
+t1=$(pmc pagina)
+ncf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente estado | tr -d '\n' | grep -c "exigido salvo desde: *100.64.0.0/10")
+if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^cerrada" <<< "$t1" && [ "$ncf" = 1 ]; then
+  ok "[C] «fuera» y una 100.64.x que no viene por el túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2 por la red normal): nginx la eximiría (la configuración lleva 100.64.0.0/10), pero el cortafuegos del núcleo (8443 solo «:tunel», por interfaz) no la deja llegar"
+else ko "[C] «fuera» desde 100.64.0.2 sin túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin certificado «$t1»; «estado» con el túnel exento «$ncf»"; fi
+# y si el 8443 se abre a todos por otro camino (ADMIN SEGURIDAD, no PANEL desde): en 10 s el
+# ayudante rehace la configuración de nginx sin exención; desde 100.64.0.2, sin certificado no, con él sí
+cfa=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /casa/.hispa/seguridad.txt | grep -ao 'cf_abrir=[0-9a-z/:,]*' | head -1 | sed 's/^cf_abrir=//')
+cfn=$(sed 's|8443/tcp:[a-z]*|8443/tcp:todos|' <<< "$cfa")
+sp2=$(adm "$T/khB" evasin@127.0.0.1 SEGURIDAD pon "cf_abrir=$cfn" | tr -d '\n')
+for k in $(seq 1 30); do t5=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina); grep -q "^http 200" <<< "$t5" && break; sleep 1; done
+sleep 12
+t4=$(pmc pagina)
+ncf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente estado | tr -d '\n' | grep -c "exigido salvo desde: *nadie")
+if grep -q "8443/tcp:tunel" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^http 200 - la página" <<< "$t5" && grep -q "^cerrada" <<< "$t4" && [ "$ncf2" = 1 ]; then
+  ok "[C] «fuera» y el cortafuegos cambiado por otro camino (ADMIN SEGURIDAD pon cf_abrir=…8443/tcp:todos): el ayudante rehace la configuración de nginx sin la exención del túnel; desde 100.64.0.2, sin certificado se cierra y con él, la página"
+else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; con certificado «$t5»; sin «$t4»; «estado» sin exentos «$ncf2»"; fi
+sleep 61
+ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
+sleep 2
+e1=$(pmc pagina)
+e2=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null -w CODIGO=%{http_code} https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
+if grep -q "certificado de cliente, apagado" <<< "$ma" && grep -q "^http 200 - la página" <<< "$e1" && grep -q "CODIGO=200" <<< "$e2" \
+   && [ "$(cat "$T/sB.txt" "$T/sB3.txt" | iconv -f CP437 -t UTF-8 2> /dev/null | tr -d '\r' | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
+  ok "[C] ADMIN PANEL cliente modo apagado (el camino de vuelta, por SSH): sin certificado, la página otra vez (también CURL desde el propio equipo: 200, así que el cierre de antes era el del mTLS); ningún NGINX se ha caído con tanta recarga"
+else ko "[C] vuelta a apagado: «$(grep -m1 PANEL <<< "$ma" | cut -c1-200)» «$e1» localhost «$(cut -c1-150 <<< "$e2")»"; fi
 para
 echo "vps-panel: $BIEN bien, $MAL mal"

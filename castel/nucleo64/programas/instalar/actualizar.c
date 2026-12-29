@@ -910,6 +910,26 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 }
 
 /* ---- el sistema ---- */
+/* (mTLS del Panel, docs/64/PANEL.md §16) si el panel pide certificado de
+ * cliente, avisar antes de escribir la otra copia: si la nueva no arranca y el
+ * equipo vuelve solo a la de antes, o si la de antes no tiene mTLS, el panel
+ * se queda con contraseña y 2FA, sin certificado */
+static void aviso_mtls(void)
+{
+	FILE *f = fopen("/casa/.hispa/panel/panel.txt", "r");
+	char l[128], modo[16] = "";
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f))
+		if (!strncmp(l, "cliente=", 8)) {
+			snprintf(modo, sizeof modo, "%s", l + 8);
+			modo[strcspn(modo, "\r\n")] = 0;
+		}
+	fclose(f);
+	if (modo[0] && strcmp(modo, "apagado"))
+		ui_aviso("El panel pide certificado de cliente (modo «%s»). Si la copia nueva no arranca y el equipo vuelve a la de antes, o si la de antes no tiene mTLS, el panel queda con contraseña y 2FA, sin certificado de cliente.", modo);
+}
+
 /* el sistema nuevo (el tar tar_) en la otra copia, comprobado (SUMAS.TXT), y
  * el grubenv para probarla una vez al reiniciar: 1 si va; -1 si no (la de
  * ahora sigue como estaba) */
@@ -1016,6 +1036,7 @@ static int actualiza_sistema(void)
 		return 0;
 	}
 	ui_texto("Hay un sistema nuevo: %s (ahora, %s).", sis_ver, ahora);
+	aviso_mtls();
 	if (!con_si) {
 		const char *op[] = { "Actualizar el sistema (se escribe en la otra copia; la de ahora queda como está)", "Ahora no" };
 
@@ -1451,6 +1472,7 @@ int ofi_principal(const char *args)
 			ui_texto("El sistema de %s: Hispa-64 %s (ahora, %s), del catálogo firmado de esa carpeta. Se escribe en la copia %s; la %s (la de ahora) no se toca.", ruta, sis_ver, ahora, otra, ranura);
 			ui_dice("local: %s (%llu octetos, SHA-256 del catálogo firmado, comprobada en la copia de /sistema/descargas), Hispa-64 %s, a la copia %s", ruta, (unsigned long long)tam_copia, sis_ver, otra);
 		}
+		aviso_mtls();
 		if (!con_si) {
 			const char *op[] = { "Escribirlo en la otra copia", "Ahora no" };
 

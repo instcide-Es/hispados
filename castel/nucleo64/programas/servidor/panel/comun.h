@@ -13,6 +13,11 @@
 #define PANEL_MAX_MSG (34u << 20)	/* un mensaje entre PANELD y el ayudante */
 #define PANEL_MAX_SUBIDA (32u << 20)	/* un archivo que se sube */
 #define PANEL_MAX_CAMPOS 64
+/* los campos fijos de cada mensaje de PANELD al ayudante: la acción, la galleta,
+ * el CSRF, la IP, el navegador y (mTLS, 28/12/2026) el certificado de cliente
+ * que dice el nginx del panel («SERIE;CN=cuenta.aparato», o vacío); detrás,
+ * los argumentos «clave=valor» */
+#define PANEL_CAMPOS_FIJOS 6
 
 /* ---- las rutas (todas se pueden cambiar para las pruebas en el anfitrión) ---- */
 const char *p_casa(void);		/* HISPA_CASA o /casa */
@@ -101,6 +106,8 @@ char *qr_texto(const char *texto);					/* con ▀▄█ (la consola) */
 typedef struct {
 	char metodo[8], ruta[1024], consulta[2048];
 	char galleta[160], csrf[80], origen[200], sitio[32], real_ip[64], navegador[160], host[200], tipo[100], upgrade[32], ws_proto[200], ws_clave[64], ws_version[8];
+	char cliente[200];		/* (mTLS) X-Hispa-Cliente, la pone el nginx del panel */
+	int n_cliente;			/* cuántas veces viene (más de una: 400) */
 	size_t largo;			/* Content-Length */
 	int cerrar;			/* Connection: close (o HTTP/1.0) */
 	int hay_largo;
@@ -111,6 +118,11 @@ int http_analiza(const char *cab, size_t n, http_pet *p, size_t max_cuerpo);
 int url_dec(const char *s, size_t n, char *d, size_t cabe);	/* longitud o -1 */
 /* «a=1&b=2»: el valor de clave (decodificado) en d; 1 si está */
 int form_val(const char *f, size_t n, const char *clave, char *d, size_t cabe);
+/* (mTLS) «SERIE;CN=cuenta.aparato» (lo que pone el nginx del panel: la serie en
+ * hexadecimal de mayúsculas, 2-64; la cuenta, a-z 0-9 - _ hasta 23; el aparato,
+ * a-z 0-9 - hasta 16): 1 si vale (y sus partes; la serie, sin ceros delante), 0 si no */
+int cliente_valido(const char *s, char *serie, size_t cs, char *cuenta, size_t cc, char *aparato, size_t ca);
+int aparato_valido(const char *s);		/* a-z 0-9 «-» (no al principio), 1-16 */
 
 /* ---- las rutas de Archivos: dentro de base, sin «..» ---- */
 /* rel: lo que pide el panel («ejemplo.es/publico/a.txt»); deja en d la ruta
