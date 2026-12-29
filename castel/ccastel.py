@@ -5550,6 +5550,11 @@ castel_pon_car:
 ;   menos de 32 KB) entra sin esperar; otro espera 2.000.000 de vueltas (un
 ;   procesador parado) y sigue sin ella; con las interrupciones quitadas,
 ;   además se la quita: lo siguiente que escriba el que se para ya no espera.
+; Las dos esperas llevan su cuenta de vueltas cada una (esi, la del dueño que
+; escribe; r8d, la de la abierta, por si el rdtsc no avanzara): con una sola,
+; quien llevaba casi 2.000.000 de vueltas esperando una línea abierta y veía
+; a su dueño escribir un trozo justo entonces seguía SIN la línea (con las
+; interrupciones puestas) y su línea salía con ese trozo en medio.
 ; Con el octeto C_linea_car+2 puesto (una prueba), se espera sin tope.
 ; Lo conserva todo menos las banderas.
 castel_linea_ini:
@@ -5558,10 +5563,12 @@ castel_linea_ini:
     push rdx
     push rdi
     push rsi
-    lea rcx, [rsp+48]
+    push r8
+    lea rcx, [rsp+56]
     lea rdi, [C_linea]
 .cuenta:
     mov esi, 2000000
+    mov r8d, 2000000
 .mira:
     mov rax, [rdi]
     test rax, rax
@@ -5603,7 +5610,7 @@ castel_linea_ini:
     sub rax, [rdi+16]
     cmp rax, 134217728
     jae .mia
-    dec esi
+    dec r8d
     jz .mia
 .aun:
     db 0xF3, 0x90                        ; pause
@@ -5614,6 +5621,7 @@ castel_linea_ini:
     db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
     jne .cuenta
 .fin:
+    pop r8
     pop rsi
     pop rdi
     pop rdx
