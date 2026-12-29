@@ -606,6 +606,13 @@ static void apunta_conocida(const char *usuario, const char *ip)
 	jb j;
 	if (es_local(ip) || !vetable(ip) || conocida(usuario, ip))
 		return;
+	/* [E0-c] leer, añadir y escribir, con el cerrojo de las cuentas: sin él,
+	 * esto podía pisar lo que «USUARIOS crea» (cu_olvida) acababa de quitar.
+	 * Si no se puede tomar, la IP no se apunta esta vez (avisará otra vez) */
+	if (cu_cierra()) {
+		p_apunta("las IP de siempre: las cuentas están ocupadas por otra orden; la de «%s» no se apunta esta vez", usuario);
+		return;
+	}
 	snprintf(r, sizeof r, "%s/conocidas.txt", p_dir_panel());
 	t = lee_archivo(r, 1 << 20, &n);
 	jb_ini(&j);
@@ -624,6 +631,7 @@ static void apunta_conocida(const char *usuario, const char *ip)
 	if (!j.mal)
 		escribe_archivo(r, j.d, j.n, 0600);
 	jb_lib(&j);
+	cu_abre();
 }
 
 /* ---- el 2FA (2fa.txt) ----

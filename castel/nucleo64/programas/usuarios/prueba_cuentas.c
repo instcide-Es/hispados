@@ -216,6 +216,9 @@ int main(void)
 	     && !cu_visible_valido("a\xe2\x80\xae") && !cu_visible_valido("a\xe2\x81\xa6"), "los de control de U+0080 a U+009F, U+2028, U+2029 y las órdenes de sentido: no");
 	memset(largo, 'a', sizeof largo);
 	largo[63] = 0;
+	mira(!cu_visible_valido("\xc2\xa0") && !cu_visible_valido(" \xe3\x80\x80\xe2\x80\x83") && cu_visible_valido("Ana\xc2\xa0Mar\xc3\xad" "a") && !cu_visible_valido("a\xe2\x80\x8e")
+	     && !cu_visible_valido("a\xe2\x80\x8f") && !cu_visible_valido("a\xd8\x9c") && !cu_visible_valido("a\xe2\x80\x8b") && !cu_visible_valido("\xef\xbb\xbf" "a"),
+	     "solo espacios de Unicode (U+00A0, U+3000, U+2003): no; con letras, sí; las marcas de sentido (U+200E, U+200F, U+061C) y lo que no se ve (U+200B, U+FEFF): no");
 	mira(cu_visible_valido(largo), "63 octetos: sí");
 	largo[63] = 'a';
 	largo[64] = 0;

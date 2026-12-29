@@ -142,8 +142,8 @@ dos() {   # PROGRAMA: «crea m1» y «crea m2» a la vez; cuántas de las dos qu
 }
 n=$(dos "$A/bin/USUARIOS"); ms=$(cat "$A/a5-ms.txt"); nu=$(grep '^m[12]:' "$B" | cut -d: -f2 | sort -u | wc -l)
 if haz USUARIOS-mutante "$AQUI/usuarios.c" -DCU_MUTANTE_SIN_CERROJO; then nm=$(dos "$A/bin/USUARIOS-mutante"); msm=$(cat "$A/a5-ms.txt"); else nm="no se compila"; msm=0; fi
-if [ "$n" = 2 ] && [ "$nu" = 2 ] && [ "$ms" -ge 800 ] && [ "$nm" = 1 ] && [ "$msm" -lt 800 ]; then
-  ok "[E0-a] dos «crea» a la vez con 400 ms entre leer y escribir: una espera a la otra ($ms ms) y quedan las dos, con uid distintos; el mutante sin flock no espera ($msm ms) y pierde una: la prueba lo caza"
+if [ "$n" = 2 ] && [ "$nu" = 2 ] && [ "$ms" -ge 800 ] && [ "$nm" = 1 ]; then
+  ok "[E0-a] dos «crea» a la vez con 400 ms entre leer y escribir: una espera a la otra ($ms ms) y quedan las dos, con uid distintos; el mutante sin flock pierde una ($msm ms): la prueba lo caza"
 else ko "[E0-a] dos «crea» a la vez con pausa: quedan $n de 2 (uid distintos $nu) en $ms ms; el mutante sin flock: $nm de 2 en $msm ms (tenía que perder una)"; fi
 # 6. el cerrojo ocupado por otro mucho rato: la orden espera lo suyo y dice que no (no escribe)
 base

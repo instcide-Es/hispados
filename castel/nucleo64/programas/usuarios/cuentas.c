@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/file.h>
 #include <sys/random.h>
@@ -47,7 +48,9 @@ void cu_borra(void *p, size_t n)
  * espacio, y sin lo que rompe la base o engaña al enseñarlo: caracteres de
  * control (los de antes de U+0020, U+007F y los de U+0080 a U+009F), «:» (el
  * separador de los campos), los saltos de línea de Unicode (U+2028 y U+2029)
- * y las órdenes de sentido de la escritura (U+202A a U+202E, U+2066 a U+2069) */
+ * y las órdenes y marcas de sentido de la escritura y lo que no se ve (U+061C,
+ * U+200B a U+200F, U+202A a U+202E, U+2060 a U+2069, U+FEFF). Los espacios de
+ * Unicode (U+00A0, U+3000...) valen, pero no un nombre hecho solo de ellos */
 int cu_visible_valido(const char *v)
 {
 	const unsigned char *s = (const unsigned char *)v;
@@ -88,9 +91,10 @@ int cu_visible_valido(const char *v)
 		}
 		if (x < min || x > 0x10FFFF || (x >= 0xD800 && x <= 0xDFFF))
 			return 0;
-		if (x < 0x20 || (x >= 0x7F && x <= 0x9F) || x == ':' || x == 0x2028 || x == 0x2029 || (x >= 0x202A && x <= 0x202E) || (x >= 0x2066 && x <= 0x2069))
+		if (x < 0x20 || (x >= 0x7F && x <= 0x9F) || x == ':' || x == 0x2028 || x == 0x2029 || (x >= 0x202A && x <= 0x202E) || (x >= 0x2060 && x <= 0x2069)
+		    || x == 0x061C || (x >= 0x200B && x <= 0x200F) || x == 0xFEFF)
 			return 0;
-		if (x != ' ')
+		if (x != ' ' && x != 0xA0 && x != 0x1680 && !(x >= 0x2000 && x <= 0x200A) && x != 0x202F && x != 0x205F && x != 0x3000)
 			algo = 1;
 		i += (size_t)mas + 1;
 	}
@@ -250,6 +254,26 @@ static int cu_vale(const cu_usuario *u, int n)
 
 /* la base (con fsync) y la tabla del núcleo; 0 o -1. [E0] Solo desde
  * cu_cambia, con el cerrojo tomado y la base recién leída */
+/* tras un rename, la carpeta al disco: sin esto, con un corte de luz podía
+ * volver el archivo de antes (una cuenta borrada, o el 2FA que se acababa de
+ * quitar). Si el sistema de archivos no lo sabe hacer, no es un error */
+static void carpeta_al_disco(const char *ruta)
+{
+	char c[sizeof CU_CASA + 64];
+	const char *b = strrchr(ruta, '/');
+	int fd;
+
+	if (!b || (size_t)(b - ruta) >= sizeof c)
+		return;
+	memcpy(c, ruta, (size_t)(b - ruta));
+	c[b - ruta] = 0;
+	fd = open(c, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd >= 0) {
+		fsync(fd);
+		close(fd);
+	}
+}
+
 static int cu_escribe(const cu_usuario *u, int n)
 {
 	const char *nue = CU_BASE ".nue";
@@ -283,6 +307,7 @@ static int cu_escribe(const cu_usuario *u, int n)
 		errno = e;
 		return -1;
 	}
+	carpeta_al_disco(CU_BASE);
 	cu_nucleo(1, NULL);
 	return 0;
 }
@@ -304,7 +329,7 @@ void cu_paciencia(int ms)
 
 int cu_cierra(void)
 {
-	int t = 0;
+	struct timespec t0, t1;
 
 	if (cerr_n) {
 		cerr_n++;
@@ -314,6 +339,7 @@ int cu_cierra(void)
 	cerr_fd = open(CU_BASE ".cerrojo", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (cerr_fd < 0)
 		return -1;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
 #ifndef CU_MUTANTE_SIN_CERROJO	/* (el mutante de pruebas_usuarios.sh: sin flock, alguna prueba tiene que caer) */
 	for (;;) {
 		int e;
@@ -321,17 +347,18 @@ int cu_cierra(void)
 		if (flock(cerr_fd, LOCK_EX | LOCK_NB) == 0)
 			break;
 		e = errno;
-		if ((e != EWOULDBLOCK && e != EAGAIN && e != EINTR) || t >= cerr_ms) {
+		/* (el plazo, por el reloj: un usleep cortado por una señal no lo acorta) */
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		if ((e != EWOULDBLOCK && e != EAGAIN && e != EINTR) || (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 >= cerr_ms) {
 			close(cerr_fd);
 			cerr_fd = -1;
 			errno = e == EINTR || e == EAGAIN ? EWOULDBLOCK : e;
 			return -1;
 		}
 		usleep(50000);
-		t += 50;
 	}
 #else
-	(void)t;
+	(void)t1;
 #endif
 	cerr_n = 1;
 	return 0;
@@ -538,6 +565,7 @@ static int quita_lineas(const char *ruta, const char *nombre, int dosfa)
 		errno = e;
 		return -1;
 	}
+	carpeta_al_disco(ruta);
 	return quitadas;
 }
 
