@@ -200,10 +200,20 @@ else
   echo "  (sin root: SSHD y el sshd de OpenSSH en el anfitrión, las partes 1 a 3, se saltan)"
   ssh-keygen -q -t ed25519 -N '' -f "$T/k" -C prueba     # (la llave que usa lo de QEMU)
 fi
-# ---- 1 g. [cuentas E0] (también sin root) donde va la base, un enlace que no lleva a ningún
-# sitio: no es «sin cuentas». Antes, SSHD leía con fopen (ENOENT: «no existe») y, fuera del
-# servidor instalado, valía la llave de /casa/.ssh para un intérprete de uid 0. Ahora mira como
-# ENTRAR y VENTANAS (cu_hay: «no existe» es que no haya nada con ese nombre): no entra nadie
+# ---- 1 g. [cuentas E0] donde va la base, un enlace que no lleva a ningún sitio: no es «sin
+# cuentas». Antes, SSHD leía con fopen (ENOENT: «no existe») y, fuera del servidor instalado,
+# valía la llave de /casa/.ssh para un intérprete de uid 0. Ahora mira como ENTRAR y VENTANAS
+# (cu_hay: «no existe» es que no haya nada con ese nombre): no entra nadie.
+# SSHD solo corre como uid 0: sin root, en un espacio de usuarios («unshare -r»: uid 0 de
+# mentira, que para llegar a mirar la base y la llave basta) y sin separar privilegios; si
+# tampoco lo hay, se dice y se salta
+RAIZG=""; SEPG=""
+if [ "$(id -u)" != 0 ]; then
+  if unshare -r true 2> /dev/null; then RAIZG="unshare -r"; SEPG="HISPA_SSHD_SIN_SEPARAR=1"; else RAIZG=no; fi
+fi
+if [ "$RAIZG" = no ]; then
+  echo "  (sin root ni espacio de usuarios: SSHD con un enlace colgante donde va la base, 1 g, se salta)"
+else
 PG1=$((P + 3))
 mkdir -p "$T/casa/.hispa" "$T/casa/.ssh"; chmod 755 "$T/casa"; chmod 700 "$T/casa/.ssh"
 [ -f "$T/casa/.ssh/authorized_keys" ] && mv "$T/casa/.ssh/authorized_keys" "$T/casa/.ssh/authorized_keys.g"
@@ -211,15 +221,17 @@ cp "$T/k.pub" "$T/casa/.ssh/authorized_keys"
 [ -e "$T/casa/.hispa/usuarios" ] && mv "$T/casa/.hispa/usuarios" "$T/casa/.hispa/usuarios.g"
 ln -s "$T/casa/.hispa/no-existe" "$T/casa/.hispa/usuarios"
 printf 'sshd=no\nsshd_puerto=%s\nsshd_contrasena=si\n' "$PG1" > "$T/seg-g.txt"
-lanza "$T/dg.txt" env HISPA_CASA="$T/casa" HISPA_SEGURIDAD="$T/seg-g.txt" HISPA_SSHD_SHELL=/bin/sh "$T/anf/SSHD" --una
+# shellcheck disable=SC2086
+lanza "$T/dg.txt" $RAIZG env HISPA_CASA="$T/casa" HISPA_SEGURIDAD="$T/seg-g.txt" HISPA_SSHD_SHELL=/bin/sh $SEPG "$T/anf/SSHD" --una
 espera_linea "$T/dg.txt" "escuchando en el puerto $PG1" 10
 out=$(timeout 30 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o BatchMode=yes -o PasswordAuthentication=no -p $PG1 -i "$T/k" root@127.0.0.1 'echo dentro-sin-cuentas' < /dev/null 2> "$T/cg.txt"); c=$?
 sleep 0.5
 unlink "$T/casa/.hispa/usuarios"; [ -e "$T/casa/.hispa/usuarios.g" ] && mv "$T/casa/.hispa/usuarios.g" "$T/casa/.hispa/usuarios"
 unlink "$T/casa/.ssh/authorized_keys"; [ -f "$T/casa/.ssh/authorized_keys.g" ] && mv "$T/casa/.ssh/authorized_keys.g" "$T/casa/.ssh/authorized_keys"
 if [ $c = 255 ] && [ -z "$out" ] && grep -q "el archivo de cuentas no se puede leer (.*): no entra nadie$" "$T/dg.txt" && ! grep -q "sshd: entra " "$T/dg.txt"; then
-  ok "[cuentas E0] SSHD con un enlace colgante donde va la base de cuentas (y una llave en /casa/.ssh/authorized_keys): no es «sin cuentas»; no entra nadie: «$(grep -o 'el archivo de cuentas.*' "$T/dg.txt" | head -1 | cut -c1-120)»"
+  ok "[cuentas E0] SSHD${RAIZG:+ (en un espacio de usuarios, sin root)} con un enlace colgante donde va la base de cuentas (y una llave en /casa/.ssh/authorized_keys): no es «sin cuentas»; no entra nadie: «$(grep -o 'el archivo de cuentas.*' "$T/dg.txt" | head -1 | cut -c1-120)»"
 else ko "[cuentas E0] SSHD con un enlace colgante donde va la base lo toma por «sin cuentas»: código $c, «$out» | $(paste -sd ' ' "$T/dg.txt" | cut -c1-400) | $(tail -2 "$T/cg.txt" | paste -sd ' ' | cut -c1-200)"; fi
+fi
 # ---- 4. en QEMU: SSHD --una en Hispa-64 y el ssh de OpenSSH del anfitrión ----
 # (sin casa en el disco: la casa de un solo usuario, uid 0; la llave que entra,
 # de un archivo de la unidad con --llaves; la del equipo, en /tmp/hispa-sshd)
