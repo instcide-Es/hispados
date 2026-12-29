@@ -3706,6 +3706,21 @@ if hay "$E13/t6.txt" "^Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y l
    && [ "$(mdir -b -i "$E13/c6.part" :: 2> /dev/null | sed 's|/$||; s|.*/||' | sort | paste -sd ' ')" = ".hispa ana firmware usuario" ] && fsck13 "$D13B"; then
   ok "[etapa 13, cuentas E0] la base de cuentas desaparece y queda la marca de que aquí hubo cuentas (usuarios.hubo): ni con «usuarios» en la línea se pasa la casa otra vez al primer usuario (las casas, en su sitio; la base, sin crear), ni queda el intérprete de uid 0: ENTRAR dice que ha desaparecido y no entra nadie"
 else ko "[etapa 13, cuentas E0] la base desaparece (con la marca de que hubo cuentas) y se toma por «sin cuentas» (código $c): $(s13 "$E13/t6.txt" | grep -E '^Casa: (aquí|la casa)|^Usuarios|^ENTRAR|^Usuario: |^/casa> ' | tail -4 | paste -sd '|' | cut -c1-500); /casa: $(mdir -b -i "$E13/c6.part" :: 2> /dev/null | paste -sd ' '); ¿base? $(mtype -i "$E13/c6.part" ::.hispa/usuarios 2> /dev/null | tail -1)"; fi
+# 8 d. [cuentas E0] y lo mismo si además sigue una marca VIEJA de la migración (no se
+# pudo quitar en su día) y la base se pierde después: con «aquí hubo cuentas» no es una
+# migración a medias (en una de verdad, esa marca aún no está: va después de la base).
+# Antes se «acababa»: la base, otra vez con un administrador sin contraseña
+mcopy -o -i "$E13/c6.part" "$E13/migra.txt" ::.hispa/migra && mete13 "$D13B" "$E13/c6.part"
+mb13 "$E13/t7.txt" "casa=nvme0p1 ordenes apagar sinpruebas sinred" "$D13B"
+espera13 "$E13/t7.txt" "^ENTRAR: la base de cuentas está dañada\|^Usuario: \|^Contraseña nueva: \|^/casa> " 150 && sleep 1 && tec13 "$E13/t7.txt" '{ctrl-d}'
+fin13 60; c=$?
+saca13 "$D13B" "$E13/c7.part"
+if hay "$E13/t7.txt" "^Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y la base /casa/.hispa/usuarios no está: la casa no se pasa a nadie (tampoco con la marca de la migración, /casa/.hispa/migra, que seguía)" \
+   && hay "$E13/t7.txt" "^ENTRAR: la base de cuentas está dañada (el archivo ha desaparecido, y aquí hubo cuentas" && ! hay "$E13/t7.txt" "^Casa: la casa de antes es ahora" \
+   && ! hay "$E13/t7.txt" "^Usuario: " && ! mtype -i "$E13/c7.part" ::.hispa/usuarios > /dev/null 2>&1 \
+   && [ "$(mtype -i "$E13/c7.part" ::ana/Documentos/carta.txt 2> /dev/null)" = "Querida Ana: la carta de la casa de antes." ] && ! mdir -b -i "$E13/c7.part" ::usuario/ana > /dev/null 2>&1 && fsck13 "$D13B"; then
+  ok "[etapa 13, cuentas E0] la base perdida con la marca de que hubo cuentas Y una marca vieja de la migración: no se «acaba» ninguna migración (la base, sin crear; las casas, en su sitio); ENTRAR dice que ha desaparecido y no entra nadie"
+else ko "[etapa 13, cuentas E0] con la base perdida, «hubo cuentas» y una marca vieja de la migración, el núcleo migra otra vez (código $c): $(s13 "$E13/t7.txt" | grep -E '^Casa: (aquí|la casa)|^Usuarios|^ENTRAR|^Usuario: ' | tail -4 | paste -sd '|' | cut -c1-500); /casa: $(mdir -b -i "$E13/c7.part" :: 2> /dev/null | paste -sd ' '); ¿base? $(mtype -i "$E13/c7.part" ::.hispa/usuarios 2> /dev/null | tail -1)"; fi
 # 9. el escritorio (UEFI) con la pantalla de entrada, con la casa de 1 (tres cuentas)
 P13D=${P12:-$T/prog}
 PROGS_DE=$P13D "$AQUI/imagen.sh" "$E13/u" prueba "escritorio sinpruebas sinred casa=nvme0p1" > "$E13/img.txt" 2>&1 || ko "[etapa 13] imagen.sh no hace la imagen: $(tail -2 "$E13/img.txt" | paste -sd ' ')"
