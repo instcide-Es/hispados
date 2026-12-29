@@ -8,6 +8,11 @@
  * pruebas.sh en lo que sale por la serie (aquí no se puede ver). Con
  * «prueba=consolavieja» (lo de un programa espera la línea del núcleo solo
  * 200.000 vueltas, como antes), las del núcleo salen partidas.
+ * «MLINEAS trozos»: cada hilo hace su línea con tres write (sin salto de línea
+ * hasta el último, con 0,1 ms entre uno y otro) y el núcleo hace las suyas con
+ * cuatro «escribir»: la línea tiene dueño hasta su salto, así que tampoco
+ * puede salir ninguna con otra en medio. Con «prueba=lineavieja» (la línea se
+ * suelta al acabar cada escribir y cada write, como antes), salen mezcladas.
  * Hace falta más de un procesador. Acaba con «MLINEAS: N lineas escritas». */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -29,6 +34,31 @@ static double pasado(void)
 	return (double)(t.tv_sec - t0.tv_sec) + (double)(t.tv_nsec - t0.tv_nsec) / 1e9;
 }
 
+static int trozos;
+
+/* 0,1 ms sin soltar el procesador (por el reloj) */
+static void un_poco(void)
+{
+	double t = pasado();
+	while (pasado() - t < 0.0001) ;
+}
+
+static void *hilo_trozos(void *a)
+{
+	int h = (int)(long)a;
+	char l[96];
+	while (pasado() < SEGUNDOS) {
+		int n = snprintf(l, sizeof l, "MTROZOS: hilo %d, ", h), bien = write(1, l, n) == n;
+		un_poco();
+		n = snprintf(l, sizeof l, "[linea %ld] ", hechas[h]); bien = bien && write(1, l, n) == n;
+		un_poco();
+		bien = bien && write(1, "[hecha a trozos] fin\n", 21) == 21;
+		if (bien) hechas[h]++;
+		usleep(300);
+	}
+	return NULL;
+}
+
 static void *hilo(void *a)
 {
 	int h = (int)(long)a;
@@ -41,12 +71,13 @@ static void *hilo(void *a)
 	return NULL;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	pthread_t t[HILOS];
 	long total = 0;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
-	for (long i = 0; i < HILOS; i++) pthread_create(&t[i], NULL, hilo, (void *)i);
+	trozos = argc > 1 && !strcmp(argv[1], "trozos");
+	for (long i = 0; i < HILOS; i++) pthread_create(&t[i], NULL, trozos ? hilo_trozos : hilo, (void *)i);
 	for (int i = 0; i < HILOS; i++) { pthread_join(t[i], NULL); total += hechas[i]; }
 	char l[96];
 	int n = snprintf(l, sizeof l, "MLINEAS: %ld lineas escritas\n", total);

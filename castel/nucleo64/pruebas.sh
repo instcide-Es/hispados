@@ -603,6 +603,61 @@ if [ -x "$T/prog/MLINEAS" ] && [ -w /dev/kvm ]; then
     ok "[sección 77] las líneas de la consola (MLINEAS, KVM, 4 procesadores; el núcleo saca líneas de 50 ms mientras tres hilos escriben las suyas): $LD; y con lo de antes («prueba=consolavieja»): $LV"
   else ko "[sección 77] las líneas de la consola (códigos $c y $cv): $LD / con lo de antes: $LV"; fi
 fi
+# [sección 77] la línea de la consola tiene dueño hasta su salto de línea: las
+# líneas hechas a trozos (la del núcleo, con cuatro «escribir»; las de un
+# programa, con tres «write») no salen mezcladas. Con dos mutantes, que sí:
+# «prueba=lineavieja» (la línea se suelta al acabar cada escribir y cada
+# write, como antes) y «prueba=lineadentro» (el write que espera la línea de
+# otro la espera con el mutex de la consola tomado: el dueño no puede acabar
+# la suya y se la quitan al pasar el tope). Con 4 procesadores, emulado y con KVM.
+trozos_dice() {   # SALIDA: «N del núcleo enteras (de L), M del programa enteras (de D), K partidas»
+  serie "$1" | awk '
+    /^NUCLEO: trozos [0-9]+ \[uno\] \[dos\] \[tres\] fin$/ { nu++; next }
+    /^MTROZOS: hilo [0-9], \[linea [0-9]+\] \[hecha a trozos\] fin$/ { pr++; next }
+    /^MLINEAS: [0-9]+ lineas escritas$/ { dicho = $2; next }
+    /^  las líneas de la consola: [0-9]+ líneas a trozos/ { lentas = $6; next }
+    /NUCLEO: trozos|MTROZOS: hilo|\[uno\]|\[dos\]|\[tres\]|\[linea [0-9]+\]|\[hecha a trozos\]/ { rotas++ }
+    END { printf "%d del núcleo enteras (de %d), %d del programa enteras (de %d), %d partidas\n", nu, lentas, pr, dicho, rotas }'
+}
+trozos_bien() {   # LO QUE DICE trozos_dice: de las dos, 20 o más, todas, y ni una partida
+  grep -qE "^([2-9][0-9]|[1-9][0-9]{2,}) del núcleo enteras \(de [0-9]+\), ([2-9][0-9]|[1-9][0-9]{2,}) del programa enteras \(de [0-9]+\), 0 partidas$" <<< "$1" \
+    && [ "$(sed -E 's/^([0-9]+) del núcleo enteras \(de ([0-9]+)\), ([0-9]+) del programa enteras \(de ([0-9]+)\).*/\1 \2 \3 \4/' <<< "$1" | awk '{ print ($1 == $2 && $3 == $4) }')" = 1 ]
+}
+if [ -x "$T/prog/MLINEAS" ]; then
+  for modo in emulado KVM; do
+    if [ $modo = KVM ]; then [ -w /dev/kvm ] || continue; OTR="-enable-kvm -cpu host"; else OTR=""; fi
+    # shellcheck disable=SC2086
+    mb1 "apagar sinred musl=MLINEAS+trozos" "$T/trozos.txt" 256 $OTR -machine q35 -smp 4; c=$?
+    # shellcheck disable=SC2086
+    mb1 "apagar sinred prueba=lineavieja musl=MLINEAS+trozos" "$T/trozosv.txt" 256 $OTR -machine q35 -smp 4; cv=$?
+    # shellcheck disable=SC2086
+    mb1 "apagar sinred prueba=lineadentro musl=MLINEAS+trozos" "$T/trozosd.txt" 256 $OTR -machine q35 -smp 4; cd_=$?
+    LD=$(trozos_dice "$T/trozos.txt"); LV=$(trozos_dice "$T/trozosv.txt"); LM=$(trozos_dice "$T/trozosd.txt")
+    if [ $c = 85 ] && hay "$T/trozos.txt" "^Programa «MLINEAS trozos»: acaba con el código 0, como debe" && trozos_bien "$LD" \
+       && [ $cv = 85 ] && grep -qE ", [1-9][0-9]* partidas$" <<< "$LV" && [ $cd_ = 85 ] && grep -qE ", [1-9][0-9]* partidas$" <<< "$LM"; then
+      ok "[sección 77] las líneas hechas a trozos ($modo, 4 procesadores; el núcleo hace las suyas con cuatro «escribir» mientras tres hilos hacen las suyas con tres «write»): $LD; con «prueba=lineavieja» (la línea se suelta en cada trozo): $LV; con «prueba=lineadentro» (se espera con el mutex de la consola tomado): $LM"
+    else ko "[sección 77] las líneas hechas a trozos ($modo; códigos $c, $cv y $cd_): $LD / con «lineavieja»: $LV / con «lineadentro»: $LM"; fi
+  done
+fi
+# [sección 77] un fallo con la línea de la consola tomada por un procesador que
+# se ha parado (las interrupciones quitadas y a dar vueltas): con la línea
+# abierta (1: acabó su «escribir» sin salto de línea) o dentro de su «escribir»
+# (2). Se explica entero y enseguida; con «prueba=lineasintope» (esperar la
+# línea sin tope), no llega a salir.
+for k in 1 2; do
+  t0=$(date +%s)
+  mb1 "apagar sinmedir sinpruebas prueba=lineamuerta$k" "$T/muerta$k.txt" 256 -machine q35 -smp 2; c=$?
+  t1=$(date +%s); S=$T/muerta$k.txt
+  rm -f "$T/muerta${k}v.txt"
+  timeout 40 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$T/HISPA64.SIM" -append "apagar sinmedir sinpruebas prueba=lineamuerta$k prueba=lineasintope" -display none \
+    -serial file:"$T/muerta${k}v.txt" -monitor none $DBG -no-reboot -nic none -m 256 -machine q35 -smp 2 > /dev/null 2>&1; cv=$?
+  if [ $c = 199 ] && hay $S "^LINEA MUERTA: " && hay $S "^\*\*\* Hispa-64 se ha parado: excepción 14 \*\*\*$" \
+     && hay $S "^Al leer de 0x0000500000000000: la página no está (desde el núcleo).$" && hay $S "^En la función PrSmp64.pánico+" \
+     && [ "$(serie $S | grep -c 'se ha parado:')" = 1 ] && [ $((t1 - t0)) -lt 30 ] \
+     && [ $cv = 124 ] && hay "$T/muerta${k}v.txt" "^LINEA MUERTA: " && ! hay "$T/muerta${k}v.txt" "la página no está"; then
+    ok "[sección 77] prueba=lineamuerta$k: con el dueño de la línea parado ($([ $k = 1 ] && echo "la línea abierta" || echo "dentro de su escribir")), el fallo de página de otro procesador se explica entero (en $((t1 - t0)) s); con «prueba=lineasintope», no llega a salir (QEMU cortado a los 40 s)"
+  else ko "[sección 77] prueba=lineamuerta$k (código $c en $((t1 - t0)) s; con «lineasintope», $cv): $(serie $S | tail -8 | paste -sd '|' | cut -c1-400) / $(serie "$T/muerta${k}v.txt" | tail -3 | paste -sd '|' | cut -c1-200)"; fi
+done
 # con «q35», 4 procesadores y un puerto PCIe con un xHCI detrás (el bus 1)
 PCIQ="-machine q35 -smp 4 -device pcie-root-port,id=rp1,bus=pcie.0,chassis=1 -device qemu-xhci,bus=rp1"
 # shellcheck disable=SC2086
