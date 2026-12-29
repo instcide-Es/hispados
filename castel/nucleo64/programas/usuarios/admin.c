@@ -143,7 +143,15 @@ int main(int argc, char **argv)
 		ui_dice("ya es uid 0: %s, sin preguntar", argv[ini]);
 		ejecuta(argc, argv, ini);
 	}
-	n = cu_lee(U, CU_MAX);
+	{
+		/* [E0-1] (con líneas que no se entienden en la base: que conste) */
+		cu_leida le;
+		char pq[300];
+
+		n = cu_lee_e(U, CU_MAX, &le);
+		if (n >= 1 && cu_aviso_tocada(&le, pq, sizeof pq))
+			ui_dice("aviso: %s", pq);
+	}
 	if (n < 1) {
 		ui_dice("MAL: no hay cuentas");
 		return 1;

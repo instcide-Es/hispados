@@ -101,6 +101,52 @@ int cu_visible_valido(const char *v)
 	return algo;
 }
 
+/* [E0-1] ¿hay cuentas? Tres casos (cuentas.h) */
+int cu_hay(cu_usuario *u, int max, cu_leida *e)
+{
+	cu_leida x;
+	struct stat st;
+	int n, er;
+
+	errno = 0;
+	n = cu_lee_e(u, max, &x);
+	er = errno;
+	if (e)
+		*e = x;
+	if (n >= 1)
+		return n;
+	/* (sin cuentas de verdad: ni el archivo ni nada que se llame así) */
+	if (n < 0 && er == ENOENT && lstat(CU_BASE, &st) < 0 && errno == ENOENT)
+		return 0;
+	errno = n < 0 ? (er && er != ENOENT ? er : EIO) : 0;
+	return CU_MAL_ROTA;
+}
+
+const char *cu_hay_porque(const cu_leida *e, int err, char *t, size_t cabe)
+{
+	if (err)
+		snprintf(t, cabe, "no se puede leer (%s)", strerror(err));
+	else if (e && e->raras)
+		snprintf(t, cabe, "no da ninguna cuenta y tiene %d línea%s que no se entiende%s (la primera, la %d)", e->raras, e->raras == 1 ? "" : "s", e->raras == 1 ? "" : "n",
+			 e->linea_rara);
+	else
+		snprintf(t, cabe, "el archivo existe pero no tiene ninguna cuenta");
+	return t;
+}
+
+const char *cu_aviso_tocada(const cu_leida *e, char *t, size_t cabe)
+{
+	if (!e || cu_entera(e))
+		return NULL;
+	if (e->raras)
+		snprintf(t, cabe, "la base de cuentas tiene %d línea%s que no se entiende%s (la primera, la %d)%s: alguien la ha tocado o está dañada; hasta arreglarla no se puede cambiar",
+			 e->raras, e->raras == 1 ? "" : "s", e->raras == 1 ? "" : "n", e->linea_rara, e->sobran ? " y más cuentas de las que caben" : "");
+	else
+		snprintf(t, cabe, "la base de cuentas tiene %d cuenta%s más de las que caben (%d): esas no entran; hasta arreglarla no se puede cambiar", e->sobran,
+			 e->sobran == 1 ? "" : "s", CU_MAX);
+	return t;
+}
+
 /* [E0-b] ¿vale para el campo de la contraseña? Vacía, o un PHC que cabe en su
  * campo: empieza por «$» y solo lleva lo de un PHC (ni «:» ni nada raro) */
 int cu_clave_valida(const char *phc)
@@ -652,6 +698,11 @@ int cu_puede_poner(const cu_usuario *u, int n, int k)
 		if (j != k && u[j].admin && u[j].clave[0])
 			return 0;
 	return 1;
+}
+
+int cu_nombre_reservado(const char *n)
+{
+	return !strcmp(n, "alta");
 }
 
 int cu_nombre_valido(const char *n)

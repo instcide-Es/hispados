@@ -32,7 +32,10 @@
 #      con el certificado; y vuelta a «apagado».
 #   D. (E0) Las cuentas, con USUARIOS por SSH: dos «crea» cruzados (uno
 #      parado en la pregunta de la contraseña) dejan las dos cuentas; un
-#      nombre visible con «:», no; «2fa-quita» de un nombre que no existe.
+#      nombre visible con «:», no; «2fa-quita» de un nombre que no existe;
+#      «USUARIOS borra» quita lo del Panel en el momento.
+#   E. (E0-1) Con la base de cuentas dañada, el servidor no ofrece crear la
+#      cuenta del administrador en la consola, y por SSH no entra nadie.
 # Última línea: «vps-panel: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -441,5 +444,41 @@ q1=$(adm "$T/khB" evasin@127.0.0.1 PANEL 2fa-quita fantasma)
 if grep -q "el nombre visible no vale" <<< "$v1" && ! grep -q "e0c" <<< "$lu2" && grep -q "e0b" <<< "$lu2" && grep -q "«fantasma» no existe, y no queda nada a nombre de «fantasma»" <<< "$q1"; then
   ok "[D] en Hispa-64: «USUARIOS crea e0c --visible a:b» se niega (la cuenta no se crea); «ADMIN PANEL 2fa-quita fantasma» (no existe) ya no se niega: dice que no queda nada a su nombre"
 else ko "[D] «$(grep -ao 'USUARIOS: [^.]*' <<< "$v1" | head -1 | cut -c1-200)» ¿e0c? $(grep -c e0c <<< "$lu2"); «$(grep -a 'PANEL: ' <<< "$q1" | head -1 | cut -c1-200)»"; fi
+# la purga al borrar (E0-c): una administradora nueva con su código de alta del 2FA (una línea a
+# su nombre en 2fa.txt); «USUARIOS borra» la quita en el momento: después, «2fa-quita» de ese
+# nombre dice que no queda nada (si no se hubiera quitado, diría que lo quita)
+sleep 61
+c1=$(HISPA_CLAVE=$CL ADMIN_PLAZO=120 ADMIN_TRAS='nueva de e0d' ADMIN_DICE='E0d-clave-larga-1|E0d-clave-larga-1' timeout 150 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$T/khB" evasin@127.0.0.1 USUARIOS crea e0d --admin 2>&1 | tr -d '\r')
+a1=$(adm "$T/khB" evasin@127.0.0.1 PANEL alta e0d); a2=$(adm "$T/khB" evasin@127.0.0.1 PANEL alta e0b)
+b1=$(adm "$T/khB" evasin@127.0.0.1 USUARIOS borra e0d)
+q2=$(adm "$T/khB" evasin@127.0.0.1 PANEL 2fa-quita e0d); q3=$(adm "$T/khB" evasin@127.0.0.1 PANEL 2fa-quita e0b)
+if grep -q "cuenta «e0d» creada: uid" <<< "$c1" && grep -q "Código de alta del 2FA para «e0d»" <<< "$a1" && grep -q "cuenta «e0d» borrada" <<< "$b1" \
+   && grep -q "«e0d» no existe, y no queda nada a nombre de «e0d»" <<< "$q2"; then
+  ok "[D] la purga al borrar, en Hispa-64: «USUARIOS crea e0d --admin», su código de alta del 2FA («PANEL alta e0d»: una línea a su nombre) y «USUARIOS borra e0d»: lo del Panel se quita con la cuenta, en el momento (después, «2fa-quita e0d» dice que no queda nada) [a una cuenta que no administra: «$(grep -a 'PANEL: ' <<< "$a2" | head -1 | cut -c1-80)»; «$(grep -a 'PANEL: ' <<< "$q3" | head -1 | cut -c1-80)»]"
+else ko "[D] la purga al borrar: crea «$(grep -ao 'USUARIOS: [^.]*' <<< "$c1" | tail -1 | cut -c1-120)»; alta «$(grep -a 'alta\|PANEL: ' <<< "$a1" | head -1 | cut -c1-120)»; borra «$(grep -ao 'USUARIOS: [^.]*' <<< "$b1" | tail -1 | cut -c1-120)»; 2fa-quita «$(grep -a 'PANEL: ' <<< "$q2" | head -1 | cut -c1-160)»"; fi
+
+# ---------- E. (E0-1) una base de cuentas DAÑADA no es «servidor sin cuentas» ----------
+# Con la máquina apagada, la base cambiada por una línea que no se entiende (como tras un
+# disco malo o una edición a mano). Al arrancar: la consola NO ofrece crear la cuenta del
+# administrador (antes sí: «aún no hay ninguna cuenta»): lo dice y no entra nadie; por SSH, tampoco
+para
+dd if="$D2" of="$T/casa.part" bs=4M iflag=skip_bytes,count_bytes skip=$((ci * 512)) count=$(((cf - ci + 1) * 512)) conv=sparse status=none
+mtype -i "$T/casa.part" ::.hispa/usuarios > "$EC/base-buena.txt" 2> /dev/null
+echo "esto no es una cuenta" > "$EC/base-rota.txt"
+mcopy -o -i "$T/casa.part" "$EC/base-rota.txt" ::.hispa/usuarios
+dd if="$T/casa.part" of="$D2" bs=4M oflag=seek_bytes seek=$((ci * 512)) conv=notrunc status=none
+rm -f "$T/casa.part"
+maquina "$T/sE.txt" "$D2"
+esperaq "$T/sE.txt" "ENTRAR: la base de cuentas está dañada|aún no hay ninguna cuenta|Paso 1 de 7|Hispa-64: entrar" 300
+sleep 20
+sE=$(SQ "$T/sE.txt")
+# (la llave del equipo es la misma de antes: si el ssh de aquí no se fiara, no sería una prueba; tiene que ser el servidor el que diga que no)
+se1=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "PANEL huella" < /dev/null 2>&1 | tr -d '\r')
+se2=$(timeout 60 ssh $SO -i "$T/k" root@127.0.0.1 "USUARIOS" < /dev/null 2>&1 | tr -d '\r')
+if grep -q "^evasin:1000:1:" "$EC/base-buena.txt" && grep -q "ENTRAR: la base de cuentas está dañada (no da ninguna cuenta y tiene 1 línea que no se entiende" <<< "$sE" \
+   && grep -q "por SSH tampoco entra nadie" <<< "$sE" && ! grep -q "aún no hay ninguna cuenta\|Paso 1 de 7\|Nombre (por ejemplo" <<< "$sE" \
+   && grep -q "Permission denied" <<< "$se1" && grep -q "Permission denied" <<< "$se2"; then
+  ok "[E] en Hispa-Servidor, con la base de cuentas cambiada por una línea que no se entiende: al arrancar, la consola lo dice («la base de cuentas está dañada… no se entra») y NO ofrece crear la cuenta del administrador ni la primera entrada; por SSH con la llave, ni la cuenta de antes ni root entran"
+else ko "[E] la base dañada en el servidor: ¿la buena tenía a evasin? $(grep -c '^evasin:1000:1:' "$EC/base-buena.txt"); consola: «$(grep -a 'ENTRAR:\|aún no hay\|Paso 1\|Nombre (por\|Hispa-64: entrar' <<< "$sE" | tail -3 | paste -sd '|' | cut -c1-400)»; ssh evasin «$(cut -c1-120 <<< "$se1")»; ssh root «$(cut -c1-120 <<< "$se2")»"; fi
 para
 echo "vps-panel: $BIEN bien, $MAL mal"

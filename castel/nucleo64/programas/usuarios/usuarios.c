@@ -282,7 +282,21 @@ int main(int argc, char **argv)
 		di("no hay casa en el disco: sin cuentas");
 		return 1;
 	}
-	N = cu_lee(U, CU_MAX);
+	/* [E0-1] tres casos: una base dañada no es «la casa de un solo usuario» */
+	{
+		cu_leida le;
+		char pq[300];
+
+		N = cu_hay(U, CU_MAX, &le);
+		if (N == CU_MAL_ROTA) {
+			di("la base de cuentas está dañada: %s. No se toca: repárela a mano como uid 0 (o restáurela de una copia)", cu_hay_porque(&le, errno, pq, sizeof pq));
+			return 1;
+		}
+		if (N == 0)
+			N = -1;		/* (no existe: sin cuentas de verdad) */
+		else if (cu_aviso_tocada(&le, pq, sizeof pq))
+			di("aviso: %s", pq);
+	}
 	if (N < 0) {
 		/* la casa de un solo usuario (la de antes) */
 		if (strcmp(orden, "crea")) {
@@ -329,6 +343,10 @@ int main(int argc, char **argv)
 		cu_cuenta_de(argv[2], u.nombre);
 		if (!cu_nombre_valido(u.nombre)) {
 			di("«%s» no vale para una cuenta (letras sin acentos, cifras, «-» y «_»; hasta 20; empieza por una letra)", argv[2]);
+			return 1;
+		}
+		if (cu_nombre_reservado(u.nombre)) {
+			di("«%s» no se puede dar a una cuenta nueva (el Panel lo usa para otra cosa): elija otro nombre", u.nombre);
 			return 1;
 		}
 		/* [E0-b] el nombre visible va a un campo de la base: ni «:», ni saltos

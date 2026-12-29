@@ -1325,3 +1325,50 @@ puede, por tanto, todo lo que puede un administrador por SSH: crear otra
 cuenta de administrador, quitar un 2FA, apagar el mTLS. Si eso no se quiere,
 la manera de hoy es no dar la Terminal (no hay todavía un ajuste para
 quitarla); es una decisión del dueño que queda abierta.
+
+### 17.7 Una base dañada no es «equipo sin cuentas» (E0-1)
+
+Quien decide «¿hay cuentas?» distingue ahora **tres** casos (`cu_hay`,
+cuentas.h), no dos:
+
+| La base (`/casa/.hispa/usuarios`) | Qué es | Qué pasa |
+|---|---|---|
+| no existe | sin cuentas, de verdad | lo de siempre: en el servidor, ENTRAR crea la primera cuenta; en el escritorio, la casa de un solo usuario |
+| existe y da alguna cuenta | hay cuentas | se entra con las buenas; si además tiene líneas que no se entienden, queda un aviso en el registro (ENTRAR, ADMIN, SSHD, VENTANAS, USUARIOS) y no se puede cambiar hasta arreglarla (§17.2) |
+| existe pero no da ninguna cuenta (vacía, solo comentarios, solo líneas raras) o no se puede leer (una carpeta en su sitio, un fallo del disco) | **dañada** | **falla cerrado**: ni primera cuenta, ni intérprete sin contraseña, ni escritorio abierto; se dice, y no entra nadie |
+
+Antes, lo tercero era «sin cuentas»: con la base rota (un corte de luz, el
+disco, una edición a mano), el escritorio abría el intérprete sin contraseña
+y el servidor ofrecía en la consola «cree la cuenta del administrador». (En
+el servidor no se llegaba a tomar el equipo: el núcleo, llamada 601 con «2»,
+da `EEXIST` si el archivo existe y no había una migración a medias, y ENTRAR
+se quedaba dando vueltas; pero ofrecerlo ya estaba mal, y ahora ENTRAR ni
+llama al núcleo en ese caso.)
+
+**Una base vacía (0 octetos) cuenta como dañada**, haya o no
+`primera-entrada.txt`: ningún programa escribe una base sin cuentas (al
+escribir hace falta al menos un administrador, y el núcleo y el instalador
+la hacen con la primera cuenta), así que un archivo que existe y está vacío
+solo puede ser un corte a medias o un disco malo. Y en el **servidor**, si el
+archivo **no está** pero la primera entrada ya se hizo (hay
+`primera-entrada.txt`: hubo cuentas), la consola tampoco ofrece la primera
+cuenta: lo mismo que ya hacía SSHD.
+
+SSHD: con el archivo presente y sin cuentas, no se autentica nadie (ni
+cuentas, ni la llave de `/casa/.ssh`, ni ENTRAR) y queda apuntado; y si el
+archivo no se puede leer, nadie entra **en ninguna edición** (antes, fuera
+del servidor instalado, valía la llave de antes de las cuentas para un
+intérprete de uid 0).
+
+**Para arreglarla** no hay camino desde el propio equipo, a propósito:
+arrancar desde otro medio (el de instalación, u otro sistema; en un VPS, su
+sistema de rescate) y reparar o restaurar `/casa/.hispa/usuarios` (la casa
+es FAT con diario: con el equipo apagado se llega con `mtools`). Lo demás de
+la casa no se toca.
+
+«alta» ya no se puede dar a una cuenta **nueva** (el Panel lo usa en
+`2fa.txt`); una cuenta de antes que se llame así sigue valiendo (y su 2FA,
+§17.3). Y la pantalla de entrada de VENTANAS comprueba la contraseña contra
+la base de **ahora** (como ENTRAR y ADMIN, §17.1); eso y su pantalla
+«no se puede entrar» con la base dañada solo están compilados, no probados en
+una máquina (la edición servidor no arranca VENTANAS).

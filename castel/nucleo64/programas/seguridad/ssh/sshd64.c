@@ -1651,17 +1651,32 @@ static int conexion(u32 s, const dirip *ip)
 	pid_t red;
 	dir_a_texto(ip, ip_otro, sizeof ip_otro);
 	errno = 0;
-	n_usuarios = cu_lee(U, CU_MAX);
+	{
+		/* [E0-1, 29/12/2026] la base, con cómo ha ido la lectura */
+		cu_leida le;
+		char pq[300];
+
+		n_usuarios = cu_lee_e(U, CU_MAX, &le);
+		if (n_usuarios == 0)
+			/* (el archivo existe y no da ninguna cuenta: está dañado. Con
+			 * n_usuarios = 0 nadie se autentica: ni cuentas, ni la llave de
+			 * /casa/.ssh, ni ENTRAR) */
+			h_apunta("%s: la base de cuentas está dañada (%s): no entra nadie", ip_otro, cu_hay_porque(&le, 0, pq, sizeof pq));
+		else if (n_usuarios > 0 && cu_aviso_tocada(&le, pq, sizeof pq))
+			h_apunta("aviso: %s", pq);
+	}
 	if (n_usuarios < 0) {
 		int e = errno;
 		n_usuarios = -1;
 		/* [vps] en lo instalado de la edición servidor, «no hay cuentas» solo
 		 * es no haber archivo de cuentas, y entonces solo se entra a ENTRAR
-		 * (la primera cuenta, con la guía por hacer). Si el archivo no se
-		 * puede leer, o no hay cuentas con la guía ya hecha, nadie entra: ni
-		 * la llave de /casa/.ssh ni un intérprete de uid 0 (se cierra, no se
-		 * abre) */
-		if (instalado_servidor() && (e != ENOENT || !sin_cuentas_servidor())) {
+		 * (la primera cuenta, con la guía por hacer). Si no hay cuentas con
+		 * la guía ya hecha, nadie entra.
+		 * [E0-1] Y si el archivo no se puede leer (una carpeta en su sitio,
+		 * un fallo del disco), nadie entra EN NINGUNA EDICIÓN: antes, fuera
+		 * del servidor instalado, eso era «sin cuentas» y valía la llave de
+		 * /casa/.ssh para un intérprete de uid 0 */
+		if (e != ENOENT || (instalado_servidor() && !sin_cuentas_servidor())) {
 			h_apunta("%s: %s: no entra nadie", ip_otro, e != ENOENT ? "el archivo de cuentas no se puede leer" : "sin cuentas y con la primera entrada ya hecha");
 			h_cerrar_red(s);
 			return 1;

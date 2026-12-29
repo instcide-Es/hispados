@@ -216,6 +216,7 @@ static int reloj_min = -1;
 
 /* ---- [etapa 13] las cuentas y la pantalla de entrada ---- */
 static int con_cuentas;			/* hay cuentas en la casa */
+static int base_rota;			/* [E0-1] la base existe pero está dañada: la entrada, cerrada */
 static int entrada;			/* la pantalla de entrada, a la vista */
 static cu_usuario cu[CU_MAX];
 static int n_cu, ent_sel, ent_campo, ent_nueva;
@@ -1774,7 +1775,7 @@ static void pinta_entrada(void)
 	lz_redondeado(&L, x, y, ENT_AN, ent_alto(), 10, 0xF4F5F7);
 	lz_redondeado(&L, x, y, ENT_AN, 52, 10, 0x23527C);
 	lz_rect(&L, x, y + 40, ENT_AN, 12, 0x23527C);
-	lz_ui_negrita(&L, x + 22, y + 33, ent_admin == 3 ? "Hispa-64: bloqueado" : ent_admin ? "Hispa-64: como administrador" : "Hispa-64: entrar", 0xFFFFFF);
+	lz_ui_negrita(&L, x + 22, y + 33, ent_admin == 3 ? "Hispa-64: bloqueado" : ent_admin ? "Hispa-64: como administrador" : base_rota ? "Hispa-64: no se puede entrar" : "Hispa-64: entrar", 0xFFFFFF);
 	y += 64;
 	for (k = 0; k < n_cu; k++) {
 		if (k == ent_sel) {
@@ -1821,7 +1822,26 @@ static void pinta_entrada(void)
  * primera vez: pasa al primer usuario) */
 static void lee_cuentas(void)
 {
-	n_cu = cu_lee(cu, CU_MAX);
+	/* [E0-1, 29/12/2026] tres casos: hay cuentas / no existe el archivo (sin
+	 * cuentas de verdad: el escritorio de un solo usuario, como siempre) / el
+	 * archivo existe pero está dañado o no se puede leer. Lo tercero era
+	 * «sin cuentas» (el escritorio abierto sin contraseña): ahora, la
+	 * pantalla de entrada cerrada, sin cuentas que elegir */
+	cu_leida le;
+	char pq[300];
+
+	n_cu = cu_hay(cu, CU_MAX, &le);
+	base_rota = n_cu == CU_MAL_ROTA;
+	if (base_rota) {
+		di("la base de cuentas está dañada (%s): no se entra", cu_hay_porque(&le, errno, pq, sizeof pq));
+		n_cu = 0;
+		con_cuentas = 0;
+		return;
+	}
+	if (n_cu > 0 && cu_aviso_tocada(&le, pq, sizeof pq))
+		di("aviso: %s", pq);
+	if (n_cu == 0)
+		n_cu = -1;		/* (no existe: sin cuentas de verdad) */
 	if (n_cu < 0 && access("/sistema", F_OK) == 0 && cu_nucleo(3, NULL) >= 0) {
 		di("con Hispa-64 instalado y una casa de antes: pasa al primer usuario");
 		if (cu_nucleo(2, NULL) == 0)
@@ -1839,6 +1859,20 @@ static void abre_entrada(void)
 	int k;
 
 	lee_cuentas();
+	if (base_rota) {
+		/* [E0-1] cerrada: sin cuentas que elegir; Intro la mira otra vez */
+		entrada = 1;
+		sesion = -1;
+		avisos_sesion(-2);
+		ent_admin = 0;
+		ent_sel = 0;
+		ent_nueva = 0;
+		ent_campo = 0;
+		cu_borra(ent_clave, sizeof ent_clave);
+		fmt(ent_aviso, sizeof ent_aviso, "La base de cuentas está dañada: no se entra. Repárela desde otro medio. Intro: mirar otra vez.");
+		dana_todo();
+		return;
+	}
 	if (!con_cuentas)
 		return;
 	entrada = 1;
@@ -2102,11 +2136,36 @@ static void mira_confirmaciones(void)
 	}
 }
 
+/* [E0, 29/12/2026] la contraseña escrita, contra la base de AHORA y no la que
+ * se leyó al pintar la entrada (que puede llevar días ahí): la misma cuenta
+ * (nombre y uid), con contraseña, y de administrador si hace falta. Si vale,
+ * deja en *de la cuenta como está ahora (si ha dejado de administrar, entra
+ * sin el grupo de los administradores). 1 si vale */
+static int ent_comprueba(cu_usuario *de, int admin)
+{
+	cu_usuario v[CU_MAX];
+	int nv = cu_lee(v, CU_MAX), k = nv > 0 ? cu_busca(v, nv, de->nombre) : -1, r = 0;
+
+	if (k >= 0 && v[k].uid == de->uid && v[k].clave[0] && (!admin || v[k].admin))
+		r = cu_comprueba(ent_clave[0], v[k].clave) == 1;
+	if (r)
+		*de = v[k];
+	cu_borra(v, sizeof v);
+	return r;
+}
+
 static void ent_intenta(void)
 {
+	if (base_rota && !ent_admin) {
+		/* [E0-1] (la entrada cerrada por la base dañada: se mira otra vez) */
+		entrada = 0;
+		abre_entrada();
+		dana_todo();
+		return;
+	}
 	if (ent_admin == 3) {
 		/* [h64-menu-inicio] bloqueado: la suya, y todo sigue */
-		if (cu_comprueba(ent_clave[0], cu[0].clave) != 1) {
+		if (!ent_comprueba(&cu[0], 0)) {
 			di("bloqueado: contraseña mala («%s»)", cu[0].nombre);
 			cu_borra(ent_clave, sizeof ent_clave);
 			fmt(ent_aviso, sizeof ent_aviso, "La contraseña no es esa.");
@@ -2133,7 +2192,7 @@ static void ent_intenta(void)
 			dana_todo();
 			return;
 		}
-		if (cu_comprueba(ent_clave[0], a->clave) != 1) {
+		if (!ent_comprueba(a, 1)) {
 			di("como administrador: contraseña mala (de «%s»): no se hace nada", a->nombre);
 			cu_borra(ent_clave, sizeof ent_clave);
 			fmt(ent_aviso, sizeof ent_aviso, "La contraseña no es esa: no se hace nada.");
@@ -2231,7 +2290,7 @@ static void ent_intenta_entrar(void)
 		entra_ya(ent_sel);
 		return;
 	}
-	r = cu_comprueba(ent_clave[0], u->clave);
+	r = ent_comprueba(u, 0);
 	if (r != 1) {
 		di("contraseña mala para «%s»", u->nombre);
 		cu_borra(ent_clave, sizeof ent_clave);

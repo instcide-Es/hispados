@@ -74,6 +74,20 @@ typedef struct {
 	int sobran;		/* cuentas buenas que no han cabido en «max» */
 } cu_leida;
 int cu_lee_e(cu_usuario *u, int max, cu_leida *e);	/* como cu_lee, y en e (o NULL) cómo ha ido */
+/* [E0-1] para quien decide «¿hay cuentas?» (ENTRAR, VENTANAS, USUARIOS, SSHD):
+ * tres casos, no dos. Devuelve
+ *   n >= 1        hay cuentas (en e, si además hay líneas raras o sobran);
+ *   0             NO EXISTE el archivo: el equipo sin cuentas, de verdad;
+ *   CU_MAL_ROTA   el archivo existe pero no da ninguna cuenta (vacío, solo
+ *                 líneas que no se entienden) o no se puede leer: la base
+ *                 está DAÑADA. No es «sin cuentas»: quien llama FALLA
+ *                 CERRADO (ni primera cuenta, ni intérprete sin contraseña).
+ * cu_hay_porque: el motivo, para decirlo (en t) */
+int cu_hay(cu_usuario *u, int max, cu_leida *e);
+const char *cu_hay_porque(const cu_leida *e, int err, char *t, size_t cabe);
+/* [E0-1] con cuentas pero con líneas raras o de más: una línea de aviso para
+ * el registro (en t), o NULL si la base está entera */
+const char *cu_aviso_tocada(const cu_leida *e, char *t, size_t cabe);
 #define cu_entera(e) ((e)->raras == 0 && (e)->sobran == 0)
 
 /* [E0] el cerrojo de la base (flock; anidable). Espera como mucho lo de
@@ -107,6 +121,9 @@ int cu_busca_uid(const cu_usuario *u, int n, unsigned uid);
 int cu_admins(const cu_usuario *u, int n);	/* cuántos administradores */
 int cu_puede_poner(const cu_usuario *u, int n, int k);	/* [etapa 13, U5] su primera contraseña, al entrar */
 int cu_nombre_valido(const char *n);		/* 1 si vale para una cuenta */
+/* [E0] nombres que no se dan a una cuenta NUEVA (los usa el Panel en 2fa.txt:
+ * «alta»). Solo al crear: una cuenta de antes que se llame así sigue valiendo */
+int cu_nombre_reservado(const char *n);
 void cu_cuenta_de(const char *visible, char *cuenta);	/* «Ana María» → «anamaria» (24) */
 unsigned cu_uid_libre(const cu_usuario *u, int n);
 int cu_crea_casa(const char *nombre);		/* /casa/NOMBRE y sus carpetas; 0 o -1 */

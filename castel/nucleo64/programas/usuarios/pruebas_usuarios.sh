@@ -250,13 +250,19 @@ done
 # sin archivo: sin cuentas de verdad (lo de siempre)
 rm -f "$B"; o=$(ent1 escritorio); o2=$(ent1 servidor); x0=0
 grep -q "INTERPRETE ABIERTO SIN CONTRASEÑA (HISPA_SIN_ENTRADA=1)" <<< "$o" && grep -q "aún no hay ninguna cuenta" <<< "$o2" && ! dice_rota "$o" && ! dice_rota "$o2" && x0=1
+# en el servidor, sin archivo pero con la primera entrada ya hecha (hubo cuentas): tampoco (como SSHD)
+: > "$C/.hispa/primera-entrada.txt"; o3=$(ent1 servidor); o4=$(ent1 escritorio); unlink "$C/.hispa/primera-entrada.txt"; x3=0
+! abre "$o3" && dice_rota "$o3" && grep -q "ha desaparecido" <<< "$o3" && grep -q "INTERPRETE ABIERTO" <<< "$o4" && x3=1
+# «alta» no se da a una cuenta nueva (el Panel lo usa en 2fa.txt); una de antes que se llame así sigue entrando
+base; oa=$(printf '\n' | U crea alta); xa=0; grep -q "«alta» no se puede dar a una cuenta nueva" <<< "$oa" && ! grep -q "^alta:" "$B" && xa=1
+echo "alta:1003:0:Alta:" >> "$B"; mkdir -p "$C/alta"; ob=$(U lista); grep -q "alta" <<< "$ob" && [ "$(cuentas)" = 4 ] || xa=0; rmdir "$C/alta"
 # USUARIOS, con la base dañada: lo dice (y «crea» no la da por «la casa de un solo usuario»)
 echo "esto no es una cuenta" > "$B"; ou=$(U lista; printf '\n' | U crea intruso --admin); xu=0
 grep -q "la base de cuentas está dañada" <<< "$ou" && ! grep -q "^intruso:" "$B" && grep -q "^esto no es una cuenta$" "$B" && xu=1
 base
-if [ -z "$m1" ] && [ $x0 = 1 ] && [ $xu = 1 ]; then
-  ok "[E0-1] una base de cuentas dañada (una sola línea que no se entiende, una carpeta en su sitio, vacía de 0 octetos, solo comentarios) no es «sin cuentas»: ENTRAR ni abre el intérprete sin contraseña (escritorio) ni ofrece crear la cuenta del administrador (servidor): lo dice y no entra nadie; con una cuenta buena y otra línea rota, se entra con la buena y se avisa; sin archivo, lo de siempre; USUARIOS también lo dice y no crea nada"
-else ko "[E0-1] una base dañada se toma por «equipo sin cuentas»: mal en:$m1 //$d1 // sin archivo, lo de siempre: $x0 // USUARIOS: $xu («$(corta 160 <<< "$ou")»)"; fi
+if [ -z "$m1" ] && [ $x0 = 1 ] && [ $xu = 1 ] && [ $x3 = 1 ] && [ $xa = 1 ]; then
+  ok "[E0-1] una base de cuentas dañada (una sola línea que no se entiende, una carpeta en su sitio, vacía de 0 octetos, solo comentarios) no es «sin cuentas»: ENTRAR ni abre el intérprete sin contraseña (escritorio) ni ofrece crear la cuenta del administrador (servidor): lo dice y no entra nadie; con una cuenta buena y otra línea rota, se entra con la buena y se avisa; sin archivo, lo de siempre (pero en el servidor, con la primera entrada ya hecha, tampoco se ofrece la primera cuenta); USUARIOS también lo dice y no crea nada; y «alta» no se da a una cuenta nueva (una de antes con ese nombre sigue valiendo)"
+else ko "[E0-1] una base dañada se toma por «equipo sin cuentas»: mal en:$m1 //$d1 // sin archivo, lo de siempre: $x0 // USUARIOS: $xu («$(corta 160 <<< "$ou")») // servidor sin archivo con la primera entrada hecha: $x3 («$(corta 120 <<< "$o3")») // «alta»: $xa («$(corta 100 <<< "$oa")»)"; fi
 
 # ---- (E0) ENTRAR comprueba contra la base de ahora, no la que leyó al ponerse a esperar ----
 # ENTRAR parado en «Usuario:»; mientras, a pepe le cambian la contraseña y «nueva» se borra

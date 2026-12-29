@@ -276,7 +276,7 @@ static int primera_cuenta(void)
 		return 1;
 	}
 	cu_cuenta_de(vis, nom);
-	if (!cu_nombre_valido(nom)) {
+	if (!cu_nombre_valido(nom) || cu_nombre_reservado(nom)) {
 		printf("«%s» no vale para una cuenta (letras sin acentos, cifras, «-» y «_»; hasta 20; empieza por una letra).\n", vis);
 		return 1;
 	}
@@ -328,14 +328,52 @@ static int primera_cuenta(void)
 int main(void)
 {
 	cu_usuario U[CU_MAX];
-	int n, k, malas = 0;
+	int n, k, malas = 0, avisada = 0;
 	char nom[64], c[200], c2[200];
 
 	/* [fase 3] el CD de instalación de Hispa-Servidor: solo instalar */
 	if (es_servidor() && es_instalador())
 		instalador();
 	for (;;) {
-		n = cu_lee(U, CU_MAX);
+		cu_leida le;
+		char pq[300];
+		int ida = 0;
+
+		/* [E0-1, 29/12/2026] tres casos, no dos: hay cuentas / no existe el
+		 * archivo (sin cuentas de verdad) / el archivo existe pero está
+		 * dañado o no se puede leer. Antes, lo tercero era «sin cuentas»: con
+		 * la base rota (un corte de luz, el disco, una edición a mano) se
+		 * abría el intérprete sin contraseña (escritorio) o se ofrecía crear
+		 * la cuenta del administrador (servidor). Ahora falla cerrado. Y en
+		 * el servidor, si el archivo no está pero la primera entrada ya se
+		 * hizo (hubo cuentas), tampoco: como SSHD */
+		n = cu_hay(U, CU_MAX, &le);
+		if (n == CU_MAL_ROTA)
+			cu_hay_porque(&le, errno, pq, sizeof pq);
+		else if (n == 0 && es_servidor() && existe(CU_CASA "/.hispa/primera-entrada.txt")) {
+			snprintf(pq, sizeof pq, "el archivo ha desaparecido, y este servidor ya tenía cuentas (la primera entrada está hecha)");
+			ida = 1;
+		}
+		if (n == CU_MAL_ROTA || ida) {
+			printf("\nHispa-64: la base de cuentas (" CU_BASE ") está dañada: %s.\n"
+			       "Por seguridad, así no se entra: ni se crea una cuenta nueva ni se abre el intérprete sin contraseña%s.\n"
+			       "Para arreglarla: arranque el equipo desde otro medio (el de instalación u otro sistema) y\n"
+			       "repare ese archivo o restáurelo de una copia. Lo demás de la casa no se ha tocado.\n",
+			       pq, es_servidor() ? " (por SSH tampoco entra nadie mientras siga así)" : "");
+			printf("ENTRAR: la base de cuentas está dañada (%s): no se entra\n", pq);
+			fflush(stdout);
+			if (getenv("HISPA_ENTRAR_SSH"))
+				return 1;
+			if (cu_lee_linea("Pulse Intro para mirarla otra vez: ", nom, sizeof nom))
+				return 1;
+			continue;
+		}
+		/* [E0-1] con cuentas, pero con líneas que no se entienden: se entra
+		 * con las buenas, y que conste (una vez) */
+		if (n >= 1 && !avisada && cu_aviso_tocada(&le, pq, sizeof pq)) {
+			printf("ENTRAR: aviso: %s\n", pq);
+			avisada = 1;
+		}
 		/* [H-3] por SSH, ENTRAR solo crea la primera cuenta: con cuentas (la
 		 * acaba de crear, o la creó otra sesión), se acaba la sesión. Antes
 		 * seguía con «Hispa-64: entrar. Usuario/Contraseña», la entrada de la
