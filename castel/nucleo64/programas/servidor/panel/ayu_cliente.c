@@ -593,8 +593,10 @@ void cliente_tic(void)
 		 * nginx.conf (no contra lo visto antes: la conf la escribe también la
 		 * consola). El ayudante, además, lo mira en cada petición */
 		static int64_t fuera_mirado;
-		static int fuera_avisado = -1;
-		if (!strcmp(panel_cliente(), "fuera") && ah - fuera_mirado >= 10) {
+		static int fuera_avisado = -1, fuera_pendiente;
+		if (strcmp(panel_cliente(), "fuera"))
+			fuera_pendiente = 0;
+		else if (ah - fuera_mirado >= 10) {
 			char r[500], *t;
 			int v = cliente_fuera_vale(), escrita;
 			fuera_mirado = ah;
@@ -603,12 +605,24 @@ void cliente_tic(void)
 			if (t) {
 				escrita = strstr(t, "        100.64.0.0/10 1;\n") != 0;
 				free(t);
-				if (escrita != v) {
+				/* (F-4) si nginx no la cogió (nginx -t falla), nginx.conf ya
+				 * está escrita pero sigue la de antes en marcha: otra vez en
+				 * cada repaso hasta que la coja (avisando una vez) */
+				if (escrita != v || fuera_pendiente) {
+					char m[4300];
 					if (fuera_avisado != v)
 						p_apunta("mTLS: «fuera»: el puerto del panel %s; la configuración del nginx del panel, otra vez",
-							 v ? "ya no está abierto a todos: el túnel, sin certificado" : "está abierto a todos: nadie sin certificado (como «exigido»)");
+							 v ? "está abierto solo al túnel: el túnel, sin certificado" : "ya no está abierto solo al túnel: nadie sin certificado (como «exigido»)");
 					fuera_avisado = v;
-					recarga_si_hace_falta("«fuera» y el cortafuegos");
+					if (panel_nginx_al_dia(m, sizeof m) < 0) {
+						if (!fuera_pendiente)
+							p_apunta("mTLS: «fuera» y el cortafuegos; el nginx del panel no la coge (otra vez cada 10 s; el ayudante ya pide el certificado): %.300s", m);
+						fuera_pendiente = 1;
+					} else {
+						if (fuera_pendiente)
+							p_apunta("mTLS: «fuera» y el cortafuegos: el nginx del panel, por fin con la configuración nueva");
+						fuera_pendiente = 0;
+					}
 				}
 			}
 		}

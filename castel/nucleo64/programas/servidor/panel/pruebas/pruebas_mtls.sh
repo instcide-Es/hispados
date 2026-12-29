@@ -387,10 +387,35 @@ mo1=$(pc modo fuera); es1=$(pc estado)
 cp "$M/cf-lee.antes2" "$A/cf-lee.txt"
 for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 1 ] && break; sleep 1; done
 nfc=$(grep -c "100.64.0.0/10 1;" "$NC")
-if grep -q "el modo, «fuera»" <<< "$mo0" && [ "$nfa" = 1 ] && [ "$nfb" = 0 ] && [ "$nfc" = 1 ] && grep -q "«fuera» no: el panel está abierto a todos" <<< "$mo1" \
-   && grep -q "nadie: el puerto está abierto a todos" <<< "$es1" && grep -q "«fuera»: el puerto del panel está abierto a todos" "$A/ayudante4.txt"; then
+if grep -q "el modo, «fuera»" <<< "$mo0" && [ "$nfa" = 1 ] && [ "$nfb" = 0 ] && [ "$nfc" = 1 ] && grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mo1" \
+   && grep -q "nadie: el panel no está abierto solo al túnel" <<< "$es1" && grep -q "«fuera»: el puerto del panel ya no está abierto solo al túnel" "$A/ayudante4.txt"; then
   ok "[mTLS] «fuera» y el cortafuegos: abierto el 8443 a todos por otro camino, el ayudante rehace la configuración de nginx sin la exención del túnel (en ${kf} s; y lo apunta); así, «modo fuera» se niega (100.64.0.0/10 es también CGNAT) y «estado» dice que no exime a nadie; cerrado otra vez, vuelve"
 else ko "[mTLS] «fuera» y el cortafuegos: «$(head -1 <<< "$mo0")»; túnel en la conf $nfa→$nfb→$nfc; otra vez «$(head -1 <<< "$mo1" | cut -c1-150)»; estado «$(grep -a 'fuera\|nadie' <<< "$es1" | head -2 | paste -sd ' ' | cut -c1-200)»"; fi
+# (F-1) con el panel abierto a la red de casa («local»), «fuera» tampoco: uno de casa se puede
+# poner una 100.64.x
+sed -i 's|^abrir=8443/tcp:tunel$|abrir=8443/tcp:local|' "$A/cf-lee.txt"
+for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 0 ] && break; sleep 1; done
+nfl=$(grep -c "100.64.0.0/10 1;" "$NC"); mol=$(pc modo fuera)
+sed -i 's|^abrir=8443/tcp:local$|abrir=8443/tcp:tunel|' "$A/cf-lee.txt"
+if [ "$nfl" = 0 ] && grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mol"; then
+  ok "[mTLS] «fuera» con el panel abierto a la red de casa (cortafuegos «local»): la configuración, sin la exención del túnel (en ${k} s), y «modo fuera» se niega (una 100.64.x se la puede poner cualquiera de casa)"
+else ko "[mTLS] «fuera» con «local»: túnel en la conf $nfl; «$(head -1 <<< "$mol" | cut -c1-150)»"; fi
+# (F-4) si nginx no coge la configuración nueva (nginx -t falla), el ayudante lo intenta otra vez cada repaso
+if [ -x "$NGX" ]; then
+  for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 1 ] && break; sleep 1; done
+  printf 's/ssl_verify_client optional;/ssl_verify_client optional; esto_no_vale on;/
+' > "$M/mutante.sed"
+  sed -i 's|^abrir=8443/tcp:tunel$|abrir=8443/tcp:todos|' "$A/cf-lee.txt"
+  for k in $(seq 1 30); do grep -q "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt" && break; sleep 1; done
+  sleep 12; nv=$(grep -c "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt")
+  rm -f "$M/mutante.sed"
+  for k in $(seq 1 30); do grep -q "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt" && break; sleep 1; done
+  pf=$(grep -c "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt"); nng=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
+  sed -i 's|^abrir=8443/tcp:todos$|abrir=8443/tcp:tunel|' "$A/cf-lee.txt"
+  if [ "$nv" = 1 ] && [ "$pf" = 1 ] && [ "$nng" = 0 ]; then
+    ok "[mTLS] «fuera» y el cortafuegos con nginx que no coge la configuración (un mutante que nginx -t no acepta): el ayudante lo apunta una vez, lo intenta en cada repaso y, arreglado, nginx la coge (sin la exención) en ${k} s"
+  else ko "[mTLS] «fuera» y nginx que no la coge: avisos $nv, por fin $pf, túnel en la de nginx $nng"; fi
+fi
 # (MT-1, prueba 2) sin nginx delante, ni «exigido» ni «fuera» (nadie entraría); «apagado», sí
 pc modo apagado > /dev/null
 mv "$NC" "$M/nc.aparte"

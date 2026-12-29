@@ -1140,7 +1140,12 @@ Además, el cerrojo: una orden espera a otra, y 4 emisiones y una revocación a
 la vez con el ayudante rehaciendo la lista cada segundo dejan `index.txt` y la
 lista enteros. `pruebas_vps_panel.sh` (parte C): lo principal en Hispa-64 con
 `ADMIN` por SSH, el cerrojo entre dos sesiones, y «fuera»: con el 8443
-abierto a todos se niega; con `desde local`, desde 10.0.2.2 y desde
-127.0.0.1 sin certificado no se entra; desde 100.64.0.2 (la red de QEMU puesta
-en 100.64.0.0/24) sí, con contraseña y 2FA; y abierto luego a todos con
-`ADMIN SEGURIDAD`, desde 100.64.0.2 ya tampoco.
+abierto a todos o a la red de casa se niega; desde 127.0.0.1 no se entra;
+con `desde tunel` se pone, y ni desde 10.0.2.2 ni desde 100.64.0.2 (la red
+de QEMU puesta en 100.64.0.0/24, que no es la interfaz del túnel) se llega,
+aunque nginx eximiría esa dirección; y abierto luego a todos con
+`ADMIN SEGURIDAD`, la configuración pierde la exención (desde 100.64.0.2, sin
+certificado no; con él, sí). La exención con un túnel de verdad (Tailscale)
+no está probada en QEMU. En el anfitrión, además: las cuentas sin ADMIN (ida y
+vuelta en 4 s, base con una línea rara, 32 cuentas, 5 certificados en dos
+repasos) y nginx que no coge la configuración de «fuera».
