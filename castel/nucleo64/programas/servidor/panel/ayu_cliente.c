@@ -573,7 +573,7 @@ void cliente_tic(void)
 			p_apunta("mTLS: la lista de revocados nueva de al arrancar; el nginx del panel no la coge: %s", m);
 	}
 	if (!proxima)
-		proxima = ah + 60;
+		proxima = ah + (e && atoi(e) > 0 ? cada : 60);	/* (la primera, al minuto; en las pruebas, lo que digan) */
 	if (ah < proxima)
 		return;
 	proxima = ah + cada;
