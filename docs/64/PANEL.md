@@ -990,20 +990,26 @@ falta siempre**: el certificado se suma, no los sustituye.
 |---|---|
 | `apagado` (por omisión) | como antes: basta la contraseña y el 2FA (pero la cabecera la sigue poniendo nginx) |
 | `exigido` | sin un certificado bueno, nada; desde cualquier sitio |
-| `fuera` | exigido salvo desde el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), y **solo con el 8443 NO abierto a todos** (ni en los ajustes ni en el cortafuegos del núcleo, que sí mira la interfaz). Abierto a todos, no se deja poner y, si se abre luego por otro camino, no exime a nadie (como `exigido`). La red de casa por dirección ya no se exime. Nunca `127.0.0.1` ni `::1` |
+| `fuera` (**en pruebas**) | exigido salvo desde el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), y **solo con el 8443 abierto solo al túnel** (`PANEL desde tunel`, y `:tunel` en el cortafuegos del núcleo, que mira la interfaz). Con `todos` o `local` no se deja poner y, si se cambia luego por otro camino, no exime a nadie (como `exigido`). La red de casa por dirección no se exime. Nunca `127.0.0.1` ni `::1` |
 
-> **Aviso sobre «fuera».** nginx no sabe por qué interfaz llega una
-> conexión: la excepción del túnel es **por dirección de origen**
+> **Aviso sobre «fuera» (en pruebas).** nginx no sabe por qué interfaz
+> llega una conexión: la excepción del túnel es **por dirección de origen**
 > (`100.64.0.0/10`). Ese rango es el de Tailscale, pero **también lo usan
-> operadores con CGNAT** para sus clientes. Por eso «fuera» **solo vale con el
-> panel NO abierto a todos** (`ADMIN PANEL desde tunel` o `local`): entonces
-> el cortafuegos del núcleo, que sí mira la interfaz, ni deja llegar al 8443
-> a quien viene de Internet. Abierto a todos, `modo fuera` se niega; y si
-> luego se abre por otro camino (`ADMIN SEGURIDAD`, a mano), el ayudante lo
+> operadores con CGNAT**, y cualquier aparato de la red de casa se lo puede
+> poner. Por eso «fuera» **solo vale con el panel abierto solo al túnel**
+> (`ADMIN PANEL desde tunel`): el cortafuegos del núcleo, que sí mira la
+> interfaz, no deja llegar al 8443 a nada que no venga por el túnel, tenga la
+> dirección que tenga. Con `todos` o `local`, `modo fuera` se niega; y si
+> luego se cambia por otro camino (`ADMIN SEGURIDAD`, a mano), el ayudante lo
 > ve en cada petición y en 10 s rehace la configuración de nginx sin
-> exención (como `exigido`). Lo que queda: con `desde local`, alguien de la
-> red de casa que se ponga una dirección 100.64.x como origen (sin poder
-> recibir las respuestas si la ruta a 100.64.0.0/10 va por el túnel).
+> exención (como `exigido`); si nginx no la coge, lo intenta en cada repaso.
+> Lo que queda: si se abre a mano otra regla del 8443 para otra interfaz, la
+> dirección vuelve a ser lo único que mira nginx. El arreglo de fondo
+> (pendiente) está en el núcleo: tirar todo lo que llegue con origen
+> `100.64.0.0/10` o `fd7a:115c:a1e0::/48` por una interfaz que no sea la del
+> túnel (`castel/nucleo64/cortaf64.cas`, en `cf_entra`, línea 285, entre los
+> vetos y la línea 308 `si no cf_activo`; con cuidado con los equipos cuya
+> propia red sea CGNAT: solo si hay interfaz de túnel, o solo para el 8443).
 > **Para un servidor en Internet sin túnel, lo recomendado es `exigido`.**
 
 `exigido` y `fuera` no se dejan poner sin la autoridad, sin nginx delante

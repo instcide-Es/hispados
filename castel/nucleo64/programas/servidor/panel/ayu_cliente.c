@@ -80,28 +80,30 @@ static int hay_ca(void)
 }
 
 /* ---- desde dónde no hace falta, en «fuera» (lo mismo en nginx: geo) ----
- * (MT-3, auditoría de Claude 1) nginx no sabe por qué interfaz llega una
- * conexión, solo la dirección; y 100.64.0.0/10 no es solo Tailscale: es el
- * rango de CGNAT de los operadores. Por eso «fuera» SOLO exime cuando el
- * puerto del panel NO está abierto a todos, ni en los ajustes (PANEL desde) ni
- * en el cortafuegos del núcleo de verdad (que sí mira la interfaz: «:tunel», o
- * «:local», la red de casa y el túnel): así, a una dirección 100.64.x de un
- * operador ni le llega el puerto. Abierto a todos (o sin poder leer el
- * cortafuegos): no se exime a nadie (como «exigido»), «modo fuera» se niega y,
- * si se abre luego por otro camino (ADMIN SEGURIDAD), cliente_tic rehace la
- * configuración de nginx en 10 s y el ayudante lo mira en cada petición. Ni
- * 127.0.0.1 ni ::1 (desde el propio equipo llega también PHP), ni la red de
- * casa por dirección (en un VPS es la red del proveedor). */
+ * (MT-3 y F-1, auditoría de Claude 1) nginx no sabe por qué interfaz llega
+ * una conexión, solo la dirección; y 100.64.0.0/10 no es solo Tailscale: es
+ * el rango de CGNAT de los operadores. Por eso «fuera» SOLO exime cuando el
+ * puerto del panel está abierto solo al túnel, en los ajustes (PANEL desde
+ * tunel) y en el cortafuegos del núcleo de verdad («:tunel», que mira la
+ * interfaz): así, a una 100.64.x de un operador, o de alguien de la red de
+ * casa que se la ponga, ni le llega el puerto. Si no (todos, local, cerrado o
+ * sin poder leer el cortafuegos): no se exime a nadie (como «exigido»),
+ * «modo fuera» se niega y, si cambia luego por otro camino (ADMIN SEGURIDAD),
+ * cliente_tic rehace la configuración de nginx en 10 s y el ayudante lo mira
+ * en cada petición. Ni 127.0.0.1 ni ::1 (desde el propio equipo llega también
+ * PHP), ni la red de casa por dirección. */
 static const char *const EXENTAS_TUNEL[] = { "100.64.0.0/10", "fd7a:115c:a1e0::/48", 0 };
 
 int cliente_fuera_vale(void)
 {
 	char de[8] = "";
-	int r;
-	if (!strcmp(panel_desde(), "todos"))
+	/* (F-1, auditoría de Claude 1) solo «tunel»: con «local», el cortafuegos
+	 * deja llegar a cualquiera de la red de casa, y uno de casa puede ponerse
+	 * una 100.64.x; así que con «local» (o cerrado, o sin poder leerlo),
+	 * certificado para todos */
+	if (strcmp(panel_desde(), "tunel"))
 		return 0;
-	r = cf_abierto_desde(panel_puerto_publico(), de, sizeof de);
-	return r == 0 || (r > 0 && strcmp(de, "todos"));
+	return cf_abierto_desde(panel_puerto_publico(), de, sizeof de) > 0 && !strcmp(de, "tunel");
 }
 
 static int en_red(const char *ip, const char *red)
@@ -1028,7 +1030,7 @@ static int c_estado(void)
 			for (i = 0; EXENTAS_TUNEL[i]; i++)
 				printf(" %s", EXENTAS_TUNEL[i]);
 		else
-			printf(" nadie: el puerto está abierto a todos, así que es como «exigido»");
+			printf(" nadie: el panel no está abierto solo al túnel, así que es como «exigido»");
 		printf(").\n");
 	}
 	if (!hay_ca()) {
@@ -1097,11 +1099,11 @@ static int c_modo(const char *m)
 			return 1;
 		}
 		/* (MT-3) «fuera» exime por dirección (100.64.0.0/10, que es también el
-		 * CGNAT de los operadores): solo con el puerto NO abierto a todos */
+		 * CGNAT de los operadores): solo con el puerto abierto solo al túnel */
 		if (!strcmp(m, "fuera") && !cliente_fuera_vale()) {
-			printf("PANEL: «fuera» no: el panel está abierto a todos (o no se puede leer el cortafuegos del núcleo). «fuera» deja entrar sin certificado\n"
-			       "a las direcciones del túnel (100.64.0.0/10), que también usan operadores con CGNAT para sus clientes. Abierto a Internet, «exigido»;\n"
-			       "o cierra el panel a Internet («ADMIN PANEL desde tunel» o «local») y entonces «fuera».\n");
+			printf("PANEL: «fuera» no: el panel no está abierto solo al túnel (o no se puede leer el cortafuegos del núcleo). «fuera» deja entrar sin\n"
+			       "certificado a las direcciones del túnel (100.64.0.0/10), que también usan operadores con CGNAT y que cualquiera de la red de casa\n"
+			       "se puede poner. Abierto a Internet o a la red de casa, «exigido»; o «ADMIN PANEL desde tunel» y entonces «fuera».\n");
 			return 1;
 		}
 		idx_lee(1);
@@ -1277,7 +1279,7 @@ int cliente_consola(int argc, char **argv)
 	       "  ADMIN PANEL cliente cerrojo-prueba N             ocupar la autoridad N s (pruebas: otra orden a la vez espera)\n"
 	       "  ADMIN PANEL cliente renueva SERIE|CUENTA.APARATO [dias=N] [compatible]   uno nuevo, y el de antes revocado\n"
 	       "  ADMIN PANEL cliente modo apagado|exigido|fuera   apagado (como antes), exigido (sin él, nada),\n"
-	       "                                              fuera (exigido salvo por el túnel; solo con el panel NO abierto a todos)\n"
+	       "                                              fuera (EN PRUEBAS: exigido salvo por el túnel; solo con «PANEL desde tunel»)\n"
 	       "  ADMIN PANEL cliente crl                     la lista de revocados otra vez (se renueva sola)\n"
 	       "Si te quedas fuera: por SSH o en la consola, «ADMIN PANEL cliente modo apagado».\n",
 	       CLI_DIAS, CLI_DIAS_MAX);

@@ -2368,8 +2368,8 @@ int ayudante_desde(const char *de, char *m, size_t cabe)
 	}
 	p_apunta("consola: el panel (puerto %d), %s", aj_puerto, desde_texto(de));
 	snprintf(m, cabe, "el puerto %d, abierto %s", aj_puerto, desde_texto(de));
-	/* (mTLS) en «fuera», lo que no pide certificado depende de esto (la red
-	 * de casa solo si no está abierto a todos): la configuración de nginx, ya */
+	/* (mTLS) en «fuera», lo que no pide certificado depende de esto (el
+	 * túnel solo con «tunel»): la configuración de nginx, ya */
 	if (!strcmp(aj_cliente, "fuera")) {
 		char r[400], t[4300];
 		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());

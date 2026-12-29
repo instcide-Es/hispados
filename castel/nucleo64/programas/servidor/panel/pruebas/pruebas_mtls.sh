@@ -45,6 +45,9 @@ espera_cuenta() {   # las pruebas de antes dejan a anamaria frenada (fallos a pr
   done
 }
 echo "== el certificado de cliente (mTLS) =="
+# (F-1) el panel, abierto solo al túnel en el cortafuegos del núcleo (lo de por omisión de
+# «PANEL desde»): es lo único con lo que «fuera» exime
+printf 'abrir=8443/tcp:tunel\n' >> "$A/cf-lee.txt"
 
 # ---- la autoridad ----
 o1=$(pc nuevo anamaria portatil); o2=$(pc modo exigido)
@@ -237,7 +240,7 @@ E
   i1=$(pm pagina); i2=$(pm $(cert portatil) pagina); i3=$(pm --cert "$M/otra.crt" --clave "$M/otra.key" pagina)
   geo1=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf"); geo2=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
   # (MT-3) abierto a todos según el cortafuegos del núcleo (aunque lo guardado diga otra cosa): sin exención ninguna
-  cp "$A/cf-lee.txt" "$M/cf-lee.antes"; printf 'abrir=8443/tcp:todos\n' >> "$A/cf-lee.txt"
+  cp "$A/cf-lee.txt" "$M/cf-lee.antes"; sed -i 's|^abrir=8443/tcp:tunel$|abrir=8443/tcp:todos|' "$A/cf-lee.txt"
   "$A/bin/PANEL" nginx > "$M/desde-todos.txt" 2>&1
   geo3=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
   cp "$M/cf-lee.antes" "$A/cf-lee.txt"; "$A/bin/PANEL" nginx > /dev/null 2>&1

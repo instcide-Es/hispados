@@ -364,48 +364,51 @@ if grep -q "ocupada 15 s" "$MC/cerrojo1.txt" && grep -q "autoridad, libre" "$MC/
   ok "[C] el cerrojo (flock) en el núcleo de Hispa-64: con la autoridad tomada por otra orden (cerrojo-prueba 15, otra sesión de SSH), «cliente nuevo» espera (lo dice; $tn2 s en total) y acaba bien al soltarse"
 else ko "[C] el cerrojo en Hispa-64: «$(grep -a 'PANEL' "$MC/cerrojo1.txt" | tail -2 | paste -sd ' ' | cut -c1-200)» «$(grep -ao 'PANEL: la autoridad[^.]*\|Hecho el certificado[^.]*\|PANEL: [^.]*' <<< "$cn2j" | tail -3 | paste -sd ' ' | cut -c1-300)» $tn2 s"; fi
 sleep 61   # (el SSHD: 10 conexiones por minuto y dirección)
-# «fuera» (MT-3): con el 8443 abierto a todos (B: PANEL desde todos), se niega (exime por
-# dirección: 100.64.0.0/10 es también el CGNAT de los operadores); y desde el propio equipo
-# (127.0.0.1, CURL por SSH), con «exigido», no se entra (sin certificado, nginx corta el saludo
-# de TLS: CURL dice (35); en «fuera» cerraba con 444: (52))
+# «fuera» (MT-3, F-1; EN PRUEBAS): exime por dirección (100.64.0.0/10, que es también el CGNAT de
+# los operadores y que cualquiera de la red de casa se puede poner), así que solo vale con el panel
+# abierto solo al túnel. Con el 8443 abierto a todos (B: PANEL desde todos), se niega; y desde el
+# propio equipo (127.0.0.1, CURL por SSH), con «exigido», no se entra (sin certificado, nginx corta
+# el saludo de TLS: CURL dice (35); en «fuera» cerraría con 444: (52))
 mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
 f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
-# con el panel solo para la red de casa (PANEL desde local: el cortafuegos del núcleo, por
-# interfaz), «fuera» sí: desde 10.0.2.2 (la puerta de QEMU) sin certificado, no; con él, sí
+# con el panel para la red de casa (PANEL desde local), tampoco
 dl=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde local | tr -d '\n')
 mf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
+# con el panel solo para el túnel (PANEL desde tunel), sí; y entonces desde 10.0.2.2 (la puerta de
+# QEMU, que no es la interfaz del túnel) no se llega ni con certificado: lo corta el cortafuegos
+dt=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde tunel | tr -d '\n')
+mf3=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
 sleep 2
-f1=$(pmc pagina); f2=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
-if grep -q "«fuera» no: el panel está abierto a todos" <<< "$mf" && grep -qi "(52)\|(35)\|empty reply" <<< "$f3" && grep -q "el modo, «fuera»" <<< "$mf2" \
-   && grep -q "^cerrada" <<< "$f1" && grep -q "^http 200 - la página" <<< "$f2"; then
-  ok "[C] «fuera» en Hispa-64: con el 8443 abierto a todos, se niega (el CGNAT de 100.64.0.0/10); desde el propio equipo (CURL a 127.0.0.1) no se entra; con «PANEL desde local», sí se pone: desde 10.0.2.2 sin certificado, se cierra; con el de evasin.portatil, la página"
-else ko "[C] «fuera»: abierto a todos «$(grep -ao 'PANEL: [^.]*' <<< "$mf" | tail -1 | cut -c1-120)»; localhost «$(cut -c1-120 <<< "$f3")»; desde local «$(grep -ao 'PANEL[^.]*' <<< "$dl" | tail -1 | cut -c1-100)»; fuera «$(grep -ao 'PANEL: [^.]*' <<< "$mf2" | tail -1 | cut -c1-120)»; sin «$f1»; con «$f2»"; fi
-# desde una dirección del túnel: B otra vez, con la red de QEMU en 100.64.0.0/24 (las
-# conexiones reenviadas llegan desde 100.64.0.2, de la misma subred: el cortafuegos, «local»,
-# las deja): sin certificado, la página, y se entra con contraseña y 2FA
+f1=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
+if grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mf" && grep -qi "(52)\|(35)\|empty reply" <<< "$f3" && grep -q "abierto" <<< "$dl" \
+   && grep -q "«fuera» no: el panel no está abierto solo al túnel" <<< "$mf2" && grep -q "el modo, «fuera»" <<< "$mf3" && grep -q "^cerrada" <<< "$f1"; then
+  ok "[C] «fuera» en Hispa-64 (en pruebas): con el 8443 abierto a todos, se niega (el CGNAT de 100.64.0.0/10), y con «PANEL desde local» también (uno de casa se puede poner una 100.64.x); desde el propio equipo (CURL a 127.0.0.1) no se entra; con «PANEL desde tunel», sí se pone, y desde 10.0.2.2 no se llega ni con certificado (el cortafuegos del núcleo)"
+else ko "[C] «fuera»: abierto a todos «$(grep -ao 'PANEL: [^.]*' <<< "$mf" | tail -1 | cut -c1-120)»; localhost «$(cut -c1-120 <<< "$f3")»; desde local «$(grep -ao 'PANEL[^.]*' <<< "$dl" | tail -1 | cut -c1-100)» → «$(grep -ao 'PANEL: [^.]*' <<< "$mf2" | tail -1 | cut -c1-120)»; desde tunel «$(grep -ao 'PANEL: [^.]*' <<< "$mf3" | tail -1 | cut -c1-120)»; con certificado «$f1»"; fi
+# desde una dirección del rango del túnel que NO llega por la interfaz del túnel: B otra vez, con la
+# red de QEMU en 100.64.0.0/24 (las conexiones reenviadas llegan desde 100.64.0.2). nginx la eximiría
+# (la configuración lleva 100.64.0.0/10), pero el cortafuegos («:tunel», por interfaz) ni la deja llegar
 para
 RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,net=100.64.0.0/24,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
 maquina "$T/sB3.txt" "$D2"
 esperaq "$T/sB3.txt" "Bienvenido a Hispa-Servidor" 300
 stB3=$(en_marcha evasin)
 t1=$(pmc pagina)
-echo $(( $(date +%s) / 30 )) > "$MC/ses2.pasos"
-t2=$(pmc sesion evasin "$CL" "$SECB" "$MC/ses2")
-t3=$(pmc entra evasin "mala-$CL")
-rt=$(adm "$T/khB" evasin@127.0.0.1 SERVICIO registro panel-ayudante 60 | tr -d '\n')
-if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^http 200 - la página" <<< "$t1" && [ "$t2" = "sesion bien" ] && grep -q "^http 422 mal" <<< "$t3" \
-   && grep -q "evasin (desde 100.64.0.2): entra (sesión [0-9a-f]*, sin certificado de cliente: por el túnel)" <<< "$rt"; then
-  ok "[C] «fuera» desde una dirección del túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2): sin certificado, la página y se entra, pero con la contraseña y el 2FA (una contraseña mala, no); en el registro, «sin certificado de cliente: por el túnel»"
-else ko "[C] «fuera» desde el túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin «$t1»; sesión «$t2»; mala «$t3»; registro «$(grep -ao 'evasin (desde [^)]*): entra ([^)]*)' <<< "$rt" | tail -1 | cut -c1-200)»"; fi
+ncf=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX grep -c "100.64.0.0/10 1;" /casa/.conf/nginx-panel/nginx.conf | grep -xE '[0-9]+' | tail -1)
+if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^cerrada" <<< "$t1" && [ "$ncf" = 1 ]; then
+  ok "[C] «fuera» y una 100.64.x que no viene por el túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2 por la red normal): nginx la eximiría (la configuración lleva 100.64.0.0/10), pero el cortafuegos del núcleo (8443 solo «:tunel», por interfaz) no la deja llegar"
+else ko "[C] «fuera» desde 100.64.0.2 sin túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin certificado «$t1»; 100.64 en la conf «$ncf»"; fi
 # y si el 8443 se abre a todos por otro camino (ADMIN SEGURIDAD, no PANEL desde): en 10 s el
-# ayudante rehace la configuración de nginx sin exención; desde 100.64.0.2 sin certificado, ya no
+# ayudante rehace la configuración de nginx sin exención; desde 100.64.0.2, sin certificado no, con él sí
 cfa=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /casa/.hispa/seguridad.txt | grep -ao 'cf_abrir=[0-9a-z/:,]*' | head -1 | sed 's/^cf_abrir=//')
 cfn=$(sed 's|8443/tcp:[a-z]*|8443/tcp:todos|' <<< "$cfa")
 sp2=$(adm "$T/khB" evasin@127.0.0.1 SEGURIDAD pon "cf_abrir=$cfn" | tr -d '\n')
-for k in $(seq 1 30); do t4=$(pmc pagina); grep -q "^cerrada" <<< "$t4" && break; sleep 1; done
-if grep -q "8443/tcp:local" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^cerrada" <<< "$t4"; then
-  ok "[C] «fuera» y el cortafuegos cambiado por otro camino (ADMIN SEGURIDAD pon cf_abrir=…8443/tcp:todos): en ${k} s, desde 100.64.0.2 sin certificado ya no se llega (el ayudante rehace la configuración de nginx sin exención)"
-else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; sin certificado «$t4»"; fi
+for k in $(seq 1 30); do t5=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina); grep -q "^http 200" <<< "$t5" && break; sleep 1; done
+sleep 12
+t4=$(pmc pagina)
+ncf2=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX grep -c "100.64.0.0/10 1;" /casa/.conf/nginx-panel/nginx.conf | grep -xE '[0-9]+' | tail -1)
+if grep -q "8443/tcp:tunel" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^http 200 - la página" <<< "$t5" && grep -q "^cerrada" <<< "$t4" && [ "$ncf2" = 0 ]; then
+  ok "[C] «fuera» y el cortafuegos cambiado por otro camino (ADMIN SEGURIDAD pon cf_abrir=…8443/tcp:todos): el ayudante rehace la configuración de nginx sin la exención del túnel; desde 100.64.0.2, sin certificado se cierra y con él, la página"
+else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; con certificado «$t5»; sin «$t4»; 100.64 en la conf «$ncf2»"; fi
 sleep 61
 ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
 sleep 2
