@@ -125,7 +125,13 @@ int cu_nombre_valido(const char *n);		/* 1 si vale para una cuenta */
  * «alta»). Solo al crear: una cuenta de antes que se llame así sigue valiendo */
 int cu_nombre_reservado(const char *n);
 void cu_cuenta_de(const char *visible, char *cuenta);	/* «Ana María» → «anamaria» (24) */
+/* [E0-4] un uid nuevo: el mayor de la base, o el último dado si es mayor
+ * (un contador que no baja, en usuarios.uid, al lado de la base), más uno; y
+ * queda apuntado. Así, borrar la última cuenta y crear otra no reutiliza su
+ * uid. Con el cerrojo tomado (dentro de cu_cambia). 0 si no quedan o no se
+ * puede apuntar (errno). cu_uid_apunta: que el contador no quede por debajo */
 unsigned cu_uid_libre(const cu_usuario *u, int n);
+int cu_uid_apunta(unsigned uid);
 int cu_crea_casa(const char *nombre);		/* /casa/NOMBRE y sus carpetas; 0 o -1 */
 
 int cu_hash(const char *clave, char *phc, size_t cabe);	/* 0, o -1 (sin memoria) */

@@ -748,14 +748,66 @@ void cu_cuenta_de(const char *v, char *c)
 	c[n] = 0;
 }
 
+/* [E0-4] el último uid dado (usuarios.uid): 0 si no hay o no se entiende */
+static unsigned uid_ultimo(void)
+{
+	char t[32];
+	FILE *f = fopen(CU_BASE ".uid", "re");
+	unsigned v = 0;
+
+	if (!f)
+		return 0;
+	if (fgets(t, sizeof t, f)) {
+		t[strcspn(t, "\r\n")] = 0;
+		v = uid_de(t);
+	}
+	fclose(f);
+	return v;
+}
+
+int cu_uid_apunta(unsigned uid)
+{
+	const char *nue = CU_BASE ".uid.nue";
+	char t[32];
+	int fd, n, bien;
+
+	if (uid < CU_PRIMER_UID || uid >= CU_TOPE_UID) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (uid_ultimo() >= uid)
+		return 0;
+	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return -1;
+	n = snprintf(t, sizeof t, "%u\n", uid);
+	bien = write(fd, t, (size_t)n) == n && fsync(fd) == 0;
+	if (close(fd))
+		bien = 0;
+	if (!bien || rename(nue, CU_BASE ".uid")) {
+		int e = errno;
+
+		unlink(nue);
+		errno = e;
+		return -1;
+	}
+	carpeta_al_disco(CU_BASE);
+	return 0;
+}
+
 unsigned cu_uid_libre(const cu_usuario *u, int n)
 {
-	unsigned m = CU_PRIMER_UID - 1;
+	unsigned m = CU_PRIMER_UID - 1, v = uid_ultimo();
 	int k;
 
 	for (k = 0; k < n; k++)
 		if (u[k].uid > m)
 			m = u[k].uid;
+	if (v > m)
+		m = v;
+	errno = 0;
+	if (m + 1 >= CU_TOPE_UID || cu_uid_apunta(m + 1) < 0)
+		return 0;
 	return m + 1;
 }
 

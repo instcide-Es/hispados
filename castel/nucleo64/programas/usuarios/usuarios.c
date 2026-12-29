@@ -152,7 +152,7 @@ struct cambio {
 	int cuantas;		/* (lo que había, para decirlo) */
 	cu_usuario fuera;	/* 'b': la que se ha quitado */
 };
-enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA, NO_OLVIDA };
+enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA, NO_OLVIDA, NO_UID };
 
 static int cambio(cu_usuario *u, int *n, void *dato)
 {
@@ -176,6 +176,8 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 		if (cu_olvida(c->u.nombre) < 0)
 			return NO_OLVIDA;
 		c->u.uid = cu_uid_libre(u, *n);
+		if (!c->u.uid)
+			return NO_UID;
 		u[(*n)++] = c->u;
 		return 0;
 	}
@@ -196,12 +198,8 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 		u[k].admin = c->si;
 		return 0;
 	}
-	/* [E0-c] al borrar, en el momento y con el mismo cerrojo: lo que el Panel
-	 * guarda a nombre de la cuenta (su 2FA, sus códigos de alta, sus IP de
-	 * siempre). No depende de que el ayudante esté en marcha (su repaso viene
-	 * además). Si no se puede quitar, la cuenta no se borra */
-	if (cu_olvida(u[k].nombre) < 0)
-		return NO_OLVIDA;
+	/* [E0-4] (su uid no se vuelve a dar: que conste aunque el contador sea de después) */
+	cu_uid_apunta(u[k].uid);
 	c->fuera = u[k];
 	for (i = k; i + 1 < *n; i++)
 		u[i] = u[i + 1];
@@ -241,11 +239,11 @@ static int cambia(struct cambio *c, int yo)
 	case NO_PROPIA:
 		di("no se puede borrar la cuenta propia");
 		break;
+	case NO_UID:
+		di("no se puede dar un uid nuevo (%s): la cuenta no se crea", errno ? strerror(errno) : "no quedan");
+		break;
 	case NO_OLVIDA:
-		if (c->que == 'b')
-			di("no se puede quitar lo que quedaba en el Panel a nombre de «%s» (%s): la cuenta no se borra", c->u.nombre, strerror(errno));
-		else
-			di("no se puede quitar lo que quedaba en el Panel a nombre de «%s», de una cuenta de antes (%s): la cuenta no se crea", c->u.nombre, strerror(errno));
+		di("no se puede quitar lo que quedaba en el Panel a nombre de «%s», de una cuenta de antes (%s): la cuenta no se crea", c->u.nombre, strerror(errno));
 		break;
 	default:
 		di("no se puede escribir la base: %s", cu_porque(r));
@@ -473,11 +471,32 @@ int main(int argc, char **argv)
 		c.u = U[k];
 		c.si = si;
 		c.pide_admin = 1;
-		if (cambia(&c, yo))
+		/* [E0-c, E0-3] al borrar, lo que el Panel guarda a nombre de la cuenta
+		 * (su 2FA, sus códigos de alta, sus IP de siempre) se quita en el
+		 * momento, sin depender del ayudante; pero DESPUÉS de escribir la
+		 * base, con el mismo cerrojo: si la base no se puede escribir (el
+		 * disco lleno), la cuenta sigue con su 2FA (antes se olvidaba primero
+		 * y quedaba una administradora viva y sin 2FA). Si lo que falla es el
+		 * olvido, la cuenta ya está borrada: se dice, y lo recoge el repaso
+		 * del ayudante */
+		if (es_borra && cu_cierra() < 0) {
+			di("no se puede escribir la base: %s", cu_porque(errno == EWOULDBLOCK ? CU_MAL_OCUPADA : CU_MAL_ES));
 			return 1;
+		}
+		if (cambia(&c, yo)) {
+			if (es_borra)
+				cu_abre();
+			return 1;
+		}
 		if (es_borra) {
 			char de[sizeof CU_CASA + 32], a[sizeof CU_CASA + 96];
 			cu_usuario fuera = c.fuera;
+			int x = cu_olvida(fuera.nombre), ex = errno;
+
+			cu_abre();
+			if (x < 0)
+				di("aviso: la cuenta se borra, pero queda en el Panel su 2FA o sus IP de siempre (no se han podido quitar: %s). Quítelos con: PANEL 2fa-quita %s",
+				   strerror(ex), fuera.nombre);
 
 			snprintf(de, sizeof de, CU_CASA "/%s", fuera.nombre);
 			if (con_casa) {

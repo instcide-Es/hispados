@@ -2273,7 +2273,14 @@ static void ent_intenta_entrar(void)
 			if (r) {
 				di("la contraseña nueva de «%s» no se guarda: %s", u->nombre,
 				   r == 1 ? "la cuenta ya no está (o es otra)" : r == 2 ? "ya tiene contraseña" : r == 3 ? "no puede ponérsela (U5)" : cu_porque(r));
-				fmt(ent_aviso, sizeof ent_aviso, r == 2 ? "Ya tiene contraseña: entre con ella." : "No se ha podido guardar la contraseña.");
+				/* [E0-5] (que diga por qué, como ENTRAR) */
+				fmt(ent_aviso, sizeof ent_aviso, "%s",
+				    r == 1 ? "Esa cuenta ya no está (se ha borrado mientras tanto)."
+				    : r == 2 ? "Ya tiene contraseña: entre con ella."
+				    : r == 3 ? "Es administrador: que la contraseña se la ponga otro administrador."
+				    : r == CU_MAL_OCUPADA ? "Las cuentas están ocupadas por otra orden: pruebe otra vez."
+				    : r == CU_MAL_ROTA ? "La base de cuentas está dañada: no se puede guardar."
+				    : "No se ha podido guardar la contraseña (el disco).");
 				cu_borra(ent_clave, sizeof ent_clave);
 				/* (lo de la pantalla, como está ahora la base) */
 				lee_cuentas();

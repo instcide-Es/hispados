@@ -648,16 +648,27 @@ struct dosf {
 static struct dosf DF[MAX_2FA];
 static int n_df;
 
+/* [E0-2, 29/12/2026] «no hay 2fa.txt» no es «no se ha podido leer»: df_mal
+ * es 0 si se ha leído entero o no existe, y el errno si existe y no se ha
+ * podido leer (o no cabe en la tabla). Con df_mal, guarda_2fa_de NO escribe:
+ * antes se escribía el archivo con solo la entrada de quien guardaba, y se
+ * perdía el 2FA de todos los demás */
+static int df_mal;
 static void lee_2fa(void)
 {
 	char r[400], *t, *l, *q;
 	n_df = 0;
+	df_mal = 0;
 	memset(DF, 0, sizeof DF);
 	snprintf(r, sizeof r, "%s/2fa.txt", p_dir_panel());
+	errno = 0;
 	t = lee_archivo(r, 1 << 20, 0);
-	if (!t)
+	if (!t) {
+		if (errno != ENOENT)
+			df_mal = errno ? errno : EIO;
 		return;
-	for (l = strtok_r(t, "\n", &q); l && n_df < MAX_2FA; l = strtok_r(0, "\n", &q)) {
+	}
+	for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
 		char *c[4] = { 0 }, *x = l;
 		int k;
 		if (l[0] == '#')
@@ -682,6 +693,10 @@ static void lee_2fa(void)
 				if (!strcmp(DF[i].usuario, c[1]))
 					d = &DF[i];
 			if (!d) {
+				if (n_df >= MAX_2FA) {
+					df_mal = E2BIG;	/* (no cabe: lo que sigue no se lee, y entonces no se escribe) */
+					continue;
+				}
 				d = &DF[n_df++];
 				copia(d->usuario, c[1], sizeof d->usuario);
 			}
@@ -698,6 +713,10 @@ static void lee_2fa(void)
 				if (!strcmp(DF[i].usuario, c[0]))
 					d = &DF[i];
 			if (!d) {
+				if (n_df >= MAX_2FA) {
+					df_mal = E2BIG;
+					continue;
+				}
 				d = &DF[n_df++];
 				copia(d->usuario, c[0], sizeof d->usuario);
 			}
@@ -759,6 +778,7 @@ static struct dosf *df_de(const char *usuario, int crea)
  * «crea»: 1 si puede no estar (un alta); 0 si tiene que seguir estando (si
  * la han quitado mientras tanto —la cuenta se ha borrado y creado otra vez—,
  * no vuelve). *pd queda apuntando a la entrada de después. 0 o -1 (errno) */
+static int no_leido_2fa;	/* (para porque_2fa: el último guardar falló porque 2fa.txt no se pudo leer) */
 static int guarda_2fa_de(struct dosf **pd, int crea)
 {
 	struct dosf mia = **pd, *d;
@@ -769,6 +789,17 @@ static int guarda_2fa_de(struct dosf **pd, int crea)
 		return -1;
 	}
 	lee_2fa();
+	if (df_mal) {
+		/* [E0-2] no se ha leído entero: no se escribe (falla cerrado) */
+		e = df_mal;
+		cu_abre();
+		*pd = df_de(mia.usuario, 0);
+		crypto_wipe(&mia, sizeof mia);
+		no_leido_2fa = 1;
+		errno = e;
+		return -1;
+	}
+	no_leido_2fa = 0;
 	d = df_de(mia.usuario, crea);
 	if (!d) {
 		cu_abre();
@@ -791,6 +822,12 @@ static int guarda_2fa_de(struct dosf **pd, int crea)
 /* por qué no se ha guardado (lo último de guarda_2fa_de) */
 static const char *porque_2fa(void)
 {
+	static char t[200];
+	if (no_leido_2fa) {
+		snprintf(t, sizeof t, "el archivo del 2FA (2fa.txt) no se puede leer entero (%s), y así no se escribe: se perdería el de las demás cuentas",
+			 errno == EFBIG ? "es demasiado grande o no es un archivo" : errno == E2BIG ? "tiene más cuentas de las que caben" : strerror(errno));
+		return t;
+	}
 	return errno == ESTALE ? "el 2FA de esta cuenta ha cambiado mientras tanto (vuelve a empezar)"
 	       : errno == EBUSY ? "las cuentas están ocupadas por otra orden (prueba otra vez en un momento)"
 	       : errno == ENOSPC ? "no caben más cuentas con 2FA" : strerror(errno);

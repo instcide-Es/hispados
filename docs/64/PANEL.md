@@ -1258,9 +1258,14 @@ el mismo nombre **heredaba el secreto TOTP** de la persona de antes. Ahora:
   en el mismo cambio y con el mismo cerrojo, todo lo que hubiera a ese nombre
   (`cu_olvida`); si no se puede quitar, la cuenta no se crea. Vale aunque el
   panel esté parado.
-- **Al borrar una cuenta** (`USUARIOS borra`) se quita **en el momento**, en
-  el mismo cambio y con el mismo cerrojo (no depende de que el ayudante esté
-  en marcha); si no se puede quitar, la cuenta no se borra y se dice.
+- **Al borrar una cuenta** (`USUARIOS borra`) se quita **en el momento**, con
+  el mismo cerrojo (no depende de que el ayudante esté en marcha), y
+  **después de escribir la base**: si la base no se puede escribir (el disco
+  lleno), la cuenta sigue **con su 2FA** (olvidando primero quedaba una
+  administradora viva y sin 2FA). Si lo que falla es el olvido, la cuenta ya
+  está borrada: `USUARIOS` lo dice («Quítelos con: PANEL 2fa-quita NOMBRE») y
+  lo recoge el repaso del ayudante. Al **crear**, al revés (primero se olvida
+  lo de antes; si no se puede, no se crea).
 - **Además**, al borrar una cuenta o quitarle ADMIN, el ayudante lo quita solo, con
   el mismo cuidado que revoca los certificados (§16.4): con la base leída
   entera, visto en dos repasos seguidos (10 s y 20 s; quitar y devolver ADMIN
@@ -1270,6 +1275,17 @@ el mismo nombre **heredaba el secreto TOTP** de la persona de antes. Ahora:
 - **A mano**: `ADMIN PANEL 2fa-quita CUENTA` vale ahora también para un nombre
   que ya no es de administrador o que ya no existe (antes se negaba: «no es
   una cuenta de administrador», y lo que quedaba no se podía quitar).
+
+El repaso mira como mucho 64 nombres cada vez; si hay más de los que ya no
+están, los demás entran en los repasos siguientes (los primeros, una vez
+quitados, dejan sitio).
+
+**Si `2fa.txt` no se puede leer, no se escribe.** «No existe» y «no se ha
+podido leer» (un fallo del disco, sin permiso, mayor de 1 MiB, más cuentas de
+las 32 que caben) eran lo mismo: «nadie tiene 2FA». Al guardar el de una
+cuenta se escribía el archivo con **solo esa entrada** y se perdía el de
+todos los demás administradores. Ahora, si no se ha leído entero, guardar
+falla y lo dice («el archivo del 2FA no se puede leer entero…»).
 
 `2fa.txt` tenía el mismo fallo que la base (el ayudante, `ADMIN PANEL 2fa` y
 la primera entrada guiada lo escribían entero como lo leyeron): ahora se
@@ -1294,6 +1310,13 @@ base leída entera. Antes, con 32 cuentas justas —llena, pero entera— no se
 revocaba nunca nada, porque no se podía saber si la lectura había cortado.
 Ahora quien lee lo dice (`cu_lee_e` cuenta lo que sobra): con 32, se revoca;
 con 33 o más (cortada), no.
+
+**Los uid no se dan dos veces.** `USUARIOS crea` daba «el mayor más uno»:
+borrar la última cuenta y crear otra le daba el mismo uid, y lo que quedara de
+la primera fuera de su casa (en `/tmp`, en otro disco) pasaba a ser de la
+nueva. Ahora hay un contador que no baja, `usuarios.uid`, al lado de la base
+(el último uid dado; también se apunta el de la cuenta que se borra); sin él
+—una base de antes— vale el mayor de la base, como siempre.
 
 ### 17.5 Las pruebas
 
