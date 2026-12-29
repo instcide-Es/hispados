@@ -371,6 +371,30 @@ módulo Tty64
     público variable prueba_línea_vieja: bool
     público variable prueba_espera_dentro: bool ; «prueba=lineadentro»: un write espera la línea con el mutex de la consola ya tomado, como antes
     constante TOPE_LÍNEA = 134217728      ; (2^27 tics del procesador: de 35 a 130 ms; el mismo de castel_linea_ini)
+    ; [junta 3, C-1] La línea «eterna»: un programa que escribe trozos sin
+    ; salto de línea cada menos del tope refresca el sello cada vez y tendría
+    ; la línea abierta sin fin: cada «escribir» del núcleo (2.000.000 de
+    ; vueltas) y cada write de otro (hasta 200 ms) esperaría su plazo entero,
+    ; cada vez. Dos frenos, los dos aquí (lo de los programas; el compilador
+    ; no se toca), con el cerrojo de la consola tomado:
+    ; - una línea que el mismo programa sigue desde hace más de TOPE_ETERNA
+    ;   tics no se deja abierta otra vez: se suelta (la línea eterna se parte);
+    ; - el programa al que le han quitado la línea que dejó abierta (alguien
+    ;   esperó su plazo entero por él) no deja la línea abierta en los
+    ;   TOPE_ETERNA tics siguientes: sus trozos salen sueltos, como antes de
+    ;   la sección 77, y nadie espera por él más de una vez en ese tiempo.
+    ; Una ficha sola (la del último que la dejó abierta): con varios a la vez
+    ; haciendo lo mismo, el freno vale para el último. Si quien cierra la
+    ; línea abierta es un «escribir» del núcleo en la misma pila (dentro de
+    ; una llamada de ese hilo), cuenta como quitada: un castigo de más.
+    ; «prueba=lineaeterna»: sin los dos frenos.
+    constante TOPE_ETERNA = 2147483648    ; (2^31 tics: de 0,6 a 2,4 s)
+    público variable prueba_línea_eterna: bool
+    variable abre_quién: nat64            ; la pila (su sitio de 64 KB) del programa que ha dejado la línea abierta; 0, nadie
+    variable abre_sello: nat64            ; el sello que dejó (C_linea_abierta)
+    variable abre_desde: nat64            ; cuándo la abrió (tics), sin contar las veces que la ha seguido
+    variable castigo_quién: nat64
+    variable castigo_desde: nat64
 
     ; (para castel_linea_fin: el octeto C_linea_car+1)
     público función pon_línea_vieja()
@@ -497,6 +521,24 @@ módulo Tty64
         devolver línea_cambia(d, yo)
     fin
 
+    ; (con el cerrojo de la consola tomado, antes de intentar la línea) la línea
+    ; que «yo» dejé abierta: 0, no la dejé; 1, sigue siendo mía (la voy a
+    ; seguir); 2, me la han quitado
+    función mira_mía(yo: nat64): nat32
+        variable d, sello: nat64
+        si abre_quién <> yo >> 16 entonces devolver 0 fin
+        ensamblador
+            mov rdx, C_linea
+            mov rax, [rdx]
+            mov {d}, rax
+            mov rax, [rdx+16]
+            mov {sello}, rax
+        fin
+        si d yb 1 = 1 y d - 1 - yo + 32767 < 65535 y sello = abre_sello entonces devolver 1 fin
+        abre_quién := 0
+        devolver 2
+    fin
+
     ; Lo de un programa sale con la línea tomada (C_linea), para que no se meta
     ; en medio de un «escribir» de otro procesador ni al revés.
     ; Antes se esperaba esa línea solo dentro del cerrojo de la consola, con
@@ -523,7 +565,8 @@ módulo Tty64
     ; el texto); si acaba en salto, se suelta.
     público función tty_escribe(t: puntero a byte, n: nat32)
         variable b, l, t0, rf, vueltas, yo: nat64
-        variable tomada: bool
+        variable tomada, abre: bool
+        variable mía: nat32
         ensamblador
             db 0x9C                     ; pushfq
             pop rax
@@ -534,11 +577,13 @@ módulo Tty64
         si n = 0 entonces devolver fin        ; (nada que escribir: ni se toma ni se cierra la línea)
         tomada := falso
         l := 0
+        mía := 3                            ; (sin mirar aún)
         si rf yb 0x200 <> 0 y no prueba_consola_vieja entonces
             t0 := ahora_ns()
             mientras no tomada y ahora_ns() - t0 < 200000000 hacer
                 espera_la_línea()
                 b := toma_atento(dirección(cerrojo_consola))
+                si mía = 3 entonces mía := mira_mía(yo) fin
                 tomada := línea_intenta(yo, falso)
                 si no tomada entonces
                     suelta(dirección(cerrojo_consola), b)
@@ -550,6 +595,7 @@ módulo Tty64
             ; antes: la libre o la abierta se toman sin esperar; con el dueño
             ; escribiendo, la espera corta de siempre, y se escribe)
             b := toma_atento(dirección(cerrojo_consola))
+            si mía = 3 entonces mía := mira_mía(yo) fin
             vueltas := 200000
             mientras no tomada y vueltas > 0 hacer
                 tomada := línea_intenta(yo, cierto)
@@ -562,9 +608,24 @@ módulo Tty64
             fin
         fin
         si tomada entonces l := yo fin
+        t0 := tics()
+        si mía = 2 y no prueba_línea_eterna entonces
+            ; (me han quitado la línea que dejé abierta: alguien ha esperado
+            ; su plazo entero por mí)
+            castigo_quién := yo >> 16
+            castigo_desde := t0
+        fin
         a_consola(t, n)
+        abre := l <> 0 y t[n - 1] <> 10 y no prueba_línea_vieja
+        si abre y no prueba_línea_eterna entonces
+            t0 := tics()
+            si castigo_quién = yo >> 16 entonces
+                si t0 - castigo_desde < TOPE_ETERNA entonces abre := falso sino castigo_quién := 0 fin
+            fin
+            si mía = 1 y t0 - abre_desde >= TOPE_ETERNA entonces abre := falso fin
+        fin
         si l <> 0 entonces
-            si n > 0 y t[n - 1] <> 10 y no prueba_línea_vieja entonces
+            si abre entonces
                 t0 := tics()
                 ensamblador
                     mov rdx, C_linea
@@ -572,10 +633,16 @@ módulo Tty64
                     mov [rdx+16], rax
                 fin
                 tomada := línea_cambia(l, l ob 1)
+                si tomada entonces
+                    si mía <> 1 entonces abre_desde := t0 fin
+                    abre_quién := yo >> 16
+                    abre_sello := t0
+                fin
             sino
                 tomada := línea_cambia(l, 0)
             fin
         fin
+        si no abre y abre_quién = yo >> 16 entonces abre_quién := 0 fin
         suelta(dirección(cerrojo_consola), b)
     fin
 

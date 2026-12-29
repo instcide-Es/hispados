@@ -13,6 +13,11 @@
  * cuatro «escribir»: la línea tiene dueño hasta su salto, así que tampoco
  * puede salir ninguna con otra en medio. Con «prueba=lineavieja» (la línea se
  * suelta al acabar cada escribir y cada write, como antes), salen mezcladas.
+ * «MLINEAS eterna»: un hilo escribe un punto cada 2 ms, sin salto de línea,
+ * los 3 segundos: una línea que no acaba nunca. El núcleo, mientras, saca
+ * líneas enteras cada 2 ms y cuenta cuántas ha podido: la línea eterna no
+ * puede hacerle esperar su plazo entero en cada una (con «prueba=lineaeterna»,
+ * sin los frenos, sí).
  * Hace falta más de un procesador. Acaba con «MLINEAS: N lineas escritas». */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -59,6 +64,17 @@ static void *hilo_trozos(void *a)
 	return NULL;
 }
 
+static void *hilo_eterna(void *a)
+{
+	(void)a;
+	while (pasado() < SEGUNDOS) {
+		if (write(1, ".", 1) == 1) hechas[0]++;
+		usleep(2000);
+	}
+	write(1, "\n", 1);
+	return NULL;
+}
+
 static void *hilo(void *a)
 {
 	int h = (int)(long)a;
@@ -77,8 +93,9 @@ int main(int argc, char **argv)
 	long total = 0;
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	trozos = argc > 1 && !strcmp(argv[1], "trozos");
-	for (long i = 0; i < HILOS; i++) pthread_create(&t[i], NULL, trozos ? hilo_trozos : hilo, (void *)i);
-	for (int i = 0; i < HILOS; i++) { pthread_join(t[i], NULL); total += hechas[i]; }
+	int eterna = argc > 1 && !strcmp(argv[1], "eterna"), hilos = eterna ? 1 : HILOS;
+	for (long i = 0; i < hilos; i++) pthread_create(&t[i], NULL, eterna ? hilo_eterna : trozos ? hilo_trozos : hilo, (void *)i);
+	for (int i = 0; i < hilos; i++) { pthread_join(t[i], NULL); total += hechas[i]; }
 	char l[96];
 	int n = snprintf(l, sizeof l, "MLINEAS: %ld lineas escritas\n", total);
 	write(1, l, n);

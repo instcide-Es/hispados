@@ -638,6 +638,23 @@ if [ -x "$T/prog/MLINEAS" ]; then
       ok "[sección 77] las líneas hechas a trozos ($modo, 4 procesadores; el núcleo hace las suyas con cuatro «escribir» mientras tres hilos hacen las suyas con tres «write»): $LD; con «prueba=lineavieja» (la línea se suelta en cada trozo): $LV; con «prueba=lineadentro» (se espera con el mutex de la consola tomado): $LM"
     else ko "[sección 77] las líneas hechas a trozos ($modo; códigos $c, $cv y $cd_): $LD / con «lineavieja»: $LV / con «lineadentro»: $LM"; fi
   done
+  # [junta 3, C-1] la línea «eterna»: un programa que no acaba su línea nunca (un
+  # punto cada 2 ms, 3 s) no hace esperar al núcleo su plazo entero en cada
+  # línea suya: el núcleo, mientras, saca una línea entera cada 2 ms y dice
+  # cuántas ha podido. Con «prueba=lineaeterna» (sin los frenos), muchas menos.
+  eterna_dice() {   # SALIDA: «N» (las líneas del núcleo que han salido enteras; nada si no cuadra con lo que dice)
+    serie "$1" | awk '/^NUCLEO: aparte [0-9]+ fin$/ { n++ } /^  las líneas de la consola: [0-9]+ líneas del núcleo mientras/ { d = $6 } END { if (n > 0 && n == d) print n }'
+  }
+  if [ -w /dev/kvm ]; then OTR="-enable-kvm -cpu host"; modo=KVM; else OTR=""; modo=emulado; fi
+  # shellcheck disable=SC2086
+  mb1 "apagar sinred musl=MLINEAS+eterna" "$T/eterna.txt" 256 $OTR -machine q35 -smp 4; c=$?
+  # shellcheck disable=SC2086
+  mb1 "apagar sinred prueba=lineaeterna musl=MLINEAS+eterna" "$T/eternav.txt" 256 $OTR -machine q35 -smp 4; cv=$?
+  EB=$(eterna_dice "$T/eterna.txt"); EV=$(eterna_dice "$T/eternav.txt")
+  if [ $c = 85 ] && [ $cv = 85 ] && hay "$T/eterna.txt" "^Programa «MLINEAS eterna»: acaba con el código 0, como debe" \
+     && [ -n "$EB" ] && [ -n "$EV" ] && [ "$EB" -ge $((EV * 4)) ]; then
+    ok "[junta 3, C-1] la línea que un programa no acaba nunca ($modo, 4 procesadores; un punto cada 2 ms, 3 s): el núcleo saca mientras $EB líneas enteras; con «prueba=lineaeterna» (sin los frenos: espera su plazo entero en cada una), $EV"
+  else ko "[junta 3, C-1] la línea que un programa no acaba nunca ($modo; códigos $c y $cv): el núcleo saca «$EB» líneas; con «lineaeterna», «$EV» (tienen que ser, como poco, cuatro veces menos)"; fi
 fi
 # [sección 77] un fallo con la línea de la consola tomada por un procesador que
 # se ha parado (las interrupciones quitadas y a dar vueltas): con la línea

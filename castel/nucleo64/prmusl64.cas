@@ -154,6 +154,16 @@ módulo PrMusl64
                     espera_fin(p, 2)
                 fin
                 escribir("  las líneas de la consola: ", k, " líneas a trozos del núcleo (cuatro «escribir» cada una) mientras MLINEAS hacía las suyas con tres «write»\n")
+            sino si línea[7] = ' ' y línea[8] = 'e' entonces
+                ; («MLINEAS eterna»: el programa no acaba su línea nunca, un
+                ; trozo cada 2 ms; las del núcleo, enteras, una cada 2 ms:
+                ; cuántas le deja hacer. [junta 3, C-1])
+                mientras no ha_acabado(p) hacer
+                    escribir("\nNUCLEO: aparte ", k, " fin\n")
+                    k := k + 1
+                    espera_fin(p, 2)
+                fin
+                escribir("\n  las líneas de la consola: ", k, " líneas del núcleo mientras MLINEAS tenía una línea sin acabar (un trozo cada 2 ms)\n")
             sino
                 mientras no ha_acabado(p) hacer
                     escribir("NUCLEO: linea ", k, " ", tarda(), " fin\n")

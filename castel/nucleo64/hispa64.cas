@@ -1297,6 +1297,7 @@ módulo Hispa64
             Tty64.pon_línea_vieja()                         ; (la línea se suelta al acabar cada escribir, como antes: sección 77)
         fin
         si tiene("prueba=lineasintope") entonces Tty64.pon_línea_sin_tope() fin
+        Tty64.prueba_línea_eterna := tiene("prueba=lineaeterna")      ; (sin los frenos de la línea que un programa no acaba nunca)
         Tty64.prueba_espera_dentro := tiene("prueba=lineadentro")     ; (un write espera la línea con el mutex de la consola tomado, como antes)
         PrMusl64.sin_mlibs := tiene("sinmlibs")             ; (MLIBS gasta 44 MB: no en el arranque de 128 MB de las pruebas)
         PrMusl64.traza_memoria := tiene("traza=memoria")    ; (de cada programa de prueba, la memoria libre y la menor: sección 77)
