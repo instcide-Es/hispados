@@ -10,6 +10,8 @@
 #   - (E0-a) el cerrojo de la base: una orden que espera la contraseña mientras
 #     otra escribe no pisa lo de la otra (USUARIOS y ENTRAR), no resucita una
 #     cuenta borrada, y doce «crea» a la vez dejan doce cuentas con doce uid;
+#     con una pausa entre leer y escribir, una espera a la otra, y el mutante
+#     sin flock pierde una; con el cerrojo ocupado, se espera y se dice;
 #   - (E0-b) el nombre visible: ni saltos de línea, ni «:», ni caracteres de
 #     control; y una base ya rota (líneas larguísimas, repetidas, de más) ni
 #     da cuentas de regalo ni se pisa al escribir.
@@ -104,17 +106,17 @@ base
 mkfifo "$A/f2"; "$A/bin/ENTRAR" < "$A/f2" > "$A/a2.txt" 2>&1 & h=$!; exec 9> "$A/f2"
 espera "$A/a2.txt" "Usuario: " 20; o=$(printf '\n' | U crea marta)
 printf 'nueva\nNueva-clave-7\nNueva-clave-7\n' >&9; exec 9>&-; wait $h; unlink "$A/f2"
-if grep -q "cuenta «marta» creada" <<< "$o" && grep -q "^ENTRAR: la contraseña de «nueva», puesta$" "$A/a2.txt" && grep -q "^marta:1003:" "$B" && [ -n "$(campo nueva 4)" ] && [ "$(cuentas)" = 4 ]; then
+if grep -q "cuenta «marta» creada" <<< "$o" && grep -q "ENTRAR: la contraseña de «nueva», puesta$" "$A/a2.txt" && grep -q "^marta:1003:" "$B" && [ -n "$(campo nueva 4)" ] && [ "$(cuentas)" = 4 ]; then
   ok "[E0-a] ENTRAR parado en «Usuario:»; mientras, USUARIOS crea a marta; después, en ENTRAR, «nueva» pone su primera contraseña: marta sigue en la base"
-else ko "[E0-a] ENTRAR con la base leída antes: al poner una contraseña pisa lo escrito después: quedan $(cuentas) cuentas ($(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' ')); ENTRAR: $(grep -a '^ENTRAR' "$A/a2.txt" | corta 200)"; fi
+else ko "[E0-a] ENTRAR con la base leída antes: al poner una contraseña pisa lo escrito después: quedan $(cuentas) cuentas ($(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' ')); ENTRAR: $(grep -ao 'ENTRAR: .*' "$A/a2.txt" | corta 200)"; fi
 # 3. «USUARIOS clave pepe» esperando; mientras, pepe se borra: no resucita
 base
 mkfifo "$A/f3"; "$A/bin/USUARIOS" clave pepe < "$A/f3" > "$A/a3.txt" 2>&1 & h=$!; exec 9> "$A/f3"
 espera "$A/a3.txt" "Contraseña nueva de pepe" 20; o=$(U borra pepe)
 printf 'Pepe-nueva-4\nPepe-nueva-4\n' >&9; exec 9>&-; wait $h; x=$?; unlink "$A/f3"
 if grep -q "cuenta «pepe» borrada" <<< "$o" && ! grep -q "^pepe:" "$B" && [ "$(cuentas)" = 2 ] && [ $x != 0 ] && ! grep -q "cambiada" "$A/a3.txt"; then
-  ok "[E0-a] «USUARIOS clave pepe» espera; mientras, pepe se borra: la orden que esperaba lo dice ($(grep -a '^USUARIOS' "$A/a3.txt" | tail -1 | cut -c1-90)) y pepe no vuelve a la base"
-else ko "[E0-a] una cuenta borrada mientras otra orden esperaba, resucita: $(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' '); la que esperaba (código $x): $(grep -a '^USUARIOS' "$A/a3.txt" | corta 160)"; fi
+  ok "[E0-a] «USUARIOS clave pepe» espera; mientras, pepe se borra: la orden que esperaba lo dice («$(grep -ao 'USUARIOS: .*' "$A/a3.txt" | tail -1 | cut -c1-110)») y pepe no vuelve a la base"
+else ko "[E0-a] una cuenta borrada mientras otra orden esperaba, resucita: $(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' '); la que esperaba (código $x): $(grep -ao 'USUARIOS: .*' "$A/a3.txt" | corta 160)"; fi
 # 4. doce «crea» a la vez
 base
 for k in $(seq 1 12); do ( printf '\n' | "$A/bin/USUARIOS" crea "p$k" > "$A/a4-$k.txt" 2>&1 ) & done; wait
@@ -122,6 +124,31 @@ n=$(grep -c '^p[0-9]*:' "$B"); nu=$(grep '^[a-z]' "$B" | cut -d: -f2 | sort -u |
 if [ "$n" = 12 ] && [ "$nu" = 15 ] && [ "$nc" = 12 ]; then ok "[E0-a] doce «USUARIOS crea» a la vez: las doce cuentas en la base, cada una con su uid (15 uid distintos de 15)"
 else ko "[E0-a] doce «USUARIOS crea» a la vez: $nc dicen «creada», pero en la base hay $n de las 12, y $nu uid distintos de $(cuentas) cuentas"; fi
 for k in $(seq 1 12); do unlink "$A/a4-$k.txt"; done
+# 5. dos a la vez con una pausa de 400 ms entre leer y escribir (CU_PRUEBA_PAUSA_MS: solo en
+# los de prueba): con el cerrojo, una espera a la otra y están las dos; y el MUTANTE sin
+# flock (-DCU_MUTANTE_SIN_CERROJO) pierde una: la prueba caza que falte el cerrojo
+dos() {   # PROGRAMA: «crea m1» y «crea m2» a la vez; cuántas de las dos quedan
+  base; local t0; t0=$(date +%s%N)
+  ( printf '\n' | CU_PRUEBA_PAUSA_MS=400 "$1" crea m1 > "$A/a5-1.txt" 2>&1 ) & ( printf '\n' | CU_PRUEBA_PAUSA_MS=400 "$1" crea m2 > "$A/a5-2.txt" 2>&1 ) & wait
+  echo $(( ($(date +%s%N) - t0) / 1000000 )) > "$A/a5-ms.txt"; grep -c '^m[12]:' "$B"
+  for d in m1 m2; do [ -d "$C/$d" ] && { rmdir "$C/$d/Documentos" "$C/$d/Descargas" "$C/$d/.config" "$C/$d"; }; done
+}
+n=$(dos "$A/bin/USUARIOS"); ms=$(cat "$A/a5-ms.txt"); nu=$(grep '^m[12]:' "$B" | cut -d: -f2 | sort -u | wc -l)
+if haz USUARIOS-mutante "$AQUI/usuarios.c" -DCU_MUTANTE_SIN_CERROJO; then nm=$(dos "$A/bin/USUARIOS-mutante"); msm=$(cat "$A/a5-ms.txt"); else nm="no se compila"; msm=0; fi
+if [ "$n" = 2 ] && [ "$nu" = 2 ] && [ "$ms" -ge 800 ] && [ "$nm" = 1 ] && [ "$msm" -lt 800 ]; then
+  ok "[E0-a] dos «crea» a la vez con 400 ms entre leer y escribir: una espera a la otra ($ms ms) y quedan las dos, con uid distintos; el mutante sin flock no espera ($msm ms) y pierde una: la prueba lo caza"
+else ko "[E0-a] dos «crea» a la vez con pausa: quedan $n de 2 (uid distintos $nu) en $ms ms; el mutante sin flock: $nm de 2 en $msm ms (tenía que perder una)"; fi
+# 6. el cerrojo ocupado por otro mucho rato: la orden espera lo suyo y dice que no (no escribe)
+base
+if command -v flock > /dev/null; then
+  ( flock -x 8; sleep 30 ) 8> "$B.cerrojo" & hf=$!; sleep 0.3
+  t0=$(date +%s); o=$(U admin pepe si); t1=$(date +%s)
+  kill $hf 2> /dev/null; wait $hf 2> /dev/null
+  o2=$(U admin pepe si)
+  if grep -q "no se puede escribir la base (la base de cuentas está ocupada por otra orden" <<< "$o" && [ $((t1 - t0)) -ge 19 ] && [ $((t1 - t0)) -le 23 ] && grep -q "«pepe» es administrador" <<< "$o2" && [ "$(campo pepe 2)" = 1 ]; then
+    ok "[E0-a] con el cerrojo tomado por otro proceso y sin soltarlo, «USUARIOS admin» espera $((t1 - t0)) s y dice que la base está ocupada, sin escribir; suelto, a la primera"
+  else ko "[E0-a] el cerrojo ocupado: tras $((t1 - t0)) s dijo «$(corta 160 <<< "$o")»; luego «$(corta 100 <<< "$o2")»"; fi
+else echo "  (sin flock(1) en el anfitrión: la prueba del cerrojo ocupado no se hace)"; fi
 
 # ---- (E0-b) el nombre visible y una base rota ----
 # 1. un salto de línea en el nombre visible: una línea de regalo (administradora, sin contraseña)
@@ -181,7 +208,7 @@ x1=0; grep -q "^relleno30:1130:" "$B" && [ "$n1" = 33 ] && x1=1
 base; echo "Esto:no:es:una:cuenta" >> "$B"; echo "tambien:1020:0:Vale:" >> "$B"; o2=$(U admin pepe si)
 x2=0; grep -q "^Esto:no:es:una:cuenta$" "$B" && grep -q "^tambien:1020:" "$B" && x2=1
 if [ $x1 = 1 ] && [ $x2 = 1 ]; then
-  ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -a '^USUARIOS' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
+  ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -ao 'USUARIOS: .*' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
 else ko "[E0-b] escribir sobre una base no leída entera pierde lo no leído: con 33 cuentas, tras «clave pepe» quedan $n1 (¿la 33.ª sigue? $x1); con una línea rara, tras «admin pepe si», ¿sigue la línea? $x2 // $(corta 120 <<< "$o") // $(corta 120 <<< "$o2")"; fi
 echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]

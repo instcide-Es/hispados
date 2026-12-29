@@ -1339,12 +1339,30 @@ static void a_reconfirma(pet *p, resp *r)
 	r_bien(r, "Confirmado: durante 10 minutos puedes hacer lo delicado.");
 }
 
+/* [E0, 29/12/2026] la contraseña nueva de una cuenta, en la base leída otra
+ * vez con el cerrojo (cu_cambia, cuentas.h): antes se escribía la base entera
+ * tal como se leyó antes del Argon2id, sin cerrojo frente a USUARIOS */
+struct pon_clave {
+	const char *cuenta;
+	char phc[160];
+};
+
+static int pon_clave(cu_usuario *u, int *n, void *dato)
+{
+	struct pon_clave *c = dato;
+	int k = cu_busca(u, *n, c->cuenta);
+	if (k < 0)
+		return 1;
+	copia(u[k].clave, c->phc, sizeof u[k].clave);
+	return 0;
+}
+
 /* cambiar la contraseña: la de ahora, la nueva dos veces, y el 2FA reciente */
 static void a_clave(pet *p, resp *r)
 {
 	const char *vieja = arg(p, "actual"), *n1 = arg(p, "nueva"), *n2 = arg(p, "otra");
-	cu_usuario u[CU_MAX];
-	int n, k;
+	struct pon_clave c;
+	int x;
 	if (!comprueba_cuenta(p->s->usuario, vieja, 0, 0)) {
 		cuenta_fallo(p->ip, p->s->usuario);
 		r_mal(r, "La contraseña de ahora no es esa.");
@@ -1358,10 +1376,15 @@ static void a_clave(pet *p, resp *r)
 		r_mal(r, "La contraseña nueva tiene que tener 8 letras o más.");
 		return;
 	}
-	n = cu_lee(u, CU_MAX);
-	k = n > 0 ? cu_busca(u, n, p->s->usuario) : -1;
-	if (k < 0 || cu_hash(n1, u[k].clave, sizeof u[k].clave) < 0 || cu_escribe(u, n) < 0) {
+	/* (el Argon2id, uno o dos segundos, antes y sin el cerrojo) */
+	c.cuenta = p->s->usuario;
+	if (cu_hash(n1, c.phc, sizeof c.phc) < 0) {
 		r_mal(r, "No se puede guardar: %s", strerror(errno));
+		return;
+	}
+	x = cu_cambia(pon_clave, &c);
+	if (x) {
+		r_mal(r, "No se puede guardar: %s", x == 1 ? "la cuenta ya no está" : cu_porque(x));
 		return;
 	}
 	cierra_ses_de(p->s->usuario, p->s, "la contraseña ha cambiado");
@@ -2648,6 +2671,9 @@ int ayudante_main(void)
 	signal(SIGTERM, al_acabar);
 	signal(SIGINT, al_acabar);
 	umask(077);
+	/* [E0] el ayudante es de un hilo y atiende a todos: por el cerrojo de las
+	 * cuentas espera como mucho 2 s (quien lo tiene, lo tiene milésimas) */
+	cu_paciencia(2000);
 	if (mkdir(p_dir_panel(), 0700) < 0 && errno != EEXIST) {
 		p_apunta("no se puede crear %s: %s", p_dir_panel(), strerror(errno));
 		return 1;

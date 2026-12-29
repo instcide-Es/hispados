@@ -11,7 +11,15 @@
  *     $argon2id$v=19$m=65536,t=3,p=1$SAL$HASH      (base64 sin «=»)
  * Vacía: aún sin poner (el primer usuario de una casa de antes; la pone al
  * entrar la primera vez). Los uid, desde 1000; el gid, el mismo; los
- * administradores, también en el grupo 10. */
+ * administradores, también en el grupo 10.
+ *
+ * [E0, 29/12/2026] Escribir la base:
+ *  - Solo con cu_cambia: toma el cerrojo de la base (flock en
+ *    usuarios.cerrojo), la lee OTRA VEZ, llama a la función que hace el cambio
+ *    sobre lo recién leído (y que vuelve a mirar lo que haga falta: que la
+ *    cuenta siga ahí, que quede un administrador...) y la escribe. Lo lento
+ *    (pedir contraseñas, Argon2id) va ANTES, sin el cerrojo. cu_escribe ya no
+ *    se ve desde fuera: nadie escribe lo que leyó hace un rato. */
 #ifndef CUENTAS_H
 #define CUENTAS_H
 #include <stddef.h>
@@ -44,7 +52,23 @@ typedef struct {
 long cu_nucleo(long op, const char *nombre);
 
 int cu_lee(cu_usuario *u, int max);		/* cuántos; -1 (errno) si no hay base */
-int cu_escribe(const cu_usuario *u, int n);	/* la base (con fsync) y la tabla del núcleo; 0 o -1 */
+
+/* [E0] el cerrojo de la base (flock; anidable). Espera como mucho lo de
+ * cu_paciencia (20 s de por omisión). 0, o -1: errno EWOULDBLOCK si sigue
+ * ocupada; otro, si no se puede tomar (y entonces NO se sigue) */
+int cu_cierra(void);
+void cu_abre(void);
+void cu_paciencia(int ms);
+
+/* [E0] cambiar la base: con el cerrojo, leída otra vez. «f» cambia u[0..*n-1]
+ * (y *n) y devuelve 0 (que se escriba) o un número mayor que 0 (no se hace:
+ * cu_cambia devuelve ese número y no escribe). Devuelve 0 (escrita), lo de f,
+ * o uno de los CU_MAL_* (cu_porque lo dice en español) */
+#define CU_MAL_ES (-1)		/* no se puede leer o escribir (errno) */
+#define CU_MAL_OCUPADA (-2)	/* el cerrojo, de otra orden */
+typedef int (*cu_cambio)(cu_usuario *u, int *n, void *dato);
+int cu_cambia(cu_cambio f, void *dato);
+const char *cu_porque(int r);
 int cu_busca(const cu_usuario *u, int n, const char *nombre);	/* su índice o -1 */
 int cu_busca_uid(const cu_usuario *u, int n, unsigned uid);
 int cu_admins(const cu_usuario *u, int n);	/* cuántos administradores */

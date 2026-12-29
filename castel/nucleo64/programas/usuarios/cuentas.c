@@ -11,6 +11,7 @@
 #include <grp.h>
 #include <termios.h>
 #include <unistd.h>
+#include <sys/file.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -94,14 +95,15 @@ int cu_lee(cu_usuario *u, int max)
 	return n;
 }
 
-int cu_escribe(const cu_usuario *u, int n)
+/* la base (con fsync) y la tabla del núcleo; 0 o -1. [E0] Solo desde
+ * cu_cambia, con el cerrojo tomado y la base recién leída */
+static int cu_escribe(const cu_usuario *u, int n)
 {
 	const char *nue = CU_BASE ".nue";
 	FILE *f;
 	int k, fd, bien;
 
-	mkdir(CU_CASA "/.hispa", 0700);
-	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return -1;
 	f = fdopen(fd, "w");
@@ -116,11 +118,121 @@ int cu_escribe(const cu_usuario *u, int n)
 	if (fclose(f))
 		bien = 0;
 	if (!bien || rename(nue, CU_BASE)) {
+		int e = errno;
+
 		unlink(nue);
+		errno = e;
 		return -1;
 	}
 	cu_nucleo(1, NULL);
 	return 0;
+}
+
+/* ---- [E0] el cerrojo de la base y cu_cambia ----
+ * flock en usuarios.cerrojo (al lado de la base, en la carpeta que solo ve
+ * uid 0; el núcleo de Hispa-64 lo tiene: candados64.cas). Lo toma quien va a
+ * escribir la base, y solo mientras la lee otra vez, la cambia y la escribe
+ * (milésimas): nunca mientras se pide una contraseña ni durante el Argon2id.
+ * Quien solo lee no lo toma: la base se cambia con un rename y siempre se lee
+ * una entera. Si no se puede tomar (no se abre, o flock da otro error), no se
+ * sigue: falla cerrado. Anidable (cu_cambia dentro de un cu_cierra). */
+static int cerr_fd = -1, cerr_n, cerr_ms = 20000;
+
+void cu_paciencia(int ms)
+{
+	cerr_ms = ms < 0 ? 0 : ms;
+}
+
+int cu_cierra(void)
+{
+	int t = 0;
+
+	if (cerr_n) {
+		cerr_n++;
+		return 0;
+	}
+	mkdir(CU_CASA "/.hispa", 0700);
+	cerr_fd = open(CU_BASE ".cerrojo", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (cerr_fd < 0)
+		return -1;
+#ifndef CU_MUTANTE_SIN_CERROJO	/* (el mutante de pruebas_usuarios.sh: sin flock, alguna prueba tiene que caer) */
+	for (;;) {
+		int e;
+
+		if (flock(cerr_fd, LOCK_EX | LOCK_NB) == 0)
+			break;
+		e = errno;
+		if ((e != EWOULDBLOCK && e != EAGAIN && e != EINTR) || t >= cerr_ms) {
+			close(cerr_fd);
+			cerr_fd = -1;
+			errno = e == EINTR || e == EAGAIN ? EWOULDBLOCK : e;
+			return -1;
+		}
+		usleep(50000);
+		t += 50;
+	}
+#else
+	(void)t;
+#endif
+	cerr_n = 1;
+	return 0;
+}
+
+void cu_abre(void)
+{
+	if (!cerr_n || --cerr_n)
+		return;
+	if (cerr_fd >= 0)
+		close(cerr_fd);		/* (al cerrarlo se suelta) */
+	cerr_fd = -1;
+}
+
+int cu_cambia(cu_cambio f, void *dato)
+{
+	cu_usuario u[CU_MAX];
+	int n, r, e = 0;
+
+	if (cu_cierra() < 0)
+		return errno == EWOULDBLOCK ? CU_MAL_OCUPADA : CU_MAL_ES;
+	n = cu_lee(u, CU_MAX);
+	if (n < 0) {
+		r = CU_MAL_ES;
+		e = errno;
+	} else {
+		r = f(u, &n, dato);
+#ifdef CU_PRUEBA
+		{
+			/* (pruebas_usuarios.sh: una pausa entre leer y escribir, para
+			 * que dos a la vez se pisen seguro si el cerrojo no estuviera) */
+			const char *p = getenv("CU_PRUEBA_PAUSA_MS");
+
+			if (p && atoi(p) > 0)
+				usleep((useconds_t)atoi(p) * 1000);
+		}
+#endif
+		if (r == 0 && cu_escribe(u, n) < 0) {
+			r = CU_MAL_ES;
+			e = errno;
+		} else if (r < 0) {
+			r = CU_MAL_ES;	/* (f solo devuelve 0 o más) */
+			e = EINVAL;
+		}
+	}
+	cu_borra(u, sizeof u);
+	cu_abre();
+	errno = e;
+	return r;
+}
+
+const char *cu_porque(int r)
+{
+	switch (r) {
+	case CU_MAL_OCUPADA:
+		return "la base de cuentas está ocupada por otra orden (pruebe otra vez en un momento)";
+	case CU_MAL_ES:
+		return strerror(errno);
+	}
+	return "no se ha hecho";
 }
 
 int cu_busca(const cu_usuario *u, int n, const char *nombre)

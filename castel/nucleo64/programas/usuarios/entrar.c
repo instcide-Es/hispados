@@ -136,6 +136,58 @@ static void instalador(void)
 	}
 }
 
+/* ---- [E0, 29/12/2026] poner una contraseña: con cu_cambia (cuentas.h), sobre
+ * la base leída otra vez con el cerrojo. ENTRAR puede llevar días parado en
+ * «Usuario:» con la base de entonces: antes la escribía entera tal como la
+ * leyó, y se perdían las cuentas y las contraseñas cambiadas después ---- */
+struct pone {
+	int primera;		/* la primera cuenta del servidor (la única, recién pasada por el núcleo): además, administradora y su nombre visible */
+	char nombre[24];	/* la cuenta (primera: aquí vuelve la que es) */
+	unsigned uid;
+	char visible[64];
+	char clave[160];	/* la nueva, ya en PHC */
+};
+enum { NO_ESTA = 1, NO_YA_TIENE, NO_PUEDE };
+
+static int pone(cu_usuario *u, int *n, void *dato)
+{
+	struct pone *p = dato;
+	int k;
+
+	if (p->primera) {
+		if (*n != 1)
+			return NO_ESTA;
+		k = 0;
+	} else {
+		k = cu_busca(u, *n, p->nombre);
+		if (k < 0 || u[k].uid != p->uid)
+			return NO_ESTA;
+	}
+	if (u[k].clave[0])
+		return NO_YA_TIENE;
+	if (p->primera) {
+		u[k].admin = 1;
+		snprintf(u[k].visible, sizeof u[k].visible, "%s", p->visible);
+		snprintf(p->nombre, sizeof p->nombre, "%s", u[k].nombre);
+	} else if (!cu_puede_poner(u, *n, k))
+		return NO_PUEDE;
+	snprintf(u[k].clave, sizeof u[k].clave, "%s", p->clave);
+	return 0;
+}
+
+static const char *pone_porque(int r)
+{
+	switch (r) {
+	case NO_ESTA:
+		return "la cuenta ha cambiado mientras tanto (ya no está, o es otra)";
+	case NO_YA_TIENE:
+		return "ya tiene contraseña (se la han puesto mientras tanto): entre con ella";
+	case NO_PUEDE:
+		return "es de administrador y ya hay otro con contraseña: que se la ponga él (USUARIOS clave)";
+	}
+	return cu_porque(r);
+}
+
 /* [fase 3] la primera entrada guiada: en lo instalado de Hispa-Servidor (con
  * /sistema y PANEL), mientras no esté hecha */
 static int toca_primera(void)
@@ -156,9 +208,9 @@ static void primera_entrada(const char *cuenta)
 /* [servidor] la primera cuenta; 0 si se ha creado */
 static int primera_cuenta(void)
 {
-	cu_usuario U[CU_MAX];
+	struct pone p;
 	char vis[64], nom[24], c[200], c2[200];
-	int n;
+	int r;
 	if (toca_primera()) {
 		/* [fase 3, DeepSeek 1] antes de que haya ninguna cuenta: SSH solo con
 		 * llave (sin llaves, nadie entra por SSH) hasta que acabe la guía; si
@@ -216,20 +268,22 @@ static int primera_cuenta(void)
 			printf("No se puede crear la cuenta (%s).\n", strerror(errno));
 		return 1;
 	}
-	n = cu_lee(U, CU_MAX);
-	if (n < 1 || cu_hash(c, U[0].clave, sizeof U[0].clave)) {
-		printf("No se puede leer la cuenta nueva.\n");
-		return 1;
-	}
-	U[0].admin = 1;
-	snprintf(U[0].visible, sizeof U[0].visible, "%s", vis);
+	memset(&p, 0, sizeof p);
+	p.primera = 1;
+	snprintf(p.visible, sizeof p.visible, "%s", vis);
+	r = cu_hash(c, p.clave, sizeof p.clave);
 	cu_borra(c, sizeof c);
 	cu_borra(c2, sizeof c2);
-	if (cu_escribe(U, n)) {
-		printf("No se puede guardar la contraseña.\n");
+	if (r) {
+		printf("No se puede calcular la contraseña de la cuenta nueva.\n");
 		return 1;
 	}
-	printf("ENTRAR: la primera cuenta, «%s» (administrador), creada; la casa de antes es ahora /casa/%s\n", U[0].nombre, U[0].nombre);
+	r = cu_cambia(pone, &p);
+	if (r) {
+		printf("No se puede guardar la contraseña: %s.\n", pone_porque(r));
+		return 1;
+	}
+	printf("ENTRAR: la primera cuenta, «%s» (administrador), creada; la casa de antes es ahora /casa/%s\n", p.nombre, p.nombre);
 	/* [vps] la llave de antes de las cuentas (la que se dejó desde el sistema
 	 * de rescate en /casa/.ssh/authorized_keys) ha pasado con la casa a
 	 * /casa/CUENTA/.ssh; si se ha quedado (no se pudo mover), se aparta: con
@@ -238,7 +292,7 @@ static int primera_cuenta(void)
 		printf("ENTRAR: /casa/.ssh/authorized_keys (la llave de antes de las cuentas), apartada: authorized_keys.usada\n");
 	/* [fase 3] y sigue la primera entrada guiada */
 	if (toca_primera())
-		primera_entrada(U[0].nombre);
+		primera_entrada(p.nombre);
 	return 0;
 }
 
@@ -310,9 +364,21 @@ int main(void)
 				cu_borra(c2, sizeof c2);
 				continue;
 			}
-			if (cu_hash(c, U[k].clave, sizeof U[k].clave) || cu_escribe(U, n)) {
-				printf("No se puede guardar la contraseña.\n");
-				continue;
+			{
+				struct pone p;
+				int r;
+
+				memset(&p, 0, sizeof p);
+				snprintf(p.nombre, sizeof p.nombre, "%s", U[k].nombre);
+				p.uid = U[k].uid;
+				r = cu_hash(c, p.clave, sizeof p.clave) ? CU_MAL_ES : cu_cambia(pone, &p);
+				cu_borra(c, sizeof c);
+				cu_borra(c2, sizeof c2);
+				if (r) {
+					printf("No se puede guardar la contraseña: %s.\n", pone_porque(r));
+					continue;
+				}
+				snprintf(U[k].clave, sizeof U[k].clave, "%s", p.clave);
 			}
 			printf("ENTRAR: la contraseña de «%s», puesta\n", U[k].nombre);
 		} else {

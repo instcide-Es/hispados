@@ -2157,6 +2157,32 @@ static void ent_intenta(void)
 	ent_intenta_entrar();
 }
 
+/* [E0, 29/12/2026] la primera contraseña de una cuenta: con cu_cambia
+ * (cuentas.h), sobre la base leída otra vez con el cerrojo (la pantalla de
+ * entrada puede llevar horas con la base de entonces; antes la escribía entera
+ * como la leyó y se perdía lo cambiado después). 1: ya no está (o es otra);
+ * 2: ya tiene contraseña; 3: no puede ponérsela (U5) */
+struct ent_pone {
+	char nombre[24];
+	unsigned uid;
+	char clave[160];
+};
+
+static int ent_pone(cu_usuario *u, int *n, void *dato)
+{
+	struct ent_pone *p = dato;
+	int k = cu_busca(u, *n, p->nombre);
+
+	if (k < 0 || u[k].uid != p->uid)
+		return 1;
+	if (u[k].clave[0])
+		return 2;
+	if (!cu_puede_poner(u, *n, k))
+		return 3;
+	fmt(u[k].clave, sizeof u[k].clave, "%s", p->clave);
+	return 0;
+}
+
 static void ent_intenta_entrar(void)
 {
 	cu_usuario *u = &cu[ent_sel];
@@ -2178,11 +2204,28 @@ static void ent_intenta_entrar(void)
 			dana_todo();
 			return;
 		}
-		if (cu_hash(ent_clave[0], u->clave, sizeof u->clave) || cu_escribe(cu, n_cu)) {
-			u->clave[0] = 0;
-			fmt(ent_aviso, sizeof ent_aviso, "No se ha podido guardar la contraseña.");
-			dana_todo();
-			return;
+		{
+			struct ent_pone p;
+
+			memset(&p, 0, sizeof p);
+			fmt(p.nombre, sizeof p.nombre, "%s", u->nombre);
+			p.uid = u->uid;
+			r = cu_hash(ent_clave[0], p.clave, sizeof p.clave) ? CU_MAL_ES : cu_cambia(ent_pone, &p);
+			if (r) {
+				di("la contraseña nueva de «%s» no se guarda: %s", u->nombre,
+				   r == 1 ? "la cuenta ya no está (o es otra)" : r == 2 ? "ya tiene contraseña" : r == 3 ? "no puede ponérsela (U5)" : cu_porque(r));
+				fmt(ent_aviso, sizeof ent_aviso, r == 2 ? "Ya tiene contraseña: entre con ella." : "No se ha podido guardar la contraseña.");
+				cu_borra(ent_clave, sizeof ent_clave);
+				/* (lo de la pantalla, como está ahora la base) */
+				lee_cuentas();
+				if (ent_sel >= n_cu)
+					ent_sel = 0;
+				ent_nueva = n_cu > 0 && !cu[ent_sel].clave[0];
+				ent_campo = 0;
+				dana_todo();
+				return;
+			}
+			fmt(u->clave, sizeof u->clave, "%s", p.clave);
 		}
 		di("la contraseña de «%s», puesta", u->nombre);
 		entra_ya(ent_sel);

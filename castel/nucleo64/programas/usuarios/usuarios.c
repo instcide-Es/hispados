@@ -18,7 +18,13 @@
  * solo un administrador, y con su contraseña (como sudo). En una casa sin
  * base, «crea» pasa antes la casa de antes al primer usuario (el núcleo:
  * el nombre de usuario.txt o «usuario», administrador, sin contraseña).
- * Tras una contraseña mala, 3 s sin hacer nada. */
+ * Tras una contraseña mala, 3 s sin hacer nada.
+ * [E0, 29/12/2026] La base se lee al principio para ver si lo pedido tiene
+ * sentido y pedir las contraseñas; el cambio se hace después con cu_cambia
+ * (cuentas.h): con el cerrojo, sobre la base leída otra vez y mirando otra
+ * vez lo que importa (que la cuenta siga ahí y sea la misma, que quien lo
+ * pide siga pudiendo, que quede un administrador). Así, dos órdenes a la vez
+ * (o esta y el panel, o ENTRAR) no se pisan. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -135,6 +141,101 @@ static void lista(void)
 	fflush(stdout);
 }
 
+/* ---- [E0] el cambio, sobre la base recién leída (lo llama cu_cambia) ---- */
+struct cambio {
+	int que;		/* 'c' crea, 'p' la contraseña, 'a' admin, 'b' borra */
+	cu_usuario u;		/* crea: la cuenta nueva (su uid se pone aquí); las demás: la cuenta como se vio (nombre y uid) */
+	char clave[160];	/* 'p': la nueva, ya en PHC */
+	int si;			/* 'a': administrador o no */
+	char yo[24];		/* quien lo pide (si no es uid 0) y si tiene que seguir siendo administrador */
+	int pide_admin;
+	int cuantas;		/* (lo que había, para decirlo) */
+	cu_usuario fuera;	/* 'b': la que se ha quitado */
+};
+enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA };
+
+static int cambio(cu_usuario *u, int *n, void *dato)
+{
+	struct cambio *c = dato;
+	int k, i;
+
+	c->cuantas = *n;
+	if (getuid() != 0) {
+		k = cu_busca_uid(u, *n, (unsigned)getuid());
+		if (k < 0 || strcmp(u[k].nombre, c->yo) || (c->pide_admin && !u[k].admin))
+			return NO_YO;
+	}
+	if (c->que == 'c') {
+		if (cu_busca(u, *n, c->u.nombre) >= 0)
+			return NO_YA_HAY;
+		if (*n >= CU_MAX)
+			return NO_CABEN;
+		c->u.uid = cu_uid_libre(u, *n);
+		u[(*n)++] = c->u;
+		return 0;
+	}
+	k = cu_busca(u, *n, c->u.nombre);
+	if (k < 0)
+		return NO_ESTA;
+	if (u[k].uid != c->u.uid)
+		return NO_OTRA;
+	if (c->que == 'p') {
+		snprintf(u[k].clave, sizeof u[k].clave, "%s", c->clave);
+		return 0;
+	}
+	if (c->que == 'b' && getuid() != 0 && u[k].uid == (unsigned)getuid())
+		return NO_PROPIA;
+	if (u[k].admin && (c->que == 'b' || !c->si) && cu_admins(u, *n) == 1)
+		return NO_UNICO;
+	if (c->que == 'a') {
+		u[k].admin = c->si;
+		return 0;
+	}
+	c->fuera = u[k];
+	for (i = k; i + 1 < *n; i++)
+		u[i] = u[i + 1];
+	(*n)--;
+	return 0;
+}
+
+/* hace el cambio; 0 hecho; si no, dice por qué y devuelve 1 */
+static int cambia(struct cambio *c, int yo)
+{
+	int r;
+
+	if (yo >= 0)
+		snprintf(c->yo, sizeof c->yo, "%s", U[yo].nombre);
+	r = cu_cambia(cambio, c);
+	switch (r) {
+	case 0:
+		return 0;
+	case NO_YA_HAY:
+		di("ya hay una cuenta «%s»", c->u.nombre);
+		break;
+	case NO_CABEN:
+		di("ya hay %d cuentas: no caben más", c->cuantas);
+		break;
+	case NO_ESTA:
+		di("ya no hay ninguna cuenta «%s» (se ha borrado mientras tanto): no se hace nada", c->u.nombre);
+		break;
+	case NO_OTRA:
+		di("«%s» ya no es la misma cuenta (se ha borrado y creado otra vez mientras tanto): no se hace nada", c->u.nombre);
+		break;
+	case NO_YO:
+		di("su cuenta ha cambiado mientras tanto (ya no está, o ya no es de administrador): no se hace nada");
+		break;
+	case NO_UNICO:
+		di("«%s» es el único administrador: hace falta otro antes", c->u.nombre);
+		break;
+	case NO_PROPIA:
+		di("no se puede borrar la cuenta propia");
+		break;
+	default:
+		di("no se puede escribir la base (%s)", cu_porque(r));
+	}
+	return 1;
+}
+
 static int borra_uno(const char *r, const struct stat *st, int tipo, struct FTW *f)
 {
 	(void)st;
@@ -191,6 +292,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!strcmp(orden, "crea")) {
+		struct cambio c;
 		cu_usuario u;
 		const char *vis = NULL;
 		int admin = 0;
@@ -237,7 +339,6 @@ int main(int argc, char **argv)
 			di("solo un administrador crea cuentas");
 			return 1;
 		}
-		u.uid = cu_uid_libre(U, N);
 		u.admin = admin;
 		snprintf(u.visible, sizeof u.visible, "%s", vis ? vis : argv[2]);
 		for (k = 0; u.visible[k]; k++)
@@ -251,18 +352,20 @@ int main(int argc, char **argv)
 			di("no se puede hacer /casa/%s (%s)", u.nombre, strerror(errno));
 			return 1;
 		}
-		U[N++] = u;
-		if (cu_escribe(U, N)) {
-			di("no se puede escribir la base (%s)", strerror(errno));
+		memset(&c, 0, sizeof c);
+		c.que = 'c';
+		c.u = u;
+		c.pide_admin = 1;
+		if (cambia(&c, yo))
 			return 1;
-		}
+		u.uid = c.u.uid;
 		di("cuenta «%s» creada: uid %u%s, su casa /casa/%s%s", u.nombre, u.uid, u.admin ? ", administrador" : "", u.nombre,
 		   u.clave[0] ? "" : "; sin contraseña (la pondrá al entrar)");
 		return 0;
 	}
 	if (!strcmp(orden, "clave")) {
 		const char *quien = argc > 2 ? argv[2] : (yo >= 0 ? U[yo].nombre : "");
-		char phc[160];
+		struct cambio c;
 
 		k = cu_busca(U, N, quien);
 		if (k < 0) {
@@ -281,18 +384,20 @@ int main(int argc, char **argv)
 				return 1;
 			}
 		}
-		if (clave_nueva(U[k].nombre, phc, sizeof phc, 0))
+		memset(&c, 0, sizeof c);
+		c.que = 'p';
+		c.u = U[k];
+		c.pide_admin = k != yo;
+		if (clave_nueva(U[k].nombre, c.clave, sizeof c.clave, 0))
 			return 1;
-		snprintf(U[k].clave, sizeof U[k].clave, "%s", phc);
-		if (cu_escribe(U, N)) {
-			di("no se puede escribir la base (%s)", strerror(errno));
+		if (cambia(&c, yo))
 			return 1;
-		}
 		di("la contraseña de «%s», cambiada", U[k].nombre);
 		return 0;
 	}
 	if (!strcmp(orden, "borra") || !strcmp(orden, "admin")) {
 		int es_borra = orden[0] == 'b', si = 1, con_casa = 0;
+		struct cambio c;
 
 		if (argc < 3 || (!es_borra && argc < 4)) {
 			di(es_borra ? "uso: USUARIOS borra NOMBRE [--casa]" : "uso: USUARIOS admin NOMBRE si|no");
@@ -321,17 +426,17 @@ int main(int argc, char **argv)
 			di("«%s» es el único administrador: hace falta otro antes", U[k].nombre);
 			return 1;
 		}
+		memset(&c, 0, sizeof c);
+		c.que = es_borra ? 'b' : 'a';
+		c.u = U[k];
+		c.si = si;
+		c.pide_admin = 1;
+		if (cambia(&c, yo))
+			return 1;
 		if (es_borra) {
 			char de[sizeof CU_CASA + 32], a[sizeof CU_CASA + 96];
-			cu_usuario fuera = U[k];
+			cu_usuario fuera = c.fuera;
 
-			for (i = k; i + 1 < N; i++)
-				U[i] = U[i + 1];
-			N--;
-			if (cu_escribe(U, N)) {
-				di("no se puede escribir la base (%s)", strerror(errno));
-				return 1;
-			}
 			snprintf(de, sizeof de, CU_CASA "/%s", fuera.nombre);
 			if (con_casa) {
 				nftw(de, borra_uno, 16, FTW_DEPTH | FTW_PHYS);
@@ -346,11 +451,6 @@ int main(int argc, char **argv)
 			}
 			cu_borra(&fuera, sizeof fuera);
 			return 0;
-		}
-		U[k].admin = si;
-		if (cu_escribe(U, N)) {
-			di("no se puede escribir la base (%s)", strerror(errno));
-			return 1;
 		}
 		di("«%s» %s administrador", U[k].nombre, si ? "es" : "ya no es");
 		return 0;
