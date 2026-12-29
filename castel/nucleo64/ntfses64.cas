@@ -1513,6 +1513,12 @@ módulo NtfsEs64
         barrera_marca := falso
         devolver bien
     fin
+    ; OJO: barrera_marca es una variable del módulo (global, una para todos los
+    ; volúmenes): vale porque marca() solo corre desde «lo que pide el VFS»
+    ; (ensucia y acaba), y el VFS tiene UN solo cerrojo para todo (vfs_mutex,
+    ; nodos64.cas): nunca hay dos marca() a la vez. Si un día el VFS pasa a un
+    ; cerrojo por volumen, esto se rompe (un volumen vería la barrera de otro):
+    ; habría que pasarla como parámetro de escribe_r_ o guardarla en el Volumen.
     variable barrera_marca: bool
     variable wbuf2: arreglo [MAX_REG] de byte
 
