@@ -586,21 +586,30 @@ void cliente_tic(void)
 	}
 	{
 		/* (MT-3) en «fuera», si el puerto se abre a todos (o se cierra) por otro
-		 * camino (ADMIN SEGURIDAD, a mano), la configuración de nginx, otra vez
-		 * (cada 10 s se mira el cortafuegos; el ayudante, en cada petición) */
-		static int fuera_antes = -1;
+		 * camino (ADMIN SEGURIDAD, a mano), la configuración de nginx, otra vez:
+		 * cada 10 s, lo que dice el cortafuegos contra lo que hay escrito en
+		 * nginx.conf (no contra lo visto antes: la conf la escribe también la
+		 * consola). El ayudante, además, lo mira en cada petición */
 		static int64_t fuera_mirado;
+		static int fuera_avisado = -1;
 		if (!strcmp(panel_cliente(), "fuera") && ah - fuera_mirado >= 10) {
-			int v = cliente_fuera_vale();
+			char r[500], *t;
+			int v = cliente_fuera_vale(), escrita;
 			fuera_mirado = ah;
-			if (fuera_antes >= 0 && v != fuera_antes) {
-				p_apunta("mTLS: «fuera»: el puerto del panel %s; la configuración del nginx del panel, otra vez",
-					 v ? "ya no está abierto a todos: el túnel, sin certificado" : "está abierto a todos: nadie sin certificado (como «exigido»)");
-				recarga_si_hace_falta("«fuera» y el cortafuegos");
+			snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
+			t = lee_archivo(r, 1 << 20, 0);
+			if (t) {
+				escrita = strstr(t, "        100.64.0.0/10 1;\n") != 0;
+				free(t);
+				if (escrita != v) {
+					if (fuera_avisado != v)
+						p_apunta("mTLS: «fuera»: el puerto del panel %s; la configuración del nginx del panel, otra vez",
+							 v ? "ya no está abierto a todos: el túnel, sin certificado" : "está abierto a todos: nadie sin certificado (como «exigido»)");
+					fuera_avisado = v;
+					recarga_si_hace_falta("«fuera» y el cortafuegos");
+				}
 			}
-			fuera_antes = v;
-		} else if (strcmp(panel_cliente(), "fuera"))
-			fuera_antes = -1;
+		}
 	}
 	{
 		static int64_t huerf_mirado;
