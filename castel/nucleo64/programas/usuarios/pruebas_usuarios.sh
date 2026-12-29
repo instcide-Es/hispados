@@ -44,8 +44,13 @@ if haz USUARIOS "$AQUI/usuarios.c" && haz ENTRAR "$AQUI/entrar.c" && haz haz_phc
   else ok "[compilar] USUARIOS, ENTRAR y cuentas.c sin avisos (gcc $W)"; fi
 else ko "[compilar] $(grep -m3 error "$A/cc.txt" | corta)"; echo "usuarios-anfitrion: $BIEN bien, $MAL mal"; exit 1; fi
 U() { "$A/bin/USUARIOS" "$@" 2>&1; }
-pc=$("$A/bin/prueba_cuentas" 2>&1)
-if [ $? = 0 ]; then ok "[piezas] $(tail -1 <<< "$pc")"; else ko "[piezas] prueba_cuentas: $(corta <<< "$pc")"; fi
+pc=$("$A/bin/prueba_cuentas" 2>&1); x=$?
+# (el mutante sin la defensa de fondo de cu_escribe: las piezas tienen que caer)
+if haz prueba_cuentas-mutante "$AQUI/prueba_cuentas.c" -DCU_MUTANTE_SIN_DEFENSA; then pm=$("$A/bin/prueba_cuentas-mutante" 2>&1); xm=$?; else pm="no se compila"; xm=0; fi
+if [ $x = 0 ] && [ $xm != 0 ] && [ "$(grep -c 'MAL: defensa de fondo' <<< "$pm")" -ge 25 ]; then
+  ok "[piezas] $(tail -2 <<< "$pc" | paste -sd ';') (cu_visible_valido, cu_clave_valida, cu_lee_e y la defensa de fondo al escribir: 31 cambios malos, ninguno llega a la base); el mutante sin la defensa deja pasar $(grep -c 'MAL: defensa de fondo' <<< "$pm"): la prueba lo caza"
+else ko "[piezas] prueba_cuentas (código $x): $(corta <<< "$pc") // el mutante sin la defensa (código $xm): $(grep -c 'MAL' <<< "$pm") MAL"; fi
+rm -f "$B" "$B.cerrojo"
 CL='Clave-ñ€9x'; PHC=$("$A/bin/haz_phc" "$CL"); PHC2=$("$A/bin/haz_phc" "Otra-clave-2")
 base() {   # la base de siempre: una administradora, una cuenta normal y una sin contraseña
   { echo "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano."
@@ -145,7 +150,7 @@ if command -v flock > /dev/null; then
   t0=$(date +%s); o=$(U admin pepe si); t1=$(date +%s)
   kill $hf 2> /dev/null; wait $hf 2> /dev/null
   o2=$(U admin pepe si)
-  if grep -q "no se puede escribir la base (la base de cuentas está ocupada por otra orden" <<< "$o" && [ $((t1 - t0)) -ge 19 ] && [ $((t1 - t0)) -le 23 ] && grep -q "«pepe» es administrador" <<< "$o2" && [ "$(campo pepe 2)" = 1 ]; then
+  if grep -q "no se puede escribir la base: la base de cuentas está ocupada por otra orden" <<< "$o" && [ $((t1 - t0)) -ge 19 ] && [ $((t1 - t0)) -le 23 ] && grep -q "«pepe» es administrador" <<< "$o2" && [ "$(campo pepe 2)" = 1 ]; then
     ok "[E0-a] con el cerrojo tomado por otro proceso y sin soltarlo, «USUARIOS admin» espera $((t1 - t0)) s y dice que la base está ocupada, sin escribir; suelto, a la primera"
   else ko "[E0-a] el cerrojo ocupado: tras $((t1 - t0)) s dijo «$(corta 160 <<< "$o")»; luego «$(corta 100 <<< "$o2")»"; fi
 else echo "  (sin flock(1) en el anfitrión: la prueba del cerrojo ocupado no se hace)"; fi

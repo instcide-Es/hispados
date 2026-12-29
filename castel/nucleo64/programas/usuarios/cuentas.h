@@ -19,7 +19,17 @@
  *    sobre lo recién leído (y que vuelve a mirar lo que haga falta: que la
  *    cuenta siga ahí, que quede un administrador...) y la escribe. Lo lento
  *    (pedir contraseñas, Argon2id) va ANTES, sin el cerrojo. cu_escribe ya no
- *    se ve desde fuera: nadie escribe lo que leyó hace un rato. */
+ *    se ve desde fuera: nadie escribe lo que leyó hace un rato.
+ *  - Si la base no se ha leído entera (una línea que no se entiende, o más
+ *    cuentas de las que caben), no se escribe: lo no leído se perdería.
+ *  - Nada se escribe con campos que rompan el formato: el nombre de la cuenta
+ *    (cu_nombre_valido), el uid (de 1000 a 59999, como el núcleo), el nombre
+ *    visible (cu_visible_valido: UTF-8 entero, sin caracteres de control, sin
+ *    «:», de 1 a 63 octetos), la contraseña (PHC o vacía), sin nombres ni uid
+ *    repetidos, y con un administrador al menos.
+ * Leer (cu_lee): una línea es una cuenta solo si tiene sus cinco campos y
+ * valen; las demás se saltan y se cuentan (cu_lee_e). Un nombre
+ * visible que no vale (de una base de antes) se lee como el de la cuenta. */
 #ifndef CUENTAS_H
 #define CUENTAS_H
 #include <stddef.h>
@@ -32,6 +42,7 @@
 #endif
 #define CU_MAX 32
 #define CU_PRIMER_UID 1000
+#define CU_TOPE_UID 60000	/* (los del núcleo, Casa64.carga_usuarios: de 1000 a 59999) */
 #define CU_GRUPO_ADMIN 10
 /* los parámetros de ahora (64 MB y 3 pasadas: en un equipo viejo, uno o dos
  * segundos; se guardan con cada contraseña) */
@@ -53,6 +64,15 @@ long cu_nucleo(long op, const char *nombre);
 
 int cu_lee(cu_usuario *u, int max);		/* cuántos; -1 (errno) si no hay base */
 
+/* [E0] cómo ha ido leer la base: entera si no hay líneas raras ni sobran */
+typedef struct {
+	int raras;		/* líneas que no son ni cuenta, ni comentario, ni vacías */
+	int linea_rara;		/* la primera (desde 1), o 0 */
+	int sobran;		/* cuentas buenas que no han cabido en «max» */
+} cu_leida;
+int cu_lee_e(cu_usuario *u, int max, cu_leida *e);	/* como cu_lee, y en e (o NULL) cómo ha ido */
+#define cu_entera(e) ((e)->raras == 0 && (e)->sobran == 0)
+
 /* [E0] el cerrojo de la base (flock; anidable). Espera como mucho lo de
  * cu_paciencia (20 s de por omisión). 0, o -1: errno EWOULDBLOCK si sigue
  * ocupada; otro, si no se puede tomar (y entonces NO se sigue) */
@@ -66,9 +86,13 @@ void cu_paciencia(int ms);
  * o uno de los CU_MAL_* (cu_porque lo dice en español) */
 #define CU_MAL_ES (-1)		/* no se puede leer o escribir (errno) */
 #define CU_MAL_OCUPADA (-2)	/* el cerrojo, de otra orden */
+#define CU_MAL_ROTA (-3)	/* no se ha leído entera: no se escribe */
+#define CU_MAL_CAMPO (-4)	/* algún campo rompería el formato: no se escribe */
 typedef int (*cu_cambio)(cu_usuario *u, int *n, void *dato);
 int cu_cambia(cu_cambio f, void *dato);
 const char *cu_porque(int r);
+int cu_visible_valido(const char *v);		/* 1 si vale de nombre visible */
+int cu_clave_valida(const char *phc);		/* 1 si es un PHC (o vacía) que cabe en su campo */
 int cu_busca(const cu_usuario *u, int n, const char *nombre);	/* su índice o -1 */
 int cu_busca_uid(const cu_usuario *u, int n, unsigned uid);
 int cu_admins(const cu_usuario *u, int n);	/* cuántos administradores */

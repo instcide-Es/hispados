@@ -231,7 +231,7 @@ static int cambia(struct cambio *c, int yo)
 		di("no se puede borrar la cuenta propia");
 		break;
 	default:
-		di("no se puede escribir la base (%s)", cu_porque(r));
+		di("no se puede escribir la base: %s", cu_porque(r));
 	}
 	return 1;
 }
@@ -313,6 +313,15 @@ int main(int argc, char **argv)
 			di("«%s» no vale para una cuenta (letras sin acentos, cifras, «-» y «_»; hasta 20; empieza por una letra)", argv[2]);
 			return 1;
 		}
+		/* [E0-b] el nombre visible va a un campo de la base: ni «:», ni saltos
+		 * de línea (una línea de regalo: otra cuenta), ni retornos de carro
+		 * (la línea se cortaba ahí al leerla), ni otros caracteres de control,
+		 * ni UTF-8 a medias, ni más de 63 octetos. No se arregla: se dice */
+		if (!cu_visible_valido(vis ? vis : argv[2])) {
+			di("el nombre visible no vale: de 1 a 63 octetos, en UTF-8, sin «:» y sin saltos de línea ni otros caracteres de control%s",
+			   vis ? "" : " (o dé uno con --visible)");
+			return 1;
+		}
 		if (cu_busca(U, N, u.nombre) >= 0) {
 			if (migrada)
 				return 0;
@@ -341,9 +350,6 @@ int main(int argc, char **argv)
 		}
 		u.admin = admin;
 		snprintf(u.visible, sizeof u.visible, "%s", vis ? vis : argv[2]);
-		for (k = 0; u.visible[k]; k++)
-			if (u.visible[k] == ':')
-				u.visible[k] = ' ';
 		/* [etapa 13, U5] un administrador nuevo, con su contraseña: sin ella la
 		 * tomaría el primero que llegara a la pantalla de entrada */
 		if (clave_nueva(u.nombre, u.clave, sizeof u.clave, !admin))

@@ -246,6 +246,13 @@ static int primera_cuenta(void)
 		printf("\nHispa-Servidor: aún no hay ninguna cuenta. Para entrar en la consola, cree antes la del administrador.\n");
 	if (cu_lee_linea("Nombre (por ejemplo, Carlos): ", vis, sizeof vis))
 		return -1;
+	/* [E0-b] el nombre, tal cual, es el nombre visible: un campo de la base
+	 * (con «:» dentro, la cuenta se quedaba con una contraseña que no era y
+	 * nadie podía entrar en el servidor recién instalado) */
+	if (!cu_visible_valido(vis)) {
+		printf("Ese nombre no vale: sin «:» ni caracteres raros, y de 63 letras como mucho.\n");
+		return 1;
+	}
 	cu_cuenta_de(vis, nom);
 	if (!cu_nombre_valido(nom)) {
 		printf("«%s» no vale para una cuenta (letras sin acentos, cifras, «-» y «_»; hasta 20; empieza por una letra).\n", vis);

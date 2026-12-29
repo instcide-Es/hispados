@@ -41,58 +41,211 @@ void cu_borra(void *p, size_t n)
 }
 
 /* ---- la base ---- */
-static char *campo(char **p)
-{
-	char *s = *p, *f = strchr(s, ':');
 
-	if (f) {
-		*f = 0;
-		*p = f + 1;
-	} else {
-		*p = s + strlen(s);
+/* [E0-b] ¿vale de nombre visible? De 1 a 63 octetos de UTF-8 entero (sin
+ * formas de más, sin sustitutos, hasta U+10FFFF), con algo que no sea un
+ * espacio, y sin lo que rompe la base o engaña al enseñarlo: caracteres de
+ * control (los de antes de U+0020, U+007F y los de U+0080 a U+009F), «:» (el
+ * separador de los campos), los saltos de línea de Unicode (U+2028 y U+2029)
+ * y las órdenes de sentido de la escritura (U+202A a U+202E, U+2066 a U+2069) */
+int cu_visible_valido(const char *v)
+{
+	const unsigned char *s = (const unsigned char *)v;
+	size_t l = strlen(v), i = 0;
+	int algo = 0;
+
+	if (l < 1 || l > sizeof ((cu_usuario *)0)->visible - 1)
+		return 0;
+	while (i < l) {
+		unsigned c = s[i], x, min;
+		int mas, k;
+
+		if (c < 0x80) {
+			mas = 0;
+			x = c;
+			min = 0;
+		} else if (c >= 0xC2 && c <= 0xDF) {
+			mas = 1;
+			x = c & 0x1F;
+			min = 0x80;
+		} else if (c >= 0xE0 && c <= 0xEF) {
+			mas = 2;
+			x = c & 0x0F;
+			min = 0x800;
+		} else if (c >= 0xF0 && c <= 0xF4) {
+			mas = 3;
+			x = c & 0x07;
+			min = 0x10000;
+		} else {
+			return 0;
+		}
+		if (mas && i + (size_t)mas >= l)
+			return 0;	/* (cortado) */
+		for (k = 1; k <= mas; k++) {
+			if ((s[i + k] & 0xC0) != 0x80)
+				return 0;
+			x = (x << 6) | (s[i + k] & 0x3F);
+		}
+		if (x < min || x > 0x10FFFF || (x >= 0xD800 && x <= 0xDFFF))
+			return 0;
+		if (x < 0x20 || (x >= 0x7F && x <= 0x9F) || x == ':' || x == 0x2028 || x == 0x2029 || (x >= 0x202A && x <= 0x202E) || (x >= 0x2066 && x <= 0x2069))
+			return 0;
+		if (x != ' ')
+			algo = 1;
+		i += (size_t)mas + 1;
 	}
-	return s;
+	return algo;
+}
+
+/* [E0-b] ¿vale para el campo de la contraseña? Vacía, o un PHC que cabe en su
+ * campo: empieza por «$» y solo lleva lo de un PHC (ni «:» ni nada raro) */
+int cu_clave_valida(const char *phc)
+{
+	size_t l = strlen(phc);
+
+	if (!l)
+		return 1;
+	if (l > sizeof ((cu_usuario *)0)->clave - 1 || phc[0] != '$')
+		return 0;
+	return strspn(phc, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$=,+/.-") == l;
+}
+
+/* el uid de una línea: solo cifras, de CU_PRIMER_UID a CU_TOPE_UID - 1; 0 si no */
+static unsigned uid_de(const char *t)
+{
+	size_t l = strlen(t);
+
+	if (l < 1 || l > 5 || t[0] == '0' || strspn(t, "0123456789") != l)
+		return 0;
+	return (unsigned)atoi(t) >= CU_PRIMER_UID && (unsigned)atoi(t) < CU_TOPE_UID ? (unsigned)atoi(t) : 0;
 }
 
 int cu_lee(cu_usuario *u, int max)
 {
-	FILE *f = fopen(CU_BASE, "r");
-	char l[512];
-	int n = 0;
+	return cu_lee_e(u, max, NULL);
+}
 
+/* [E0-b] Una línea es una cuenta solo si tiene sus cinco campos justos y
+ * valen: el nombre (cu_nombre_valido), el uid (solo cifras, de 1000 a 59999,
+ * lo que entiende el núcleo), administrador «0» o «1», y la contraseña vacía
+ * o un PHC; y si ni su nombre ni su uid han salido ya. Lo demás que no sea un
+ * comentario ni una línea vacía es una línea RARA: no da cuenta (antes un uid
+ * «1012x» valía, una cuenta repetida o con el uid de otra también, a una
+ * línea sin el campo de la contraseña se le daba una cuenta «sin contraseña»,
+ * un retorno de carro cortaba la línea ahí —y la cuenta se quedaba «sin
+ * contraseña»— y el trozo que sobraba de una línea de más de 511 octetos se
+ * leía como otra línea). Las raras y las que no caben se cuentan en «e»: quien
+ * va a escribir, o a hacer algo sin vuelta atrás, tiene que saber que no lo
+ * ha leído todo. Un nombre visible que no vale (cu_visible_valido: de una base
+ * de antes) no quita la cuenta: se lee como el nombre de la cuenta. */
+int cu_lee_e(cu_usuario *u, int max, cu_leida *e)
+{
+	FILE *f = fopen(CU_BASE, "re");
+	char *l = NULL;
+	size_t cabe = 0;
+	ssize_t ll;
+	int n = 0, nl = 0, k;
+	cu_leida x = { 0, 0, 0 };
+
+	if (e)
+		*e = x;
 	if (!f)
 		return -1;
-	while (n < max && fgets(l, sizeof l, f)) {
-		char *p = l, *nom, *uid, *adm, *vis, *cl;
+	errno = 0;
+	while ((ll = getline(&l, &cabe, f)) >= 0) {
+		char *c[5], *p = l;
+		unsigned uid;
+		int rara = 0;
 
-		l[strcspn(l, "\r\n")] = 0;
-		if (!l[0] || l[0] == '#')
+		nl++;
+		if (ll > 0 && l[ll - 1] == '\n')
+			l[--ll] = 0;
+		if (ll > 0 && l[ll - 1] == '\r')
+			l[--ll] = 0;
+		if (!ll || l[0] == '#') {
+			/* (un comentario o una línea vacía; con un octeto 0 dentro, rara) */
+			if (memchr(l, 0, (size_t)ll))
+				goto es_rara;
 			continue;
-		nom = campo(&p);
-		uid = campo(&p);
-		adm = campo(&p);
-		vis = campo(&p);
-		cl = campo(&p);
-		if (!cu_nombre_valido(nom) || atoi(uid) < CU_PRIMER_UID)
+		}
+		if (ll > 511 || memchr(l, 0, (size_t)ll))
+			goto es_rara;
+		for (k = 0; k < 5; k++) {
+			c[k] = p;
+			p = strchr(p, ':');
+			if (k < 4) {
+				if (!p)
+					goto es_rara;
+				*p++ = 0;
+			} else if (p) {
+				goto es_rara;	/* (un campo de más) */
+			}
+		}
+		uid = uid_de(c[1]);
+		if (!cu_nombre_valido(c[0]) || !uid || (strcmp(c[2], "0") && strcmp(c[2], "1")) || !cu_clave_valida(c[4]))
+			goto es_rara;
+		/* (repetidas: entre las leídas; las que no han cabido no se guardan,
+		 * pero con «sobran» la base ya no cuenta como entera) */
+		for (k = 0; k < n; k++)
+			if (!strcmp(u[k].nombre, c[0]) || u[k].uid == uid)
+				rara = 1;
+		if (rara)
+			goto es_rara;
+		if (n >= max) {
+			x.sobran++;
 			continue;
+		}
 		memset(&u[n], 0, sizeof u[n]);
-		snprintf(u[n].nombre, sizeof u[n].nombre, "%s", nom);
-		u[n].uid = (unsigned)atoi(uid);
-		u[n].admin = atoi(adm) != 0;
-		snprintf(u[n].visible, sizeof u[n].visible, "%s", vis[0] ? vis : nom);
-		snprintf(u[n].clave, sizeof u[n].clave, "%s", cl);
+		snprintf(u[n].nombre, sizeof u[n].nombre, "%s", c[0]);
+		u[n].uid = uid;
+		u[n].admin = c[2][0] == '1';
+		snprintf(u[n].visible, sizeof u[n].visible, "%s", cu_visible_valido(c[3]) ? c[3] : c[0]);
+		snprintf(u[n].clave, sizeof u[n].clave, "%s", c[4]);
 		n++;
+		continue;
+es_rara:
+		if (!x.raras++)
+			x.linea_rara = nl;
 	}
 	/* [vps, S-1] que no se pueda leer (una carpeta en su sitio, un fallo del
 	 * disco) no es «sin cuentas»: -1 con su errno (nunca ENOENT) */
 	if (ferror(f)) {
-		int e = errno ? errno : EIO;
+		int er = errno ? errno : EIO;
+
+		free(l);
 		fclose(f);
-		errno = e == ENOENT ? EIO : e;
+		errno = er == ENOENT ? EIO : er;
 		return -1;
 	}
+	free(l);
 	fclose(f);
+	if (e)
+		*e = x;
 	return n;
+}
+
+/* [E0-b] ¿se puede escribir esta base sin romper su formato? Cada cuenta con
+ * su nombre, su uid, su nombre visible y su contraseña como tienen que ser,
+ * sin nombres ni uid repetidos, de 1 a CU_MAX, y con un administrador */
+static int cu_vale(const cu_usuario *u, int n)
+{
+	int k, j;
+
+#ifdef CU_MUTANTE_SIN_DEFENSA	/* (el mutante de pruebas_usuarios.sh: sin esto, alguna prueba tiene que caer) */
+	return n >= 0 && u;
+#endif
+	if (n < 1 || n > CU_MAX || cu_admins(u, n) < 1)
+		return 0;
+	for (k = 0; k < n; k++) {
+		if (!memchr(u[k].nombre, 0, sizeof u[k].nombre) || !memchr(u[k].visible, 0, sizeof u[k].visible) || !memchr(u[k].clave, 0, sizeof u[k].clave))
+			return 0;
+		if (!cu_nombre_valido(u[k].nombre) || u[k].uid < CU_PRIMER_UID || u[k].uid >= CU_TOPE_UID || !cu_visible_valido(u[k].visible) || !cu_clave_valida(u[k].clave))
+			return 0;
+		for (j = 0; j < k; j++)
+			if (!strcmp(u[j].nombre, u[k].nombre) || u[j].uid == u[k].uid)
+				return 0;
+	}
+	return 1;
 }
 
 /* la base (con fsync) y la tabla del núcleo; 0 o -1. [E0] Solo desde
@@ -103,6 +256,12 @@ static int cu_escribe(const cu_usuario *u, int n)
 	FILE *f;
 	int k, fd, bien;
 
+	/* [E0-b] la defensa de fondo: pase lo que pase más arriba, a la base no
+	 * llega nada que rompa su formato */
+	if (!cu_vale(u, n)) {
+		errno = EINVAL;
+		return -1;
+	}
 	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return -1;
@@ -187,17 +346,24 @@ void cu_abre(void)
 	cerr_fd = -1;
 }
 
+static cu_leida rota;	/* (la última que no se leyó entera, para cu_porque) */
+
 int cu_cambia(cu_cambio f, void *dato)
 {
 	cu_usuario u[CU_MAX];
+	cu_leida le;
 	int n, r, e = 0;
 
 	if (cu_cierra() < 0)
 		return errno == EWOULDBLOCK ? CU_MAL_OCUPADA : CU_MAL_ES;
-	n = cu_lee(u, CU_MAX);
+	n = cu_lee_e(u, CU_MAX, &le);
 	if (n < 0) {
 		r = CU_MAL_ES;
 		e = errno;
+	} else if (!cu_entera(&le)) {
+		/* [E0-b] no se ha leído entera: al escribirla se perdería lo no leído */
+		r = CU_MAL_ROTA;
+		rota = le;
 	} else {
 		r = f(u, &n, dato);
 #ifdef CU_PRUEBA
@@ -210,7 +376,9 @@ int cu_cambia(cu_cambio f, void *dato)
 				usleep((useconds_t)atoi(p) * 1000);
 		}
 #endif
-		if (r == 0 && cu_escribe(u, n) < 0) {
+		if (r == 0 && !cu_vale(u, n)) {
+			r = CU_MAL_CAMPO;
+		} else if (r == 0 && cu_escribe(u, n) < 0) {
 			r = CU_MAL_ES;
 			e = errno;
 		} else if (r < 0) {
@@ -226,7 +394,18 @@ int cu_cambia(cu_cambio f, void *dato)
 
 const char *cu_porque(int r)
 {
+	static char t[240];
+
 	switch (r) {
+	case CU_MAL_ROTA:
+		if (rota.raras)
+			snprintf(t, sizeof t, "la base de cuentas tiene %d línea%s que no se entiende%s (la %d): no se escribe, se perdería; arréglela a mano, como uid 0 (" CU_BASE ")",
+				 rota.raras, rota.raras == 1 ? "" : "s", rota.raras == 1 ? "" : "n", rota.linea_rara);
+		else
+			snprintf(t, sizeof t, "la base de cuentas tiene %d cuentas y solo caben %d: no se escribe, se perderían las que sobran", CU_MAX + rota.sobran, CU_MAX);
+		return t;
+	case CU_MAL_CAMPO:
+		return "algún dato de una cuenta no vale para la base (el nombre, el uid, el nombre visible o la contraseña), o no quedaría ningún administrador: no se escribe";
 	case CU_MAL_OCUPADA:
 		return "la base de cuentas está ocupada por otra orden (pruebe otra vez en un momento)";
 	case CU_MAL_ES:
