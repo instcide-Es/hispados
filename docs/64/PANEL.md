@@ -992,6 +992,15 @@ falta siempre**: el certificado se suma, no los sustituye.
 | `exigido` | sin un certificado bueno, nada; desde cualquier sitio |
 | `fuera` | exigido salvo por el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`) y, solo si el 8443 **no** está abierto a todos (ni en los ajustes ni en el cortafuegos del núcleo), la red de casa (`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `fe80::/10`, `fc00::/7`). Nunca `127.0.0.1` ni `::1` |
 
+> **Aviso sobre «fuera».** La excepción del túnel es **por dirección de
+> origen**: todo lo que llegue desde `100.64.0.0/10` entra sin certificado
+> (con contraseña y 2FA). Ese rango es el de Tailscale, pero **también lo usan
+> operadores con CGNAT** para sus clientes: si el 8443 está abierto a
+> Internet, un cliente de uno de esos operadores llega con una 100.64.x y no
+> se le pide certificado. **Para un servidor en Internet sin túnel, lo
+> recomendado es `exigido`.** «fuera» es para quien entra a diario por
+> Tailscale y quiere el certificado solo como cerrojo para lo demás.
+
 `exigido` no se deja poner sin la autoridad o sin ningún certificado que
 valga (te quedarías fuera); si nginx no acepta la configuración nueva, el
 modo vuelve al de antes.
@@ -1076,6 +1085,13 @@ lista de revocados ha caducado (el equipo estuvo apagado más de un mes),
 - Solo TLS 1.3 en `exigido` y `fuera` (los navegadores de los últimos años, sí).
 - La clave de la autoridad está sin cifrar (solo root la lee): quien sea root
   en el equipo puede hacer certificados, como puede hacer todo lo demás.
+- **El cerrojo de la autoridad**: emitir, revocar y rehacer la lista de
+  revocados toman `clientes/.cerrojo` (flock; el núcleo de Hispa-64 lo tiene).
+  Una orden de la consola espera hasta 150 s si otra lo tiene (y lo dice); el
+  ayudante espera 2 s y, si no, lo intenta en un minuto; al leer `index.txt`
+  con el cerrojo ocupado se queda con lo leído antes. Si el cerrojo no se
+  puede tomar, la orden **no se hace** (falla cerrado).
+  `ADMIN PANEL cliente cerrojo-prueba N` lo tiene N segundos (para probarlo).
 
 ### 16.7 Las pruebas
 
@@ -1088,5 +1104,10 @@ mismo nombre / el del servidor / caducado / revocado / TLS 1.2 / reanudar /
 cabecera falsa / otra cuenta / sesión atada / CRL caducada o ausente /
 «fuera» / vuelta a apagado; y tres mutantes de la configuración (sin
 `ssl_crl`, `verify optional`, sin la cabecera) que alguna prueba caza.
-`pruebas_vps_panel.sh` (parte C): lo mismo de lo principal en Hispa-64, con
-`ADMIN` por SSH.
+Además, el cerrojo: una orden espera a otra, y 4 emisiones y una revocación a
+la vez con el ayudante rehaciendo la lista cada segundo dejan `index.txt` y la
+lista enteros. `pruebas_vps_panel.sh` (parte C): lo principal en Hispa-64 con
+`ADMIN` por SSH, el cerrojo entre dos sesiones, y «fuera» (con el 8443 abierto
+a todos, desde 10.0.2.2 —red de casa— y desde 127.0.0.1 sin certificado no
+se entra; desde 100.64.0.2 —la red de QEMU puesta en 100.64.0.0/24— sí, con
+contraseña y 2FA).

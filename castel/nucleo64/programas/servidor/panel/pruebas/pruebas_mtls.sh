@@ -284,3 +284,45 @@ E
 else
   echo "  aviso: sin el NGINX del paquete ($NGX; NGINX_PAQ=...): las pruebas del mTLS con nginx de verdad NO se han hecho"
 fi
+
+# ---------- el cerrojo de la autoridad (flock): dos órdenes a la vez, y la consola con el ayudante ----------
+# 1) una orden la tiene (cerrojo-prueba 6): la otra espera (lo dice) y acaba bien
+pc cerrojo-prueba 6 > "$M/cerr1.txt" 2>&1 &
+cp1=$!
+for k in $(seq 1 40); do grep -q "ocupada 6 s" "$M/cerr1.txt" 2> /dev/null && break; sleep 0.25; done
+t0=$(date +%s%N); ce=$(pc nuevo anamaria espera); te=$(( ($(date +%s%N) - t0) / 1000000 ))
+wait "$cp1"
+if grep -q "ocupada 6 s" "$M/cerr1.txt" && grep -q "libre" "$M/cerr1.txt" && grep -q "la autoridad está ocupada por otra orden: espero" <<< "$ce" \
+   && grep -q "^Hecho el certificado de cliente «anamaria.espera»" <<< "$ce" && [ "$te" -ge 3000 ]; then
+  ok "[mTLS, cerrojo] con la autoridad tomada por otra orden (cerrojo-prueba 6), «cliente nuevo» espera (lo dice; ${te} ms) y acaba bien cuando se suelta"
+else ko "[mTLS, cerrojo] dos órdenes: «$(paste -sd ' ' "$M/cerr1.txt" | cut -c1-150)» «$(head -2 <<< "$ce" | paste -sd ' ' | cut -c1-200)» ${te} ms"; fi
+# 2) la consola (4 emisiones y una revocación a la vez) con el ayudante rehaciendo la lista de revocados cada segundo
+for g in $GRUPOS; do ps -o pid= -g "$g" 2> /dev/null | grep -q . && grep -q -- "--ayudante" "/proc/$g/cmdline" 2> /dev/null && kill -- -"$g"; done
+sleep 1
+HISPA_PANEL_CRL_S=20 HISPA_PANEL_CRL_TIC_S=1 lanza "$A/ayudante3.txt" "$A/bin/PANEL" --ayudante
+espera "$A/ayudante3.txt" "el ayudante del panel, en" 30
+HISPA_PANEL_CRL_S=20 pc nuevo anamaria victima > "$M/victima.txt"
+sv=$(sed -n 's/^  Serie: //p' "$M/victima.txt")
+n0=$(grep -c . "$CD/index.txt")
+sleep 3
+pids=""
+for i in 1 2 3 4; do HISPA_PANEL_CRL_S=20 pc nuevo anamaria par$i > "$M/par$i.txt" 2>&1 & pids="$pids $!"; done
+HISPA_PANEL_CRL_S=20 pc quita anamaria.victima > "$M/parq.txt" 2>&1 & pids="$pids $!"
+for x in $pids; do wait "$x"; done
+sleep 2
+malos=$(awk -F'\t' 'NF != 6' "$CD/index.txt" | wc -l); dup=$(cut -f4 "$CD/index.txt" | sort | uniq -d | wc -l)
+hechos=$(grep -l "^Hecho el certificado de cliente «anamaria.par" "$M"/par[1-4].txt 2> /dev/null | wc -l)
+vpar=$(grep -cE "^V	.*/CN=anamaria\.par[1-4]$" "$CD/index.txt"); rvic=$(grep -cE "^R	.*/CN=anamaria\.victima$" "$CD/index.txt")
+crlt=$(openssl crl -in "$C/.conf/nginx-panel/clientes.crl" -CAfile "$CD/ca.pem" -noout -text 2>&1)
+regen=$(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt")
+if [ "$malos" = 0 ] && [ "$dup" = 0 ] && [ "$hechos" = 4 ] && [ "$vpar" = 4 ] && [ "$rvic" = 1 ] && [ "$(grep -c . "$CD/index.txt")" = $((n0 + 4)) ] \
+   && grep -q "revocado: ya no entra" "$M/parq.txt" && grep -q "verify OK" <<< "$crlt" && grep -qi "Serial Number: 0*$sv" <<< "$crlt" \
+   && cmp -s "$CD/crl.pem" "$C/.conf/nginx-panel/clientes.crl" && [ "$regen" -ge 3 ] && ! grep -q "no se ha podido" "$A/ayudante3.txt" && [ -z "$(ls "$CD/tmp")" ]; then
+  ok "[mTLS, cerrojo] 4 «cliente nuevo» y un «quita» a la vez, con el ayudante rehaciendo la lista de revocados cada segundo ($regen veces): index.txt entero (todas las líneas con sus 6 campos, sin series repetidas, los 4 nuevos «V» y la víctima «R»), la lista firmada por la autoridad y con la revocada, la publicada igual que la de la autoridad, nada en tmp/"
+else ko "[mTLS, cerrojo] a la vez: líneas malas $malos, repetidas $dup, hechos $hechos/4, V $vpar/4, R $rvic, líneas $(grep -c . "$CD/index.txt")/$((n0 + 4)), regen $regen | $(cat "$M"/par[1-4].txt "$M/parq.txt" | grep -v '^  \|^Bája\|^(docs' | paste -sd ' ' | cut -c1-400) | $(grep -a 'no se ha podido' "$A/ayudante3.txt" | tail -1 | cut -c1-200)"; fi
+# (el ayudante de siempre y la lista de 30 días otra vez)
+for g in $GRUPOS; do ps -o pid= -g "$g" 2> /dev/null | grep -q . && grep -q -- "--ayudante" "/proc/$g/cmdline" 2> /dev/null && kill -- -"$g"; done
+sleep 1
+lanza "$A/ayudante4.txt" "$A/bin/PANEL" --ayudante
+espera "$A/ayudante4.txt" "el ayudante del panel, en" 30
+pc crl > /dev/null

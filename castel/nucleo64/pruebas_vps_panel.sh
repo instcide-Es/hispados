@@ -351,11 +351,53 @@ if grep -q "^http 200" <<< "$d1" && grep -q "revocado: ya no entra" <<< "$q" && 
   ok "[C] ADMIN PANEL cliente quita (tableta): nginx recargado con la lista nueva, tableta ya no llega y portatil sigue; la entrada, en el registro del ayudante con su certificado («evasin.portatil», serie ${sp:0:12}…)"
 else ko "[C] revocar: antes «$d1»; «$(grep -m1 PANEL <<< "$q" | cut -c1-200)»; después «$d2»; portatil «$d3»; registro «$(grep -ao 'entra (sesión[^)]*)' <<< "$rg" | tail -1 | cut -c1-200)»"; fi
 sleep 61
+# el cerrojo de la autoridad en el núcleo de Hispa-64 (flock): con una orden que la tiene
+# (cerrojo-prueba 15), otra a la vez espera (lo dice) y acaba bien cuando se suelta
+( HISPA_CLAVE=$CL ADMIN_PLAZO=120 timeout 150 python3 -I -u "$PY/admin_ssh.py" "$P22" "$T/k" "$T/khB" evasin@127.0.0.1 PANEL cliente cerrojo-prueba 15 2>&1 | tr -d '\r' > "$MC/cerrojo1.txt" ) &
+cpq=$!
+for k in $(seq 1 120); do grep -q "ocupada 15 s" "$MC/cerrojo1.txt" 2> /dev/null && break; sleep 0.5; done
+t0=$(date +%s); cn2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente nuevo evasin espera); tn2=$(( $(date +%s) - t0 ))
+wait "$cpq"
+cn2j=$(tr -d '\n' <<< "$cn2")
+if grep -q "ocupada 15 s" "$MC/cerrojo1.txt" && grep -q "autoridad, libre" "$MC/cerrojo1.txt" && grep -q "la autoridad está ocupada por otra orden: espero" <<< "$cn2j" \
+   && grep -q "Hecho el certificado de cliente «evasin.espera»" <<< "$cn2j" && [ "$tn2" -ge 5 ]; then
+  ok "[C] el cerrojo (flock) en el núcleo de Hispa-64: con la autoridad tomada por otra orden (cerrojo-prueba 15, otra sesión de SSH), «cliente nuevo» espera (lo dice; $tn2 s en total) y acaba bien al soltarse"
+else ko "[C] el cerrojo en Hispa-64: «$(grep -a 'PANEL' "$MC/cerrojo1.txt" | tail -2 | paste -sd ' ' | cut -c1-200)» «$(grep -ao 'PANEL: la autoridad[^.]*\|Hecho el certificado[^.]*\|PANEL: [^.]*' <<< "$cn2j" | tail -3 | paste -sd ' ' | cut -c1-300)» $tn2 s"; fi
+# «fuera» con el 8443 abierto a todos (B: PANEL desde todos): desde 10.0.2.2 (la puerta de QEMU,
+# una dirección de la red de casa) sin certificado, no (abierto a todos, la red de casa no se
+# exime); con él, sí; y desde el propio equipo (127.0.0.1, con CURL por SSH), tampoco
+mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera)
+sleep 2
+f1=$(pmc pagina); f2=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
+f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
+if grep -q "el modo, «fuera»" <<< "$(tr -d '\n' <<< "$mf")" && grep -q "^cerrada" <<< "$f1" && grep -q "^http 200 - la página" <<< "$f2" && grep -qi "(52)\|empty reply" <<< "$f3"; then
+  ok "[C] «fuera» en Hispa-64 con el 8443 abierto a todos: desde 10.0.2.2 (red de casa) sin certificado, se cierra (no se exime); con el de evasin.portatil, la página; desde el propio equipo (CURL a 127.0.0.1), se cierra sin contestar («$(cut -c1-60 <<< "$f3")»)"
+else ko "[C] «fuera»: «$(grep -ao 'PANEL: [^.]*' <<< "$(tr -d '\n' <<< "$mf")" | head -1 | cut -c1-150)» sin «$f1» con «$f2» localhost «$(cut -c1-150 <<< "$f3")»"; fi
+# y desde una dirección del túnel: B otra vez, con la red de QEMU en 100.64.0.0/24 (las
+# conexiones reenviadas llegan desde 100.64.0.2): sin certificado, la página, y se entra con
+# contraseña y 2FA (el registro: «sin certificado de cliente: por el túnel»)
+para
+RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,net=100.64.0.0/24,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
+maquina "$T/sB3.txt" "$D2"
+esperaq "$T/sB3.txt" "Bienvenido a Hispa-Servidor" 300
+stB3=$(en_marcha evasin)
+t1=$(pmc pagina)
+echo $(( $(date +%s) / 30 )) > "$MC/ses2.pasos"
+t2=$(pmc sesion evasin "$CL" "$SECB" "$MC/ses2")
+t3=$(pmc entra evasin "mala-$CL")
+rt=$(adm "$T/khB" evasin@127.0.0.1 SERVICIO registro panel-ayudante 60 | tr -d '\n')
+if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^http 200 - la página" <<< "$t1" && [ "$t2" = "sesion bien" ] && grep -q "^http 422 mal" <<< "$t3" \
+   && grep -q "evasin (desde 100.64.0.2): entra (sesión [0-9a-f]*, sin certificado de cliente: por el túnel)" <<< "$rt"; then
+  ok "[C] «fuera» desde una dirección del túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2): sin certificado, la página y se entra, pero con la contraseña y el 2FA (una contraseña mala, no); en el registro, «sin certificado de cliente: por el túnel»"
+else ko "[C] «fuera» desde el túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin «$t1»; sesión «$t2»; mala «$t3»; registro «$(grep -ao 'evasin (desde [^)]*): entra ([^)]*)' <<< "$rt" | tail -1 | cut -c1-200)»"; fi
+sleep 61
 ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
 sleep 2
 e1=$(pmc pagina)
-if grep -q "certificado de cliente, apagado" <<< "$ma" && grep -q "^http 200 - la página" <<< "$e1" && [ "$(SQ "$T/sB.txt" | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
-  ok "[C] ADMIN PANEL cliente modo apagado (el camino de vuelta, por SSH): sin certificado, la página otra vez; ningún NGINX se ha caído con tanta recarga"
-else ko "[C] vuelta a apagado: «$(grep -m1 PANEL <<< "$ma" | cut -c1-200)» «$e1»"; fi
+e2=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null -w CODIGO=%{http_code} https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
+if grep -q "certificado de cliente, apagado" <<< "$ma" && grep -q "^http 200 - la página" <<< "$e1" && grep -q "CODIGO=200" <<< "$e2" \
+   && [ "$(cat "$T/sB.txt" "$T/sB3.txt" | iconv -f CP437 -t UTF-8 2> /dev/null | tr -d '\r' | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
+  ok "[C] ADMIN PANEL cliente modo apagado (el camino de vuelta, por SSH): sin certificado, la página otra vez (también CURL desde el propio equipo: 200, así que el cierre de antes era el del mTLS); ningún NGINX se ha caído con tanta recarga"
+else ko "[C] vuelta a apagado: «$(grep -m1 PANEL <<< "$ma" | cut -c1-200)» «$e1» localhost «$(cut -c1-150 <<< "$e2")»"; fi
 para
 echo "vps-panel: $BIEN bien, $MAL mal"

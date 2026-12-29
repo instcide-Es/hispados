@@ -226,24 +226,103 @@ static void serie_sin_ceros(const char *s, char *d, size_t cabe)
 	copia(d, s, cabe);
 }
 
+/* ---- el cerrojo de la autoridad (flock en clientes/.cerrojo; el núcleo de
+ * Hispa-64 lo tiene: candados64.cas, llamada 73) ----
+ * Quien escribe (la consola: emitir, revocar, la autoridad; el ayudante: la
+ * lista de revocados) lo toma entero (LOCK_EX); quien lee index.txt, a medias
+ * (LOCK_SH). La consola espera como mucho CERR_CONSOLA_MS (avisando); el
+ * ayudante, que es de un hilo y atiende a todos, CERR_AYUDANTE_MS para escribir
+ * y nada para leer (si está ocupada, se queda con lo leído antes: «openssl ca»
+ * cambia index.txt con dos rename y entre uno y otro no existe). Sin cerrojo
+ * (no se abre o flock da otro error): NO se sigue (falla cerrado). Anidable. */
+#define CERR_CONSOLA_MS 150000
+#define CERR_AYUDANTE_MS 2000
+static int cerr_fd = -1, cerr_n, es_consola;
+static int cierra_ca_(int modo, int espera_ms)
+{
+	char r[500];
+	int t = 0, avisado = 0;
+	if (cerr_n) {
+		cerr_n++;
+		return 0;
+	}
+	en_dir(r, sizeof r, ".cerrojo");
+	cerr_fd = open(r, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (cerr_fd < 0)
+		return -1;
+	for (;;) {
+		int e;
+		if (flock(cerr_fd, modo | LOCK_NB) == 0)
+			break;
+		e = errno;
+		if ((e != EWOULDBLOCK && e != EAGAIN && e != EINTR) || t >= espera_ms) {
+			close(cerr_fd);
+			cerr_fd = -1;
+			errno = e == EINTR ? EWOULDBLOCK : e;
+			return -1;
+		}
+		if (es_consola && !avisado) {
+			avisado = 1;
+			printf("PANEL: la autoridad está ocupada por otra orden: espero (como mucho %d s)...\n", espera_ms / 1000);
+			fflush(stdout);
+			p_apunta("consola: mTLS: la autoridad, ocupada por otra orden: se espera");
+		}
+		usleep(100000);
+		t += 100;
+	}
+	cerr_n = 1;
+	return 0;
+}
+/* para escribir: 0 bien; -1 no (en err, por qué) */
+static int cierra_ca(char *err, size_t cabe)
+{
+	if (cierra_ca_(LOCK_EX, es_consola ? CERR_CONSOLA_MS : CERR_AYUDANTE_MS) == 0)
+		return 0;
+	snprintf(err, cabe, "%s", errno == EWOULDBLOCK || errno == EAGAIN ? "la autoridad está ocupada por otra orden (prueba otra vez en un momento)"
+									  : "no se puede tomar el cerrojo de la autoridad");
+	if (errno != EWOULDBLOCK && errno != EAGAIN) {
+		size_t n = strlen(err);
+		snprintf(err + n, cabe - n, " (%s)", strerror(errno));
+	}
+	return -1;
+}
+static void abre_ca(void)
+{
+	if (!cerr_n || --cerr_n)
+		return;
+	if (cerr_fd >= 0)
+		close(cerr_fd);
+	cerr_fd = -1;
+}
+
 static void idx_lee(int forzar)
 {
 	char r[500], *t, *l, *q;
 	struct stat st;
 	en_dir(r, sizeof r, "index.txt");
+	if (stat(r, &st) == 0 && !forzar && idx_hay && st.st_mtim.tv_sec == idx_visto.st_mtim.tv_sec && st.st_mtim.tv_nsec == idx_visto.st_mtim.tv_nsec
+	    && st.st_size == idx_visto.st_size && st.st_ino == idx_visto.st_ino)
+		return;
+	/* (ha cambiado o no está: a medias con el cerrojo; ocupada, lo de antes) */
+	if (cierra_ca_(LOCK_SH, es_consola ? CERR_CONSOLA_MS : 0) < 0) {
+		if (access(cli_dir(), F_OK) != 0) {
+			nem = 0;
+			idx_hay = 0;
+		}
+		return;
+	}
 	if (stat(r, &st) < 0) {
 		nem = 0;
 		idx_hay = 0;
 		memset(&idx_visto, 0, sizeof idx_visto);
+		abre_ca();
 		return;
 	}
-	if (!forzar && idx_hay && st.st_mtim.tv_sec == idx_visto.st_mtim.tv_sec && st.st_mtim.tv_nsec == idx_visto.st_mtim.tv_nsec
-	    && st.st_size == idx_visto.st_size && st.st_ino == idx_visto.st_ino)
-		return;
 	idx_visto = st;
 	idx_hay = 1;
 	nem = 0;
 	t = lee_archivo(r, 4 << 20, 0);
+	abre_ca();
 	if (!t)
 		return;
 	for (l = strtok_r(t, "\n", &q); l && nem < CLI_MAX; l = strtok_r(0, "\n", &q)) {
@@ -304,32 +383,6 @@ int cliente_vale_serie(const char *serie)
 	idx_lee(0);
 	e = busca_serie(serie);
 	return e && vale_ahora(e);
-}
-
-/* ---- el cerrojo de la autoridad: la consola (emitir, revocar) y el ayudante
- * (la lista de revocados, cada hora) no tocan index.txt a la vez. Anidable;
- * si el núcleo no sabe flock, sigue sin él (lo apunta una vez) ---- */
-static int cerr_fd = -1, cerr_n;
-static void cierra_ca(void)
-{
-	char r[500];
-	static int avisado;
-	if (cerr_n++)
-		return;
-	en_dir(r, sizeof r, ".cerrojo");
-	cerr_fd = open(r, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-	if (cerr_fd >= 0 && flock(cerr_fd, LOCK_EX) < 0 && !avisado) {
-		avisado = 1;
-		p_apunta("mTLS: el cerrojo de la autoridad (flock) no va: %s", strerror(errno));
-	}
-}
-static void abre_ca(void)
-{
-	if (--cerr_n)
-		return;
-	if (cerr_fd >= 0)
-		close(cerr_fd);
-	cerr_fd = -1;
 }
 
 /* ---- OPENSSL ---- */
@@ -439,7 +492,8 @@ static int crl_haz_(char *err, size_t cabe);
 static int crl_haz(char *err, size_t cabe)
 {
 	int x;
-	cierra_ca();
+	if (cierra_ca(err, cabe) < 0)
+		return -1;
 	x = crl_haz_(err, cabe);
 	abre_ca();
 	return x;
@@ -526,7 +580,8 @@ void cliente_tic(void)
 	if (!hay_ca() || crl_hasta() - ah > CLI_CRL_MARGEN)
 		return;
 	if (crl_haz(err, sizeof err) < 0) {
-		p_apunta("mTLS: la lista de revocados de los certificados de cliente no se ha podido poner al día: %s", err);
+		p_apunta("mTLS: la lista de revocados de los certificados de cliente no se ha podido poner al día: %s (otra vez en un minuto)", err);
+		proxima = ah + 60;
 		return;
 	}
 	p_apunta("mTLS: la lista de revocados de los certificados de cliente, al día (vale %d días)", CLI_CRL_DIAS);
@@ -600,13 +655,15 @@ static int c_ca(void)
 	}
 	azar_hex(id, 4);
 	snprintf(cn, sizeof cn, "/CN=Panel Hispa - clientes (%s)", id);
-	cierra_ca();
+	if (cierra_ca(err, sizeof err) < 0) {
+		printf("PANEL: %s.\n", err);
+		return 1;
+	}
 	if (hay_ca() || openssl(a, sal, sizeof sal) != 0) {
 		abre_ca();
 		printf("PANEL: OPENSSL no hace la autoridad: %s\n", hay_ca() ? "ya está hecha" : sal);
 		return 1;
 	}
-	abre_ca();
 	en_dir(r, sizeof r, "ca.key");
 	chmod(r, 0600);
 	en_dir(r, sizeof r, "index.txt");
@@ -616,9 +673,11 @@ static int c_ca(void)
 	en_dir(r, sizeof r, "crlnumber");
 	escribe_archivo(r, "1000\n", 5, 0600);
 	if (crl_haz(err, sizeof err) < 0 || publica("ca.pem", cliente_ca_publica()) < 0) {
+		abre_ca();
 		printf("PANEL: la autoridad está hecha, pero: %s\n", err);
 		return 1;
 	}
+	abre_ca();
 	en_dir(r, sizeof r, "ca.pem");
 	t = lee_archivo(r, 1 << 20, 0);
 	if (t)
@@ -653,12 +712,16 @@ static void clave_p12(char *d)
 static int emite_(const char *cuenta, const char *aparato, int dias, int compatible, char *serie_nueva, size_t cs);
 static int emite(const char *cuenta, const char *aparato, int dias, int compatible, char *serie_nueva, size_t cs)
 {
+	char err[300];
 	int x;
 	if (prepara_dir() < 0) {
 		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
 		return -1;
 	}
-	cierra_ca();
+	if (cierra_ca(err, sizeof err) < 0) {
+		printf("PANEL: %s.\n", err);
+		return -1;
+	}
 	x = emite_(cuenta, aparato, dias, compatible, serie_nueva, cs);
 	abre_ca();
 	return x;
@@ -774,7 +837,8 @@ static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe
 static int revoca(struct emitido *e, const char *motivo, char *err, size_t cabe)
 {
 	int x;
-	cierra_ca();
+	if (cierra_ca(err, cabe) < 0)
+		return -1;
 	x = revoca_(e, motivo, err, cabe);
 	abre_ca();
 	return x;
@@ -958,6 +1022,7 @@ int cliente_consola(int argc, char **argv)
 {
 	const char *o = argc >= 1 ? argv[0] : "estado";
 	char err[4200], s[72];
+	es_consola = 1;
 	umask(077);
 	mkdir(p_dir_panel(), 0700);
 	if (!strcmp(o, "estado"))
@@ -968,6 +1033,25 @@ int cliente_consola(int argc, char **argv)
 		return c_lista();
 	if (!strcmp(o, "modo") && argc == 2)
 		return c_modo(argv[1]);
+	if (!strcmp(o, "cerrojo-prueba") && argc == 2) {
+		/* (para las pruebas y para ver si algo la tiene tomada) la autoridad,
+		 * ocupada N segundos: otra orden a la vez espera */
+		int n = atoi(argv[1]);
+		if (n < 1 || n > 60 || !hay_ca()) {
+			printf("PANEL: «cliente cerrojo-prueba N», con N de 1 a 60 (y con la autoridad hecha).\n");
+			return 1;
+		}
+		if (cierra_ca(err, sizeof err) < 0) {
+			printf("PANEL: %s.\n", err);
+			return 1;
+		}
+		printf("PANEL: la autoridad, ocupada %d s (prueba del cerrojo).\n", n);
+		fflush(stdout);
+		sleep((unsigned)n);
+		abre_ca();
+		printf("PANEL: la autoridad, libre.\n");
+		return 0;
+	}
 	if (!strcmp(o, "crl")) {
 		if (!hay_ca()) {
 			printf("PANEL: aún no está la autoridad de los clientes.\n");
@@ -1046,6 +1130,7 @@ int cliente_consola(int argc, char **argv)
 	       "                                              %d días por omisión, %d como mucho; «compatible»: iPhone y Mac viejos)\n"
 	       "  ADMIN PANEL cliente lista                   los emitidos (nombre, serie, hasta cuándo, si vale)\n"
 	       "  ADMIN PANEL cliente quita SERIE|CUENTA.APARATO   revocarlo (ya no entra)\n"
+	       "  ADMIN PANEL cliente cerrojo-prueba N             ocupar la autoridad N s (pruebas: otra orden a la vez espera)\n"
 	       "  ADMIN PANEL cliente renueva SERIE|CUENTA.APARATO [dias=N]   uno nuevo, y el de antes revocado\n"
 	       "  ADMIN PANEL cliente modo apagado|exigido|fuera   apagado (como antes), exigido (sin él, nada),\n"
 	       "                                              fuera (exigido salvo por el túnel)\n"
