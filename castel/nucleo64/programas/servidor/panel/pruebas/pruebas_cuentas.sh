@@ -69,10 +69,11 @@ if [ $d1x = 0 ] && [ "$f1" = 0 ] && [ "$f1c" = 0 ] && grep -q "«fantasma» ya n
 else ko "[E0-d] «PANEL 2fa-quita» con un nombre que ya no es de administrador o no existe: «$(cut -c1-110 <<< "$d1")» (código $d1x; quedan $f1 líneas en 2fa.txt y $f1c IP); pepe: «$(cut -c1-90 <<< "$d2")» (quedan $p1); mal nombre: «$(cut -c1-60 <<< "$d3")»; otra vez: «$(cut -c1-60 <<< "$d4")»; anamaria «$ana0»→«$ana3»"; fi
 # una cuenta que se llama «alta»: su 2FA se lee (no es un código de alta); quitarlo no toca los
 # códigos de alta de las demás
-printf 'Alta-clave-1\nAlta-clave-1\n' | US crea alta --admin > /dev/null; pn alta luisa > /dev/null
+# («alta» ya no se da a una cuenta nueva, E0-1: aquí, una de antes, puesta en la base como estaba)
+echo "alta:1077:1:Alta:$("$A/haz_phc" "$CL")" >> "$UB"; mkdir -p "$C/alta"; pn alta luisa > /dev/null
 e1=$(pn 2fa alta); sa1=$(sec2 alta); e2=$(pn 2fa-quita alta); sa2=$(sec2 alta); al=$(grep -c "^alta:luisa:" "$F2")
 if grep -q "^El 2FA de «alta»" <<< "$e1" && [ ${#sa1} = 32 ] && grep -q "el 2FA de «alta», quitado" <<< "$e2" && [ -z "$sa2" ] && [ "$al" = 1 ]; then
-  ok "[E0] una cuenta que se llama «alta»: su 2FA se da de alta, se lee y se quita (antes su línea se tomaba por un código de alta mal escrito y «no tenía 2FA»); el código de alta de luisa, intacto"
+  ok "[E0] una cuenta de antes que se llama «alta» (a una nueva ya no se le da ese nombre): su 2FA se da de alta, se lee y se quita (antes su línea se tomaba por un código de alta mal escrito y «no tenía 2FA»); el código de alta de luisa, intacto"
 else ko "[E0] la cuenta «alta»: 2fa «$(head -1 <<< "$e1" | cut -c1-60)» (secreto ${#sa1}); 2fa-quita «$(cut -c1-80 <<< "$e2")»; ¿sigue su línea? «${#sa2}»; el código de alta de luisa: $al"; fi
 # como estaba (las pruebas que siguen: la base y el 2FA de antes)
 cp "$A/e0-usuarios.antes" "$UB"; cp "$A/e0-2fa.antes" "$F2"; if [ -f "$A/e0-conocidas.antes" ]; then cp "$A/e0-conocidas.antes" "$CO"; else rm -f "$CO"; fi
