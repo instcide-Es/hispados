@@ -13466,26 +13466,93 @@ partida. Y el mutante, `prueba=consolavieja` (lo de un programa espera solo
 las 200.000 vueltas): todas las del núcleo salen partidas. (Solo con KVM:
 emulado, esas vueltas duran más que los 50 ms y el mutante no falla.)
 
-**Lo que este arreglo NO cubre** (visto en la segunda vuelta, 28/12/2026; sin
-arreglar): el cerrojo de la línea vale por cada `escribir` del núcleo y por
-cada `write` de un programa, no por la línea entera. Una línea del núcleo
-hecha con varios `escribir` (la de «Red: eth0: IPv6 ...», que saca la
-dirección por trozos), o la de un programa hecha con varios `write` (el
-gestor de servicios: «[cortafuegos] » y, aparte, el texto), sigue pudiendo
-salir con la otra en medio: «Red: eth0: IPv6 fec0::5054:ff:fe12:3456/64
-(SLAAC), de enlace [cortafuegos] fe80::5054:ffSEGURIDAD: el cortafuegos,
-encendido; abierto: 22/tcp:todos; ping: si:fe12...». En 12 arranques de la
-parte «qemu» de `pruebas_servidor.sh` (KVM, 2 procesadores) salió en 3 de 4
-con este núcleo, en 3 de 4 con el de antes y en 4 de 4 con
-`prueba=consolavieja`: es de antes y sigue. Cuando cae sobre una línea que
-la prueba mira («el cortafuegos de serie», «los límites», «el usuario del
-servicio»), esa fila sale mal: con este núcleo, en 6 de 14 arranques de esa
-parte (PC de Albinyana, máquina sin carga). El arreglo de fondo sería que la línea tenga
-dueño hasta su salto de línea (y no hasta el final de cada `escribir`), con
-un tope por reloj para quien deja una línea sin acabar (una pregunta como
-«Nombre (por ejemplo, Carlos): »): toca `castel_linea_ini` y
-`castel_linea_fin` (el dueño hoy se reconoce por el RSP exacto del
-`escribir`) y lo que escribe en la consola; queda propuesto, sin hacer.
+**La línea, con dueño hasta su salto de línea** (tercera vuelta, 29/12/2026).
+Lo anterior valía por cada `escribir` del núcleo y por cada `write` de un
+programa, no por la línea entera: una línea del núcleo hecha con varios
+`escribir` (la de «Red: eth0: IPv6 ...», que saca la dirección por trozos), o
+la de un programa hecha con varios `write` (el gestor de servicios:
+«[cortafuegos] » y, aparte, el texto), salía con la otra en medio («Red:
+eth0: IPv6 fec0::5054:ff:fe12:3456/64 (SLAAC), de enlace [cortafuegos]
+fe80::5054:ffSEGURIDAD: el cortafuegos, encendido...»): en 6 de 14 arranques
+de la parte «qemu» de `pruebas_servidor.sh` caía sobre una fila que la prueba
+mira. Ahora:
+
+- **El estado, en una palabra** (`C_linea`; `ccastel.py`, `castel_linea_ini` y
+  `castel_linea_fin`; lo mismo en `compilador/32/apoyo64.cas`, que sale de
+  ahí con `haz_apoyo.py`): 0, libre; el RSP del dueño, que está escribiendo;
+  ese RSP con el bit 0 puesto, «abierta»: acabó un `escribir` (o un `write`)
+  sin salto de línea y la línea sigue siendo suya. Todo cambio, con `lock
+  cmpxchg`. `castel_pon_car` apunta la última letra (`C_linea_car`) y
+  `castel_linea_fin` mira si fue un salto de línea: con él, suelta la línea;
+  sin él, la deja abierta, con la hora (`rdtsc`) en `C_linea_abierta`.
+- **Quién la sigue**: el siguiente `escribir` o `write` de la misma pila (a
+  menos de 32 KB, que es lo que mide una pila del núcleo; cada hilo tiene la
+  suya, también dentro de una llamada al sistema). Los demás esperan a que se
+  cierre.
+- **El tope**: una línea abierta solo para a los demás 2^27 tics del
+  procesador desde su último trozo (de 35 a 130 ms según el equipo): quien
+  deja una línea sin acabar (una pregunta: «Nombre (por ejemplo, Carlos): »)
+  no para a nadie más que eso, una vez; después se la quitan (con `cmpxchg`:
+  uno solo).
+- **Con las interrupciones quitadas no se espera por reloj nunca** (un
+  cerrojo tomado, una excepción, un pánico): la línea abierta de otro se toma
+  en el acto; con el dueño escribiendo, las 2.000.000 de vueltas de siempre
+  (un procesador que acaba su línea enseguida) y, si no la suelta (un
+  procesador parado dentro de su `escribir`), se le quita y se escribe: el
+  aviso de un fallo sale siempre, aunque parta una línea. `prsmp64.cas`,
+  `prueba=lineamuerta1` y `lineamuerta2`: un procesador se para (sin
+  interrupciones, dando vueltas) con la línea abierta, o dentro de su
+  `escribir`, y otro tiene un fallo de página: se explica entero y enseguida.
+  El mutante, `prueba=lineasintope` (esperar la línea sin tope): no llega a
+  salir nada (QEMU cortado a los 40 s).
+- **El mutex de la consola, después de la línea** (`sistema.cas`,
+  `toma_consola`; la causa de que la primera versión de todo esto siguiera
+  partiendo líneas): los `write` de los programas a la consola van con un
+  mutex (`consola_m`; y las líneas de `Estado64`). El que esperaba la línea de
+  otro la esperaba dentro de `tty_escribe`, con ese mutex ya tomado; y el
+  dueño de la línea abierta lo necesitaba para su `write` siguiente: no podía
+  acabarla, pasaba el tope y se la quitaban, partida (con tres hilos
+  escribiendo líneas en tres `write`: 41 de 66 partidas, y cada línea
+  tardando lo que el tope). Ahora se espera la línea SIN el mutex, se toma
+  el mutex y se mira otra vez (otro pudo empezar una línea entre tanto): si
+  es de otro, se suelta y vuelta a esperar; pasados 200 ms, con lo que haya.
+
+**La prueba** (`pruebas.sh`; `MLINEAS trozos`, `programas/musl/mlineas.c` y
+`prmusl64.cas`): con 4 procesadores, emulado y con KVM, el núcleo hace líneas
+con cuatro `escribir` (0,2 ms entre uno y otro) mientras tres hilos de un
+programa hacen las suyas con tres `write` (0,1 ms entre ellos), durante 3 s:
+ni una partida. Y dos mutantes, que sí las parten: `prueba=lineavieja` (la
+línea se suelta al acabar cada `escribir` y cada `write`, como antes) y
+`prueba=lineadentro` (se espera la línea con el mutex de la consola tomado).
+
+**Lo que NO cubre, a sabiendas**: (1) si quien espera agota su plazo (200 ms
+un programa; el tope de una línea abierta; las vueltas con el dueño
+escribiendo), escribe igual: una línea partida antes que un programa o un
+aviso parados; (2) los `rdtsc` de dos procesadores pueden no ir a la par (en
+una máquina virtual que no los iguale): el tope se cumpliría antes o después
+de tiempo, que es volver a lo de antes, no pararse; (3) el sello de la hora
+y la última letra son de todos (`C_linea_abierta`, `C_linea_car`): un
+`escribir` anidado desde una interrupción, justo entre la última letra y
+`castel_linea_fin`, puede cambiar si la línea se suelta o se queda abierta
+(una vez; se arregla sola en el siguiente `escribir` o al pasar el tope);
+(4) la pantalla y el puerto serie llevan la misma línea: no hay una por
+salida; (5) la consola de un programa con varios procesos que escriben a
+trozos sin salto de línea se turna por líneas, y un `write` sin salto que no
+se continúa hace esperar a los demás hasta el tope, una vez; (6) la espera
+es dando vueltas (`pause`, con las interrupciones puestas), sin ceder el
+procesador: con menos procesadores que hilos escribiendo a la vez, y trozos
+separados por más de un tic (15 ms), al dueño de la línea abierta le quitan
+el procesador, los que esperan gastan su turno, pasa el tope y la línea se
+parte (medido con un procesador y KVM, una variante de la prueba con los
+trozos a 15 ms: 70 partidas de 80 líneas). Se probó a esperar cediendo el
+procesador y apartándose hasta el tic siguiente (con un gancho en
+`castel_linea_ini` para los `escribir` del núcleo): baja a 22, pero el hilo
+del núcleo, que mira de tic en tic, no encuentra la línea libre nunca; y
+dándole preferencia, quedan cero con un procesador pero vuelven las partidas
+con cuatro (los programas esperan de más y agotan su plazo) y lo que se
+escribe por segundo cae a la décima parte. Hace falta una cola con turno
+(FIFO) para los que esperan; no se ha hecho: lo de un equipo corriente (los
+trozos de una línea, seguidos) no lo necesita.
 
 **Dos filas de `pruebas_servidor.sh` que dependían del tiempo** (vistas
 también en la segunda vuelta, con el núcleo de antes igual que con este): «el
