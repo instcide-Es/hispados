@@ -581,7 +581,7 @@ void cliente_tic(void)
 		return;
 	if (crl_haz(err, sizeof err) < 0) {
 		p_apunta("mTLS: la lista de revocados de los certificados de cliente no se ha podido poner al día: %s (otra vez en un minuto)", err);
-		proxima = ah + 60;
+		proxima = ah + (cada < 60 ? cada : 60);
 		return;
 	}
 	p_apunta("mTLS: la lista de revocados de los certificados de cliente, al día (vale %d días)", CLI_CRL_DIAS);

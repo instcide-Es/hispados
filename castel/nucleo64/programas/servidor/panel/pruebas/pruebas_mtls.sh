@@ -305,6 +305,7 @@ HISPA_PANEL_CRL_S=20 pc nuevo anamaria victima > "$M/victima.txt"
 sv=$(sed -n 's/^  Serie: //p' "$M/victima.txt")
 n0=$(grep -c . "$CD/index.txt")
 sleep 3
+r0=$(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt")
 pids=""
 for i in 1 2 3 4; do HISPA_PANEL_CRL_S=20 pc nuevo anamaria par$i > "$M/par$i.txt" 2>&1 & pids="$pids $!"; done
 HISPA_PANEL_CRL_S=20 pc quita anamaria.victima > "$M/parq.txt" 2>&1 & pids="$pids $!"
@@ -314,11 +315,11 @@ malos=$(awk -F'\t' 'NF != 6' "$CD/index.txt" | wc -l); dup=$(cut -f4 "$CD/index.
 hechos=$(grep -l "^Hecho el certificado de cliente «anamaria.par" "$M"/par[1-4].txt 2> /dev/null | wc -l)
 vpar=$(grep -cE "^V	.*/CN=anamaria\.par[1-4]$" "$CD/index.txt"); rvic=$(grep -cE "^R	.*/CN=anamaria\.victima$" "$CD/index.txt")
 crlt=$(openssl crl -in "$C/.conf/nginx-panel/clientes.crl" -CAfile "$CD/ca.pem" -noout -text 2>&1)
-regen=$(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt")
+regen=$(( $(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt") - r0 ))
 if [ "$malos" = 0 ] && [ "$dup" = 0 ] && [ "$hechos" = 4 ] && [ "$vpar" = 4 ] && [ "$rvic" = 1 ] && [ "$(grep -c . "$CD/index.txt")" = $((n0 + 4)) ] \
    && grep -q "revocado: ya no entra" "$M/parq.txt" && grep -q "verify OK" <<< "$crlt" && grep -qi "Serial Number: 0*$sv" <<< "$crlt" \
-   && cmp -s "$CD/crl.pem" "$C/.conf/nginx-panel/clientes.crl" && [ "$regen" -ge 3 ] && ! grep -q "no se ha podido" "$A/ayudante3.txt" && [ -z "$(ls "$CD/tmp")" ]; then
-  ok "[mTLS, cerrojo] 4 «cliente nuevo» y un «quita» a la vez, con el ayudante rehaciendo la lista de revocados cada segundo ($regen veces): index.txt entero (todas las líneas con sus 6 campos, sin series repetidas, los 4 nuevos «V» y la víctima «R»), la lista firmada por la autoridad y con la revocada, la publicada igual que la de la autoridad, nada en tmp/"
+   && cmp -s "$CD/crl.pem" "$C/.conf/nginx-panel/clientes.crl" && [ "$regen" -ge 1 ] && ! grep -q "no se ha podido" "$A/ayudante3.txt" && [ -z "$(ls "$CD/tmp")" ]; then
+  ok "[mTLS, cerrojo] 4 «cliente nuevo» y un «quita» a la vez, con el ayudante rehaciendo la lista de revocados a la vez ($regen veces mientras): index.txt entero (todas las líneas con sus 6 campos, sin series repetidas, los 4 nuevos «V» y la víctima «R»), la lista firmada por la autoridad y con la revocada, la publicada igual que la de la autoridad, nada en tmp/"
 else ko "[mTLS, cerrojo] a la vez: líneas malas $malos, repetidas $dup, hechos $hechos/4, V $vpar/4, R $rvic, líneas $(grep -c . "$CD/index.txt")/$((n0 + 4)), regen $regen | $(cat "$M"/par[1-4].txt "$M/parq.txt" | grep -v '^  \|^Bája\|^(docs' | paste -sd ' ' | cut -c1-400) | $(grep -a 'no se ha podido' "$A/ayudante3.txt" | tail -1 | cut -c1-200)"; fi
 # (el ayudante de siempre y la lista de 30 días otra vez)
 for g in $GRUPOS; do ps -o pid= -g "$g" 2> /dev/null | grep -q . && grep -q -- "--ayudante" "/proc/$g/cmdline" 2> /dev/null && kill -- -"$g"; done
