@@ -34,13 +34,17 @@ US admin luisa no > /dev/null; cp "$UB" "$A/e0-usuarios.sin"; echo "Esto:no:es:u
 # c) sin ADMIN y la base bien: fuera su 2FA y sus IP; lo de las demás, no
 cp "$A/e0-usuarios.sin" "$UB"; hasta_sin luisa 40; xc=$?; sc=$(sec2 luisa); cc=$(grep -c "^luisa " "$CO")
 mc=$(grep -c "^alta:marcos:" "$F2"); mcc=$(grep -c "^marcos " "$CO"); ana1=$(grep -c "^anamaria" "$F2" "$CO" 2> /dev/null | paste -sd ' ')
-# d) una cuenta que se borra: fuera su código de alta y sus IP
-o3=$(US borra marcos); hasta_sin marcos 40; xd=$?
+# d) una cuenta que ya no está en la base sin haber pasado por «USUARIOS borra» (que lo quita
+# él en el momento: pruebas_usuarios.sh), p. ej. una base restaurada de una copia: lo quita el
+# repaso del ayudante. Luego, «USUARIOS borra» de otra, con el ayudante en marcha: en el momento
+grep -v '^marcos:' "$UB" > "$UB.sin" && cat "$UB.sin" > "$UB" && unlink "$UB.sin"; hasta_sin marcos 40; xd=$?
+o3=$(printf 'Marta-clave-1\nMarta-clave-1\n' | US crea marta --admin; pn alta marta > /dev/null; echo "marta 203.0.113.12" >> "$CO"; grep -c "^alta:marta:" "$F2"; US borra marta)
+xe=1; grep -q "^1$" <<< "$o3" && ! grep -q "^alta:marta:\|^marta:" "$F2" && ! grep -q "^marta " "$CO" && xe=0
 if grep -q "cuenta «luisa» creada" <<< "$o1" && [ ${#s1} = 32 ] && [ "$sa" = "$s1" ] && [ "$ca" = 2 ] && [ "$sb" = "$s1" ] && [ "$cb" = 2 ] && [ $xc = 0 ] && [ -z "$sc" ] && [ "$cc" = 0 ] \
-   && [ "$mc" = 1 ] && [ "$mcc" = 1 ] && [ "$ana0" = "$ana1" ] && grep -q "cuenta «marcos» borrada" <<< "$o3" && [ $xd = 0 ] \
+   && [ "$mc" = 1 ] && [ "$mcc" = 1 ] && [ "$ana0" = "$ana1" ] && grep -q "cuenta «marta» borrada" <<< "$o3" && [ $xd = 0 ] && [ $xe = 0 ] \
    && grep -q "«luisa» ya no es de administrador: lo que quedaba a su nombre en el panel (el 2FA, sus códigos y sus IP de siempre: 3 líneas), quitado" "$A/ayudante.txt" \
    && grep -q "«marcos» ya no existe: lo que quedaba a su nombre en el panel (el 2FA, sus códigos y sus IP de siempre: 2 líneas), quitado" "$A/ayudante.txt" && ! grep -qF "$s1" "$A/ayudante.txt"; then
-  ok "[E0-c] una cuenta que deja de ser de administrador (o se borra): quitar y devolver ADMIN en 4 s no quita nada; con una línea rara en la base, tampoco; con la base bien, el ayudante quita su 2FA (el secreto TOTP y los códigos), su código de alta y sus IP de siempre, visto dos repasos; lo de las demás cuentas, no"
+  ok "[E0-c] una cuenta que deja de ser de administrador (o se borra): quitar y devolver ADMIN en 4 s no quita nada; con una línea rara en la base, tampoco; con la base bien, el ayudante quita su 2FA (el secreto TOTP y los códigos), su código de alta y sus IP de siempre, visto dos repasos (también los de una cuenta que desaparece de la base sin «USUARIOS borra»); «USUARIOS borra» los quita en el momento; lo de las demás cuentas, no"
 else ko "[E0-c] el 2FA y las IP de siempre de una cuenta que ya no es de administrador (o no existe) se quedan: crea «$(tail -1 <<< "$o1" | cut -c1-80)»; secreto ${#s1}; ida y vuelta: sigue $([ "$sa" = "$s1" ] && echo sí || echo NO), IP $ca; línea rara: sigue $([ "$sb" = "$s1" ] && echo sí || echo NO), IP $cb; base bien: $([ -z "$sc" ] && echo quitado || echo "SIGUE el secreto"), IP $cc (0), marcos alta $mc IP $mcc; anamaria «$ana0»→«$ana1»; borrada marcos: $([ $xd = 0 ] && echo quitado || echo SIGUE) | $(grep -a 'lo que quedaba' "$A/ayudante.txt" | tail -2 | paste -sd ' ' | cut -c1-300)"; fi
 # (E0-c) al crear: luisa otra vez administradora con su 2FA; se borra y se crea otra «luisa»
 # en el momento (sin dar tiempo a ningún repaso): la nueva no hereda nada
