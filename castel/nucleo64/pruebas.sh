@@ -1450,6 +1450,10 @@ if [ $c = 85 ] && grep -q "^Teclado PS/2: no hay 8042" <<< "$v" && grep -q "^can
 else ko "etapa 6, el intérprete con el teclado USB no hace lo que debe (código $c): $(sed -n '/^ORDENES, el/,$p' <<< "$v" | tr -d '\b' | cut -c1-80 | paste -sd '|' | cut -c1-800)"; fi
 if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /dev/null; then
   "$AQUI/imagen.sh" "$T/uefi" prueba > "$T/img.txt" 2>&1 || ko "imagen.sh no hace la imagen: $(tail -2 "$T/img.txt" | paste -sd ' ')"
+  # (una copia sin estrenar, para la casa de la imagen de [etapa 11 a]: desde
+  # que el núcleo lee los discos virtio, los arranques de aquí abajo —que la
+  # llevan como disco virtio— montan su casa y le suman «montada N veces»)
+  [ -f "$T/uefi/hispa64.img" ] && cp --sparse=always "$T/uefi/hispa64.img" "$T/uefi/hispa64-nueva.img"
   # [etapa 7] (y otra sin las pruebas de musl, para las vueltas que no las necesitan)
   "$AQUI/imagen.sh" "$T/uefi-sm" prueba "apagar sinmusl" > "$T/img-sm.txt" 2>&1 || ko "imagen.sh no hace la imagen sin musl: $(tail -2 "$T/img-sm.txt" | paste -sd ' ')"
   IMG="$T/uefi/hispa64.img"
@@ -2567,8 +2571,8 @@ if [ $c = 85 ] && hay "$T/casa6.txt" "^Casa: la última vez no se apagó bien (v
   ok "[etapa 11 a] la casa estropeada (3 cúmulos perdidos y un archivo más largo que su cadena), arreglada al arrancar: «$(serie "$T/casa6.txt" | grep -o 'arreglado: [^;]*')»; fsck.fat, bien"
 else ko "[etapa 11 a] la casa estropeada no se arregla (código $c): $(casa_dice "$T/casa6.txt"); $(tail -3 "$T/casafsck.txt" 2> /dev/null | paste -sd '|')"; fi
 # por UEFI, con la imagen: la casa del disco del arranque (SATA), y lo que queda en ella
-if [ -f $OVMF_C ] && [ -f "$T/uefi/hispa64.img" ]; then
-  cp --sparse=always "$T/uefi/hispa64.img" "$T/ucasa.img"; rm -f "$T/ucasa.txt"; cp $OVMF_V "$T/varsc.fd"
+if [ -f $OVMF_C ] && [ -f "$T/uefi/hispa64-nueva.img" ]; then
+  cp --sparse=always "$T/uefi/hispa64-nueva.img" "$T/ucasa.img"; rm -f "$T/ucasa.txt"; cp $OVMF_V "$T/varsc.fd"
   # shellcheck disable=SC2086
   timeout 400 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varsc.fd" \
     -drive file="$T/ucasa.img",if=none,id=b0,format=raw -device ide-hd,drive=b0,bus=ide.0 -m 1024 -smp 4 \
