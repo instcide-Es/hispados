@@ -201,7 +201,17 @@ int main(int argc, char **argv)
 		ui_fin();
 		return 1;
 	}
-	r = cu_comprueba(c, U[quien].clave);
+	{
+		/* [E0, 29/12/2026] contra la base de AHORA, no la de antes de pedir la
+		 * contraseña (la ventana puede llevar un rato abierta): la misma cuenta
+		 * (nombre y uid), que siga siendo de administrador, y su contraseña de
+		 * ahora. Si se la han cambiado, o ya no administra, no vale */
+		cu_usuario V[CU_MAX];
+		int nv = cu_lee(V, CU_MAX), kv = nv > 0 ? cu_busca(V, nv, U[quien].nombre) : -1;
+
+		r = kv >= 0 && V[kv].uid == U[quien].uid && V[kv].admin && V[kv].clave[0] ? cu_comprueba(c, V[kv].clave) : 0;
+		cu_borra(V, sizeof V);
+	}
 	cu_borra(c, sizeof c);
 	if (r != 1) {
 		ui_dice("contraseña mala (de %s): no se hace nada", U[quien].nombre);

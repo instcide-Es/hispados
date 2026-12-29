@@ -218,6 +218,20 @@ if [ $x1 = 1 ] && [ $x2 = 1 ]; then
   ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -ao 'USUARIOS: .*' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
 else ko "[E0-b] escribir sobre una base no leída entera pierde lo no leído: con 33 cuentas, tras «clave pepe» quedan $n1 (¿la 33.ª sigue? $x1); con una línea rara, tras «admin pepe si», ¿sigue la línea? $x2 // $(corta 120 <<< "$o") // $(corta 120 <<< "$o2")"; fi
 
+# ---- (E0) ENTRAR comprueba contra la base de ahora, no la que leyó al ponerse a esperar ----
+# ENTRAR parado en «Usuario:»; mientras, a pepe le cambian la contraseña y «nueva» se borra
+base
+mkfifo "$A/f7"; "$A/bin/ENTRAR" < "$A/f7" > "$A/a7.txt" 2>&1 & h=$!; exec 9> "$A/f7"
+espera "$A/a7.txt" "Usuario: " 20; o=$(printf 'Pepe-nueva-4\nPepe-nueva-4\n' | U clave pepe); o2=$(U borra nueva)
+# con la contraseña de ANTES de pepe (no); la cuenta borrada, que no tenía contraseña (no: ni se la pone); con la de ahora (sí)
+printf 'pepe\nOtra-clave-2\n' >&9; espera "$A/a7.txt" "ENTRAR: " 30; v1=$(grep -ao 'ENTRAR: .*' "$A/a7.txt" | head -1)
+printf 'nueva\nX-clave-9\nX-clave-9\nX-clave-9\npepe\nPepe-nueva-4\n' >&9; exec 9>&-; wait $h; unlink "$A/f7"
+if grep -q "la contraseña de «pepe», cambiada" <<< "$o" && grep -q "cuenta «nueva» borrada" <<< "$o2" && [ "$v1" = "ENTRAR: usuario o contraseña mala (1 seguida)" ] \
+   && ! grep -q "contraseña de «nueva», puesta\|no se puede ser «nueva»" "$A/a7.txt" && ! grep -q "^nueva:" "$B" && [ "$(grep -ac 'usuario o contraseña mala' "$A/a7.txt")" = 3 ] \
+   && grep -aq "ENTRAR: no se puede ser «pepe»" "$A/a7.txt"; then
+  ok "[E0] ENTRAR parado en «Usuario:» mientras a pepe le cambian la contraseña y «nueva» se borra: con la contraseña de antes de pepe, no; la cuenta borrada ni entra ni se pone contraseña (ni vuelve a la base); con la de ahora, sí (en el anfitrión llega hasta «no se puede ser pepe»: no es root)"
+else ko "[E0] ENTRAR comprueba contra la base que leyó antes de esperar: con la contraseña de ANTES de pepe dice «$v1»; todo: $(grep -ao 'ENTRAR: .*' "$A/a7.txt" | corta 300); ¿«nueva» en la base? $(grep -c '^nueva:' "$B")"; fi
+
 # ---- (E0-c) una cuenta nueva no hereda lo que el Panel guardaba a nombre de una de antes ----
 base; mkdir -p "$C/.hispa/panel"; F2=$C/.hispa/panel/2fa.txt; CO=$C/.hispa/panel/conocidas.txt
 printf '# el 2FA\nanamaria:AAAABBBBCCCCDDDDEEEEFFFFGGGG2222:5:s$h\nvieja:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h,s$h\nalta:vieja:99999999999:s$h\n' > "$F2"

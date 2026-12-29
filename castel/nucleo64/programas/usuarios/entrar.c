@@ -357,6 +357,14 @@ int main(void)
 			return 1;
 		if (!nom[0])
 			continue;
+		/* [E0, 29/12/2026] la base, otra vez: ENTRAR puede llevar días parado
+		 * en «Usuario:» con la de entonces. Antes se comprobaba la contraseña
+		 * contra la leída al principio: valía la de antes de cambiarla, entraba
+		 * una cuenta ya borrada (con su uid de entonces) y la que había dejado
+		 * de administrar entraba con el grupo de los administradores */
+		n = cu_lee(U, CU_MAX);
+		if (n < 1)
+			continue;
 		k = cu_busca(U, n, nom);
 		if (k >= 0 && !U[k].clave[0] && !cu_puede_poner(U, n, k)) {
 			/* [etapa 13, U5] un administrador sin contraseña habiendo otro con ella */
@@ -390,15 +398,22 @@ int main(void)
 					printf("No se puede guardar la contraseña: %s.\n", pone_porque(r));
 					continue;
 				}
-				snprintf(U[k].clave, sizeof U[k].clave, "%s", p.clave);
 			}
+			/* (quien entra, como está ahora en la base) */
+			n = cu_lee(U, CU_MAX);
+			k = n > 0 ? cu_busca(U, n, nom) : -1;
+			if (k < 0 || !U[k].clave[0])
+				continue;
 			printf("ENTRAR: la contraseña de «%s», puesta\n", U[k].nombre);
 		} else {
 			int r = -1;
 
 			if (cu_lee_clave("Contraseña: ", c, sizeof c))
 				return 1;
-			if (k >= 0)
+			/* [E0] (y otra vez tras teclearla: la contraseña y la cuenta, las de ahora) */
+			n = cu_lee(U, CU_MAX);
+			k = n > 0 ? cu_busca(U, n, nom) : -1;
+			if (k >= 0 && U[k].clave[0])
 				r = cu_comprueba(c, U[k].clave);
 			if (r != 1) {
 				malas++;
