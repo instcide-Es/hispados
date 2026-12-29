@@ -5490,7 +5490,10 @@ castel_salida:
 ; [0.13.3] Si el puerto no vacía en las 100.000 lecturas de una letra (uno
 ; que no lee nadie: una tubería sin lector en una máquina virtual), se da por
 ; ausente desde entonces (C_serie_no): antes se esperaba eso en cada letra.
+; [sección 77] La última letra queda en C_linea_car (castel_linea_fin mira si
+; la línea ha acabado).
 castel_pon_car:
+    mov [C_linea_car], al
     push rdx
     push rcx
     push rax
@@ -5532,34 +5535,86 @@ castel_pon_car:
     ret
 """,
     'castel_linea_ini': r"""
-; castel_linea_ini: [etapa 13] empieza un escribir: el cerrojo de la línea
-; (C_linea: el RSP de quien lo tiene). Lo anidado (una interrupción en la
-; misma pila, o un escribir dentro de los argumentos: RSP por debajo y a menos
-; de 32 KB) entra sin esperar; si no se suelta en unos ms (un procesador
-; parado), se sigue sin él. Lo conserva todo menos las banderas.
+; castel_linea_ini: [etapa 13] empieza un escribir: el cerrojo de la línea.
+; [sección 77] La línea tiene dueño hasta su salto de línea. C_linea: 0, libre;
+; el RSP del dueño, que está escribiendo; ese RSP con el bit 0 puesto, que ha
+; acabado un escribir sin salto de línea y la ha dejado «abierta» (en
+; C_linea_abierta, el rdtsc de ese momento). Todo cambio, con cmpxchg.
+; - Abierta: la sigue el siguiente escribir de la misma pila (a menos de 32 KB,
+;   por arriba o por abajo). Los demás esperan a que se cierre, pero solo hasta
+;   2^27 tics desde que quedó abierta (decenas de ms: quien deja una línea sin
+;   acabar no para a nadie); con las interrupciones quitadas (una excepción,
+;   un pánico) no se espera: se toma.
+; - Con el dueño escribiendo, como antes: lo anidado (una interrupción en la
+;   misma pila, o un escribir dentro de los argumentos: RSP por debajo y a
+;   menos de 32 KB) entra sin esperar; otro espera 2.000.000 de vueltas (un
+;   procesador parado) y sigue sin ella; con las interrupciones quitadas,
+;   además se la quita: lo siguiente que escriba el que se para ya no espera.
+; Con el octeto C_linea_car+2 puesto (una prueba), se espera sin tope.
+; Lo conserva todo menos las banderas.
 castel_linea_ini:
     push rax
     push rcx
     push rdx
     push rdi
-    lea rcx, [rsp+40]
+    push rsi
+    lea rcx, [rsp+48]
     lea rdi, [C_linea]
+.cuenta:
+    mov esi, 2000000
+.mira:
     mov rax, [rdi]
     test rax, rax
     jz .toma
+    test al, 1
+    jnz .abierta
     sub rax, rcx
     cmp rax, 32768
     jb .fin
-.toma:
-    mov edx, 2000000
-.otra:
-    xor eax, eax
-    db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
-    je .fin
     db 0xF3, 0x90                        ; pause
-    dec edx
-    jnz .otra
+    cmp byte [rdi+26], 0
+    jne .mira
+    dec esi
+    jnz .mira
+    db 0x9C                              ; pushfq
+    pop rax
+    test eax, 0x200
+    jnz .fin
+    mov rax, [rdi]
+    jmp .toma
+.abierta:
+    mov rdx, rax
+    dec rax
+    sub rax, rcx
+    add rax, 32767
+    cmp rax, 65535
+    jb .mia
+    cmp byte [rdi+26], 0
+    jne .aun
+    db 0x9C                              ; pushfq
+    pop rax
+    test eax, 0x200
+    jz .mia
+    push rdx
+    db 0x0F, 0x31                        ; rdtsc
+    shl rdx, 32
+    or rax, rdx
+    pop rdx
+    sub rax, [rdi+16]
+    cmp rax, 134217728
+    jae .mia
+    dec esi
+    jz .mia
+.aun:
+    db 0xF3, 0x90                        ; pause
+    jmp .mira
+.mia:
+    mov rax, rdx
+.toma:
+    db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
+    jne .cuenta
 .fin:
+    pop rsi
     pop rdi
     pop rdx
     pop rcx
@@ -5567,16 +5622,37 @@ castel_linea_ini:
     ret
 """,
     'castel_linea_fin': r"""
-; castel_linea_fin: acaba un escribir: suelta el cerrojo si es suyo (el mismo RSP)
+; castel_linea_fin: acaba un escribir. Si la línea es suya (el mismo RSP): con
+; el salto de línea (la última letra, C_linea_car), la suelta; sin él, la deja
+; abierta para el siguiente escribir de esta pila (el rdtsc de ahora en
+; C_linea_abierta y el bit 0 de C_linea). Con el octeto C_linea_car+1 puesto
+; (una prueba: lo de antes), la suelta siempre.
 castel_linea_fin:
     push rax
     push rcx
-    lea rcx, [rsp+24]
-    mov rax, [C_linea]
+    push rdx
+    push rdi
+    lea rcx, [rsp+40]
+    lea rdi, [C_linea]
+    mov rax, [rdi]
     cmp rax, rcx
     jne .fin
-    mov qword [C_linea], 0
+    xor edx, edx
+    cmp byte [rdi+25], 0
+    jne .pon
+    cmp byte [rdi+24], 10
+    je .pon
+    db 0x0F, 0x31                        ; rdtsc
+    shl rdx, 32
+    or rax, rdx
+    mov [rdi+16], rax
+    lea rdx, [rcx+1]
+.pon:
+    mov rax, rcx
+    db 0xF0, 0x48, 0x0F, 0xB1, 0x17     ; lock cmpxchg [rdi], rdx
 .fin:
+    pop rdi
+    pop rdx
     pop rcx
     pop rax
     ret
@@ -6259,6 +6335,10 @@ C_consola:
 C_linea:
     resb 8
 C_serie_no:
+    resb 8
+C_linea_abierta:
+    resb 8
+C_linea_car:
     resb 8
 """,
 }
