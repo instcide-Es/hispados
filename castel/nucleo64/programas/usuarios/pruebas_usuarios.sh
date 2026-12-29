@@ -244,6 +244,19 @@ rmdir "$F2"
 if [ $x1 = 1 ] && [ $x2 = 1 ]; then
   ok "[E0-c] «USUARIOS crea vieja --admin» habiendo en el Panel el 2FA, un código de alta y una IP de siempre de una «vieja» de antes: se quitan al crearla (lo de anamaria, no); y si no se pueden quitar, la cuenta no se crea"
 else ko "[E0-c] una cuenta nueva hereda lo que el Panel guardaba a nombre de una de antes: ¿quitado al crear? $x1 (2fa.txt: $(grep -c vieja "$F2" 2> /dev/null) líneas de «vieja»; conocidas: $(grep -c vieja "$CO")); ¿no se crea si no se puede quitar? $x2 («$(corta 140 <<< "$o2")»)"; fi
+# ---- (E0-c) «USUARIOS borra» quita en el momento lo que el Panel guardaba a su nombre (sin el ayudante) ----
+base
+printf '# el 2FA\nanamaria:AAAABBBBCCCCDDDDEEEEFFFFGGGG2222:5:s$h\npepe:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h,s$h\nalta:pepe:99999999999:s$h\n' > "$F2"
+printf 'anamaria 203.0.113.1\npepe 203.0.113.2\npepe 203.0.113.3\n' > "$CO"
+o=$(U borra pepe)
+x1=0; grep -q "cuenta «pepe» borrada" <<< "$o" && ! grep -q "^pepe:" "$B" && ! grep -q "pepe" "$F2" "$CO" && grep -q "^anamaria:AAAA" "$F2" && grep -q "^anamaria 203.0.113.1$" "$CO" && [ "$(wc -l < "$F2")" = 2 ] && x1=1
+q1="$(grep -c pepe "$F2") líneas en 2fa.txt, $(grep -c pepe "$CO") IP"
+# si no se puede quitar (2fa.txt no es un archivo), la cuenta no se borra, y se dice
+rm -f "$F2"; mkdir "$F2"; o2=$(U borra nueva); x2=0; grep -q "no se puede quitar lo que quedaba en el Panel a nombre de «nueva»" <<< "$o2" && grep -q "^nueva:" "$B" && x2=1
+rmdir "$F2"
+if [ $x1 = 1 ] && [ $x2 = 1 ]; then
+  ok "[E0-c] «USUARIOS borra pepe» (sin ningún ayudante en marcha): su 2FA, su código de alta y sus IP de siempre se quitan en el momento, con la cuenta (lo de anamaria, no); y si no se pueden quitar, la cuenta no se borra y se dice"
+else ko "[E0-c] al borrar una cuenta, lo que el Panel guardaba a su nombre se queda: ¿quitado al borrar? $x1 («$(corta 100 <<< "$o")»; quedan $q1); ¿no se borra si no se puede quitar? $x2 («$(corta 140 <<< "$o2")»)"; fi
 rm -f "$CO"; rmdir "$C/.hispa/panel"
 echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]
