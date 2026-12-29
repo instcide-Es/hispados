@@ -1785,9 +1785,9 @@ static void pinta_entrada(void)
 		const char *b = "Mirar otra vez";
 
 		lz_ui_negrita(&L, x + 22, y + 18, "La base de cuentas está dañada.", 0xA01818);
-		lz_ui(&L, x + 22, y + 42, "Por seguridad, así no se entra: ni sin contraseña.", 0x1A1E24);
-		lz_ui(&L, x + 22, y + 64, "Repárela arrancando desde otro medio (el de", 0x1A1E24);
-		lz_ui(&L, x + 22, y + 86, "instalación), o restáurela de una copia.", 0x1A1E24);
+		lz_ui(&L, x + 22, y + 42, "Por seguridad, así no entra nadie.", 0x1A1E24);
+		lz_ui(&L, x + 22, y + 64, "Para repararla, arranque desde otro medio (el de", 0x1A1E24);
+		lz_ui(&L, x + 22, y + 86, "instalación) o restáurela de una copia.", 0x1A1E24);
 		y += 16 + 62 + 24;
 		lz_redondeado(&L, x + ENT_AN - 156, y, 136, 34, 6, C_INICIO);
 		lz_ui_negrita(&L, x + ENT_AN - 156 + 68 - lz_ui_ancho_negrita(b) / 2, y + 23, b, 0xFFFFFF);
