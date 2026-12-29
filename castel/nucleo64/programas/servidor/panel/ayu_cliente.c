@@ -937,34 +937,128 @@ static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe
 
 /* (MT-5) los certificados que siguen valiendo de una cuenta que se ha borrado o
  * que ya no es de administrador: revocados (si la misma cuenta se hiciera otra
- * vez, para otra persona, el certificado viejo no le serviría a nadie más). Si
- * la base de cuentas no se puede leer, nada. Desde cliente_tic, cada 10 s */
+ * vez, para otra persona, el certificado viejo no le serviría a nadie más).
+ * Revocar no tiene vuelta, así que (F-2, auditoría de Claude 1) solo con la
+ * base de cuentas leída entera y bien: ni con un error, ni con alguna línea
+ * que cu_lee se salta sin decir nada (nombre raro, uid que no es un número,
+ * una línea demasiado larga), ni con CU_MAX cuentas (cu_lee corta ahí: las de
+ * detrás «no existirían»). Y visto DOS repasos seguidos (10 s y 20 s): quitar
+ * y devolver ADMIN en un momento no revoca. (F-3) Como mucho HUERF_TOPE por
+ * repaso, con el cerrojo una vez y una sola lista de revocados al final (el
+ * ayudante es un solo hilo: el panel no se queda sin atender) */
+#define HUERF_TOPE 4
+#define HUERF_VISTOS 64
+
+/* 1 si la base de cuentas se ha leído entera y sin líneas raras */
+static int base_entera(int n)
+{
+	FILE *f;
+	char l[512];
+	int raras = 0, buenas = 0;
+	if (n < 0 || n >= CU_MAX)
+		return 0;
+	f = fopen(CU_BASE, "r");
+	if (!f)
+		return 0;
+	while (fgets(l, sizeof l, f)) {
+		char *dp, *uid;
+		size_t ll = strlen(l);
+		if (ll && l[ll - 1] != '\n' && !feof(f)) {
+			raras++;	/* (más larga que lo que lee cu_lee) */
+			break;
+		}
+		l[strcspn(l, "\r\n")] = 0;
+		if (!l[0] || l[0] == '#')
+			continue;
+		dp = strchr(l, ':');
+		if (!dp) {
+			raras++;
+			continue;
+		}
+		*dp = 0;
+		uid = dp + 1;
+		uid[strcspn(uid, ":")] = 0;
+		if (!cu_nombre_valido(l) || !uid[0] || strspn(uid, "0123456789") != strlen(uid))
+			raras++;
+		else if (atoi(uid) >= CU_PRIMER_UID)
+			buenas++;
+	}
+	if (ferror(f))
+		raras++;
+	fclose(f);
+	return !raras && buenas == n;
+}
+
 static int huerfanos(void)
 {
+	static char vistos[HUERF_VISTOS][72];	/* las series candidatas del repaso de antes */
+	static int nvistos;
+	char ahora_v[HUERF_VISTOS][72], hechos_s[HUERF_TOPE][72], cns[HUERF_TOPE][50], err[4200], sal[4000], f[200];
+	int ahora_n = 0, nh = 0, i, j, k, sin[HUERF_TOPE];
 	cu_usuario u[CU_MAX];
-	int n = cu_lee(u, CU_MAX), i, k, hechos = 0;
-	char err[4200], cn[50];
-	if (n <= 0 || !hay_ca())
+	int n = cu_lee(u, CU_MAX);
+	if (!hay_ca())
 		return 0;
+	if (!base_entera(n)) {
+		nvistos = 0;	/* (se empieza otra vez a contar) */
+		return 0;
+	}
 	idx_lee(0);
-	for (i = 0; i < nem; i++) {
-		struct emitido e;
+	for (i = 0; i < nem && ahora_n < HUERF_VISTOS; i++) {
 		if (EM[i].estado != 'V' || !EM[i].cuenta[0])
 			continue;
 		k = cu_busca(u, n, EM[i].cuenta);
 		if (k >= 0 && u[k].admin)
 			continue;
-		e = EM[i];	/* (revoca relee la tabla) */
-		snprintf(cn, sizeof cn, "%s.%s", e.cuenta, e.aparato);
-		if (revoca(&e, "cessationOfOperation", err, sizeof err) < 0) {
-			p_apunta("mTLS: «%s» %s, pero su certificado (serie %s) no se ha podido revocar: %s", e.cuenta, k < 0 ? "ya no existe" : "ya no es de administrador", e.serie, err);
-			break;
-		}
-		p_apunta("mTLS: «%s» %s: su certificado de cliente «%s» (serie %s), revocado", e.cuenta, k < 0 ? "ya no existe" : "ya no es de administrador", cn, e.serie);
-		hechos++;
-		i = -1;		/* (la tabla es otra: desde el principio) */
+		copia(ahora_v[ahora_n++], EM[i].serie_idx, 72);
 	}
-	return hechos;
+	/* los que ya estaban en el repaso de antes: esos, sí (como mucho HUERF_TOPE) */
+	if (ahora_n && nvistos) {
+		const char *a[] = { "ca", "-config", "ca.cnf", "-revoke", f, "-crl_reason", "cessationOfOperation", 0 };
+		if (cierra_ca(err, sizeof err) < 0) {
+			p_apunta("mTLS: certificados de cuentas que ya no son de administrador: %s (otra vez en el siguiente repaso)", err);
+			goto guarda;
+		}
+		idx_lee(1);
+		if (pon_cnf() < 0) {
+			abre_ca();
+			goto guarda;
+		}
+		for (i = 0; i < ahora_n && nh < HUERF_TOPE; i++) {
+			struct emitido *e;
+			for (j = 0; j < nvistos && strcmp(vistos[j], ahora_v[i]); j++)
+				;
+			if (j == nvistos || !(e = busca_serie(ahora_v[i])) || e->estado != 'V')
+				continue;
+			if (strspn(e->serie_idx, "0123456789ABCDEFabcdef") != strlen(e->serie_idx))
+				continue;
+			snprintf(f, sizeof f, "emitidos/%s.pem", e->serie_idx);
+			k = cu_busca(u, n, e->cuenta);
+			snprintf(cns[nh], sizeof cns[nh], "%s.%s", e->cuenta, e->aparato);
+			copia(hechos_s[nh], e->serie, sizeof hechos_s[nh]);
+			sin[nh] = k < 0;
+			if (openssl(a, sal, sizeof sal) != 0) {
+				p_apunta("mTLS: «%s» %s, pero su certificado (serie %s) no se ha podido revocar: OPENSSL: %.300s", e->cuenta, k < 0 ? "ya no existe" : "ya no es de administrador", e->serie, sal);
+				break;
+			}
+			nh++;
+		}
+		if (nh && crl_haz(err, sizeof err) < 0)
+			p_apunta("mTLS: certificados revocados, pero la lista de revocados no se ha podido rehacer: %s (otra vez en un minuto)", err);
+		idx_lee(1);
+		abre_ca();
+		for (i = 0; i < nh; i++) {
+			char cu[24];
+			copia(cu, cns[i], sizeof cu);
+			cu[strcspn(cu, ".")] = 0;
+			p_apunta("mTLS: «%s» %s: su certificado de cliente «%s» (serie %s), revocado", cu, sin[i] ? "ya no existe" : "ya no es de administrador", cns[i], hechos_s[i]);
+		}
+	}
+guarda:
+	for (i = 0; i < ahora_n; i++)
+		copia(vistos[i], ahora_v[i], 72);
+	nvistos = ahora_n;
+	return nh;
 }
 
 /* SERIE (con o sin ceros) o CUENTA.APARATO (si hay uno solo que valga) */

@@ -1072,7 +1072,12 @@ el certificado siga valiendo (index.txt) y cierra la sesión. Esa segunda
 comprobación no sobra: no se quita.
 
 `renueva` acepta también `compatible`. Al borrar una cuenta o quitarle
-ADMIN, el ayudante revoca sus certificados (en 10 s). Una cuenta sin ADMIN
+ADMIN, el ayudante revoca sus certificados: solo si lo ve en **dos repasos
+seguidos** (10 s y 20 s), con la base de cuentas leída entera y sin líneas
+que no entienda (ni con 32 cuentas, el tope de lo que lee), y como mucho 4
+por repaso (con una sola lista de revocados al final). **Revocar no tiene
+vuelta: quitarle ADMIN a una cuenta más de 20 s le revoca los certificados
+para siempre** (devolvérselo no los recupera: hay que hacer otros). Una cuenta sin ADMIN
 no entra al panel de ninguna manera (la contraseña solo vale si es de
 administrador, y además hace falta su 2FA). `ADMIN PANEL cliente estado`
 avisa de los `.p12` que siguen en las casas. **Mejora futura**: admitir una
