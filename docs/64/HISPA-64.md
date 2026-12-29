@@ -6347,8 +6347,11 @@ las pruebas del escritorio no piden «^» en lo de ADMIN e INSTALAR.
   /dev/shm con dueños: los sockets de Unix y la memoria compartida no miran
   quién es. Los dispositivos (/dev/energia, /dev/fb0) tampoco: el
   escritorio los tiene como uid 0 y los programas no los heredan.
-- **Dos que cambian la base a la vez** (USUARIOS y la pantalla de entrada):
-  sin cerrojo (gana el último que escribe: se pierde el cambio del otro).
+- ~~Dos que cambian la base a la vez, sin cerrojo~~: **hecho el 29/12/2026**
+  (E0): la base solo se escribe con `cu_cambia` (cuentas.h: el cerrojo
+  `usuarios.cerrojo`, la base leída otra vez y el cambio hecho sobre eso);
+  el nombre visible ya no puede romper la base, y lo que no se entiende al
+  leerla se cuenta y no se pisa (docs/64/PANEL.md §17).
 - Más de 32 cuentas; los nombres con acentos (la cuenta va sin ellos; el
   nombre visible, con ellos); el uid y los permisos en exFAT o en otros
   discos (hoy, solo /casa y /sistema).

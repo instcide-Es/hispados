@@ -67,7 +67,8 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
    maneras: `ADMIN PANEL 2fa CUENTA` lo da de alta en la consola (el QR en
    texto, el secreto y los códigos); `alta_web=si`, el alta en la web sin
    código (no recomendado); `alta_web=no`, solo por la consola. Si se pierde
-   el móvil y los códigos: `ADMIN PANEL 2fa-quita CUENTA`.
+   el móvil y los códigos: `ADMIN PANEL 2fa-quita CUENTA` (vale también para
+   una cuenta que ya no es de administrador o que ya no existe: §17.3).
 4. **La sesión**: un token de 256 bits al azar (`getrandom`), en la galleta
    `__Host-hispa` con `HttpOnly; Secure; SameSite=Strict; Path=/`; caduca a
    los **30 minutos sin usarla** y a las **12 horas** siempre; como mucho 32
@@ -138,13 +139,14 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
 | `/casa/.hispa/panel/clientes/` | (§16) la autoridad de los certificados de cliente: `ca.key` (0600), `ca.pem`, `ca.cnf`, `index.txt` (lo emitido), `emitidos/`, `crl.pem`, `.cerrojo` | ayudante y la consola (root, 0700) |
 | `/casa/.conf/nginx-panel/clientes-ca.pem`, `clientes.crl` | (§16) el certificado de la autoridad y la lista de revocados, a la vista del nginx del panel | ayudante (root, 644) |
 | `/casa/CUENTA/panel-CUENTA.APARATO.p12` | (§16) el certificado de cliente recién hecho, para bajarlo por SFTP (y borrarlo) | la consola (de la cuenta, 0600) |
-| `/casa/.hispa/panel/conocidas.txt` | las IP desde las que ha entrado bien cada cuenta (las 200 últimas) | ayudante |
+| `/casa/.hispa/panel/conocidas.txt` | las IP desde las que ha entrado bien cada cuenta (las 200 últimas); las de una cuenta que se borra o deja de ser de administrador, fuera (§17.3) | ayudante (y quien crea cuentas: `cu_olvida`) |
 | `/casa/.hispa/panel/nginx-panel.hash` | el BLAKE2b de la configuración del nginx del panel (se mira antes de cada recarga) | ayudante (0600) |
 | `/casa/.conf/nginx-panel/nginx.conf`, `openssl.cnf` | la configuración del nginx del panel (sin secretos) | ayudante (root; la leen todos) |
 | `/casa/.conf/php/webs.ini` | el `open_basedir` de cada web (`[PATH=webs/DOMINIO]`) | ayudante (root; lo lee PHP-FPM) |
 | `/casa/.servicios/nginx-panel/` | la clave y el certificado del panel, acme.sh del panel (`acme/`), el reto HTTP-01 (`reto/`) | uid 150 (ni nginx de las webs ni PHP la ven) |
 | `/casa/.hispa/servicios/nginx-panel.servicio` | el nginx del panel (`usuario=panel`) | ayudante |
-| `/casa/.hispa/panel/2fa.txt` | por cuenta: el secreto TOTP (base32), el último paso usado y los códigos de recuperación (BLAKE2b con sal); los códigos de alta de la consola (BLAKE2b, una hora) | ayudante (0600) |
+| `/casa/.hispa/panel/2fa.txt` | por cuenta: el secreto TOTP (base32), el último paso usado y los códigos de recuperación (BLAKE2b con sal); los códigos de alta de la consola (BLAKE2b, 15 minutos). Se escribe con el cerrojo de las cuentas y solo lo de una cuenta cada vez; lo de una cuenta que se borra o deja de ser de administrador, fuera (§17) | ayudante y la consola (0600); quien crea cuentas (`cu_olvida`) |
+| `/casa/.hispa/usuarios`, `usuarios.cerrojo` | las cuentas (no es del panel: `programas/usuarios/cuentas.c`) y su cerrojo (flock): el panel solo cambia ahí la contraseña propia, con `cu_cambia` (§17.1) | USUARIOS, ENTRAR, VENTANAS y el ayudante (root) |
 | `/casa/.hispa/panel/tareas/` | lo que dicen las tareas largas (copias, certificados, actualizaciones) | ayudante |
 | `/casa/.hispa/panel/copias.txt`, `/casa/.hispa/servicios/cron.txt` | las copias programadas y las tareas programadas | ayudante |
 | `/casa/.hispa/registro/panel.log`, `panel-ayudante.log` | lo que pasa (quién entra, desde dónde, qué cambia) | SERVICIO |
@@ -175,17 +177,28 @@ sesión, el CSRF, la IP y el navegador (los ve el ayudante, no los decide
 PANELD), y los argumentos `clave=valor`. La respuesta: `bien`/`mal`, el
 texto para la persona y los datos (JSON).
 
-Las acciones (la lista cerrada): `entra`, `entra-2fa`, `alta-2fa`, `sesion`,
-`sal`, `sesiones`, `cierra-sesion`; `estado` (Inicio); `servicios`,
-`servicio` (arranca, para, reinicia, activa, desactiva), `registro`;
-`cortafuegos`, `abre`, `cierra`, `veta`, `perdona`; `registros`; `webs`,
-`web-crea`, `web-borra`, `web-cambia` (PHP, redirección), `web-ssl`;
-`bases`, `base-crea`, `base-borra`, `base-copia`, `base-restaura`;
-`archivos`, `archivo-lee`, `archivo-escribe`, `archivo-sube`,
-`archivo-borra`, `carpeta-crea`, `archivo-renombra`; `clave`, `quita-2fa`,
-`ajustes`; `actualizaciones`, `actualiza`; `tareas`, `tarea-pon`,
-`tarea-quita`; `copias`, `copia-pon`, `copia-quita`, `copia-ya`; `importa`;
-`tarea-mira` (lo que va diciendo una tarea larga).
+Las acciones (la lista cerrada, la de `ayudante.c`): `entra`, `alta-2fa`,
+`entra-2fa`, `sesion`, `sal`, `sesiones`, `cierra-sesion`, `reconfirma` (el
+código otra vez: el 2FA reciente); `clave` (cambiar **la contraseña propia**),
+`codigos` (códigos de recuperación nuevos), `dosf` (cuántos quedan),
+`ajustes`, `equipo`; `estado` (Inicio); `servicios`, `servicio` (arranca,
+para, reinicia, activa, desactiva), `registro-servicio`; `cortafuegos`,
+`abre`, `cierra`, `veta`, `perdona`; `registros`, `registro`;
+`actualizaciones`, `actualiza`; `tarea-mira` (lo que va diciendo una tarea
+larga); `webs`, `web-crea`, `web-cambia` (PHP, redirección), `web-borra`,
+`web-ssl`; `archivos`, `archivo-lee`, `archivo-baja`, `archivo-escribe`,
+`puede-subir`, `archivo-sube`, `archivo-borra`, `carpeta-crea`,
+`archivo-renombra`; `tareas`, `tarea-pon`, `tarea-quita`; `bases`,
+`base-crea`, `base-borra`, `base-copia`, `base-restaura`; `copias`,
+`copia-pon`, `copia-quita`, `copia-ya`, `copia-llave`; `importa`;
+`panel-nginx`, `panel-dominio`; `terminal`.
+
+**No hay ninguna acción de la web que quite ni que dé de alta el 2FA de una
+cuenta que ya lo tiene** (aquí se citaba una `quita-2fa` que no ha existido
+nunca), ni que toque otra cuenta: quitar el 2FA es de la consola
+(`ADMIN PANEL 2fa-quita CUENTA`), y darlo de alta otra vez también
+(`ADMIN PANEL 2fa CUENTA`, o `ADMIN PANEL alta CUENTA` y el alta en la web al
+entrar). Las cuentas, hoy, solo con `USUARIOS` (§17).
 
 Las rutas de Archivos: siempre dentro de `/casa/.servicios/nginx/webs/`
 (normalizadas a mano, componente a componente: sin «..», sin «.», sin «//»,
@@ -224,12 +237,12 @@ Carlos es daltónico, y hay que poder usarlo con prisa desde el móvil:
 | **Webs** | las webs de nginx (`/casa/.servicios/nginx/webs/DOMINIO`): crear (con su carpeta y un `index.html`), PHP sí/no, redirección (a otra dirección, o de http a https), alias (www), borrar (a la papelera: `webs/.papelera/`); cada una, su `sitio.conf` (un `server`), comprobado con `NGINX -t` (como uid 130) antes de reiniciar nginx; si no pasa, se deja como estaba; SSL: pedirlo a Let's Encrypt con acme.sh (tarea larga; HTTP-01) | hecho (SSL: preparado; sin Internet no se ha probado la emisión: §12) |
 | **Bases de datos** | MariaDB (127.0.0.1:3306), con su cliente como uid 140 y `root.cnf`: crear base y usuario (contraseña al azar), borrar (escribiendo su nombre, 2FA reciente), copia (`mariadb-dump`, tarea larga, a `/casa/.servicios/mariadb/copias/`) | hecho, también restaurar (§12) |
 | **Archivos** | gestor dentro de las webs: ver carpetas, subir, bajar, editar texto (hasta 2 MB), crear carpeta, renombrar, borrar | hecho |
-| **Seguridad** | el 2FA (dar de alta otra vez, códigos nuevos), cambiar la contraseña, solo por Tailscale, las sesiones abiertas (cerrar una o todas las demás) | hecho |
+| **Seguridad** | las sesiones abiertas (cerrar una o todas las demás de la cuenta), desde dónde se abre el panel y cuánto dura la sesión, poner nginx delante y la huella del certificado, un dominio para el panel, el 2FA propio (si está activo, cuántos códigos de recuperación quedan y pedir códigos nuevos; **darlo de alta otra vez no se hace aquí**: en la consola, `ADMIN PANEL 2fa CUENTA`) y cambiar la contraseña propia | hecho |
 | **Actualizaciones** | `ACTUALIZAR estado` y `lista`, y aplicar (`--si`, tarea larga; con el 2FA reciente) | hecho (sin probar en QEMU: §12) |
 | **Tareas programadas** | CRON (servicio propio, §7): la lista, añadir (con el 2FA reciente) y quitar | hecho |
 | **Copias programadas** | de una web (tar) o de una base (volcado SQL), con su «cuándo» (una línea de CRON: `PANEL --copia NOMBRE`), a `/casa/copias`, guardando las N últimas; «hacer ahora» | hecho, a disco y a otro servidor por SFTP (§12) |
 | **FTP/SFTP** | SFTP (SFTPD, el subsistema de SSHD), con las cuentas de Hispa; FTP en claro, no | hecho (§12); por web, falta |
-| **Terminal** | WebSocket + pty, ORDENES como la cuenta, solo con el 2FA reciente | hecho (§12) |
+| **Terminal** | WebSocket + pty, ORDENES como la cuenta, solo con el 2FA reciente. **Desde ella se puede usar `ADMIN`** (con la contraseña de un administrador): todo lo que es «solo de la consola» se alcanza también por aquí (§17.6) | hecho (§12) |
 | **Importar de aaPanel** | su `default.db` (SQLite): las webs (con www si lo tenía) y las bases (vacías, contraseñas nuevas); primero se mira, luego se importa; el aaPanel de origen no se toca | hecho |
 
 ## 7. CRON
@@ -417,7 +430,7 @@ programa `PANEL` en la unidad, y en `/sistema/servicios/` (o en
 `panel.servicio` (usuario `panel`, uid 150, `limite_memoria=512`,
 `limite_procesos=40`) y `cron.servicio` (uid 0). Luego:
 
-    ADMIN PANEL alta anamaria              (el código de alta del 2FA, una hora)
+    ADMIN PANEL alta anamaria              (el código de alta del 2FA, 15 minutos)
     (en el panel: Seguridad → «Poner nginx delante (TLS)»: el nginx del panel,
      su certificado propio con OPENSSL y el puerto 8443 abierto solo por Tailscale)
 
@@ -570,7 +583,8 @@ Lo que no, y por qué:
   con SHA-1 y base64 propios) en `GET /api/terminal?csrf=…` (Origin
   exacto, la galleta, el CSRF y el **2FA de los últimos 10 minutos**); el
   ayudante abre **ORDENES en un pty como la cuenta que ha entrado** (no root:
-  lo de administrador, con `ADMIN` delante), 4 a la vez como mucho, y pasa el
+  lo de administrador, con `ADMIN` delante y la contraseña: **la terminal web
+  puede usar `ADMIN`**, §17.6), 4 a la vez como mucho, y pasa el
   lado maestro a PANELD por el socket (`SCM_RIGHTS`); PANELD une los dos.
   Media hora sin nada, se cierra. La página: una línea para escribir y lo que
   sale (sin colores: `TERM=dumb`), Ctrl+C.
@@ -1074,7 +1088,8 @@ comprobación no sobra: no se quita.
 `renueva` acepta también `compatible`. Al borrar una cuenta o quitarle
 ADMIN, el ayudante revoca sus certificados: solo si lo ve en **dos repasos
 seguidos** (10 s y 20 s), con la base de cuentas leída entera y sin líneas
-que no entienda (ni con 32 cuentas, el tope de lo que lee), y como mucho 4
+que no entienda (ni con más de 32 cuentas, que es lo que cabe: las de detrás
+no se habrían leído; con 32 justas, sí: §17.4), y como mucho 4
 por repaso (con una sola lista de revocados al final). **Revocar no tiene
 vuelta: quitarle ADMIN a una cuenta más de 20 s le revoca los certificados
 para siempre** (devolvérselo no los recupera: hay que hacer otros). Una cuenta sin ADMIN
@@ -1147,5 +1162,123 @@ aunque nginx eximiría esa dirección; y abierto luego a todos con
 `ADMIN SEGURIDAD`, la configuración pierde la exención (desde 100.64.0.2, sin
 certificado no; con él, sí). La exención con un túnel de verdad (Tailscale)
 no está probada en QEMU. En el anfitrión, además: las cuentas sin ADMIN (ida y
-vuelta en 4 s, base con una línea rara, 32 cuentas, 5 certificados en dos
-repasos) y nginx que no coge la configuración de «fuera».
+vuelta en 4 s, base con una línea rara, 33 cuentas —cortada: nada—, y con 32
+justas —llena— los 5 certificados en dos repasos) y nginx que no coge la
+configuración de «fuera».
+
+## 17. Las cuentas y el panel (E0, 29/12/2026)
+
+Las cuentas no son del panel: son las de Hispa-64 (`/casa/.hispa/usuarios`,
+`programas/usuarios/cuentas.c`; HISPA-64.md §31), y se llevan con `USUARIOS`
+en la consola o por SSH. El panel solo las **lee** (para entrar hace falta
+una cuenta de administrador) y cambia **la contraseña propia** (Seguridad).
+Un menú «Cuentas» en la web no está hecho (hay un estudio; esta etapa, la
+«E0», arregla lo que ya fallaba y es lo que ese menú necesita debajo).
+
+### 17.1 El cerrojo de la base de cuentas
+
+Antes, cada programa leía la base, esperaba (una contraseña que teclear, el
+Argon2id; ENTRAR, días parado en «Usuario:») y la escribía entera **tal como
+la leyó**: ganaba el último, una cuenta borrada mientras tanto resucitaba, y
+de doce `USUARIOS crea` a la vez quedaba una. Ahora la base solo se escribe
+con `cu_cambia` (cuentas.h): toma el cerrojo (`flock` en
+`/casa/.hispa/usuarios.cerrojo`), lee la base **otra vez**, hace el cambio
+sobre lo recién leído (mirando otra vez que la cuenta siga ahí y sea la
+misma, que quien lo pide siga siendo administrador, que quede un
+administrador) y la escribe. Lo lento va antes y sin el cerrojo, que se
+tiene milésimas. Lo usan USUARIOS, ENTRAR, la pantalla de entrada de
+VENTANAS y «cambiar mi contraseña» del panel; `cu_escribe` ya no se puede
+llamar desde fuera. La consola espera el cerrojo 20 s como mucho; el
+ayudante (un hilo), 2 s; si no se puede tomar, **no se escribe** y se dice
+(«la base de cuentas está ocupada por otra orden»).
+
+Además, **ENTRAR y ADMIN comprueban la contraseña contra la base de ahora**
+(antes, contra la leída antes de esperar: valía la contraseña de antes de
+cambiarla, y una cuenta ya borrada seguía entrando en una consola que
+llevaba rato parada en «Usuario:»).
+
+### 17.2 El nombre visible y una base rota
+
+El nombre visible («Ana María») es un campo de la base. Vale con 1 a 63
+octetos de UTF-8 entero, sin caracteres de control (ni U+007F ni los de
+U+0080 a U+009F), sin «:», sin los saltos de línea de Unicode ni órdenes de
+sentido de la escritura. Si no, `USUARIOS crea` y la primera cuenta de
+ENTRAR **lo niegan** (antes, con un salto de línea la cuenta se quedaba sin
+su contraseña y se metía una línea de más; con un retorno de carro, la
+cuenta se leía «sin contraseña»; con «:» en la primera cuenta del servidor,
+no se podía entrar). Y por debajo, **nada se escribe en la base con campos
+que rompan su formato** (nombre, uid de 1000 a 59999, nombre visible,
+contraseña en PHC o vacía, sin nombres ni uid repetidos, 32 cuentas como
+mucho y al menos un administrador), lo pida quien lo pida.
+
+Al leer, una línea es una cuenta solo si tiene sus cinco campos justos y
+buenos; las demás son «líneas raras»: no dan cuenta (ni el trozo que sobra
+de una línea larguísima, ni una cuenta repetida, ni un uid «1012x»). Con
+líneas raras o con más de 32 cuentas, **la base no se escribe** (se
+perdería lo no leído): `USUARIOS` dice cuántas y cuál, y hay que arreglarla
+a mano como uid 0 (en el servidor, `ADMIN BUSYBOX vi /casa/.hispa/usuarios`).
+
+### 17.3 Lo que queda a nombre de una cuenta: el 2FA y las IP de siempre
+
+El 2FA (`2fa.txt`) y las IP de siempre (`conocidas.txt`) van por el **nombre**
+de la cuenta. Antes se quedaban al borrarla: otra cuenta hecha después con
+el mismo nombre **heredaba el secreto TOTP** de la persona de antes. Ahora:
+
+- **Al crear una cuenta** (`USUARIOS crea`, la primera de ENTRAR) se quita,
+  en el mismo cambio y con el mismo cerrojo, todo lo que hubiera a ese nombre
+  (`cu_olvida`); si no se puede quitar, la cuenta no se crea. Vale aunque el
+  panel esté parado.
+- **Al borrar una cuenta o quitarle ADMIN**, el ayudante lo quita solo, con
+  el mismo cuidado que revoca los certificados (§16.4): con la base leída
+  entera, visto en dos repasos seguidos (10 s y 20 s; quitar y devolver ADMIN
+  en un momento no quita nada) y mirándolo otra vez con el cerrojo. **Una
+  cuenta que vuelve a ser de administrador tiene que dar de alta el 2FA otra
+  vez.** Queda apuntado en el registro (sin el secreto).
+- **A mano**: `ADMIN PANEL 2fa-quita CUENTA` vale ahora también para un nombre
+  que ya no es de administrador o que ya no existe (antes se negaba: «no es
+  una cuenta de administrador», y lo que quedaba no se podía quitar).
+
+`2fa.txt` tenía el mismo fallo que la base (el ayudante, `ADMIN PANEL 2fa` y
+la primera entrada guiada lo escribían entero como lo leyeron): ahora se
+escribe con el cerrojo de las cuentas, leído otra vez, y **solo la entrada
+de una cuenta** cada vez. Y una cuenta que se llame «alta» ya puede tener
+2FA (su línea se tomaba por un código de alta).
+
+### 17.4 Con la base llena (32 cuentas)
+
+La revocación de los certificados de una cuenta sin ADMIN (§16.4) exige la
+base leída entera. Antes, con 32 cuentas justas —llena, pero entera— no se
+revocaba nunca nada, porque no se podía saber si la lectura había cortado.
+Ahora quien lee lo dice (`cu_lee_e` cuenta lo que sobra): con 32, se revoca;
+con 33 o más (cortada), no.
+
+### 17.5 Las pruebas
+
+`programas/usuarios/pruebas_usuarios.sh SALIDA` (anfitrión; USUARIOS y ENTRAR
+compilados con `-DCU_PRUEBA`, que solo existe al compilar): lo de siempre de
+USUARIOS, el cerrojo (una orden que espera mientras otra escribe, ENTRAR
+parado, una cuenta borrada que no resucita, doce `crea` a la vez, el
+mutante sin `flock`, el cerrojo ocupado), el nombre visible, la base rota,
+ENTRAR contra la base de ahora y `cu_olvida`; `prueba_cuentas.c`, las piezas
+y el mutante sin la defensa de fondo. `pruebas_panel.sh` lee además
+`pruebas_cuentas.sh` (el 2FA y las IP de una cuenta que deja de administrar,
+que se borra o que se crea con el nombre de otra; `2fa-quita` con nombres que
+ya no están; la cuenta «alta») y, en `prueba_panel.py`, «cambiar mi
+contraseña» con el cerrojo ocupado y a la vez que `USUARIOS clave`.
+
+### 17.6 La terminal web puede usar ADMIN
+
+Dicho claro: en este documento, «solo en la consola» o «solo con ADMIN»
+quiere decir **con la contraseña de un administrador tecleada en un `ADMIN`**,
+no «solo con un teclado enchufado al servidor». La Terminal del panel abre
+ORDENES como la cuenta que ha entrado, y esa cuenta es de administrador: en
+ella se puede escribir `ADMIN USUARIOS …`, `ADMIN PANEL 2fa-quita …`,
+`ADMIN PANEL cliente modo apagado` o `ADMIN PANEL desde todos`, con la misma
+contraseña que ya se usó para entrar. Lo que separa la web de eso es: la
+sesión (con su certificado de cliente, si se exige), el **2FA de los últimos
+10 minutos** para abrir la terminal, y volver a teclear la contraseña en cada
+`ADMIN`. Quien tenga una sesión abierta, el 2FA reciente y la contraseña
+puede, por tanto, todo lo que puede un administrador por SSH: crear otra
+cuenta de administrador, quitar un 2FA, apagar el mTLS. Si eso no se quiere,
+la manera de hoy es no dar la Terminal (no hay todavía un ajuste para
+quitarla); es una decisión del dueño que queda abierta.

@@ -3472,6 +3472,12 @@ if gcc -O1 -w -I"$U13" -I"$RZ13/terceros/monocypher" -o "$E13/prueba_cuentas" "$
    && "$E13/prueba_cuentas" >> "$E13/pc.txt" 2>&1; then
   ok "[etapa 13] U5: $(tail -1 "$E13/pc.txt") (un administrador sin contraseña, habiendo otro con ella, no la pone al entrar: la tomaría el primero que llegara; USUARIOS crea --admin la pide)"
 else ko "[etapa 13] U5: cu_puede_poner no hace lo que debe: $(tail -2 "$E13/pc.txt" | paste -sd ' ')"; fi
+# [E0, 29/12/2026] USUARIOS y ENTRAR en el anfitrión (usuarios/pruebas_usuarios.sh): el cerrojo
+# de la base, el nombre visible, una base rota, lo que cuelga del nombre de una cuenta
+u13=$(bash "$U13/pruebas_usuarios.sh" "$E13/usuarios" 2> "$E13/usuarios-err.txt" | tee "$E13/usuarios.txt" | tail -1)
+if [ -n "$u13" ] && [ "$u13" = "$(grep -E '^usuarios-anfitrion: [0-9]+ bien, 0 mal$' <<< "$u13")" ]; then
+  ok "[etapa 13, E0] $u13 (USUARIOS y ENTRAR en el anfitrión: el cerrojo de la base de cuentas con leer-cambiar-escribir dentro, el nombre visible, una base rota, ENTRAR contra la base de ahora y lo que el Panel guarda por el nombre de la cuenta)"
+else ko "[etapa 13, E0] pruebas_usuarios.sh: $u13 | $(grep 'MAL' "$E13/usuarios.txt" | head -3 | paste -sd ' ' | cut -c1-500)"; fi
 # (con todos los programas de la batería en la unidad, 1 GB, como en la etapa 12; solo con los de aquí, MEM13=512 basta)
 HC13=$AQUI/programas/hazcasa.py
 KV13=""; [ -w /dev/kvm ] && KV13="-enable-kvm -cpu host"

@@ -1345,7 +1345,7 @@ static void a_entra_2fa(pet *p, resp *r)
 		if (rec >= 0) {
 			jb_kn(&r->j, "quedan", d->nrec);
 			p_apunta("«%s»: entra con un código de recuperación (quedan %d)", usuario, d->nrec);
-			r_bien(r, "Has entrado con un código de recuperación: te quedan %d. Si has perdido el móvil, da de alta el 2FA otra vez en Seguridad.", d->nrec);
+			r_bien(r, "Has entrado con un código de recuperación: te quedan %d. Si has perdido el móvil, da de alta el 2FA otra vez: en la consola del servidor, ADMIN PANEL 2fa TU-CUENTA.", d->nrec);
 		} else
 			r_bien(r, "Bienvenido.");
 	}
