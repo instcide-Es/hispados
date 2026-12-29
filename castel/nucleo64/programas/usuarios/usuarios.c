@@ -152,7 +152,7 @@ struct cambio {
 	int cuantas;		/* (lo que había, para decirlo) */
 	cu_usuario fuera;	/* 'b': la que se ha quitado */
 };
-enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA };
+enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA, NO_OLVIDA };
 
 static int cambio(cu_usuario *u, int *n, void *dato)
 {
@@ -170,6 +170,11 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 			return NO_YA_HAY;
 		if (*n >= CU_MAX)
 			return NO_CABEN;
+		/* [E0-c] una cuenta nueva no hereda nada de otra de antes con su
+		 * nombre: su 2FA del Panel (el secreto TOTP, los códigos) y sus IP de
+		 * siempre, fuera ANTES de que exista; si no se puede, no se crea */
+		if (cu_olvida(c->u.nombre) < 0)
+			return NO_OLVIDA;
 		c->u.uid = cu_uid_libre(u, *n);
 		u[(*n)++] = c->u;
 		return 0;
@@ -230,6 +235,9 @@ static int cambia(struct cambio *c, int yo)
 	case NO_PROPIA:
 		di("no se puede borrar la cuenta propia");
 		break;
+	case NO_OLVIDA:
+		di("no se puede quitar lo que quedaba en el Panel a nombre de «%s», de una cuenta de antes (%s): la cuenta no se crea", c->u.nombre, strerror(errno));
+		break;
 	default:
 		di("no se puede escribir la base: %s", cu_porque(r));
 	}
@@ -285,6 +293,7 @@ int main(int argc, char **argv)
 		}
 		di("la casa de antes es ahora la de «%s» (administrador, sin contraseña: la pondrá al entrar)", U[0].nombre);
 		migrada = 1;
+		cu_olvida(U[0].nombre);		/* [E0-c] (nada de una cuenta de antes con su nombre) */
 	}
 	yo = cu_busca_uid(U, N, (unsigned)getuid());
 	if (!strcmp(orden, "lista")) {

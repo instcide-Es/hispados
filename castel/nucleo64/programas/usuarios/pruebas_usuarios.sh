@@ -14,7 +14,9 @@
 #     sin flock pierde una; con el cerrojo ocupado, se espera y se dice;
 #   - (E0-b) el nombre visible: ni saltos de línea, ni «:», ni caracteres de
 #     control; y una base ya rota (líneas larguísimas, repetidas, de más) ni
-#     da cuentas de regalo ni se pisa al escribir.
+#     da cuentas de regalo ni se pisa al escribir;
+#   - (E0-c) al crear una cuenta se quita lo que el Panel guardaba a nombre de
+#     una de antes con su nombre (2fa.txt, conocidas.txt).
 # SALIDA no tiene que existir (no se borra nada de antes). Última línea:
 # «usuarios-anfitrion: N bien, M mal».
 set -u
@@ -48,7 +50,7 @@ pc=$("$A/bin/prueba_cuentas" 2>&1); x=$?
 # (el mutante sin la defensa de fondo de cu_escribe: las piezas tienen que caer)
 if haz prueba_cuentas-mutante "$AQUI/prueba_cuentas.c" -DCU_MUTANTE_SIN_DEFENSA; then pm=$("$A/bin/prueba_cuentas-mutante" 2>&1); xm=$?; else pm="no se compila"; xm=0; fi
 if [ $x = 0 ] && [ $xm != 0 ] && [ "$(grep -c 'MAL: defensa de fondo' <<< "$pm")" -ge 25 ]; then
-  ok "[piezas] $(tail -2 <<< "$pc" | paste -sd ';') (cu_visible_valido, cu_clave_valida, cu_lee_e y la defensa de fondo al escribir: 31 cambios malos, ninguno llega a la base); el mutante sin la defensa deja pasar $(grep -c 'MAL: defensa de fondo' <<< "$pm"): la prueba lo caza"
+  ok "[piezas] $(tail -2 <<< "$pc" | paste -sd ';') (cu_visible_valido, cu_clave_valida, cu_lee_e, cu_olvida y la defensa de fondo al escribir: 31 cambios malos, ninguno llega a la base); el mutante sin la defensa deja pasar $(grep -c 'MAL: defensa de fondo' <<< "$pm"): la prueba lo caza"
 else ko "[piezas] prueba_cuentas (código $x): $(corta <<< "$pc") // el mutante sin la defensa (código $xm): $(grep -c 'MAL' <<< "$pm") MAL"; fi
 rm -f "$B" "$B.cerrojo"
 CL='Clave-ñ€9x'; PHC=$("$A/bin/haz_phc" "$CL"); PHC2=$("$A/bin/haz_phc" "Otra-clave-2")
@@ -215,5 +217,19 @@ x2=0; grep -q "^Esto:no:es:una:cuenta$" "$B" && grep -q "^tambien:1020:" "$B" &&
 if [ $x1 = 1 ] && [ $x2 = 1 ]; then
   ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -ao 'USUARIOS: .*' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
 else ko "[E0-b] escribir sobre una base no leída entera pierde lo no leído: con 33 cuentas, tras «clave pepe» quedan $n1 (¿la 33.ª sigue? $x1); con una línea rara, tras «admin pepe si», ¿sigue la línea? $x2 // $(corta 120 <<< "$o") // $(corta 120 <<< "$o2")"; fi
+
+# ---- (E0-c) una cuenta nueva no hereda lo que el Panel guardaba a nombre de una de antes ----
+base; mkdir -p "$C/.hispa/panel"; F2=$C/.hispa/panel/2fa.txt; CO=$C/.hispa/panel/conocidas.txt
+printf '# el 2FA\nanamaria:AAAABBBBCCCCDDDDEEEEFFFFGGGG2222:5:s$h\nvieja:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h,s$h\nalta:vieja:99999999999:s$h\n' > "$F2"
+printf 'anamaria 203.0.113.1\nvieja 203.0.113.2\n' > "$CO"
+o=$(printf 'Vieja-clave-1\nVieja-clave-1\n' | U crea vieja --admin)
+x1=0; grep -q "cuenta «vieja» creada" <<< "$o" && ! grep -q "vieja" "$F2" "$CO" && grep -q "^anamaria:AAAA" "$F2" && grep -q "^anamaria 203.0.113.1$" "$CO" && [ "$(wc -l < "$F2")" = 2 ] && x1=1
+# si lo de antes no se puede quitar (2fa.txt no es un archivo), la cuenta no se crea
+rm -f "$F2"; mkdir "$F2"; o2=$(printf '\n' | U crea otra2); x2=0; grep -q "no se puede quitar lo que quedaba en el Panel a nombre de «otra2»" <<< "$o2" && ! grep -q "^otra2:" "$B" && x2=1
+rmdir "$F2"
+if [ $x1 = 1 ] && [ $x2 = 1 ]; then
+  ok "[E0-c] «USUARIOS crea vieja --admin» habiendo en el Panel el 2FA, un código de alta y una IP de siempre de una «vieja» de antes: se quitan al crearla (lo de anamaria, no); y si no se pueden quitar, la cuenta no se crea"
+else ko "[E0-c] una cuenta nueva hereda lo que el Panel guardaba a nombre de una de antes: ¿quitado al crear? $x1 (2fa.txt: $(grep -c vieja "$F2" 2> /dev/null) líneas de «vieja»; conocidas: $(grep -c vieja "$CO")); ¿no se crea si no se puede quitar? $x2 («$(corta 140 <<< "$o2")»)"; fi
+rm -f "$CO"; rmdir "$C/.hispa/panel"
 echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]

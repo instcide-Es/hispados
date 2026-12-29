@@ -414,6 +414,171 @@ const char *cu_porque(int r)
 	return "no se ha hecho";
 }
 
+/* ---- [E0-c] lo que cuelga del nombre de una cuenta ----
+ * El Panel guarda por NOMBRE de cuenta, al lado de la base (CARPETA/panel):
+ *   2fa.txt         «cuenta:SECRETO:paso:códigos» y «alta:cuenta:hasta:hash»
+ *   conocidas.txt   «cuenta ip»
+ * (servidor/panel/ayudante.c; si cambian allí, aquí también). Va aquí, y no en
+ * el Panel, porque quien crea las cuentas (USUARIOS, ENTRAR) tiene que poder
+ * limpiarlo en el mismo cambio y con el mismo cerrojo, esté o no el Panel. */
+static int nombre_de_antes(const char *n)
+{
+	size_t l = strlen(n);
+
+	/* (lo que el Panel admite como nombre: también las cuentas que ya no valdrían) */
+	return l >= 1 && l <= 23 && strspn(n, "abcdefghijklmnopqrstuvwxyz0123456789-_") == l;
+}
+
+/* ¿es de «nombre» esta línea (acabada en 0)? en 2fa.txt (dosfa) o en conocidas.txt */
+static int linea_de(const char *l, const char *nombre, int dosfa)
+{
+	size_t n = strlen(nombre);
+
+	if (!dosfa)
+		return !strncmp(l, nombre, n) && l[n] == ' ';
+	if (!strncmp(l, "alta:", 5)) {
+		const char *c = l + 5, *f = strchr(c, ':');
+		char t[64];
+
+		/* (más largo que un nombre y que un secreto: ni lo uno ni lo otro) */
+		if (!f || (size_t)(f - c) >= sizeof t)
+			return 0;
+		memcpy(t, c, (size_t)(f - c));
+		t[f - c] = 0;
+		/* (un código de alta lleva el nombre de la cuenta; la línea del 2FA de
+		 * una cuenta que se llamara «alta» lleva ahí su secreto, en base32) */
+		if (nombre_de_antes(t))
+			return !strcmp(t, nombre);
+		return !strcmp(nombre, "alta");
+	}
+	return !strncmp(l, nombre, n) && l[n] == ':';
+}
+
+/* quita de un archivo las líneas de «nombre»; cuántas, o -1 */
+static int quita_lineas(const char *ruta, const char *nombre, int dosfa)
+{
+	char nue[400], *t, *q, *l, *fin;
+	struct stat st;
+	FILE *f;
+	size_t n, k = 0;
+	int quitadas = 0, fd, bien;
+
+	fd = open(ruta, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return errno == ENOENT ? 0 : -1;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size > (1 << 20)) {
+		close(fd);
+		errno = EFBIG;
+		return -1;
+	}
+	n = (size_t)st.st_size;
+	t = malloc(2 * n + 2);
+	if (!t) {
+		close(fd);
+		return -1;
+	}
+	q = t + n + 1;
+	while (k < n) {
+		ssize_t r = read(fd, t + k, n - k);
+
+		if (r <= 0)
+			break;
+		k += (size_t)r;
+	}
+	close(fd);
+	if (k != n) {
+		free(t);
+		errno = EIO;
+		return -1;
+	}
+	t[n] = 0;
+	k = 0;
+	for (l = t; l < t + n; l = fin + 1) {
+		size_t ll;
+
+		fin = memchr(l, '\n', (size_t)(t + n - l));
+		if (!fin)
+			fin = t + n;
+		ll = (size_t)(fin - l);
+		*fin = 0;
+		if (linea_de(l, nombre, dosfa)) {
+			quitadas++;
+			cu_borra(l, ll);
+			continue;
+		}
+		memcpy(q + k, l, ll);
+		k += ll;
+		q[k++] = '\n';
+	}
+	if (!quitadas) {
+		cu_borra(t, 2 * n + 2);
+		free(t);
+		return 0;
+	}
+	snprintf(nue, sizeof nue, "%s.nue", ruta);
+	unlink(nue);
+	fd = open(nue, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	f = fd >= 0 ? fdopen(fd, "w") : NULL;
+	if (!f) {
+		if (fd >= 0)
+			close(fd);
+		cu_borra(t, 2 * n + 2);
+		free(t);
+		return -1;
+	}
+	bien = fwrite(q, 1, k, f) == k && fflush(f) == 0 && fsync(fd) == 0;
+	if (fclose(f))
+		bien = 0;
+	cu_borra(t, 2 * n + 2);
+	free(t);
+	if (!bien || rename(nue, ruta)) {
+		int e = errno;
+
+		unlink(nue);
+		errno = e;
+		return -1;
+	}
+	return quitadas;
+}
+
+int cu_olvida(const char *nombre)
+{
+	static const struct {
+		const char *archivo;
+		int dosfa;
+	} cuelga[] = { { "2fa.txt", 1 }, { "conocidas.txt", 0 } };
+	char dir[300], r[340], *b;
+	unsigned k;
+	int total = 0, x, e = 0;
+
+	if (!nombre_de_antes(nombre)) {
+		errno = EINVAL;
+		return -1;
+	}
+	snprintf(dir, sizeof dir, "%s", CU_BASE);
+	b = strrchr(dir, '/');
+	if (!b) {
+		errno = EINVAL;
+		return -1;
+	}
+	*b = 0;
+	if (cu_cierra() < 0)
+		return -1;
+	for (k = 0; k < sizeof cuelga / sizeof cuelga[0]; k++) {
+		snprintf(r, sizeof r, "%s/panel/%s", dir, cuelga[k].archivo);
+		x = quita_lineas(r, nombre, cuelga[k].dosfa);
+		if (x < 0) {
+			total = -1;
+			e = errno;
+			break;
+		}
+		total += x;
+	}
+	cu_abre();
+	errno = e;
+	return total;
+}
+
 int cu_busca(const cu_usuario *u, int n, const char *nombre)
 {
 	int k;

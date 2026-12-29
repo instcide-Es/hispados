@@ -661,10 +661,14 @@ static void lee_2fa(void)
 				break;
 			*x++ = 0;
 		}
-		if (!strcmp(c[0], "alta")) {
+		/* (un código de alta lleva en el segundo campo el nombre de la cuenta;
+		 * [E0] si lo que hay es un secreto —base32, en mayúsculas y de 32—, es
+		 * la línea del 2FA de una cuenta que se llama «alta»: antes no se leía
+		 * y esa cuenta no podía tener 2FA) */
+		if (!strcmp(c[0], "alta") && k >= 1 && nombre_valido(c[1], 23)) {
 			int i;
 			struct dosf *d = 0;
-			if (k < 3 || !nombre_valido(c[1], 23))
+			if (k < 3)
 				continue;
 			for (i = 0; i < n_df; i++)
 				if (!strcmp(DF[i].usuario, c[1]))
@@ -701,7 +705,7 @@ static void lee_2fa(void)
 	free(t);
 }
 
-static int guarda_2fa(void)
+static int guarda_2fa_todo(void)
 {
 	char r[400];
 	int i, k, x;
@@ -735,6 +739,53 @@ static struct dosf *df_de(const char *usuario, int crea)
 	memset(&DF[n_df], 0, sizeof DF[n_df]);
 	copia(DF[n_df].usuario, usuario, sizeof DF[n_df].usuario);
 	return &DF[n_df++];
+}
+
+/* [E0, 29/12/2026] guardar lo de UNA cuenta. 2fa.txt lo escriben el ayudante,
+ * la consola (ADMIN PANEL 2fa, la primera entrada guiada, que espera a que se
+ * teclee un código) y quien crea cuentas (cu_olvida): antes cada uno escribía
+ * el archivo entero como lo leyó, sin cerrojo, y lo de las otras cuentas
+ * cambiado mientras tanto (un código de recuperación ya usado, el último paso
+ * del TOTP, un alta) volvía atrás. Ahora: con el cerrojo de las cuentas, el
+ * archivo leído OTRA VEZ, y en él solo la entrada de *pd como está en memoria.
+ * «crea»: 1 si puede no estar (un alta); 0 si tiene que seguir estando (si
+ * la han quitado mientras tanto —la cuenta se ha borrado y creado otra vez—,
+ * no vuelve). *pd queda apuntando a la entrada de después. 0 o -1 (errno) */
+static int guarda_2fa_de(struct dosf **pd, int crea)
+{
+	struct dosf mia = **pd, *d;
+	int x, e;
+	if (cu_cierra() < 0) {
+		if (errno == EWOULDBLOCK)
+			errno = EBUSY;
+		return -1;
+	}
+	lee_2fa();
+	d = df_de(mia.usuario, crea);
+	if (!d) {
+		cu_abre();
+		lee_2fa();
+		*pd = df_de(mia.usuario, 0);
+		crypto_wipe(&mia, sizeof mia);
+		errno = crea ? ENOSPC : ESTALE;
+		return -1;
+	}
+	*d = mia;
+	*pd = d;
+	x = guarda_2fa_todo();
+	e = errno;
+	cu_abre();
+	crypto_wipe(&mia, sizeof mia);
+	errno = e;
+	return x;
+}
+
+/* por qué no se ha guardado (lo último de guarda_2fa_de) */
+static const char *porque_2fa(void)
+{
+	return errno == ESTALE ? "el 2FA de esta cuenta ha cambiado mientras tanto (vuelve a empezar)"
+	       : errno == EBUSY ? "las cuentas están ocupadas por otra orden (prueba otra vez en un momento)"
+	       : errno == ENOSPC ? "no caben más cuentas con 2FA" : strerror(errno);
 }
 
 /* un código de recuperación o de alta: 10 letras sin las que se confunden */
@@ -872,6 +923,96 @@ static int cuenta_sigue(const char *usuario)
 	lee_2fa();
 	d = df_de(usuario, 0);
 	return d && d->secreto[0];
+}
+
+/* ---- [E0-c, 29/12/2026] lo que queda a nombre de cuentas que ya no están ----
+ * El 2FA (2fa.txt: el secreto TOTP, los códigos de recuperación, un código de
+ * alta) y las IP de siempre (conocidas.txt) van por NOMBRE de cuenta. Al
+ * borrar una cuenta (o dejar de ser de administrador) se quedaban ahí: otra
+ * cuenta hecha después con el mismo nombre heredaba el secreto de la persona
+ * de antes (y sus IP libres de la espera), y las viejas llenaban las MAX_2FA.
+ * Ahora se quitan (cu_olvida, en cuentas.c), con el mismo cuidado que la
+ * revocación de los certificados (ayu_cliente.c, huerfanos): solo con la base
+ * de cuentas leída entera y bien, visto en DOS repasos seguidos (cada 10 s:
+ * quitar y devolver ADMIN en un momento no quita nada) y, ya con el cerrojo,
+ * mirándolo otra vez. Si la cuenta vuelve a ser de administrador más tarde,
+ * tiene que dar de alta el 2FA otra vez (como sus certificados: revocados).
+ * Y quien crea una cuenta (USUARIOS, ENTRAR) lo quita además en el momento,
+ * antes de que exista: sin esperar a ningún repaso y esté o no el panel. */
+#define PURGA_MAX 64
+static int purga_candidato(char v[][24], int nv, const cu_usuario *u, int n, const char *nombre)
+{
+	int i, k;
+	if (nv >= PURGA_MAX || !nombre_valido(nombre, 23))
+		return nv;
+	for (i = 0; i < nv; i++)
+		if (!strcmp(v[i], nombre))
+			return nv;
+	k = cu_busca(u, n, nombre);
+	if (k >= 0 && u[k].admin)
+		return nv;
+	copia(v[nv], nombre, 24);
+	return nv + 1;
+}
+
+static void purga_tic(void)
+{
+	static int64_t mirado;
+	static char vistos[PURGA_MAX][24];	/* los candidatos del repaso de antes */
+	static int nvistos;
+	char ahora_v[PURGA_MAX][24], r[400], *t, *l, *q;
+	int ahora_n = 0, i, j, n;
+	cu_usuario u[CU_MAX];
+	cu_leida le;
+	int64_t ah = ahora_s();
+	if (ah - mirado < 10 && ah >= mirado)
+		return;
+	mirado = ah;
+	n = cu_lee_e(u, CU_MAX, &le);
+	if (n < 0 || !cu_entera(&le)) {
+		nvistos = 0;	/* (se empieza otra vez a contar) */
+		return;
+	}
+	lee_2fa();
+	for (i = 0; i < n_df; i++)
+		ahora_n = purga_candidato(ahora_v, ahora_n, u, n, DF[i].usuario);
+	snprintf(r, sizeof r, "%s/conocidas.txt", p_dir_panel());
+	t = lee_archivo(r, 1 << 20, 0);
+	if (t) {
+		for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
+			char *e = strchr(l, ' ');
+			if (e) {
+				*e = 0;
+				ahora_n = purga_candidato(ahora_v, ahora_n, u, n, l);
+			}
+		}
+		free(t);
+	}
+	for (i = 0; i < ahora_n; i++) {
+		int k, x;
+		for (j = 0; j < nvistos && strcmp(vistos[j], ahora_v[i]); j++)
+			;
+		if (j == nvistos)
+			continue;
+		/* con el cerrojo, la base otra vez: que siga sin estar (o sin ADMIN) */
+		if (cu_cierra() < 0)
+			break;
+		n = cu_lee_e(u, CU_MAX, &le);
+		k = n >= 0 && cu_entera(&le) ? cu_busca(u, n, ahora_v[i]) : -2;
+		x = k == -2 || (k >= 0 && u[k].admin) ? 0 : cu_olvida(ahora_v[i]);
+		cu_abre();
+		if (k == -2)
+			break;
+		if (x > 0)
+			p_apunta("«%s» %s: lo que quedaba a su nombre en el panel (el 2FA, sus códigos y sus IP de siempre: %d línea%s), quitado", ahora_v[i],
+				 k < 0 ? "ya no existe" : "ya no es de administrador", x, x == 1 ? "" : "s");
+		else if (x < 0)
+			p_apunta("«%s» %s, pero lo que queda a su nombre en el panel no se ha podido quitar: %s (otra vez en el siguiente repaso)", ahora_v[i],
+				 k < 0 ? "ya no existe" : "ya no es de administrador", strerror(errno));
+	}
+	for (i = 0; i < ahora_n; i++)
+		copia(vistos[i], ahora_v[i], 24);
+	nvistos = ahora_n;
 }
 
 /* ---- entrar ---- */
@@ -1085,8 +1226,8 @@ static void a_alta_2fa(pet *p, resp *r)
 	/* de un solo uso: se borra ya (si luego no se acaba, hace falta otro) */
 	d->alta[0] = 0;
 	d->alta_hasta = 0;
-	if (guarda_2fa() < 0) {
-		r_mal(r, "No se puede guardar el 2FA: %s", strerror(errno));
+	if (guarda_2fa_de(&d, 0) < 0) {
+		r_mal(r, "No se puede guardar el 2FA: %s", porque_2fa());
 		return;
 	}
 	p_apunta("«%s»: el código de alta del 2FA, usado (desde %s)", pe->usuario, p->ip);
@@ -1153,10 +1294,10 @@ static void a_entra_2fa(pet *p, resp *r)
 		d->alta_hasta = 0;
 		codigos_nuevos(d, &r->j);
 		memset(pe, 0, sizeof *pe);
-		if (guarda_2fa() < 0) {
+		if (guarda_2fa_de(&d, 1) < 0) {
 			jb_lib(&r->j);
 			jb_ini(&r->j);
-			r_mal(r, "No se puede guardar el 2FA: %s", strerror(errno));
+			r_mal(r, "No se puede guardar el 2FA: %s", porque_2fa());
 			lee_2fa();
 			return;
 		}
@@ -1194,8 +1335,8 @@ static void a_entra_2fa(pet *p, resp *r)
 			memmove(d->rec[rec], d->rec[rec + 1], (size_t)(d->nrec - rec - 1) * sizeof d->rec[0]);
 			d->nrec--;
 		}
-		if (guarda_2fa() < 0) {
-			r_mal(r, "No se puede guardar el 2FA: %s", strerror(errno));
+		if (guarda_2fa_de(&d, 0) < 0) {
+			r_mal(r, "No se puede guardar el 2FA: %s", porque_2fa());
 			lee_2fa();
 			return;
 		}
@@ -1334,7 +1475,7 @@ static void a_reconfirma(pet *p, resp *r)
 	}
 	p->s->fallos2fa = 0;
 	d->ultimo = paso;
-	guarda_2fa();
+	guarda_2fa_de(&d, 0);
 	p->s->t2fa = ahora_s();
 	r_bien(r, "Confirmado: durante 10 minutos puedes hacer lo delicado.");
 }
@@ -1404,8 +1545,8 @@ static void a_codigos(pet *p, resp *r)
 		return;
 	}
 	codigos_nuevos(d, &r->j);
-	if (guarda_2fa() < 0) {
-		r_mal(r, "No se puede guardar: %s", strerror(errno));
+	if (guarda_2fa_de(&d, 0) < 0) {
+		r_mal(r, "No se puede guardar: %s", porque_2fa());
 		return;
 	}
 	auditoria(p, "códigos de recuperación nuevos");
@@ -2296,7 +2437,7 @@ int ayudante_2fa_primera(const char *cuenta)
 			}
 			crypto_wipe(k2, sizeof k2);
 			d->ultimo = paso;
-			guarda_2fa();
+			guarda_2fa_de(&d, 0);
 			printf("  El código vale: se sigue con el 2FA de antes.\n");
 			return 0;
 		}
@@ -2344,8 +2485,8 @@ int ayudante_2fa_primera(const char *cuenta)
 	d->ultimo = paso;
 	jb_ini(&j);
 	codigos_nuevos(d, &j);
-	if (guarda_2fa() < 0) {
-		printf("  No se puede guardar el 2FA: %s\n", strerror(errno));
+	if (guarda_2fa_de(&d, 1) < 0) {
+		printf("  No se puede guardar el 2FA: %s\n", porque_2fa());
 		jb_lib(&j);
 		return -1;
 	}
@@ -2472,8 +2613,8 @@ int ayudante_consola(int argc, char **argv)
 		}
 		memset(d->secreto, 0, sizeof d->secreto);
 		d->nrec = 0;
-		if (guarda_2fa() < 0) {
-			printf("PANEL: no se puede guardar: %s\n", strerror(errno));
+		if (guarda_2fa_de(&d, 0) < 0) {
+			printf("PANEL: no se puede guardar: %s\n", porque_2fa());
 			return 1;
 		}
 		printf("PANEL: el 2FA de «%s», quitado. Al entrar en el panel tendrá que darlo de alta otra vez (alta_web=%s).\n", argv[1], aj_alta);
@@ -2493,8 +2634,8 @@ int ayudante_consola(int argc, char **argv)
 			return 1;
 		hash_codigo(c, sal, d->alta);
 		d->alta_hasta = ahora_s() + alta_s();
-		if (guarda_2fa() < 0) {
-			printf("PANEL: no se puede guardar: %s\n", strerror(errno));
+		if (guarda_2fa_de(&d, 1) < 0) {
+			printf("PANEL: no se puede guardar: %s\n", porque_2fa());
 			return 1;
 		}
 		printf("Código de alta del 2FA para «%s» (vale 15 minutos, una vez): %s\n"
@@ -2515,8 +2656,8 @@ int ayudante_consola(int argc, char **argv)
 		d->ultimo = 0;
 		jb_ini(&j);
 		codigos_nuevos(d, &j);
-		if (guarda_2fa() < 0) {
-			printf("PANEL: no se puede guardar: %s\n", strerror(errno));
+		if (guarda_2fa_de(&d, 1) < 0) {
+			printf("PANEL: no se puede guardar: %s\n", porque_2fa());
 			return 1;
 		}
 		uri_otp(argv[1], sec, uri, sizeof uri);
@@ -2731,6 +2872,7 @@ int ayudante_main(void)
 		ses_barre();
 		ayudante_pendiente_tic();
 		cliente_tic();
+		purga_tic();
 		if (r > 0 && (q.revents & POLLIN)) {
 			int fd = accept4(lfd, 0, 0, SOCK_CLOEXEC);
 			struct ucred u;

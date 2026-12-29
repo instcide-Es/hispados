@@ -29,7 +29,10 @@
  *    repetidos, y con un administrador al menos.
  * Leer (cu_lee): una línea es una cuenta solo si tiene sus cinco campos y
  * valen; las demás se saltan y se cuentan (cu_lee_e). Un nombre
- * visible que no vale (de una base de antes) se lee como el de la cuenta. */
+ * visible que no vale (de una base de antes) se lee como el de la cuenta.
+ * El mismo cerrojo vale para lo que cuelga del nombre de una cuenta fuera de
+ * la base (el 2FA del Panel: cu_olvida; el ayudante del Panel también lo toma
+ * para escribir 2fa.txt). */
 #ifndef CUENTAS_H
 #define CUENTAS_H
 #include <stddef.h>
@@ -91,6 +94,12 @@ void cu_paciencia(int ms);
 typedef int (*cu_cambio)(cu_usuario *u, int *n, void *dato);
 int cu_cambia(cu_cambio f, void *dato);
 const char *cu_porque(int r);
+/* [E0-c] lo que cuelga del NOMBRE de una cuenta fuera de la base (el 2FA del
+ * Panel y sus códigos de alta, en panel/2fa.txt; sus IP de siempre, en
+ * panel/conocidas.txt): fuera, con el cerrojo de la base. Para que una cuenta
+ * nueva con el nombre de una de antes no herede su segundo factor. Cuántas
+ * líneas ha quitado, o -1 (errno) */
+int cu_olvida(const char *nombre);
 int cu_visible_valido(const char *v);		/* 1 si vale de nombre visible */
 int cu_clave_valida(const char *phc);		/* 1 si es un PHC (o vacía) que cabe en su campo */
 int cu_busca(const cu_usuario *u, int n, const char *nombre);	/* su índice o -1 */

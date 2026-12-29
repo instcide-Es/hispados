@@ -147,7 +147,7 @@ struct pone {
 	char visible[64];
 	char clave[160];	/* la nueva, ya en PHC */
 };
-enum { NO_ESTA = 1, NO_YA_TIENE, NO_PUEDE };
+enum { NO_ESTA = 1, NO_YA_TIENE, NO_PUEDE, NO_OLVIDA };
 
 static int pone(cu_usuario *u, int *n, void *dato)
 {
@@ -166,6 +166,9 @@ static int pone(cu_usuario *u, int *n, void *dato)
 	if (u[k].clave[0])
 		return NO_YA_TIENE;
 	if (p->primera) {
+		/* [E0-c] (la primera cuenta no hereda el 2FA del Panel de una de antes con su nombre) */
+		if (cu_olvida(u[k].nombre) < 0)
+			return NO_OLVIDA;
 		u[k].admin = 1;
 		snprintf(u[k].visible, sizeof u[k].visible, "%s", p->visible);
 		snprintf(p->nombre, sizeof p->nombre, "%s", u[k].nombre);
@@ -184,6 +187,8 @@ static const char *pone_porque(int r)
 		return "ya tiene contraseña (se la han puesto mientras tanto): entre con ella";
 	case NO_PUEDE:
 		return "es de administrador y ya hay otro con contraseña: que se la ponga él (USUARIOS clave)";
+	case NO_OLVIDA:
+		return "no se puede quitar lo que quedaba en el Panel a nombre de una cuenta de antes";
 	}
 	return cu_porque(r);
 }

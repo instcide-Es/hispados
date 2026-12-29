@@ -7,11 +7,14 @@
  *    prueba), [E0-b] la defensa de fondo: por cu_cambia no llega a la base
  *    ninguna cuenta con campos que rompan el formato, ni nombres ni uid
  *    repetidos, ni una base sin administrador; y cu_lee_e cuenta lo que no
- *    entiende y lo que no cabe.
+ *    entiende y lo que no cabe. Y [E0-c] cu_olvida: lo que el Panel guarda
+ *    por el nombre de una cuenta (2fa.txt, conocidas.txt).
  * La última línea, «cu_puede_poner: 4 de 4» (la mira pruebas.sh). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include "cuentas.h"
 
 static int bien, mal;
@@ -137,6 +140,64 @@ static void defensa(void)
 	r = cu_cambia(mete, &m);
 	mira(r == CU_MAL_ROTA && !strcmp(lee_base(), t) && strstr(cu_porque(r), "7 líneas que no se entienden (la 2)"), "con líneas raras, cu_cambia no escribe y dice cuántas y dónde");
 }
+
+static void pon(const char *ruta, const char *t)
+{
+	FILE *f = fopen(ruta, "w");
+
+	if (!f) {
+		perror(ruta);
+		exit(2);
+	}
+	fputs(t, f);
+	fclose(f);
+}
+
+static char *lee(const char *ruta)
+{
+	static char t[4000];
+	FILE *f = fopen(ruta, "r");
+	size_t n = f ? fread(t, 1, sizeof t - 1, f) : 0;
+
+	if (f)
+		fclose(f);
+	t[n] = 0;
+	return t;
+}
+
+/* [E0-c] cu_olvida: lo que el Panel guarda por el nombre de una cuenta */
+static void olvida(void)
+{
+	static const char *F2 = CU_CASA "/.hispa/panel/2fa.txt", *CO = CU_CASA "/.hispa/panel/conocidas.txt";
+	static const char dosfa[] = "# el 2FA del Panel Hispa\n"
+				    "ana:AAAABBBBCCCCDDDDEEEEFFFFGGGG2222:5:s$h,s$h\n"
+				    "anamaria:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h\n"
+				    "alta:ana:99999999999:s$h\n"
+				    "alta:anamaria:99999999999:s$h\n"
+				    "alta:OOOOPPPPQQQQRRRRSSSSTTTTUUUU4444:9:s$h\n"
+				    "ana-2:VVVVWWWWXXXXYYYYZZZZ222233334444:1:\n";
+	static const char conocidas[] = "ana 203.0.113.1\nanamaria 203.0.113.2\nana 2001:db8::1\nana-2 203.0.113.3\n";
+	int x;
+
+	mkdir(CU_CASA "/.hispa/panel", 0700);
+	unlink(F2);
+	unlink(CO);
+	mira(cu_olvida("ana") == 0, "cu_olvida sin archivos del Panel: nada que quitar (0)");
+	pon(F2, dosfa);
+	pon(CO, conocidas);
+	x = cu_olvida("ana");
+	mira(x == 4 && !strcmp(lee(F2), "# el 2FA del Panel Hispa\nanamaria:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h\nalta:anamaria:99999999999:s$h\n"
+					"alta:OOOOPPPPQQQQRRRRSSSSTTTTUUUU4444:9:s$h\nana-2:VVVVWWWWXXXXYYYYZZZZ222233334444:1:\n")
+	     && !strcmp(lee(CO), "anamaria 203.0.113.2\nana-2 203.0.113.3\n"),
+	     "cu_olvida(«ana»): su 2FA, su código de alta y sus dos IP (4 líneas); ni «anamaria», ni «ana-2», ni la cuenta «alta», ni los comentarios");
+	mira(cu_olvida("ana") == 0, "cu_olvida(«ana») otra vez: 0");
+	x = cu_olvida("alta");
+	mira(x == 1 && !strstr(lee(F2), "OOOOPPPP") && strstr(lee(F2), "alta:anamaria:99999999999:s$h\n"), "cu_olvida(«alta»): la línea del 2FA de la cuenta «alta» (1), no los códigos de alta de las demás");
+	mira(cu_olvida("Mal:Nombre") < 0 && cu_olvida("") < 0 && cu_olvida("../x") < 0, "cu_olvida con algo que no es un nombre: no");
+	unlink(F2);
+	unlink(CO);
+	rmdir(CU_CASA "/.hispa/panel");
+}
 #endif
 
 int main(void)
@@ -163,6 +224,7 @@ int main(void)
 	     && !cu_clave_valida("$a\nb") && !cu_clave_valida("$a b"), "el campo de la contraseña: vacío o un PHC; con «:», salto de línea o espacio, no");
 #ifdef CU_PRUEBA
 	defensa();
+	olvida();
 #endif
 	printf("cuentas, las piezas: %d bien, %d mal\n", bien, mal);
 	memset(u, 0, sizeof u);
