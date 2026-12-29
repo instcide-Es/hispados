@@ -3136,10 +3136,26 @@ if [ $c = 85 ] && [ $c2 = 0 ] && [ "$MA12" = "$MD12" ] && hay "$E12/m1.txt" "^IN
    && grep -q 'set root=(hd0,msdos1)' "$E12/grubm.cfg" && grep -q 'chainloader +1' "$E12/grubm.cfg"; then
   ok "[etapa 12] junto a Windows en un disco MBR, por la BIOS: las dos de Windows, la firma del disco y sus entradas, iguales; dos primarias nuevas y GRUB en la MBR y detrás; arranca solo (con «Windows» en el menú: chainloader +1)"
 else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c2; Windows $( [ "$MA12" = "$MD12" ] && echo igual || echo CAMBIADO))$(command -v mkntfs > /dev/null || echo '; FALTA mkntfs (ntfs-3g) en este equipo: el Windows de mentira no es NTFS, INSTALAR no lo ve y GRUB queda sin «Windows»'): $(s12 "$E12/m1.txt" | grep -E '^INSTALAR: (MAL|la tabla|instalado)' | paste -sd '|') || $(s12 "$E12/m2.txt" | grep -E '^Sistema|^Cargador|error' | head -3 | paste -sd '|')"; fi
+# copia_nueva.sh (el camino de Hispa-Servidor: BusyBox escribe la copia B), en
+# el anfitrión: su prueba, con el nombre con «+» y su mutante
+if command -v busybox > /dev/null; then
+  o12=$(bash "$IN/prueba_copia_nueva.sh" 2>&1); c=$?
+  if [ $c = 0 ] && grep -q "^copia_nueva: [0-9]* bien, 0 mal$" <<< "$o12" && grep -q "con el comprobador de antes (sin el «+»), ese mismo sistema se rechaza" <<< "$o12"; then
+    ok "[etapa 12] copia_nueva.sh en el anfitrión ($(tail -1 <<< "$o12" | sed 's/^copia_nueva: //')): un sistema con libstdc++.so.6 en prog/ se escribe en la copia B con su modulos.cfg; con el comprobador de antes (sin el «+»), se rechazaba; los nombres que no valen para GRUB, no"
+  else ko "[etapa 12] copia_nueva.sh en el anfitrión (código $c): $(grep '^  MAL' <<< "$o12" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 <<< "$o12")"; fi
+else echo "  (sin busybox en este equipo: la prueba de copia_nueva.sh se salta)"; fi
 # 5. ACTUALIZAR, en el NVMe instalado (1): el catálogo firmado, la descarga que sigue, la copia B, un paquete
 SV12=$E12/srv; mkdir -p "$SV12" "$E12/srvmal" "$E12/srvviejo" "$E12/srv2" "$E12/srv3"
 CT12="python3 -I $IN/catalogo64.py"
-$CT12 sistema "$SV12/SISTEMA-0.99.1.H64" 0.99.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+# (el sistema nuevo lleva SIEMPRE en prog/ un nombre con «+», MAS+MAS.TXT, de
+# más de 1 MB para que vaya suelto y no dentro de HISPA64.PAQ: como el
+# libstdc++.so.6 de los sistemas hechos con el compilador cruzado, pero sin
+# depender de que esta imagen lleve C++. Un ACTUALIZAR que no admitía el «+» en
+# los nombres de modulos.cfg no podía actualizar ninguno de esos sistemas, y
+# sin el cruzado esta prueba no lo veía)
+P12N=$E12/prognuevo; mkdir -p "$P12N"; cp -l "$P12"/* "$P12N/" 2> /dev/null || cp "$P12"/* "$P12N/"
+yes "MAS+MAS.TXT: un nombre con su signo de sumar, para modulos.cfg" | head -c 1100000 > "$P12N/MAS+MAS.TXT"
+$CT12 sistema "$SV12/SISTEMA-0.99.1.H64" 0.99.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12N"
 cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
 $CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
 cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
@@ -3171,15 +3187,17 @@ srv12 PQ112 "$E12/srvsinpq"; srv12 PQ212 "$E12/srvpqmala"; srv12 PQ312 "$E12/srv
 U12="ACTUALIZAR --si --desde http://10.0.2.2"
 # shellcheck disable=SC2086
 arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PQ112/64/{intro}{indicador}$U12:$PQ212/64/{intro}{indicador}$U12:$PQ312/64/{intro}{indicador}$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+saca12 "$D12" 3 "$E12/s3u.part"; mtype -i "$E12/s3u.part" ::boot/B/modulos.cfg 2> /dev/null | tr -d '\r' > "$E12/modulosB.cfg"
 if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ni Ed25519 ni ML-DSA-65)$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, las de PRUEBA (no las de la familia)): " \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
+   && grep -q "^module2 /boot/B/prog/MAS+MAS.TXT MAS+MAS.TXT$" "$E12/modulosB.cfg" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.16.4; grubenv actual=A nueva=B probar=1$"; then
-  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519 y ML-DSA-65); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
-else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
+  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519 y ML-DSA-65); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')», con MAS+MAS.TXT (un nombre con «+») en su modulos.cfg; el grubenv (nueva=B probar=1); el paquete «hola»"
+else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c; MAS+MAS.TXT en el modulos.cfg de la copia B: $(grep -c 'MAS+MAS.TXT' "$E12/modulosB.cfg" 2> /dev/null)): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # [Hispa-Servidor] la doble firma, en el sistema instalado (de la misma vuelta)
 if hay "$E12/u1.txt" "^ACTUALIZAR: MAL: al catálogo le falta la firma ML-DSA-65$" && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ML-DSA-65)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (Ed25519)$" \

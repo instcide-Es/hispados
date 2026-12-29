@@ -44,6 +44,18 @@ if [ $c = 0 ] && grep -q "^copia_nueva: bien (la copia B" <<< "$o" && grep -q "^
    && grep -q "^nueva=B$" "$W/sistema/boot/grubenv" && grep -q "^probar=1$" "$W/sistema/boot/grubenv"; then
   ok "un sistema bueno: la copia B escrita, modulos.cfg con sus 4 módulos (sin las .sig; SSHD.xz como SSHD; libstdc++.so.6, con su «+») y el grubenv (nueva=B probar=1)"
 else ko "el bueno (código $c): $(tail -n 3 <<< "$o" | paste -sd '|') | $(paste -sd '|' <<< "$m")"; fi
+# 1 bis. el mutante: con el comprobador de nombres de antes (sin el «+»), ese
+# mismo sistema bueno se rechazaba entero («un nombre que no vale»): ningún
+# sistema hecho con el compilador cruzado (libstdc++.so.6) se podía actualizar
+sed 's/\*\[!A-Za-z0-9\._+-\]\*/*[!A-Za-z0-9._-]*/' "$W/copia_nueva.sh" > "$W/copia_vieja.sh"
+if cmp -s "$W/copia_nueva.sh" "$W/copia_vieja.sh"; then ko "el mutante no se ha podido hacer (el comprobador de nombres de copia_nueva.sh ha cambiado de forma)"
+else
+  prepara; cp "$W/sistema/boot/grubenv" "$W/grubenv.antes"
+  o=$(PATH="$W/bin:$PATH" "$BB" sh "$W/copia_vieja.sh" "$W/bueno.H64" 2>&1); c=$?
+  if [ $c = 1 ] && grep -q "^copia_nueva: MAL: un programa con un nombre que no vale para GRUB" <<< "$o" && cmp -s "$W/grubenv.antes" "$W/sistema/boot/grubenv" && [ ! -e "$W/sistema/boot/B/modulos.cfg" ]; then
+    ok "con el comprobador de antes (sin el «+»), ese mismo sistema se rechaza: la prueba lo ve"
+  else ko "el mutante (el comprobador sin el «+») no falla (código $c): $(tail -n 2 <<< "$o" | paste -sd '|')"; fi
+fi
 # 2. nombres que no valen para GRUB
 for raro in "CON ESPACIO" "$(printf 'DOS\nmultiboot2 x')" "A;B" "ñandú"; do
   prepara; cp "$W/sistema/boot/grubenv" "$W/grubenv.antes"
