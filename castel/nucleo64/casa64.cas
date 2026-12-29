@@ -672,8 +672,9 @@ módulo Casa64
     ; corte de luz: primero /casa/.hispa/migra (con el nombre), confirmado
     ; en el diario; luego cada renombre (cada uno, una operación del VFS: el
     ; diario lo deja hecho o sin hacer, nunca a medias); la base; y al final
-    ; se quita la marca. Si al arrancar sigue la marca, se acaba lo que
-    ; quedaba (con el mismo nombre). 0, o el error
+    ; se quita la marca. Si al arrancar sigue la marca y aún no hay base, se
+    ; acaba lo que quedaba (con el mismo nombre); con la base ya en su sitio,
+    ; solo se quita la marca ([cuentas E0], abajo). 0, o el error
     ; [vps] de uno en uno: dos ENTRAR a la vez (la consola y SSH, en la imagen
     ; de un VPS sin cuentas) no crean dos «primeras» cuentas: el segundo
     ; espera, y luego ve /casa/.hispa/usuarios y le da EEXIST (sin el
@@ -699,7 +700,25 @@ módulo Casa64
         variable a_medias: bool
         si casa_m = NADA entonces devolver ENODEV fin
         a_medias := está_casa("/.hispa/migra")
-        si está_casa("/.hispa/usuarios") y no a_medias entonces devolver EEXIST fin
+        ; [cuentas E0] con la base en su sitio no se toca NADA, tampoco si
+        ; sigue la marca. La base nace entera (usuarios.nue y renombrar, el
+        ; paso 4) y la marca se quita después (el 5): si están las dos, el
+        ; corte fue entre el 4 y el 5 (o la marca no se pudo quitar, o la ha
+        ; puesto alguien con uid 0) y lo único que queda es quitarla. Antes
+        ; se «acababa» la migración: la base, escrita otra vez con una sola
+        ; cuenta de administrador SIN contraseña (las demás, perdidas), y las
+        ; casas de los demás (/casa/OTRO), movidas dentro de la del primero.
+        ; Esté como esté la base (también dañada): presente = no tocar.
+        si está_casa("/.hispa/usuarios") entonces
+            si a_medias entonces
+                r := vfs_borra(nulo, "/casa/.hispa/migra", falso)
+                vfs_sync()
+                escribir("Casa: quedaba la marca de pasar la casa al primer usuario (/casa/.hispa/migra) con la base de cuentas ya escrita: ")
+                si r < 0 entonces escribir("no se puede quitar (", r, "); ") sino escribir("quitada; ") fin
+                escribir("ni la base ni las casas se tocan\n")
+            fin
+            devolver EEXIST
+        fin
         b := reserva(LARGO_BASE)
         si b = nulo entonces devolver ENOMEM fin
         cuenta[0] := 0
