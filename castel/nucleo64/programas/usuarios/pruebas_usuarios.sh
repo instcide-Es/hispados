@@ -57,6 +57,7 @@ CL='Clave-ñ€9x'; PHC=$("$A/bin/haz_phc" "$CL"); PHC2=$("$A/bin/haz_phc" "Otra
 base() {   # la base de siempre: una administradora, una cuenta normal y una sin contraseña
   { echo "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano."
     echo "anamaria:1000:1:Ana María:$PHC"; echo "pepe:1001:0:Pepe:$PHC2"; echo "nueva:1002:0:Nueva:"; } > "$B"
+  rm -f "$B.uid"   # (base nueva, contador nuevo: [E0-4] el último uid dado, que si no pasa de una prueba a otra)
   mkdir -p "$C/anamaria" "$C/pepe" "$C/nueva"
 }
 cuentas() { grep -c '^[a-z]' "$B"; }
