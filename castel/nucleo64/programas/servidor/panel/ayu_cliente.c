@@ -599,6 +599,10 @@ void cliente_al_arrancar(void)
 				 panel_cliente(), cli_dir(), cli_dir());
 		return;
 	}
+	if (cierra_ca(err, sizeof err) < 0) {
+		p_apunta("mTLS: al arrancar: %s; la lista de revocados, en el siguiente repaso", err);
+		return;
+	}
 	prepara_dir();
 	if (publica("ca.pem", cliente_ca_publica()) < 0)
 		p_apunta("mTLS: no se puede poner el certificado de la autoridad en %s: %s", cliente_ca_publica(), strerror(errno));
@@ -612,6 +616,7 @@ void cliente_al_arrancar(void)
 	} else
 		publica("crl.pem", cliente_crl_publica());
 	idx_lee(1);
+	abre_ca();
 }
 
 /* ---- la consola ---- */
@@ -649,7 +654,8 @@ static int c_ca(void)
 		printf("PANEL: hace falta la orden OPENSSL (paquete «acme»: ADMIN ACTUALIZAR instala-cd).\n");
 		return 1;
 	}
-	if (prepara_dir() < 0) {
+	mkdir(p_dir_panel(), 0700);
+	if (mkdir(cli_dir(), 0700) < 0 && errno != EEXIST) {
 		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
 		return 1;
 	}
@@ -657,6 +663,11 @@ static int c_ca(void)
 	snprintf(cn, sizeof cn, "/CN=Panel Hispa - clientes (%s)", id);
 	if (cierra_ca(err, sizeof err) < 0) {
 		printf("PANEL: %s.\n", err);
+		return 1;
+	}
+	if (prepara_dir() < 0) {
+		abre_ca();
+		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
 		return 1;
 	}
 	if (hay_ca() || openssl(a, sal, sizeof sal) != 0) {
@@ -714,8 +725,9 @@ static int emite(const char *cuenta, const char *aparato, int dias, int compatib
 {
 	char err[300];
 	int x;
-	if (prepara_dir() < 0) {
-		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
+	/* (prepara_dir, dentro: reescribe ca.cnf, y dos a la vez se pisaban) */
+	if (!hay_ca()) {
+		printf("PANEL: aún no está la autoridad de los clientes: «ADMIN PANEL cliente ca».\n");
 		return -1;
 	}
 	if (cierra_ca(err, sizeof err) < 0) {
