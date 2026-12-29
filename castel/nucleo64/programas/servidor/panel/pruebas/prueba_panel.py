@@ -439,6 +439,48 @@ if modo == 'anfitrion':
     mira(j['estado'] == 'bien' and ' 101 ' in l and acc and 'hola-de-la-terminal-42' in t,
          'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno; el CSRF en Sec-WebSocket-Protocol); una orden por el pty y su salida', (l, t[-300:]))
     mira(' 101 ' not in lu and ' 422 ' in lu, '[auditoría B8] el CSRF en la dirección (?csrf=, que queda en los registros): ya no vale', lu)
+    # [E0-a, 29/12/2026] «cambiar mi contraseña» (con el 2FA reciente de ahora mismo) y el
+    # cerrojo de la base de cuentas. USUARIOS, el de la prueba (pruebas_panel.sh lo compila)
+    import fcntl
+    ub = A + '/casa/.hispa/usuarios'
+    USU = A + '/bin/USUARIOS'
+    linea = lambda c: [x for x in open(ub, encoding='utf-8').read().split('\n') if x.startswith(c + ':')]
+    a0, p0 = linea('anamaria'), linea('pepe')
+    NUEVA = 'Otra-clave-ñ-7'
+    # 1. con el cerrojo tomado por otro: espera lo suyo (2 s), dice que no y no escribe
+    fc = open(ub + '.cerrojo', 'a')
+    fcntl.flock(fc, fcntl.LOCK_EX)
+    t0 = time.time()
+    j2 = n.api('clave', {'actual': CLAVE, 'nueva': NUEVA, 'otra': NUEVA})
+    t1 = time.time() - t0
+    a1 = linea('anamaria')
+    fcntl.flock(fc, fcntl.LOCK_UN)
+    fc.close()
+    mira(j2['estado'] == 'mal' and 'ocupada' in j2['texto'] and a1 == a0 and 1.5 < t1 < 8,
+         '[E0-a] «cambiar mi contraseña» con el cerrojo de la base tomado por otra orden: el ayudante espera 2 s, dice que está ocupada y no escribe', (j2, t1, a1 == a0))
+    # 2. «USUARIOS clave pepe» esperando la contraseña (con la base leída antes); mientras, el
+    # panel cambia la de anamaria; al acabar USUARIOS, las dos están cambiadas
+    us = subprocess.Popen([USU, 'clave', 'pepe'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    visto = b''
+    while b'nueva de pepe' not in visto:
+        x = us.stdout.read(1)
+        if not x:
+            break
+        visto += x
+    j3 = n.api('clave', {'actual': CLAVE, 'nueva': NUEVA, 'otra': NUEVA})
+    a2 = linea('anamaria')
+    sal = us.communicate(b'Pepe-nueva-4\nPepe-nueva-4\n', timeout=60)[0]
+    a3, p3 = linea('anamaria'), linea('pepe')
+    # (como estaban, para lo que sigue: la de anamaria por el panel, con la nueva; la de pepe, a mano)
+    j4 = n.api('clave', {'actual': NUEVA, 'nueva': CLAVE, 'otra': CLAVE})
+    j5 = Nav(ip=ip_nueva()).api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    t = open(ub, encoding='utf-8').read()
+    if p3 and p0:
+        open(ub, 'w', encoding='utf-8').write(t.replace(p3[0], p0[0]))
+    mira(j3['estado'] == 'bien' and len(a2) == 1 and a2 != a0 and a3 == a2 and len(p3) == 1 and p3 != p0 and 'cambiada' in sal.decode('utf-8', 'replace')
+         and j4['estado'] == 'bien' and j5['estado'] == 'bien' and re.fullmatch(r'anamaria:1000:1:Ana María:\$argon2id\$v=19\$m=65536,t=3,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}', a3[0]) is not None,
+         '[E0-a] «USUARIOS clave pepe» esperando la contraseña y, mientras, «cambiar mi contraseña» en el panel: al acabar, las dos cambiadas (USUARIOS ya no pisa la del panel con la base que leyó antes); y se vuelve a la de antes con la nueva',
+         (j3, a2 != a0, a3 == a2, p3 != p0, sal[-200:], j4, j5))
     # [auditoría B1] 5 terminales una tras otra (cada una, cerrada): antes, la 5.ª ya no se abría
     ls = []
     for _ in range(5):

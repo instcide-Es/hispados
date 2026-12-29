@@ -368,18 +368,20 @@ nluR() { grep -cE "^R	.*/CN=luisa\.[a-z0-9]*$" "$CD/index.txt"; }
 sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa" > "$C/.hispa/usuarios"; sleep 4; cp "$M/usuarios.luisa" "$C/.hispa/usuarios"; sleep 25; fa=$(nluR)
 # b) sin ADMIN, pero la base con una línea que no se entiende: nada
 { sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa"; echo "Esto:no:es:una:cuenta"; } > "$C/.hispa/usuarios"; sleep 25; fb=$(nluR)
-# c) sin ADMIN, con 32 cuentas (CU_MAX: cu_lee corta ahí): nada
-{ sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa"; for k in $(seq 1 29); do printf 'relleno%02d:%d:0:Relleno:\n' "$k" $((1100 + k)); done; } > "$C/.hispa/usuarios"; sleep 25; fc=$(nluR)
-# d) sin ADMIN y la base bien: los 5, revocados (como mucho 4 por repaso)
-sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa" > "$C/.hispa/usuarios"
+# c) sin ADMIN, con 33 cuentas (caben 32, CU_MAX: la base está cortada, las de detrás «no existirían»): nada
+{ sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa"; for k in $(seq 1 30); do printf 'relleno%02d:%d:0:Relleno:\n' "$k" $((1100 + k)); done; } > "$C/.hispa/usuarios"; sleep 25; fc=$(nluR)
+# d) [E0-e] sin ADMIN y la base bien, con 32 cuentas JUSTAS (llena, no cortada): los 5, revocados
+# (como mucho 4 por repaso). Antes, con 32 no se revocaba nunca nada
+{ sed 's/^luisa:1002:1:/luisa:1002:0:/' "$M/usuarios.luisa"; for k in $(seq 1 29); do printf 'relleno%02d:%d:0:Relleno:\n' "$k" $((1100 + k)); done; } > "$C/.hispa/usuarios"
+n32=$(grep -c '^[a-z]' "$C/.hispa/usuarios")
 mx=0; for k in $(seq 1 100); do r=$(nluR); [ "$r" -gt 0 ] && [ "$r" -lt 5 ] && mx=$r; [ "$r" = 5 ] && break; sleep 0.5; done
 lr2=$(nluR); lrv=$(grep -cE "^V	.*/CN=anamaria\.portatil$" "$CD/index.txt")
 cp "$M/usuarios.antes" "$C/.hispa/usuarios"
-if [ "$lu" = " movil tableta c3 c4 c5" ] && [ "$fa" = 0 ] && [ "$fb" = 0 ] && [ "$fc" = 0 ] && [ "$lr2" = 5 ] && [ "$mx" = 4 ] && [ "$lrv" = 1 ] \
+if [ "$lu" = " movil tableta c3 c4 c5" ] && [ "$fa" = 0 ] && [ "$fb" = 0 ] && [ "$fc" = 0 ] && [ "$n32" = 32 ] && [ "$lr2" = 5 ] && [ "$mx" = 4 ] && [ "$lrv" = 1 ] \
    && grep -q "«luisa» ya no es de administrador: su certificado de cliente «luisa.movil»" "$A/ayudante4.txt" \
    && openssl crl -in "$C/.conf/nginx-panel/clientes.crl" -noout -text 2>&1 | grep -qi "Serial Number: 0*$sl1"; then
-  ok "[mTLS] una cuenta que deja de ser de administrador: quitar y devolver ADMIN en 4 s no revoca nada; con una línea rara en la base, o con 32 cuentas (CU_MAX), tampoco; con la base bien, el ayudante revoca sus 5 certificados (4 en un repaso y el otro en el siguiente; van a la lista de revocados); los de las demás cuentas, no"
-else ko "[mTLS] cuenta sin ADMIN: emitidos «$lu»; revocados ida-y-vuelta $fa, línea rara $fb, 32 cuentas $fc, al final $lr2/5 (a medias $mx), portatil V $lrv | $(grep -a 'luisa' "$A/ayudante4.txt" | tail -2 | paste -sd ' ' | cut -c1-250)"; fi
+  ok "[mTLS] una cuenta que deja de ser de administrador: quitar y devolver ADMIN en 4 s no revoca nada; con una línea rara en la base, o con 33 cuentas (caben 32: cortada), tampoco; con la base bien y LLENA (32 cuentas justas), el ayudante revoca sus 5 certificados (4 en un repaso y el otro en el siguiente; van a la lista de revocados); los de las demás cuentas, no"
+else ko "[mTLS] cuenta sin ADMIN: emitidos «$lu»; revocados ida-y-vuelta $fa, línea rara $fb, 33 cuentas $fc, con $n32 cuentas justas al final $lr2/5 (a medias $mx), portatil V $lrv | $(grep -a 'luisa' "$A/ayudante4.txt" | tail -2 | paste -sd ' ' | cut -c1-250)"; fi
 # (MT-3) «fuera» con el puerto abierto a todos: se niega; y si se abre luego por otro camino
 # (el cortafuegos del núcleo cambiado, no PANEL desde), el ayudante rehace la configuración sin exención
 mo0=$(pc modo fuera)

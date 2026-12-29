@@ -17,6 +17,9 @@
 #   - CRON (una tarea de verdad), una copia de una web (tar), las bases de
 #     datos con un MARIADB de mentira (lo que se le pide) e importar de un
 #     aaPanel (su default.db hecho con sqlite3);
+#   - (E0) las cuentas: «cambiar mi contraseña» con el cerrojo de la base y a
+#     la vez que USUARIOS (prueba_panel.py), y lo que el panel guarda por el
+#     nombre de la cuenta (el 2FA, las IP de siempre): pruebas_cuentas.sh;
 #   - (mTLS) entrar con certificado de cliente: pruebas_mtls.sh (con el NGINX
 #     del paquete de verdad si está: NGINX_PAQ, o build/paquetes/nginx/...).
 # Lo que arranca, en su grupo (setsid) y se para con kill -- -PGID.
@@ -50,6 +53,7 @@ if nice gcc -std=gnu11 -O2 $W -I"$P" -I"$U" -I"$MC" -I"$SQ" -DCU_BASE="\"$A/casa
      "$U/cuentas.c" "$MC/monocypher.c" "$A/o/sqlite3.o" -lm 2> "$A/cc.txt" \
    && nice gcc -std=gnu11 -O2 $W -I"$P" -o "$A/unidad" "$AQUI/prueba_unidad.c" "$P/util.c" "$P/totp.c" "$P/qr.c" 2>> "$A/cc.txt" \
    && nice gcc -std=gnu11 -O2 -I"$U" -I"$MC" -o "$A/haz_phc" "$AQUI/haz_phc.c" "$U/cuentas.c" "$MC/monocypher.c" 2>> "$A/cc.txt" \
+   && nice gcc -std=gnu11 -O2 -I"$U" -I"$MC" -DCU_PRUEBA -DCU_CASA="\"$A/casa\"" -o "$A/bin/USUARIOS" "$U/usuarios.c" "$U/cuentas.c" "$MC/monocypher.c" 2>> "$A/cc.txt" \
    && nice gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -o "$A/bin/SERVICIO" "$SRV/servicio.c" 2>> "$A/cc.txt"; then
   if grep -qE "servidor/(panel/[a-z_/]*|servicio)\.c:.*warning" "$A/cc.txt"; then ko "[compilar] avisos: $(grep -E 'servidor/(panel/[a-z_/]*|servicio)\.c:.*warning' "$A/cc.txt" | head -3 | paste -sd ' ')"
   else ok "[compilar] PANEL (y las piezas de la prueba) sin avisos (gcc $W)"; fi
@@ -355,6 +359,9 @@ else ko "[importar] $(grep -E '^(mira|importa|basura)' "$A/mas.txt" | cut -c1-30
 if grep -q '^grande mal Demasiado grande (32 MB como mucho).$' "$A/mas.txt"; then
   ok "[cx23] importar 32 MB y 512 octetos: «Demasiado grande» (el mismo tope que archivo-sube; antes lo intentaba leer como SQLite)"
 else ko "[cx23] importar 32 MB y 512 octetos: $(grep -E '^grande' "$A/mas.txt" | cut -c1-200)"; fi
+# ---- (E0, 29/12/2026) las cuentas y lo que el panel guarda por su nombre: pruebas_cuentas.sh ----
+# shellcheck source=pruebas_cuentas.sh
+. "$AQUI/pruebas_cuentas.sh"
 # ---- (mTLS, 28/12/2026) entrar con certificado de cliente: pruebas_mtls.sh (con el NGINX del paquete, si está) ----
 # shellcheck source=pruebas_mtls.sh
 . "$AQUI/pruebas_mtls.sh"
