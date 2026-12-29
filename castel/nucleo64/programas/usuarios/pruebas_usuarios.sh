@@ -1,0 +1,187 @@
+#!/bin/bash
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nucleo64/programas/usuarios/pruebas_usuarios.sh SALIDA - las cuentas de
+# Hispa-64 (USUARIOS y ENTRAR, con cuentas.c) en el anfitrión (Linux, sin root):
+# compilados con -DCU_PRUEBA y -DCU_CASA (la casa, en SALIDA/casa; sin núcleo;
+# quién lo pide, de CU_PRUEBA_UID: sin ella, uid 0). Eso solo existe al
+# compilar: los de verdad no miran el entorno.
+#   - lo de siempre: lista, crea, clave, admin, borra (la casa a borrados), el
+#     único administrador, la contraseña del que lo pide;
+#   - (E0-a) el cerrojo de la base: una orden que espera la contraseña mientras
+#     otra escribe no pisa lo de la otra (USUARIOS y ENTRAR), no resucita una
+#     cuenta borrada, y doce «crea» a la vez dejan doce cuentas con doce uid;
+#   - (E0-b) el nombre visible: ni saltos de línea, ni «:», ni caracteres de
+#     control; y una base ya rota (líneas larguísimas, repetidas, de más) ni
+#     da cuentas de regalo ni se pisa al escribir.
+# SALIDA no tiene que existir (no se borra nada de antes). Última línea:
+# «usuarios-anfitrion: N bien, M mal».
+set -u
+AQUI=$(cd "$(dirname "$0")" && pwd)
+R=$(cd "$AQUI/../../../.." && pwd)
+A=${1:?uso: pruebas_usuarios.sh SALIDA}
+[ -e "$A" ] && { echo "pruebas_usuarios.sh: «$A» ya existe: otra carpeta (no se borra nada)" >&2; exit 2; }
+mkdir -p "$A"; A=$(cd "$A" && pwd)
+BIEN=0; MAL=0
+ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
+ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
+espera() { local i; for i in $(seq 1 $(($3 * 10))); do grep -aqE -- "$2" "$1" 2> /dev/null && return 0; sleep 0.1; done; return 1; }
+corta() { tr '\n\r' '|~' | cut -c1-"${1:-300}"; }
+echo "== las cuentas (USUARIOS y ENTRAR), en el anfitrión =="
+MC=$R/terceros/monocypher
+C=$A/casa; B=$C/.hispa/usuarios
+mkdir -p "$A/bin" "$C/.hispa"
+W="-Wall -Wextra -Wno-unused-parameter -Wno-unused-result -Wno-format-truncation"
+haz() {   # SALIDA FUENTE [-D...]: con cuentas.c y monocypher
+  local s=$1 f=$2; shift 2
+  # shellcheck disable=SC2086
+  gcc -std=gnu11 -O2 $W -DCU_PRUEBA -DCU_CASA="\"$C\"" "$@" -I"$AQUI" -I"$MC" -o "$A/bin/$s" "$f" "$AQUI/cuentas.c" "$MC/monocypher.c" 2>> "$A/cc.txt"
+}
+: > "$A/cc.txt"
+if haz USUARIOS "$AQUI/usuarios.c" && haz ENTRAR "$AQUI/entrar.c" && haz haz_phc "$AQUI/../servidor/panel/pruebas/haz_phc.c" && haz prueba_cuentas "$AQUI/prueba_cuentas.c"; then
+  if grep -q "usuarios/[a-z_]*\.[ch]:.*warning" "$A/cc.txt"; then ko "[compilar] avisos: $(grep 'warning' "$A/cc.txt" | head -3 | corta)"
+  else ok "[compilar] USUARIOS, ENTRAR y cuentas.c sin avisos (gcc $W)"; fi
+else ko "[compilar] $(grep -m3 error "$A/cc.txt" | corta)"; echo "usuarios-anfitrion: $BIEN bien, $MAL mal"; exit 1; fi
+U() { "$A/bin/USUARIOS" "$@" 2>&1; }
+pc=$("$A/bin/prueba_cuentas" 2>&1)
+if [ $? = 0 ]; then ok "[piezas] $(tail -1 <<< "$pc")"; else ko "[piezas] prueba_cuentas: $(corta <<< "$pc")"; fi
+CL='Clave-ñ€9x'; PHC=$("$A/bin/haz_phc" "$CL"); PHC2=$("$A/bin/haz_phc" "Otra-clave-2")
+base() {   # la base de siempre: una administradora, una cuenta normal y una sin contraseña
+  { echo "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano."
+    echo "anamaria:1000:1:Ana María:$PHC"; echo "pepe:1001:0:Pepe:$PHC2"; echo "nueva:1002:0:Nueva:"; } > "$B"
+  mkdir -p "$C/anamaria" "$C/pepe" "$C/nueva"
+}
+cuentas() { grep -c '^[a-z]' "$B"; }
+campo() { sed -n "s/^$1://p" "$B" | cut -d: -f"$2"; }   # CUENTA N (1 uid, 2 admin, 3 visible, 4 contraseña)
+
+# ---- lo de siempre ----
+base
+o1=$(U lista)
+o2=$(printf 'Luis-clave-1\nLuis-clave-1\n' | U crea luis)
+o3=$(printf '\n' | U crea "Carolina María" --visible Carolina)
+o4=$(printf 'x\ny\nAdmin-clave-3\nAdmin-clave-3\n' | U crea jefa --admin)
+if grep -q "^USUARIOS: 3 usuarios:$" <<< "$o1" && grep -q "^  anamaria  *uid 1000, administrador, «Ana María», con contraseña$" <<< "$o1" && grep -q "^  nueva  *uid 1002, «Nueva», sin contraseña (la pondrá al entrar)$" <<< "$o1" \
+   && grep -q "USUARIOS: cuenta «luis» creada: uid 1003, su casa /casa/luis$" <<< "$o2" && [ -d "$C/luis/Documentos" ] && grep -q '^luis:1003:0:luis:\$argon2id\$v=19\$m=65536,t=3,p=1\$[A-Za-z0-9+/]\{22\}\$[A-Za-z0-9+/]\{43\}$' "$B" \
+   && grep -q "USUARIOS: cuenta «carolinamaria» creada: uid 1004, su casa /casa/carolinamaria; sin contraseña (la pondrá al entrar)$" <<< "$o3" && grep -q "^carolinamaria:1004:0:Carolina:$" "$B" \
+   && grep -q "no son iguales: otra vez" <<< "$o4" && grep -q "USUARIOS: cuenta «jefa» creada: uid 1005, administrador, su casa /casa/jefa$" <<< "$o4" && [ "$(campo jefa 2)" = 1 ] && [ "$(cuentas)" = 6 ]; then
+  ok "[siempre] lista; crea luis (con su contraseña, en Argon2id PHC), «Carolina María» (cuenta carolinamaria, sin contraseña) y jefa --admin (dos contraseñas distintas: otra vez): uid 1003, 1004 y 1005, cada una con su casa"
+else ko "[siempre] lista y crea: $(corta 200 <<< "$o1") // $(corta 200 <<< "$o2") // $(corta 200 <<< "$o3") // $(corta 300 <<< "$o4") // $(cut -c1-40 "$B" | corta 400)"; fi
+o1=$(printf 'x\nx\n' | U crea luis); o2=$(U crea "9-_" < /dev/null); o3=$(U crea firmware < /dev/null); mkdir -p "$C/ocupada"; o4=$(U crea ocupada < /dev/null)
+o5=$(printf 'mala\n' | CU_PRUEBA_UID=1000 U crea otra); o6=$(printf 'Otra-clave-2\n' | CU_PRUEBA_UID=1001 U crea otra); o7=$(printf '%s\n\n' "$CL" | CU_PRUEBA_UID=1000 U crea otra)
+if grep -q "ya hay una cuenta «luis»" <<< "$o1" && grep -q "«9-_» no vale para una cuenta" <<< "$o2" && grep -q "«firmware» no vale" <<< "$o3" && grep -q "ya hay algo que se llama ocupada en /casa" <<< "$o4" \
+   && grep -q "contraseña mala: no se hace nada" <<< "$o5" && grep -q "solo un administrador crea cuentas" <<< "$o6" && grep -q "cuenta «otra» creada: uid 1006" <<< "$o7" && [ "$(cuentas)" = 7 ]; then
+  ok "[siempre] crea: una que ya está, un nombre que no vale, «firmware» y una carpeta que ya hay en /casa, no; con la contraseña mala del que lo pide (3 s) o sin ser administrador, no; con la buena de la administradora, sí"
+else ko "[siempre] crea, lo que no: $(corta 120 <<< "$o1") // $(corta 120 <<< "$o2") // $(corta 120 <<< "$o3") // $(corta 120 <<< "$o4") // $(corta 160 <<< "$o5") // $(corta 160 <<< "$o6") // $(corta 200 <<< "$o7")"; fi
+a=$(campo pepe 4)
+o1=$(printf 'Pepe-nueva-4\nPepe-nueva-4\n' | U clave pepe); b=$(campo pepe 4)
+o2=$(printf 'Otra-clave-2\nx\nx\n' | CU_PRUEBA_UID=1001 U clave); o3=$(printf 'Pepe-nueva-4\nPepe-5\nPepe-5\n' | CU_PRUEBA_UID=1001 U clave); c=$(campo pepe 4)
+o4=$(printf 'Pepe-5\nx\nx\n' | CU_PRUEBA_UID=1001 U clave anamaria); o5=$(U clave nadie < /dev/null)
+if grep -q "USUARIOS: la contraseña de «pepe», cambiada$" <<< "$o1" && [ "$a" != "$b" ] && grep -q "contraseña mala: no se hace nada" <<< "$o2" && grep -q "la contraseña de «pepe», cambiada" <<< "$o3" && [ "$b" != "$c" ] \
+   && grep -q "solo un administrador cambia la contraseña de otro" <<< "$o4" && [ "$(campo anamaria 4)" = "$PHC" ] && grep -q "no hay ninguna cuenta «nadie»" <<< "$o5"; then
+  ok "[siempre] clave: la de otro (uid 0), la propia con la de ahora (con la de antes, no), la de otro sin ser administrador, no; una cuenta que no hay, no"
+else ko "[siempre] clave: $(corta 160 <<< "$o1") // $(corta 160 <<< "$o2") // $(corta 160 <<< "$o3") // $(corta 200 <<< "$o4") // $(corta 100 <<< "$o5")"; fi
+o1=$(U admin pepe si); x1=$(campo pepe 2); o2=$(U admin pepe no); x2=$(campo pepe 2)
+o3=$(U admin jefa no); o4=$(U admin anamaria no); o5=$(U borra anamaria); o6=$(printf '%s\n' "$CL" | CU_PRUEBA_UID=1000 U borra anamaria)
+o7=$(U borra luis); o8=$(U borra otra --casa); g=$(ls -d "$C/.hispa/borrados/luis-"* 2> /dev/null | head -1)
+if grep -q "^USUARIOS: «pepe» es administrador$" <<< "$o1" && [ "$x1" = 1 ] && grep -q "^USUARIOS: «pepe» ya no es administrador$" <<< "$o2" && [ "$x2" = 0 ] && grep -q "«jefa» ya no es administrador" <<< "$o3" \
+   && grep -q "«anamaria» es el único administrador: hace falta otro antes" <<< "$o4" && grep -q "es el único administrador" <<< "$o5" && grep -q "no se puede borrar la cuenta propia" <<< "$o6" && [ "$(campo anamaria 2)" = 1 ] \
+   && grep -q "^USUARIOS: cuenta «luis» borrada; su casa, guardada en .*/.hispa/borrados/luis-[0-9]* (solo la ve uid 0)$" <<< "$o7" && [ -n "$g" ] && [ -d "$g/Documentos" ] && [ ! -e "$C/luis" ] \
+   && grep -q "^USUARIOS: cuenta «otra» borrada, con su casa$" <<< "$o8" && [ ! -e "$C/otra" ] && ! grep -q "^luis:\|^otra:" "$B" && [ "$(cuentas)" = 5 ]; then
+  ok "[siempre] admin si y no; la única administradora ni deja de serlo ni se borra; la cuenta propia no se borra; borra (su casa, a .hispa/borrados) y borra --casa"
+else ko "[siempre] admin y borra: $(corta 100 <<< "$o1") // $(corta 100 <<< "$o2") // $(corta 100 <<< "$o4") // $(corta 100 <<< "$o5") // $(corta 160 <<< "$o6") // $(corta 200 <<< "$o7") // $(corta 100 <<< "$o8") // quedan $(cuentas)"; fi
+
+# ---- (E0-a) el cerrojo de la base ----
+# 1. «USUARIOS clave pepe» esperando la contraseña; mientras, otra orden crea a luis
+base; a=$(campo pepe 4)
+mkfifo "$A/f1"; "$A/bin/USUARIOS" clave pepe < "$A/f1" > "$A/a1.txt" 2>&1 & h=$!; exec 9> "$A/f1"
+espera "$A/a1.txt" "Contraseña nueva de pepe" 20; o=$(printf 'Luis-clave-1\nLuis-clave-1\n' | U crea luis)
+printf 'Pepe-nueva-4\nPepe-nueva-4\n' >&9; exec 9>&-; wait $h; unlink "$A/f1"
+if grep -q "cuenta «luis» creada" <<< "$o" && grep -q "la contraseña de «pepe», cambiada" "$A/a1.txt" && grep -q "^luis:1003:" "$B" && [ "$(campo pepe 4)" != "$a" ] && [ "$(cuentas)" = 4 ]; then
+  ok "[E0-a] «USUARIOS clave pepe» espera la contraseña; mientras, otra orden crea a luis: al acabar, están las dos cosas (la contraseña nueva de pepe y la cuenta de luis)"
+else ko "[E0-a] «clave» que espera y «crea» a la vez: se pierde lo de la otra: quedan $(cuentas) cuentas ($(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' ')); crea dijo «$(corta 100 <<< "$o")»"; fi
+# 2. ENTRAR parado en «Usuario:» (como la consola de un servidor, días); mientras, USUARIOS
+# crea a marta; luego, en ENTRAR, una cuenta sin contraseña pone la suya
+base
+mkfifo "$A/f2"; "$A/bin/ENTRAR" < "$A/f2" > "$A/a2.txt" 2>&1 & h=$!; exec 9> "$A/f2"
+espera "$A/a2.txt" "Usuario: " 20; o=$(printf '\n' | U crea marta)
+printf 'nueva\nNueva-clave-7\nNueva-clave-7\n' >&9; exec 9>&-; wait $h; unlink "$A/f2"
+if grep -q "cuenta «marta» creada" <<< "$o" && grep -q "^ENTRAR: la contraseña de «nueva», puesta$" "$A/a2.txt" && grep -q "^marta:1003:" "$B" && [ -n "$(campo nueva 4)" ] && [ "$(cuentas)" = 4 ]; then
+  ok "[E0-a] ENTRAR parado en «Usuario:»; mientras, USUARIOS crea a marta; después, en ENTRAR, «nueva» pone su primera contraseña: marta sigue en la base"
+else ko "[E0-a] ENTRAR con la base leída antes: al poner una contraseña pisa lo escrito después: quedan $(cuentas) cuentas ($(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' ')); ENTRAR: $(grep -a '^ENTRAR' "$A/a2.txt" | corta 200)"; fi
+# 3. «USUARIOS clave pepe» esperando; mientras, pepe se borra: no resucita
+base
+mkfifo "$A/f3"; "$A/bin/USUARIOS" clave pepe < "$A/f3" > "$A/a3.txt" 2>&1 & h=$!; exec 9> "$A/f3"
+espera "$A/a3.txt" "Contraseña nueva de pepe" 20; o=$(U borra pepe)
+printf 'Pepe-nueva-4\nPepe-nueva-4\n' >&9; exec 9>&-; wait $h; x=$?; unlink "$A/f3"
+if grep -q "cuenta «pepe» borrada" <<< "$o" && ! grep -q "^pepe:" "$B" && [ "$(cuentas)" = 2 ] && [ $x != 0 ] && ! grep -q "cambiada" "$A/a3.txt"; then
+  ok "[E0-a] «USUARIOS clave pepe» espera; mientras, pepe se borra: la orden que esperaba lo dice ($(grep -a '^USUARIOS' "$A/a3.txt" | tail -1 | cut -c1-90)) y pepe no vuelve a la base"
+else ko "[E0-a] una cuenta borrada mientras otra orden esperaba, resucita: $(cut -d: -f1 "$B" | grep '^[a-z]' | paste -sd ' '); la que esperaba (código $x): $(grep -a '^USUARIOS' "$A/a3.txt" | corta 160)"; fi
+# 4. doce «crea» a la vez
+base
+for k in $(seq 1 12); do ( printf '\n' | "$A/bin/USUARIOS" crea "p$k" > "$A/a4-$k.txt" 2>&1 ) & done; wait
+n=$(grep -c '^p[0-9]*:' "$B"); nu=$(grep '^[a-z]' "$B" | cut -d: -f2 | sort -u | wc -l); nc=$(cat "$A"/a4-*.txt | grep -c "creada")
+if [ "$n" = 12 ] && [ "$nu" = 15 ] && [ "$nc" = 12 ]; then ok "[E0-a] doce «USUARIOS crea» a la vez: las doce cuentas en la base, cada una con su uid (15 uid distintos de 15)"
+else ko "[E0-a] doce «USUARIOS crea» a la vez: $nc dicen «creada», pero en la base hay $n de las 12, y $nu uid distintos de $(cuentas) cuentas"; fi
+for k in $(seq 1 12); do unlink "$A/a4-$k.txt"; done
+
+# ---- (E0-b) el nombre visible y una base rota ----
+# 1. un salto de línea en el nombre visible: una línea de regalo (administradora, sin contraseña)
+base
+o=$(printf 'Equis-clave-1\nEquis-clave-1\n' | U crea equis --visible "$(printf 'Equis\nmalo:1005:1::')"); l=$(U lista)
+if ! grep -q "^malo:" "$B" && ! grep -q "malo .*administrador" <<< "$l" && [ "$(grep -c '^[a-z]' "$B")" -le 4 ] && [ "$(grep -vc '^[a-z#]' "$B")" = 0 ]; then
+  ok "[E0-b] «USUARIOS crea equis --visible 'Equis⏎malo:1005:1::'»: no ($(head -1 <<< "$o" | cut -c1-110)); en la base no hay ninguna cuenta «malo»"
+else ko "[E0-b] un salto de línea en el nombre visible mete una línea en la base: $(grep -a 'malo' <<< "$l" | corta 200) // la base: $(cut -c1-40 "$B" | grep -v '^#' | corta 300)"; fi
+# 2. un retorno de carro: al leerla, la línea se corta ahí y la cuenta se queda «sin contraseña»
+base
+o=$(printf 'Erre-clave-1\nErre-clave-1\n' | U crea erre --visible "$(printf 'Erre\rque')"); l=$(U lista)
+if ! grep -q "erre .*sin contraseña" <<< "$l" && ! grep -q "$(printf '\r')" "$B"; then
+  ok "[E0-b] «--visible 'Erre\\rque'» (un retorno de carro): no ($(head -1 <<< "$o" | cut -c1-110)); ninguna cuenta se queda «sin contraseña» al leer la base"
+else ko "[E0-b] un retorno de carro en el nombre visible: la cuenta, creada con contraseña, se lee «sin contraseña» (la pondría el primero que entrara): $(grep -a 'erre' <<< "$l" | corta 200)"; fi
+# 3. otros caracteres de control, 0x7F, «:», UTF-8 roto y uno larguísimo: nada raro en la base
+base
+malos=0; cuales=""
+while IFS= read -r v; do
+  v=$(printf '%b' "$v"); printf '\n' | U crea rara --visible "$v" > "$A/b3.txt"
+  if grep -q "^rara:" "$B"; then
+    vis=$(sed -n 's/^rara:[0-9]*:[01]:\(.*\):[^:]*$/\1/p' "$B")
+    if [ "$(sed -n '/^rara:/p' "$B" | tr -cd ':' | wc -c)" != 4 ] || [ "$vis" != "$v" ] || LC_ALL=C grep -q '[[:cntrl:]]' <<< "$vis" || ! iconv -f UTF-8 -t UTF-8 <<< "$vis" > /dev/null 2>&1 || [ ${#vis} -gt 63 ]; then malos=$((malos + 1)); cuales="$cuales «$(printf '%q' "$v" | cut -c1-30)»"; fi
+    U borra rara --casa > /dev/null
+  fi
+done <<'E'
+Tab\tulador
+Esc\033[2Jape
+Su\0177primir
+Dos:puntos
+Lat\0351n-1 suelto
+Corta\0303
+\0355\0240\0200 sustituto
+\0300\0257 de más
+C1 \0302\0205 siguiente línea
+Separa\0342\0200\0250línea
+Nombre larguísimo que no cabe en los sesenta y tres octetos del campo y se cortaría por la mitad de una letra con acento: ñandú
+E
+o1=$(printf '\n' | U crea buena --visible "José Ángel Ñandú-O'Hara (el 2.º)"); o2=$(printf '\n' | U crea china --visible "王小明 😀")
+if [ "$malos" = 0 ] && grep -q "^buena:1003:0:José Ángel Ñandú-O'Hara (el 2.º):$" "$B" && grep -q "^china:1004:0:王小明 😀:$" "$B"; then
+  ok "[E0-b] el nombre visible: tabulador, ESC, 0x7F, «:», Latin-1 suelto, UTF-8 cortado, un sustituto, una forma de más, un C1, U+2028 y uno de más de 63 octetos: ninguno llega a la base cambiado ni cortado (se niegan); «José Ángel Ñandú-O'Hara (el 2.º)» y «王小明 😀», sí"
+else ko "[E0-b] el nombre visible: $malos llegan a la base cambiados, cortados o con lo que no debe:$cuales // buena: $(corta 100 <<< "$o1") // china: $(corta 100 <<< "$o2")"; fi
+unlink "$A/b3.txt"
+# 4. leer una base ya rota: una línea larguísima (el trozo que sobra no es otra cuenta), una
+# cuenta repetida, un uid repetido, un uid que no es un número, campos de menos
+{ echo "# Hispa-64: las cuentas"; echo "anamaria:1000:1:Ana María:$PHC"
+  printf '# %s' "$(head -c 509 /dev/zero | tr '\0' 'x')"; echo "cola:1010:1::"
+  echo "pepe:1001:0:Pepe:$PHC2"; echo "pepe:1011:1:Pepe el otro:"; echo "doble:1000:1:El uid de Ana:"; echo "letras:1012x:1:Uid raro:"; echo "corta:1013:1"; echo "nueva:1002:0:Nueva:"; } > "$B"
+l=$(U lista)
+if grep -q "anamaria .*uid 1000, administrador" <<< "$l" && grep -q "pepe  *uid 1001, «Pepe»" <<< "$l" && grep -q "nueva  *uid 1002" <<< "$l" && ! grep -q "cola\|uid 1011\|doble\|letras\|corta" <<< "$l" && grep -q "^USUARIOS: 3 usuarios" <<< "$l"; then
+  ok "[E0-b] leer una base rota: el trozo que sobra de una línea de más de 511 octetos no es una cuenta; ni la segunda «pepe», ni otra con el uid de anamaria, ni un uid «1012x», ni una línea con campos de menos: las tres buenas, y nada más"
+else ko "[E0-b] leer una base rota da cuentas que no debe: $(grep -a 'cola\|uid 1011\|doble\|letras\|corta\|usuarios' <<< "$l" | corta 400)"; fi
+# 5. escribir sobre una base que no se ha leído entera (33 cuentas; o una línea que no se
+# entiende): antes que perder lo que no se ha leído, no se escribe
+base; for k in $(seq 1 30); do printf 'relleno%02d:%d:0:Relleno %d:\n' "$k" $((1100 + k)) "$k" >> "$B"; done
+o=$(printf 'Pepe-nueva-4\nPepe-nueva-4\n' | U clave pepe); n1=$(cuentas)
+x1=0; grep -q "^relleno30:1130:" "$B" && [ "$n1" = 33 ] && x1=1
+base; echo "Esto:no:es:una:cuenta" >> "$B"; echo "tambien:1020:0:Vale:" >> "$B"; o2=$(U admin pepe si)
+x2=0; grep -q "^Esto:no:es:una:cuenta$" "$B" && grep -q "^tambien:1020:" "$B" && x2=1
+if [ $x1 = 1 ] && [ $x2 = 1 ]; then
+  ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -a '^USUARIOS' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
+else ko "[E0-b] escribir sobre una base no leída entera pierde lo no leído: con 33 cuentas, tras «clave pepe» quedan $n1 (¿la 33.ª sigue? $x1); con una línea rara, tras «admin pepe si», ¿sigue la línea? $x2 // $(corta 120 <<< "$o") // $(corta 120 <<< "$o2")"; fi
+echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
+[ "$MAL" = 0 ]

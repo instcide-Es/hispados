@@ -19,7 +19,19 @@
 
 long cu_nucleo(long op, const char *nombre)
 {
+#ifdef CU_PRUEBA
+	/* (las pruebas del anfitrión, usuarios/pruebas_usuarios.sh: solo al
+	 * compilar, nunca en el de verdad) sin núcleo: la tabla no hace falta, la
+	 * casa «está» y la de antes no se pasa */
+	(void)nombre;
+	if (op == 2) {
+		errno = ENOSYS;
+		return -1;
+	}
+	return 0;
+#else
 	return syscall(601, op, nombre);
+#endif
 }
 
 void cu_borra(void *p, size_t n)
@@ -88,7 +100,7 @@ int cu_escribe(const cu_usuario *u, int n)
 	FILE *f;
 	int k, fd, bien;
 
-	mkdir("/casa/.hispa", 0700);
+	mkdir(CU_CASA "/.hispa", 0700);
 	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	if (fd < 0)
 		return -1;
@@ -215,11 +227,11 @@ unsigned cu_uid_libre(const cu_usuario *u, int n)
 int cu_crea_casa(const char *nombre)
 {
 	static const char *dentro[] = { "", "/Documentos", "/Descargas", "/.config" };
-	char r[96];
+	char r[sizeof CU_CASA + 64];
 	unsigned k;
 
 	for (k = 0; k < sizeof dentro / sizeof dentro[0]; k++) {
-		snprintf(r, sizeof r, "/casa/%s%s", nombre, dentro[k]);
+		snprintf(r, sizeof r, CU_CASA "/%s%s", nombre, dentro[k]);
 		if (mkdir(r, 0700) && errno != EEXIST)
 			return -1;
 	}

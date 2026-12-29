@@ -30,6 +30,19 @@
 #include <sys/stat.h>
 #include "cuentas.h"
 
+#ifdef CU_PRUEBA
+/* (las pruebas del anfitrión, pruebas_usuarios.sh: solo al compilar, nunca en
+ * el de verdad) quién lo pide, de CU_PRUEBA_UID (sin ella, uid 0) */
+static uid_t pr_uid(void)
+{
+	const char *e = getenv("CU_PRUEBA_UID");
+
+	return e ? (uid_t)atoi(e) : 0;
+}
+#define getuid() pr_uid()
+#define geteuid() ((uid_t)0)
+#endif
+
 static cu_usuario U[CU_MAX];
 static int N;
 
@@ -209,10 +222,10 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		{
-			char r[64];
+			char r[sizeof CU_CASA + 32];
 			struct stat st;
 
-			snprintf(r, sizeof r, "/casa/%s", u.nombre);
+			snprintf(r, sizeof r, CU_CASA "/%s", u.nombre);
 			if (stat(r, &st) == 0) {
 				di("ya hay algo que se llama %s en /casa: elija otro nombre", u.nombre);
 				return 1;
@@ -309,7 +322,7 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		if (es_borra) {
-			char de[64], a[128];
+			char de[sizeof CU_CASA + 32], a[sizeof CU_CASA + 96];
 			cu_usuario fuera = U[k];
 
 			for (i = k; i + 1 < N; i++)
@@ -319,13 +332,13 @@ int main(int argc, char **argv)
 				di("no se puede escribir la base (%s)", strerror(errno));
 				return 1;
 			}
-			snprintf(de, sizeof de, "/casa/%s", fuera.nombre);
+			snprintf(de, sizeof de, CU_CASA "/%s", fuera.nombre);
 			if (con_casa) {
 				nftw(de, borra_uno, 16, FTW_DEPTH | FTW_PHYS);
 				di("cuenta «%s» borrada, con su casa", fuera.nombre);
 			} else {
-				mkdir("/casa/.hispa/borrados", 0700);
-				snprintf(a, sizeof a, "/casa/.hispa/borrados/%s-%ld", fuera.nombre, (long)time(NULL));
+				mkdir(CU_CASA "/.hispa/borrados", 0700);
+				snprintf(a, sizeof a, CU_CASA "/.hispa/borrados/%s-%ld", fuera.nombre, (long)time(NULL));
 				if (rename(de, a))
 					di("cuenta «%s» borrada; su casa no se ha podido guardar (%s)", fuera.nombre, strerror(errno));
 				else

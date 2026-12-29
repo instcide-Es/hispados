@@ -16,8 +16,11 @@
 #define CUENTAS_H
 #include <stddef.h>
 
+#ifndef CU_CASA		/* (las pruebas del anfitrión las cambian al compilar: nunca el entorno) */
+#define CU_CASA "/casa"
+#endif
 #ifndef CU_BASE		/* (las pruebas del panel en el anfitrión la cambian al compilar) */
-#define CU_BASE "/casa/.hispa/usuarios"
+#define CU_BASE CU_CASA "/.hispa/usuarios"
 #endif
 #define CU_MAX 32
 #define CU_PRIMER_UID 1000
