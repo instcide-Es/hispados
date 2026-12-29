@@ -75,5 +75,18 @@ e1=$(pn 2fa alta); sa1=$(sec2 alta); e2=$(pn 2fa-quita alta); sa2=$(sec2 alta); 
 if grep -q "^El 2FA de «alta»" <<< "$e1" && [ ${#sa1} = 32 ] && grep -q "el 2FA de «alta», quitado" <<< "$e2" && [ -z "$sa2" ] && [ "$al" = 1 ]; then
   ok "[E0] una cuenta de antes que se llama «alta» (a una nueva ya no se le da ese nombre): su 2FA se da de alta, se lee y se quita (antes su línea se tomaba por un código de alta mal escrito y «no tenía 2FA»); el código de alta de luisa, intacto"
 else ko "[E0] la cuenta «alta»: 2fa «$(head -1 <<< "$e1" | cut -c1-60)» (secreto ${#sa1}); 2fa-quita «$(cut -c1-80 <<< "$e2")»; ¿sigue su línea? «${#sa2}»; el código de alta de luisa: $al"; fi
+# [E0-2] si 2fa.txt no se puede leer (mayor de lo que se lee, o sin permiso), NO se escribe: antes
+# «no se ha podido leer» era «no hay 2FA de nadie», y al guardar el de uno se escribía el archivo
+# con solo esa entrada: se perdía el 2FA de todos los demás administradores
+cp "$A/e0-usuarios.antes" "$UB"; cp "$A/e0-2fa.antes" "$F2"; sA=$(sec2 anamaria)
+echo "luisa:1002:1:Luisa:$("$A/haz_phc" "$CL")" >> "$UB"
+{ cat "$A/e0-2fa.antes"; head -c 1200000 /dev/zero | tr '\0' 'x' | fold -w 100 | sed 's/^/# /'; } > "$F2"
+g1=$(pn alta luisa); sB=$(sec2 anamaria); t1=$(wc -c < "$F2")
+cp "$A/e0-2fa.antes" "$F2"; chmod 000 "$F2"; g2=$(pn alta luisa); g3=$(pn 2fa-quita luisa); chmod 600 "$F2"; sC=$(sec2 anamaria)
+cp "$A/e0-2fa.antes" "$F2"; g4=$(pn alta luisa); sD=$(sec2 anamaria); al4=$(grep -c "^alta:luisa:" "$F2")
+if [ ${#sA} = 32 ] && [ "$sB" = "$sA" ] && [ "$t1" -gt 1200000 ] && [ "$sC" = "$sA" ] && grep -q "no se puede guardar" <<< "$g1" && grep -q "no se puede guardar" <<< "$g2" \
+   && ! grep -q "Código de alta" <<< "$g1$g2" && grep -q "Código de alta del 2FA para «luisa»" <<< "$g4" && [ "$sD" = "$sA" ] && [ "$al4" = 1 ]; then
+  ok "[E0-2] con 2fa.txt que no se puede leer (más de 1 MiB, o sin permiso), «PANEL alta luisa» no escribe y lo dice («$(grep -a 'PANEL: ' <<< "$g1" | head -1 | cut -c1-110)»): el 2FA de anamaria sigue (antes se escribía el archivo con solo la entrada de luisa y se perdía el de los demás); leyéndose bien, sí"
+else ko "[E0-2] 2fa.txt ilegible y se escribe con solo una entrada: el secreto de anamaria (${#sA}) ¿sigue con el archivo grande? $([ "$sB" = "$sA" ] && echo sí || echo NO) (ahora $t1 octetos); ¿sin permiso? $([ "$sC" = "$sA" ] && echo sí || echo NO); «$(head -1 <<< "$g1" | cut -c1-100)» «$(head -1 <<< "$g2" | cut -c1-100)» «$(head -1 <<< "$g3" | cut -c1-80)»; leyéndose bien: «$(head -1 <<< "$g4" | cut -c1-60)» ($al4)"; fi
 # como estaba (las pruebas que siguen: la base y el 2FA de antes)
 cp "$A/e0-usuarios.antes" "$UB"; cp "$A/e0-2fa.antes" "$F2"; if [ -f "$A/e0-conocidas.antes" ]; then cp "$A/e0-conocidas.antes" "$CO"; else rm -f "$CO"; fi

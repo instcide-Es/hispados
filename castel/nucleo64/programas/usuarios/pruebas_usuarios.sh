@@ -297,12 +297,29 @@ printf 'anamaria 203.0.113.1\npepe 203.0.113.2\npepe 203.0.113.3\n' > "$CO"
 o=$(U borra pepe)
 x1=0; grep -q "cuenta «pepe» borrada" <<< "$o" && ! grep -q "^pepe:" "$B" && ! grep -q "pepe" "$F2" "$CO" && grep -q "^anamaria:AAAA" "$F2" && grep -q "^anamaria 203.0.113.1$" "$CO" && [ "$(wc -l < "$F2")" = 2 ] && x1=1
 q1="$(grep -c pepe "$F2") líneas en 2fa.txt, $(grep -c pepe "$CO") IP"
-# si no se puede quitar (2fa.txt no es un archivo), la cuenta no se borra, y se dice
-rm -f "$F2"; mkdir "$F2"; o2=$(U borra nueva); x2=0; grep -q "no se puede quitar lo que quedaba en el Panel a nombre de «nueva»" <<< "$o2" && grep -q "^nueva:" "$B" && x2=1
+# [E0-3] el orden: primero la base, después el olvido. Si la base no se puede escribir (aquí,
+# una carpeta donde va su archivo nuevo; en la vida, el disco lleno), la cuenta sigue Y SU 2FA
+# TAMBIÉN (antes se quitaba primero: quedaba viva y sin 2FA)
+base; printf '# el 2FA\nanamaria:AAAABBBBCCCCDDDDEEEEFFFFGGGG2222:5:s$h\npepe:HHHHIIIIJJJJKKKKLLLLMMMMNNNN3333:7:s$h,s$h\n' > "$F2"; printf 'pepe 203.0.113.2\n' > "$CO"
+mkdir "$B.nue"; o3=$(U borra pepe); rmdir "$B.nue"; x3=0
+grep -q "no se puede escribir la base" <<< "$o3" && grep -q "^pepe:" "$B" && grep -q "^pepe:HHHH" "$F2" && grep -q "^pepe 203.0.113.2$" "$CO" && x3=1
+q3="¿pepe en la base? $(grep -c '^pepe:' "$B"); su 2FA: $(grep -c '^pepe:' "$F2") línea; su IP: $(grep -c '^pepe ' "$CO")"
+# y si lo que no se puede es olvidar (2fa.txt no es un archivo): la cuenta se borra igual y se dice
+# lo que ha quedado y cómo quitarlo (lo recoge también el repaso del ayudante)
+rm -f "$F2"; mkdir "$F2"; o2=$(U borra nueva); x2=0; grep -q "cuenta «nueva» borrada" <<< "$o2" && grep -q "PANEL 2fa-quita nueva" <<< "$o2" && ! grep -q "^nueva:" "$B" && x2=1
 rmdir "$F2"
-if [ $x1 = 1 ] && [ $x2 = 1 ]; then
-  ok "[E0-c] «USUARIOS borra pepe» (sin ningún ayudante en marcha): su 2FA, su código de alta y sus IP de siempre se quitan en el momento, con la cuenta (lo de anamaria, no); y si no se pueden quitar, la cuenta no se borra y se dice"
-else ko "[E0-c] al borrar una cuenta, lo que el Panel guardaba a su nombre se queda: ¿quitado al borrar? $x1 («$(corta 100 <<< "$o")»; quedan $q1); ¿no se borra si no se puede quitar? $x2 («$(corta 140 <<< "$o2")»)"; fi
+if [ $x1 = 1 ] && [ $x2 = 1 ] && [ $x3 = 1 ]; then
+  ok "[E0-c] «USUARIOS borra pepe» (sin ningún ayudante en marcha): su 2FA, su código de alta y sus IP de siempre se quitan en el momento, con la cuenta (lo de anamaria, no); [E0-3] primero la base y después el olvido: si la base no se puede escribir, la cuenta sigue con su 2FA; si lo que falla es el olvido, la cuenta se borra y se dice lo que ha quedado («PANEL 2fa-quita nueva»)"
+else ko "[E0-c] al borrar una cuenta, lo que el Panel guardaba a su nombre se queda: ¿quitado al borrar? $x1 («$(corta 100 <<< "$o")»; quedan $q1); si el olvido falla, ¿se borra y lo dice? $x2 («$(corta 140 <<< "$o2")»); [E0-3] si la base no se escribe, ¿sigue la cuenta con su 2FA? $x3 ($q3; «$(corta 100 <<< "$o3")»)"; fi
 rm -f "$CO"; rmdir "$C/.hispa/panel"
+# ---- (E0-4) un uid no se da dos veces: borrar la última cuenta y crear otra no reutiliza su uid ----
+base; rm -f "$B.uid"
+o1=$(printf '\n' | U crea efimera); u1=$(campo efimera 1); o2=$(U borra efimera); o3=$(printf '\n' | U crea sucesora); u2=$(campo sucesora 1)
+# (y sin el contador —una base de antes, o el archivo perdido—, lo de siempre: el mayor más uno)
+rm -f "$B.uid"; o4=$(printf '\n' | U crea tercera); u3=$(campo tercera 1)
+if [ "$u1" = 1003 ] && [ -n "$u2" ] && [ "$u2" -gt "$u1" ] && [ "$u3" -gt "$u2" ] && grep -q "cuenta «efimera» borrada" <<< "$o2"; then
+  ok "[E0-4] «crea efimera» (uid $u1), «borra efimera», «crea sucesora»: uid $u2, no el de la borrada (lo que quedara de la primera fuera de su casa no pasa a ser de la nueva); sin el contador, el mayor de la base más uno ($u3)"
+else ko "[E0-4] el uid de una cuenta borrada se da otra vez: efimera $u1, borrada, sucesora $u2 (tenía que ser mayor); sin contador, tercera $u3"; fi
+for d in sucesora tercera; do [ -d "$C/$d" ] && rmdir "$C/$d/Documentos" "$C/$d/Descargas" "$C/$d/.config" "$C/$d"; done; rm -f "$B.uid"
 echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]
