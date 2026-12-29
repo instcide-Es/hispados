@@ -954,54 +954,18 @@ static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe
  * vez, para otra persona, el certificado viejo no le serviría a nadie más).
  * Revocar no tiene vuelta, así que (F-2, auditoría de Claude 1) solo con la
  * base de cuentas leída entera y bien: ni con un error, ni con alguna línea
- * que cu_lee se salta sin decir nada (nombre raro, uid que no es un número,
- * una línea demasiado larga), ni con CU_MAX cuentas (cu_lee corta ahí: las de
- * detrás «no existirían»). Y visto DOS repasos seguidos (10 s y 20 s): quitar
+ * que no se entiende (nombre raro, uid que no es un número, una línea
+ * demasiado larga...), ni con más cuentas de las que caben (las de detrás «no
+ * existirían»). [E0-e, 29/12/2026] Eso lo dice ahora quien lee (cu_lee_e, en
+ * cuentas.c: cuenta las líneas raras y las cuentas que sobran); antes se
+ * miraba aquí aparte y, sin poder saber si cu_lee había cortado, con CU_MAX
+ * cuentas justas (32: la base LLENA, no cortada) no se revocaba nunca nada.
+ * Y visto DOS repasos seguidos (10 s y 20 s): quitar
  * y devolver ADMIN en un momento no revoca. (F-3) Como mucho HUERF_TOPE por
  * repaso, con el cerrojo una vez y una sola lista de revocados al final (el
  * ayudante es un solo hilo: el panel no se queda sin atender) */
 #define HUERF_TOPE 4
 #define HUERF_VISTOS 64
-
-/* 1 si la base de cuentas se ha leído entera y sin líneas raras */
-static int base_entera(int n)
-{
-	FILE *f;
-	char l[512];
-	int raras = 0, buenas = 0;
-	if (n < 0 || n >= CU_MAX)
-		return 0;
-	f = fopen(CU_BASE, "r");
-	if (!f)
-		return 0;
-	while (fgets(l, sizeof l, f)) {
-		char *dp, *uid;
-		size_t ll = strlen(l);
-		if (ll && l[ll - 1] != '\n' && !feof(f)) {
-			raras++;	/* (más larga que lo que lee cu_lee) */
-			break;
-		}
-		l[strcspn(l, "\r\n")] = 0;
-		if (!l[0] || l[0] == '#')
-			continue;
-		dp = strchr(l, ':');
-		if (!dp) {
-			raras++;
-			continue;
-		}
-		*dp = 0;
-		uid = dp + 1;
-		uid[strcspn(uid, ":")] = 0;
-		if (!cu_nombre_valido(l) || !uid[0] || strspn(uid, "0123456789") != strlen(uid))
-			raras++;
-		else if (atoi(uid) >= CU_PRIMER_UID)
-			buenas++;
-	}
-	if (ferror(f))
-		raras++;
-	fclose(f);
-	return !raras && buenas == n;
-}
 
 static int huerfanos(void)
 {
@@ -1010,10 +974,11 @@ static int huerfanos(void)
 	char ahora_v[HUERF_VISTOS][72], hechos_s[HUERF_TOPE][72], cns[HUERF_TOPE][50], err[4200], sal[4000], f[200];
 	int ahora_n = 0, nh = 0, i, j, k, sin[HUERF_TOPE];
 	cu_usuario u[CU_MAX];
-	int n = cu_lee(u, CU_MAX);
+	cu_leida le;
+	int n = cu_lee_e(u, CU_MAX, &le);
 	if (!hay_ca())
 		return 0;
-	if (!base_entera(n)) {
+	if (n < 0 || !cu_entera(&le)) {
 		nvistos = 0;	/* (se empieza otra vez a contar) */
 		return 0;
 	}
