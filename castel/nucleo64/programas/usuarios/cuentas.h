@@ -138,6 +138,11 @@ void cu_cuenta_de(const char *visible, char *cuenta);	/* «Ana María» → «an
  * puede apuntar (errno). cu_uid_apunta: que el contador no quede por debajo */
 unsigned cu_uid_libre(const cu_usuario *u, int n);
 int cu_uid_apunta(unsigned uid);
+/* ¿se entiende el contador? 0 sí (o no lo hay: una base de antes); -1 si está
+ * pero no se puede leer o no trae un uid, con el porqué en t: así se cuenta
+ * solo desde el mayor de la base, y el uid de una cuenta borrada podría darse
+ * otra vez. Para avisar (antes de cu_uid_libre o cu_uid_apunta, que lo rehacen) */
+int cu_uid_contador(char *t, size_t cabe);
 int cu_crea_casa(const char *nombre);		/* /casa/NOMBRE y sus carpetas; 0 o -1 */
 
 int cu_hash(const char *clave, char *phc, size_t cabe);	/* 0, o -1 (sin memoria) */

@@ -151,6 +151,8 @@ struct cambio {
 	int pide_admin;
 	int cuantas;		/* (lo que había, para decirlo) */
 	cu_usuario fuera;	/* 'b': la que se ha quitado */
+	char uid_raro[300];	/* (crea, borra) el contador de uid no se entiende: para avisar */
+	int uid_mal;		/* 'b': el errno de no poder apuntar su uid en el contador (0, bien) */
 };
 enum { NO_YA_HAY = 1, NO_CABEN, NO_ESTA, NO_OTRA, NO_YO, NO_UNICO, NO_PROPIA, NO_OLVIDA, NO_UID };
 
@@ -175,6 +177,7 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 		 * siempre, fuera ANTES de que exista; si no se puede, no se crea */
 		if (cu_olvida(c->u.nombre) < 0)
 			return NO_OLVIDA;
+		cu_uid_contador(c->uid_raro, sizeof c->uid_raro);
 		c->u.uid = cu_uid_libre(u, *n);
 		if (!c->u.uid)
 			return NO_UID;
@@ -198,8 +201,12 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 		u[k].admin = c->si;
 		return 0;
 	}
-	/* [E0-4] (su uid no se vuelve a dar: que conste aunque el contador sea de después) */
-	cu_uid_apunta(u[k].uid);
+	/* [E0-4] (su uid no se vuelve a dar: que conste aunque el contador sea de
+	 * después). Si no se puede apuntar, la cuenta se borra igual (quitar una
+	 * cuenta no espera), y se dice: cambia() */
+	cu_uid_contador(c->uid_raro, sizeof c->uid_raro);
+	if (cu_uid_apunta(u[k].uid) < 0)
+		c->uid_mal = errno ? errno : EIO;
 	c->fuera = u[k];
 	for (i = k; i + 1 < *n; i++)
 		u[i] = u[i + 1];
@@ -214,7 +221,15 @@ static int cambia(struct cambio *c, int yo)
 
 	if (yo >= 0)
 		snprintf(c->yo, sizeof c->yo, "%s", U[yo].nombre);
+	c->uid_raro[0] = 0;
+	c->uid_mal = 0;
 	r = cu_cambia(cambio, c);
+	/* (lo del contador de uid, que conste: en la consola y en el registro) */
+	if (c->uid_raro[0])
+		di("aviso: %s", c->uid_raro);
+	if (r == 0 && c->uid_mal)
+		di("aviso: no se ha podido apuntar el uid %u de «%s» en el contador (" CU_BASE ".uid: %s): podría darse otra vez a una cuenta nueva", c->fuera.uid, c->fuera.nombre,
+		   strerror(c->uid_mal));
 	switch (r) {
 	case 0:
 		return 0;

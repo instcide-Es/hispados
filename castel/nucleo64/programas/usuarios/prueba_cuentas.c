@@ -142,7 +142,7 @@ static void defensa(void)
 	mira(r == CU_MAL_ROTA && !strcmp(lee_base(), t) && strstr(cu_porque(r), "7 líneas que no se entienden (la 2)"), "con líneas raras, cu_cambia no escribe y dice cuántas y dónde");
 }
 
-/* [cuentas E0] «aquí hubo cuentas» (CU_HUBO) y la regla de cu_hay */
+/* [cuentas E0] «aquí hubo cuentas» (CU_HUBO), la regla de cu_hay y el contador de uid */
 static void hubo(void)
 {
 	char antes[2000], t[400];
@@ -150,6 +150,7 @@ static void hubo(void)
 	cu_leida e;
 	struct mete m = { 'b', "Pepe" };
 	int n, r;
+	FILE *f;
 
 	snprintf(antes, sizeof antes, "# las cuentas\nanamaria:1000:1:Ana María:%s\npepe:1001:0:Pepe:\n", PHC);
 	pon_base(antes);
@@ -172,6 +173,19 @@ static void hubo(void)
 	n = cu_hay(u, CU_MAX, &e);
 	mira(r == 0 && n == CU_MAL_ROTA && errno && errno != ENOENT && access(CU_HUBO, F_OK) < 0, "cu_hay: un enlace colgante en el sitio de la base no es «sin cuentas»: dañada (no se puede leer), y no pone la marca");
 	unlink(CU_BASE);
+	/* el contador de uid: bien, no está, con basura, vacío */
+	unlink(CU_BASE ".uid");
+	mira(cu_uid_contador(t, sizeof t) == 0, "el contador de uid: si no lo hay, no es un fallo (una base de antes)");
+	f = fopen(CU_BASE ".uid", "w"); fputs("1234\n", f); fclose(f);
+	mira(cu_uid_contador(t, sizeof t) == 0, "el contador de uid: con un uid, bien");
+	f = fopen(CU_BASE ".uid", "w"); fputs("999999\n", f); fclose(f);
+	mira(cu_uid_contador(t, sizeof t) < 0 && strstr(t, "no trae un uid"), "el contador de uid: con un número que no es un uid, se dice");
+	f = fopen(CU_BASE ".uid", "w"); fclose(f);
+	mira(cu_uid_contador(t, sizeof t) < 0 && strstr(t, "no trae un uid"), "el contador de uid: vacío, se dice");
+	unlink(CU_BASE ".uid");
+	mkdir(CU_BASE ".uid", 0700);
+	mira(cu_uid_contador(t, sizeof t) < 0 && strstr(t, "no se puede leer"), "el contador de uid: una carpeta en su sitio, se dice (no se puede leer)");
+	rmdir(CU_BASE ".uid");
 }
 
 static void pon(const char *ruta, const char *t)

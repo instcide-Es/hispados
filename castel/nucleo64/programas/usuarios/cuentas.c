@@ -794,21 +794,47 @@ void cu_cuenta_de(const char *v, char *c)
 	c[n] = 0;
 }
 
-/* [E0-4] el último uid dado (usuarios.uid): 0 si no hay o no se entiende */
-static unsigned uid_ultimo(void)
+/* [E0-4] el último uid dado (usuarios.uid): 0 si no hay o no se entiende. En
+ * *mal (si se pide): 0 si se entiende o no lo hay; si está pero no se puede
+ * leer, su errno; y EINVAL si lo que trae no es un uid */
+static unsigned uid_ultimo(int *mal)
 {
 	char t[32];
 	FILE *f = fopen(CU_BASE ".uid", "re");
 	unsigned v = 0;
+	int m = 0;
 
 	if (!f)
-		return 0;
-	if (fgets(t, sizeof t, f)) {
-		t[strcspn(t, "\r\n")] = 0;
-		v = uid_de(t);
+		m = errno == ENOENT ? 0 : errno ? errno : EIO;
+	else {
+		errno = 0;
+		if (fgets(t, sizeof t, f)) {
+			t[strcspn(t, "\r\n")] = 0;
+			v = uid_de(t);
+			if (!v)
+				m = EINVAL;
+		} else
+			m = ferror(f) ? (errno ? errno : EIO) : EINVAL;
+		fclose(f);
 	}
-	fclose(f);
+	if (mal)
+		*mal = m;
 	return v;
+}
+
+int cu_uid_contador(char *t, size_t cabe)
+{
+	int mal = 0;
+
+	uid_ultimo(&mal);
+	if (!mal)
+		return 0;
+	if (mal == EINVAL)
+		snprintf(t, cabe, "el contador de uid (" CU_BASE ".uid) no trae un uid: se cuenta desde el mayor de la base, y el uid de una cuenta borrada antes podría darse otra vez");
+	else
+		snprintf(t, cabe, "el contador de uid (" CU_BASE ".uid) no se puede leer (%s): se cuenta desde el mayor de la base, y el uid de una cuenta borrada antes podría darse otra vez",
+			 strerror(mal));
+	return -1;
 }
 
 int cu_uid_apunta(unsigned uid)
@@ -821,7 +847,7 @@ int cu_uid_apunta(unsigned uid)
 		errno = EINVAL;
 		return -1;
 	}
-	if (uid_ultimo() >= uid)
+	if (uid_ultimo(NULL) >= uid)
 		return 0;
 	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
@@ -843,7 +869,7 @@ int cu_uid_apunta(unsigned uid)
 
 unsigned cu_uid_libre(const cu_usuario *u, int n)
 {
-	unsigned m = CU_PRIMER_UID - 1, v = uid_ultimo();
+	unsigned m = CU_PRIMER_UID - 1, v = uid_ultimo(NULL);
 	int k;
 
 	for (k = 0; k < n; k++)
