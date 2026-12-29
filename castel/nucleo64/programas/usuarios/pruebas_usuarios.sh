@@ -228,9 +228,10 @@ ent1() {   # EDICIÓN: lo que hace ENTRAR con la base que haya (sin teclear nada
 abre() { grep -q "INTERPRETE ABIERTO\|cree antes la del administrador\|Nombre (por ejemplo" <<< "$1"; }
 dice_rota() { grep -q "ENTRAR: la base de cuentas está dañada" <<< "$1" && grep -q "no se entra" <<< "$1"; }
 m1=""; d1=""
-for caso in rara carpeta vacia soloadmin0 comentarios; do
+for caso in rara carpeta vacia soloadmin0 comentarios colgante; do
   rm -f "$B"; [ -d "$B" ] && rmdir "$B"
   case $caso in
+    colgante) ln -s "$C/.hispa/no-existe" "$B" ;;   # (un enlace que no lleva a ningún sitio: fopen da ENOENT, pero «algo» hay)
     rara) echo "esto no es una cuenta" > "$B" ;;
     carpeta) mkdir "$B" ;;
     vacia) : > "$B" ;;
@@ -248,8 +249,8 @@ for caso in rara carpeta vacia soloadmin0 comentarios; do
   done
   [ -d "$B" ] && rmdir "$B"
 done
-# sin archivo: sin cuentas de verdad (lo de siempre)
-rm -f "$B"; o=$(ent1 escritorio); o2=$(ent1 servidor); x0=0
+# sin archivo (y sin la marca de que hubo cuentas): sin cuentas de verdad (lo de siempre)
+rm -f "$B" "$B.hubo"; o=$(ent1 escritorio); o2=$(ent1 servidor); x0=0
 grep -q "INTERPRETE ABIERTO SIN CONTRASEÑA (HISPA_SIN_ENTRADA=1)" <<< "$o" && grep -q "aún no hay ninguna cuenta" <<< "$o2" && ! dice_rota "$o" && ! dice_rota "$o2" && x0=1
 # en el servidor, sin archivo pero con la primera entrada ya hecha (hubo cuentas): tampoco (como SSHD)
 : > "$C/.hispa/primera-entrada.txt"; o3=$(ent1 servidor); o4=$(ent1 escritorio); unlink "$C/.hispa/primera-entrada.txt"; x3=0
@@ -322,5 +323,36 @@ if [ "$u1" = 1003 ] && [ -n "$u2" ] && [ "$u2" -gt "$u1" ] && [ "$u3" -gt "$u2" 
   ok "[E0-4] «crea efimera» (uid $u1), «borra efimera», «crea sucesora»: uid $u2, no el de la borrada (lo que quedara de la primera fuera de su casa no pasa a ser de la nueva); sin el contador, el mayor de la base más uno ($u3)"
 else ko "[E0-4] el uid de una cuenta borrada se da otra vez: efimera $u1, borrada, sucesora $u2 (tenía que ser mayor); sin contador, tercera $u3"; fi
 for d in sucesora tercera; do [ -d "$C/$d" ] && rmdir "$C/$d/Documentos" "$C/$d/Descargas" "$C/$d/.config" "$C/$d"; done; rm -f "$B.uid"
+# ---- (cuentas E0, menor a) «aquí hubo cuentas»: si la base DESAPARECE, no es «sin cuentas» ----
+# La marca (usuarios.hubo) se pone al escribir la base y al leerla con cuentas. Con ella y sin
+# la base: ENTRAR no abre el intérprete (escritorio) ni ofrece crear al administrador (servidor),
+# y USUARIOS no crea «la primera». Sin la marca (nunca hubo cuentas), lo de siempre
+# (quien escribe la base la pone antes: prueba_cuentas, en [piezas]; y quien la lee con cuentas, a las de antes)
+base; rm -f "$B.hubo"; U lista > /dev/null; h1=0; [ -f "$B.hubo" ] && h1=1
+rm -f "$B"; oh1=$(ent1 escritorio); oh2=$(ent1 servidor); oh3=$(U lista; printf '\n' | U crea intruso --admin); h2=0
+! abre "$oh1" && dice_rota "$oh1" && grep -q "ha desaparecido, y aquí hubo cuentas" <<< "$oh1" && ! abre "$oh2" && dice_rota "$oh2" \
+  && grep -q "la base de cuentas está dañada" <<< "$oh3" && [ ! -e "$B" ] && h2=1
+rm -f "$B.hubo"; oh4=$(ent1 escritorio); h3=0; grep -q "INTERPRETE ABIERTO SIN CONTRASEÑA" <<< "$oh4" && h3=1
+if [ $h1 = 1 ] && [ $h2 = 1 ] && [ $h3 = 1 ]; then
+  ok "[E0, menor a] «aquí hubo cuentas» (usuarios.hubo, puesta al escribir la base y al leerla con cuentas): si la base desaparece, ENTRAR no abre el intérprete sin contraseña (escritorio) ni ofrece crear al administrador (servidor), y USUARIOS no crea «la primera»: «$(grep -o 'ENTRAR: la base[^:]*: no se entra' <<< "$oh1" | corta 150)»; sin la marca, lo de siempre"
+else ko "[E0, menor a] la base desaparece y es «sin cuentas»: la marca, al leer con cuentas, $h1; sin base y con marca, ¿cerrado? $h2 (escritorio «$(corta 90 <<< "$oh1")»; servidor «$(corta 90 <<< "$oh2")»; USUARIOS «$(corta 90 <<< "$oh3")»); sin marca, abierto $h3"; fi
+rm -f "$B.hubo"
+[ -d "$C/intruso" ] && rmdir "$C/intruso/Documentos" "$C/intruso/Descargas" "$C/intruso/.config" "$C/intruso"
+# ---- (cuentas E0, menores b y c) el contador de uid: lo que falla, se dice ----
+# b) al borrar, si su uid no se puede apuntar (aquí, una carpeta donde va el archivo nuevo del
+#    contador), la cuenta se borra y se avisa; c) un contador que no se entiende (basura, vacío) o
+#    que no se puede leer (una carpeta) no es «no hay contador» en silencio: se avisa
+base; mkdir "$B.uid.nue"; ob=$(U borra nueva); rmdir "$B.uid.nue"; b1=0
+grep -q "cuenta «nueva» borrada" <<< "$ob" && ! grep -q "^nueva:" "$B" && grep -q "USUARIOS: aviso: no se ha podido apuntar el uid 1002 de «nueva» en el contador" <<< "$ob" && b1=1
+base; echo "basura" > "$B.uid"; oc1=$(printf '\n' | U crea trasbasura); c1=0; grep -q "USUARIOS: aviso: el contador de uid (.*) no trae un uid" <<< "$oc1" && grep -q "^trasbasura:1003:" "$B" && [ "$(cat "$B.uid")" = 1003 ] && c1=1
+base; : > "$B.uid"; oc2=$(U borra nueva); c2=0; grep -q "USUARIOS: aviso: el contador de uid (.*) no trae un uid" <<< "$oc2" && grep -q "cuenta «nueva» borrada" <<< "$oc2" && [ "$(cat "$B.uid")" = 1002 ] && c2=1
+base; mkdir "$B.uid"; oc3=$(printf '\n' | U crea trascarpeta); rmdir "$B.uid"; c3=0
+grep -q "USUARIOS: aviso: el contador de uid (.*) no se puede leer" <<< "$oc3" && grep -q "no se puede dar un uid nuevo" <<< "$oc3" && ! grep -q "^trascarpeta:" "$B" && c3=1
+# (y con el contador bien, o sin él, ningún aviso)
+base; oc4=$(printf '\n' | U crea calmada; U borra calmada); c4=0; ! grep -q "USUARIOS: aviso" <<< "$oc4" && grep -q "cuenta «calmada» borrada" <<< "$oc4" && c4=1
+if [ $b1 = 1 ] && [ $c1 = 1 ] && [ $c2 = 1 ] && [ $c3 = 1 ] && [ $c4 = 1 ]; then
+  ok "[E0, menores b y c] el contador de uid: si al borrar no se puede apuntar el uid, la cuenta se borra y se avisa («$(grep -o 'aviso: no se ha podido apuntar[^(]*' <<< "$ob" | corta 90)»); con el contador con basura o vacío, se avisa y se rehace; con una carpeta en su sitio, se avisa y la cuenta no se crea; con el contador bien, ningún aviso"
+else ko "[E0, menores b y c] el contador de uid falla en silencio: al borrar sin poder apuntar $b1 («$(corta 120 <<< "$ob")»); basura $c1 («$(corta 100 <<< "$oc1")»); vacío $c2 («$(corta 100 <<< "$oc2")»); carpeta $c3 («$(corta 120 <<< "$oc3")»); sin avisos de más $c4 («$(corta 100 <<< "$oc4")»)"; fi
+for d in trasbasura trascarpeta calmada; do [ -d "$C/$d" ] && rmdir "$C/$d/Documentos" "$C/$d/Descargas" "$C/$d/.config" "$C/$d"; done; rm -f "$B.uid"
 echo "usuarios-anfitrion: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]

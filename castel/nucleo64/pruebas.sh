@@ -3664,6 +3664,48 @@ if [ $cortado13 = 1 ] && [ "$(head -1 <<< "$medias13")" = marca ] && hay "$E13/t
    && [ "$(mdir -b -i "$E13/c4.part" :: 2> /dev/null | sed 's|/$||; s|.*/||' | sort | paste -sd ' ')" = ".hispa firmware usuario" ] && fsck13 "$D13B"; then
   ok "[etapa 13] una casa de antes sin «nombre=» pasa a «usuario»; con un corte de luz a mitad (QEMU matado con kill -9 después de mover lo primero: la marca y $(sed -n 2p <<< "$medias13") en /casa/usuario), al arrancar se acaba sola («acabando la que se cortó»): todo en /casa/usuario, la base, sin la marca; fsck.fat, bien"
 else ko "[etapa 13] el corte a mitad de pasar la casa no acaba bien (cortado $cortado13, $(paste -sd ' ' <<< "$medias13"), código $c): $(s13 "$E13/t4.txt" | grep -E '^Casa|^Usuarios' | tail -4 | paste -sd '|'); $(mdir -b -i "$E13/c4.part" :: 2> /dev/null | paste -sd ' '); $(tail -2 "$E13/fsck.txt" 2> /dev/null | paste -sd ' ')"; fi
+# 8 b. [cuentas E0] la marca de la migración VIVA con la base ya en su sitio (un
+# corte entre escribir la base y quitar la marca; o la marca, que no se pudo
+# quitar): al arrancar NO se «acaba» otra vez. Antes, la base se escribía de
+# nuevo con una sola cuenta de administrador sin contraseña y las casas de los
+# demás se movían dentro de la del primero. Con la máquina apagada (mtools):
+# la marca, una base con dos cuentas (una con contraseña) y una línea rara, y
+# la casa de la segunda con una carta
+mete13() { local a b; read -r a b <<< "$(parte13 "$1" 1)"; dd if="$2" of="$1" bs=512 seek="$a" conv=notrunc status=none; }
+printf 'cuenta=usuario\nvisible=usuario\n' > "$E13/migra.txt"
+printf '# Hispa-64: las cuentas\nusuario:1000:1:usuario:$argon2id$v=19$m=65536,t=3,p=1$c2FsZGVwcnVlYmE$bm9lc3VuYWNvbnRyYXNlbmE\nesto no es una cuenta\nana:1001:0:Ana:\n' > "$E13/base5.txt"
+mcopy -o -i "$E13/c4.part" "$E13/migra.txt" ::.hispa/migra && mcopy -o -i "$E13/c4.part" "$E13/base5.txt" ::.hispa/usuarios \
+  && mmd -i "$E13/c4.part" ::ana ::ana/Documentos && mcopy -i "$E13/c4.part" "$E13/carta.txt" ::ana/Documentos/carta.txt && mete13 "$D13B" "$E13/c4.part"
+mb13 "$E13/t5.txt" "casa=nvme0p1 ordenes apagar sinpruebas sinred" "$D13B"
+espera13 "$E13/t5.txt" "^Usuario: " 150 && sleep 0.5 && tec13 "$E13/t5.txt" '{ctrl-d}'
+fin13 60; c=$?
+saca13 "$D13B" "$E13/c5.part"; rm -f "$E13/base5d.txt"; mcopy -n -i "$E13/c5.part" ::.hispa/usuarios "$E13/base5d.txt" 2> /dev/null
+if hay "$E13/t5.txt" "^Casa: quedaba la marca de pasar la casa al primer usuario (/casa/.hispa/migra) con la base de cuentas ya escrita: quitada; ni la base ni las casas se tocan$" \
+   && ! hay "$E13/t5.txt" "^Casa: la casa de antes es ahora" && cmp -s "$E13/base5.txt" "$E13/base5d.txt" && ! mtype -i "$E13/c5.part" ::.hispa/migra > /dev/null 2>&1 \
+   && [ "$(mtype -i "$E13/c5.part" ::ana/Documentos/carta.txt 2> /dev/null)" = "Querida Ana: la carta de la casa de antes." ] && ! mdir -b -i "$E13/c5.part" ::usuario/ana > /dev/null 2>&1 \
+   && [ "$(mdir -b -i "$E13/c5.part" :: 2> /dev/null | sed 's|/$||; s|.*/||' | sort | paste -sd ' ')" = ".hispa ana firmware usuario" ] && fsck13 "$D13B"; then
+  ok "[etapa 13, cuentas E0] la marca de la migración viva con la base ya escrita (dos cuentas, una con contraseña, y una línea rara): al arrancar solo se quita la marca; la base, octeto a octeto la misma; /casa/ana, en su sitio (antes: la base, escrita otra vez con un administrador sin contraseña, y /casa/ana dentro de /casa/usuario); fsck.fat, bien"
+else ko "[etapa 13, cuentas E0] con la marca de la migración viva y la base en su sitio, el núcleo la toca (código $c): $(s13 "$E13/t5.txt" | grep -E '^Casa|^Usuarios' | tail -4 | paste -sd '|'); base: $(tr '\n' '|' < "$E13/base5d.txt" 2> /dev/null | cut -c1-200); /casa: $(mdir -b -i "$E13/c5.part" :: 2> /dev/null | paste -sd ' '); /casa/usuario: $(mdir -b -i "$E13/c5.part" ::usuario 2> /dev/null | paste -sd ' ')"; fi
+# 8 c. [cuentas E0] la base DESAPARECE y «aquí hubo cuentas» (la marca
+# /casa/.hispa/usuarios.hubo, que ponen el núcleo y cuentas.c antes de escribir
+# la base): no es una casa de antes ni «sin cuentas». Ni con «usuarios» en la
+# línea se pasa otra vez la casa «al primer usuario» (antes: las casas de
+# todos, dentro de la de «usuario», administrador sin contraseña), ni ORDENES
+# se queda de intérprete de uid 0 (antes, sin el archivo, no llamaba a ENTRAR):
+# ENTRAR dice que la base ha desaparecido y no entra nadie
+printf 'Hispa-64: aquí hubo cuentas.\n' > "$E13/hubo.txt"
+mcopy -o -i "$E13/c5.part" "$E13/hubo.txt" ::.hispa/usuarios.hubo && mdel -i "$E13/c5.part" ::.hispa/usuarios && mete13 "$D13B" "$E13/c5.part"
+mb13 "$E13/t6.txt" "casa=nvme0p1 usuarios ordenes apagar sinpruebas sinred" "$D13B"
+espera13 "$E13/t6.txt" "^ENTRAR: la base de cuentas está dañada\|^Usuario: \|^Contraseña nueva: \|^/casa> " 150 && sleep 1 && tec13 "$E13/t6.txt" '{ctrl-d}'
+fin13 60; c=$?
+saca13 "$D13B" "$E13/c6.part"
+if hay "$E13/t6.txt" "^Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y la base /casa/.hispa/usuarios no está: la casa no se pasa a nadie" \
+   && hay "$E13/t6.txt" "^ENTRAR: la base de cuentas está dañada (el archivo ha desaparecido, y aquí hubo cuentas" && ! hay "$E13/t6.txt" "^Casa: la casa de antes es ahora" \
+   && ! hay "$E13/t6.txt" "^Usuario: " && ! hay "$E13/t6.txt" "^/casa> " && ! mtype -i "$E13/c6.part" ::.hispa/usuarios > /dev/null 2>&1 \
+   && [ "$(mtype -i "$E13/c6.part" ::ana/Documentos/carta.txt 2> /dev/null)" = "Querida Ana: la carta de la casa de antes." ] && ! mdir -b -i "$E13/c6.part" ::usuario/ana > /dev/null 2>&1 \
+   && [ "$(mdir -b -i "$E13/c6.part" :: 2> /dev/null | sed 's|/$||; s|.*/||' | sort | paste -sd ' ')" = ".hispa ana firmware usuario" ] && fsck13 "$D13B"; then
+  ok "[etapa 13, cuentas E0] la base de cuentas desaparece y queda la marca de que aquí hubo cuentas (usuarios.hubo): ni con «usuarios» en la línea se pasa la casa otra vez al primer usuario (las casas, en su sitio; la base, sin crear), ni queda el intérprete de uid 0: ENTRAR dice que ha desaparecido y no entra nadie"
+else ko "[etapa 13, cuentas E0] la base desaparece (con la marca de que hubo cuentas) y se toma por «sin cuentas» (código $c): $(s13 "$E13/t6.txt" | grep -E '^Casa: (aquí|la casa)|^Usuarios|^ENTRAR|^Usuario: |^/casa> ' | tail -4 | paste -sd '|' | cut -c1-500); /casa: $(mdir -b -i "$E13/c6.part" :: 2> /dev/null | paste -sd ' '); ¿base? $(mtype -i "$E13/c6.part" ::.hispa/usuarios 2> /dev/null | tail -1)"; fi
 # 9. el escritorio (UEFI) con la pantalla de entrada, con la casa de 1 (tres cuentas)
 P13D=${P12:-$T/prog}
 PROGS_DE=$P13D "$AQUI/imagen.sh" "$E13/u" prueba "escritorio sinpruebas sinred casa=nvme0p1" > "$E13/img.txt" 2>&1 || ko "[etapa 13] imagen.sh no hace la imagen: $(tail -2 "$E13/img.txt" | paste -sd ' ')"
@@ -3734,6 +3776,81 @@ read -r e13a <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-entrada.ppm"
 if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
+# 10. [cuentas E0-1] el escritorio (UEFI) con la base de cuentas DAÑADA (una sola
+# línea rara, puesta con la máquina apagada): la entrada, cerrada («Hispa-64:
+# no se puede entrar»), sin cuentas que elegir; ni Intro, ni una contraseña, ni
+# el ratón donde está «Inicio» abren nada. Antes era «sin cuentas»: el
+# escritorio abierto sin contraseña. Y con la base de antes otra vez en su
+# sitio (reparada desde fuera), se entra como siempre. Las capturas:
+# d-rota.ppm, d-rota2.ppm, d-falta.ppm y d-reparada.ppm (y en PNG, en
+# $T/capturas-cuentas)
+ue13() {   # SALIDA: el escritorio por UEFI con la casa de 1 (en segundo plano: Q13)
+  rm -f "$1" "$E13/mon.sock" "$QM13"; cp $OVMF_V "$E13/vars.fd"
+  # shellcheck disable=SC2086
+  qemu-system-x86_64 $KV13 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E13/vars.fd" \
+    -drive file="$E13/u/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
+    -drive file="$D13",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa13 \
+    -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$1" \
+    -monitor unix:"$E13/mon.sock",server,nowait -qmp unix:"$QM13",server,nowait $DBG -no-reboot -nic none > /dev/null 2>&1 &
+  Q13=$!
+}
+saca13 "$D13" "$E13/c9.part"; rm -f "$E13/base9.txt"; mcopy -n -i "$E13/c9.part" ::.hispa/usuarios "$E13/base9.txt" 2> /dev/null
+printf 'esto no es una base de cuentas\n' > "$E13/rota.txt"
+mcopy -o -i "$E13/c9.part" "$E13/rota.txt" ::.hispa/usuarios && mete13 "$D13" "$E13/c9.part"
+S=$E13/d2.txt; ue13 $S
+rota13=0
+if espera13 $S "^VENTANAS: la base de cuentas está dañada (.*): no se entra" 150; then
+  sleep 2; foto13 rota
+  teclas13 '{intro}'; espera13 $S "^VENTANAS: la base de cuentas está dañada (.*): no se entra" 20 2 && sleep 1 \
+    && teclas13 "$PW13{intro}" && espera13 $S "^VENTANAS: la base de cuentas está dañada (.*): no se entra" 20 3 && sleep 1 \
+    && raton13 50 783 clic && sleep 1.5 && foto13 rota2 \
+    && ! hay $S "^VENTANAS: entra " && ! hay $S "^VENTANAS: pantalla de entrada: " && ! hay $S "^VENTANAS: menú Inicio" && ! hay $S "^VENTANAS: arranca /" && rota13=1
+fi
+sleep 1; python3 -I "$AQUI/pantallazo.py" orden "$E13/mon.sock" system_powerdown 2> /dev/null
+fin13 60; c=$?
+rm -f "$E13/base9r.txt"; saca13 "$D13" "$E13/c9.part"; mcopy -n -i "$E13/c9.part" ::.hispa/usuarios "$E13/base9r.txt" 2> /dev/null
+# (y si la base DESAPARECE, con la marca de que aquí hubo cuentas: cerrada también; antes,
+# sin el archivo, el escritorio abierto sin contraseña)
+mcopy -o -i "$E13/c9.part" "$E13/hubo.txt" ::.hispa/usuarios.hubo && mdel -i "$E13/c9.part" ::.hispa/usuarios && mete13 "$D13" "$E13/c9.part"
+S=$E13/d4.txt; ue13 $S
+falta13=0
+if espera13 $S "^VENTANAS: la base de cuentas está dañada (el archivo ha desaparecido, y aquí hubo cuentas.*): no se entra\|^VENTANAS: menú Inicio\|^VENTANAS: escritorio" 150; then
+  sleep 2; foto13 falta
+  teclas13 '{intro}'; sleep 1; raton13 50 783 clic; sleep 1.5
+  hay $S "^VENTANAS: la base de cuentas está dañada (el archivo ha desaparecido, y aquí hubo cuentas.*): no se entra" \
+    && ! hay $S "^VENTANAS: entra " && ! hay $S "^VENTANAS: menú Inicio" && ! hay $S "^VENTANAS: arranca /" && falta13=1
+fi
+sleep 1; python3 -I "$AQUI/pantallazo.py" orden "$E13/mon.sock" system_powerdown 2> /dev/null
+fin13 60; c3=$?
+saca13 "$D13" "$E13/c9.part"
+read -r e13f <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-falta.ppm" 420 200 440 400 F4F5F7 2> /dev/null)"
+if [ $falta13 = 1 ] && [ "${e13f:-0}" -gt 50000 ] && ! mtype -i "$E13/c9.part" ::.hispa/usuarios > /dev/null 2>&1; then
+  ok "[etapa 13, cuentas E0] el escritorio con la base de cuentas desaparecida y la marca de que aquí hubo cuentas: la entrada, cerrada ($e13f puntos de su caja); ni Intro ni el ratón en «Inicio» abren nada; la base, sin crear (captura en $T/capturas-cuentas)"
+else ko "[etapa 13, cuentas E0] el escritorio sin la base (y con la marca de que hubo cuentas) se abre (cerrada $falta13, código $c3, caja ${e13f:-?}): $(s13 "$E13/d4.txt" | grep -E '^VENTANAS: (la base|pantalla|entra|menú Inicio|arranca|con Hispa|no se puede)|^Casa: (aquí|la casa)' | tail -4 | paste -sd '|' | cut -c1-500)"; fi
+# (reparada desde fuera: la base de antes, otra vez)
+mcopy -o -i "$E13/c9.part" "$E13/base9.txt" ::.hispa/usuarios && mete13 "$D13" "$E13/c9.part"
+S=$E13/d3.txt; ue13 $S
+repa13=0
+if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 150; then
+  sleep 2; teclas13 "$PW13{intro}"
+  espera13 $S "^VENTANAS: entra «anamaria» (uid 1000, administrador), su casa /casa/anamaria$" 30 && sleep 2 && foto13 reparada \
+    && ! hay $S "^VENTANAS: la base de cuentas está dañada" && repa13=1
+fi
+sleep 1; python3 -I "$AQUI/pantallazo.py" orden "$E13/mon.sock" system_powerdown 2> /dev/null
+fin13 60; c2=$?
+mkdir -p "$T/capturas-cuentas"
+for f in rota rota2 falta reparada entrada; do [ -f "$E13/d-$f.ppm" ] && python3 -I "$AQUI/pantallazo.py" mira "$E13/d-$f.ppm" "$T/capturas-cuentas/entrada-$f.png" > /dev/null 2>&1; done
+# (la caja de la entrada, la de siempre; la cabecera azul, con la letra blanca; y de
+# la entrada cerrada a la de siempre cambia lo de dentro: sin cuentas que elegir)
+read -r e13b <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-rota.ppm" 420 200 440 400 F4F5F7 2> /dev/null)"
+read -r e13c <<< "$(python3 -I "$AQUI/pantallazo.py" difiere "$E13/d-rota.ppm" "$E13/d-rota2.ppm" 420 200 440 400 2> /dev/null)"
+read -r e13d <<< "$(python3 -I "$AQUI/pantallazo.py" difiere "$E13/d-rota.ppm" "$E13/d-entrada.ppm" 420 200 440 400 2> /dev/null)"
+# (y nada escrito fuera de la caja: a su derecha, el tapiz, como en la entrada de siempre; el
+# renglón del aviso se salía de ella)
+read -r e13e <<< "$(python3 -I "$AQUI/pantallazo.py" difiere "$E13/d-rota.ppm" "$E13/d-entrada.ppm" 864 200 400 400 2> /dev/null)"
+if [ $rota13 = 1 ] && [ $repa13 = 1 ] && [ "${e13b:-0}" -gt 50000 ] && [ "${e13d:-0}" -gt 500 ] && [ "${e13e:-1}" = 0 ] && cmp -s "$E13/rota.txt" "$E13/base9r.txt"; then
+  ok "[etapa 13, cuentas E0-1] el escritorio con la base de cuentas dañada (una línea rara): la entrada, cerrada («no se puede entrar»: $e13b puntos de su caja, $e13d distintos de la de siempre, nada escrito fuera de ella); Intro la mira otra vez y sigue cerrada; ni una contraseña ni el ratón en «Inicio» abren nada (de una captura a otra cambian $e13c puntos); la base, sin tocar; reparada desde fuera (la de antes), la entrada de siempre y se entra (capturas en $T/capturas-cuentas)"
+else ko "[etapa 13, cuentas E0-1] el escritorio con la base dañada no hace lo que debe (cerrada $rota13, reparada $repa13, códigos $c $c2, caja ${e13b:-?}, distintos ${e13d:-?}, fuera de la caja ${e13e:-?}): $(s13 "$E13/d2.txt" | grep -E '^VENTANAS: (la base|pantalla|entra|menú Inicio:|arranca)' | tail -4 | paste -sd '|') || $(s13 "$E13/d3.txt" | grep -E '^VENTANAS: (la base|pantalla|entra|contraseña)' | tail -3 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
 # [estable] (docs/64/HISPA-64.md, sección 37) la ligereza y el aguante, con
 # aguante/aguante.py, por UEFI con KVM, 2 GB y 4 procesadores, con el núcleo
