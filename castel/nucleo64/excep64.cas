@@ -66,6 +66,10 @@ módulo Excep64
     ; la zona de las pilas de los hilos y de los procesadores (Pagina64): cada
     ; sitio, 64 KB; la pila, los 32 KB de arriba (desde la etapa 5); los de abajo, sin poner
     público constante ZONA_PILAS = 0xFFFFE00000000000
+    ; (OJO: la línea de la consola —castel_linea_ini en ccastel.py, tty64.cas—
+    ; reconoce «la misma pila» por dos RSP a menos de 32.768 octetos: depende
+    ; de estos dos números, pila de 32 KB como mucho y 32 KB de guarda como
+    ; poco. Pagina64.empieza_núcleo lo comprueba al arrancar.)
     público constante SITIO_PILA = 65536            ; [etapa 5] 64 KB: la guarda (32) y la pila (32; eran 16)
     público constante PÁGINAS_PILA = 8
     público constante MAX_PILAS = 4096

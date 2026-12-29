@@ -541,6 +541,17 @@ módulo Pagina64
     ; (mapea_directo con cada trozo de RAM)
     público función empieza_núcleo()
         variable v, fl: nat64
+        ; [junta 3, C-2] La línea de la consola (castel_linea_ini, en ccastel.py,
+        ; y línea_de_otro, línea_intenta y mira_mía, en tty64.cas) da por «la
+        ; misma pila» dos RSP a menos de 32.768 octetos: vale mientras una pila
+        ; no pase de 32 KB y entre dos pilas vecinas queden, como poco, 32 KB
+        ; sin poner (la guarda). Si se cambian SITIO_PILA o PÁGINAS_PILA
+        ; (excep64.cas) sin cambiar eso, dos hilos se tomarían por el mismo y
+        ; sus líneas saldrían mezcladas: no se arranca.
+        si nat64(PÁGINAS_PILA) * K4 > 32768 o SITIO_PILA - nat64(PÁGINAS_PILA) * K4 < 32768 entonces
+            detén_ini("las pilas del núcleo no son de 32 KB con 32 KB de guarda: la línea de la consola (C_linea) confundiría dos pilas vecinas")
+            detén_fin()
+        fin
         raíz := nueva(0)
         v := abajo(k_ini)
         mientras v < arriba(k_fin) hacer
