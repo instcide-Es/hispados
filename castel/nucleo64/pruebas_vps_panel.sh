@@ -366,7 +366,8 @@ else ko "[C] el cerrojo en Hispa-64: «$(grep -a 'PANEL' "$MC/cerrojo1.txt" | ta
 sleep 61   # (el SSHD: 10 conexiones por minuto y dirección)
 # «fuera» (MT-3): con el 8443 abierto a todos (B: PANEL desde todos), se niega (exime por
 # dirección: 100.64.0.0/10 es también el CGNAT de los operadores); y desde el propio equipo
-# (127.0.0.1, CURL por SSH), con «exigido», no se entra
+# (127.0.0.1, CURL por SSH), con «exigido», no se entra (sin certificado, nginx corta el saludo
+# de TLS: CURL dice (35); en «fuera» cerraba con 444: (52))
 mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
 f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
 # con el panel solo para la red de casa (PANEL desde local: el cortafuegos del núcleo, por
@@ -375,7 +376,7 @@ dl=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde local | tr -d '\n')
 mf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
 sleep 2
 f1=$(pmc pagina); f2=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
-if grep -q "«fuera» no: el panel está abierto a todos" <<< "$mf" && grep -qi "(52)\|empty reply" <<< "$f3" && grep -q "el modo, «fuera»" <<< "$mf2" \
+if grep -q "«fuera» no: el panel está abierto a todos" <<< "$mf" && grep -qi "(52)\|(35)\|empty reply" <<< "$f3" && grep -q "el modo, «fuera»" <<< "$mf2" \
    && grep -q "^cerrada" <<< "$f1" && grep -q "^http 200 - la página" <<< "$f2"; then
   ok "[C] «fuera» en Hispa-64: con el 8443 abierto a todos, se niega (el CGNAT de 100.64.0.0/10); desde el propio equipo (CURL a 127.0.0.1) no se entra; con «PANEL desde local», sí se pone: desde 10.0.2.2 sin certificado, se cierra; con el de evasin.portatil, la página"
 else ko "[C] «fuera»: abierto a todos «$(grep -ao 'PANEL: [^.]*' <<< "$mf" | tail -1 | cut -c1-120)»; localhost «$(cut -c1-120 <<< "$f3")»; desde local «$(grep -ao 'PANEL[^.]*' <<< "$dl" | tail -1 | cut -c1-100)»; fuera «$(grep -ao 'PANEL: [^.]*' <<< "$mf2" | tail -1 | cut -c1-120)»; sin «$f1»; con «$f2»"; fi
