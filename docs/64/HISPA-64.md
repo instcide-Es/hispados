@@ -13538,9 +13538,14 @@ y la última letra son de todos (`C_linea_abierta`, `C_linea_car`): un
 (4) la pantalla y el puerto serie llevan la misma línea: no hay una por
 salida; (5) la consola de un programa con varios procesos que escriben a
 trozos sin salto de línea se turna por líneas, y un `write` sin salto que no
-se continúa hace esperar a los demás hasta el tope, una vez; (6) la espera
-es dando vueltas (`pause`, con las interrupciones puestas), sin ceder el
-procesador: con menos procesadores que hilos escribiendo a la vez, y trozos
+se continúa hace esperar a los demás hasta el tope, una vez; (6) los
+programas esperan la línea cediendo el procesador en cada vuelta
+(`espera_la_línea`, `tty64.cas`: con un solo procesador y KVM, dando vueltas
+sin ceder salía 1 línea partida de 1.200 en 2 de 8 veces, porque tres que
+esperan gastan su cuanto entero y el dueño no vuelve antes del tope;
+cediendo, 0 en las que se han corrido), pero los `escribir` del núcleo
+esperan dando vueltas (`pause`), sin ceder: con menos procesadores que hilos
+escribiendo a la vez, y trozos
 separados por más de un tic (15 ms), al dueño de la línea abierta le quitan
 el procesador, los que esperan gastan su turno, pasa el tope y la línea se
 parte (medido con un procesador y KVM, una variante de la prueba con los
