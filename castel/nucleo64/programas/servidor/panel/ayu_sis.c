@@ -21,7 +21,10 @@
 static void disco(jb *j, const char *nombre, const char *ruta)
 {
 	struct statfs s;
-	if (statfs(ruta, &s) < 0)
+	/* (29/12/2026, visto en el cx23) sin tamaño (la unidad en memoria de
+	 * Hispa-64, «/»: RAMFS, 0 bloques a propósito), no se enseña: no es un
+	 * disco y salía «0 de 0» */
+	if (statfs(ruta, &s) < 0 || s.f_blocks == 0)
 		return;
 	jb_abre(j, '{');
 	jb_kc(j, "nombre", nombre);
@@ -122,8 +125,15 @@ void a_estado(pet *p, resp *r)
 	jb_clave(&r->j, "discos");
 	jb_abre(&r->j, '[');
 	disco(&r->j, "La casa (los datos)", p_casa());
-	if (strcmp(p_casa(), "/"))
-		disco(&r->j, "El sistema", "/");
+	/* «El sistema»: en Hispa-64, la partición de las copias A/B
+	 * (/sistema; «/» es la unidad en memoria, sin tamaño); si no la hay
+	 * (el anfitrión de las pruebas), la raíz */
+	{
+		struct stat st_;
+		const char *rs = (stat("/sistema/boot", &st_) == 0 && S_ISDIR(st_.st_mode)) ? "/sistema" : "/";
+		if (strcmp(p_casa(), rs))
+			disco(&r->j, "El sistema", rs);
+	}
 	jb_cierra(&r->j, ']');
 	/* la red: lo recibido y lo enviado de cada interfaz (sin «lo») */
 	t = lee_archivo("/proc/net/dev", 1 << 16, 0);
