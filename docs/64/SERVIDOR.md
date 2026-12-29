@@ -3063,3 +3063,28 @@ el mismo binario (PANEL), así que no se mezclan versiones. Pruebas:
 `pruebas_panel.sh` (con `NGINX_PAQ`, contra el NGINX del paquete de verdad) y
 `pruebas_vps_panel.sh` parte C. Sin desplegar: pendiente de la revisión de
 Claude 1.
+
+### 20.16 La junta 3 (29/12/2026): rama `h64srv-junta3`
+
+`h64-candidata` (la memoria apurada y la cuarentena del montón, NTFS, la
+memoria total de §20.14, las etapas 11 a y 12 y la línea de la consola con
+dueño: HISPA-64.md, sección 77) fundida con `h64srv-junta2` (el certificado
+de cliente de §20.15 y «El sistema» = `/sistema`). Encima, dos cosas de la
+auditoría de la consola: la línea que un programa no acaba nunca (C-1) y la
+comprobación de las pilas al arrancar (C-2).
+
+**Fallo conocido, sin arreglar aquí: el compilador escrito en Castel no puede
+hacer hoy el núcleo que se despliega.** `castel/compilador/sent.cas`,
+`MAX_CASOS = 200`: el `según` grande de `nucleo64/sistema.cas` (las llamadas
+al sistema) tiene 201 valores en esta junta (219 en la 0.17 publicada; 187 en
+la 0.16.4, la última en que cabía). CASTEL32 y CASTEL64 dicen
+«SISTEMA.CAS: error: demasiados valores en un «según»» y no sacan el núcleo;
+`ccastel.py` (el de Python, con el que se hacen las imágenes) no tiene ese
+tope. Por eso la fila «CASTEL32 no saca lo mismo que ccastel.py en los de 64
+bits: HISPA64» de `castel/pruebas.sh` (`SOLO=castel64`) **está en rojo**, y
+la de CASTEL64 y ENSAMB64 de `nucleo64/pruebas.sh` (cuando se le dan) también.
+Comprobado en una copia de trabajo con `MAX_CASOS = 400`: CASTEL32 saca el
+núcleo idéntico al de `ccastel.py` (264.790 líneas), así que la línea de la
+consola del compilador (`compilador/32/apoyo64.cas`) está al día. El arreglo
+toca los tres compiladores en Castel (el de 16 bits va justo de memoria) y
+pide `castel/pruebas.sh` entera: queda para una vuelta propia.

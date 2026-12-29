@@ -13569,6 +13569,52 @@ abierta apunta la hora antes de su `cmpxchg`: si se la acaban de quitar (con
 las interrupciones quitadas), la hora que queda es la suya, de unos
 microsegundos antes.
 
+**La línea que un programa no acaba nunca** (junta 3, C-1 de la auditoría;
+`tty64.cas`, `tty_escribe` y `mira_mía`). Un programa pegado a la consola
+que escribe trozos sin salto de línea cada menos del tope refresca el sello
+cada vez: tendría la línea abierta sin fin, y cada `escribir` del núcleo
+(2.000.000 de vueltas) y cada `write` de otro (hasta 200 ms) esperaría su
+plazo entero, cada vez. Quién puede hacerlo: solo un programa con la consola
+abierta, y con cuentas en el equipo eso es el administrador (uid 0: `ENTRAR`,
+el intérprete de la consola, el gestor de servicios); los servicios (webs,
+PHP, con su usuario sin privilegios) escriben a una tubería del gestor, que
+lo lleva a su registro y, solo con `servicios=eco` (las pruebas), a la
+consola, línea a línea y con su salto; las sesiones de SSH van por su
+seudoterminal. Y lo que el núcleo escribe en marcha, con las interrupciones
+puestas, es poco: los avisos de la red (el enlace, la dirección), los de
+seguridad, `ESTADO` cada N s si se pide con `estado=N`, y el apagado. Aun
+así, dos frenos, los dos en lo de los programas (el compilador no se toca):
+una línea que el mismo programa sigue desde hace más de 2^31 tics (de 0,6 a
+2,4 s) no se deja abierta otra vez (la línea eterna se parte); y el programa
+al que le han quitado la línea que dejó abierta (alguien esperó su plazo por
+él) no la deja abierta en los 2^31 tics siguientes: sus trozos salen sueltos
+y nadie espera por él más de una vez en ese tiempo. La prueba (`pruebas.sh`,
+`MLINEAS eterna`): un hilo escribe un punto cada 2 ms, sin salto, 3 s; el
+núcleo saca mientras una línea entera cada 2 ms y cuenta cuántas ha podido;
+con `prueba=lineaeterna` (sin los frenos) tienen que ser, como poco, cuatro
+veces menos. Límites: una ficha sola (con varios programas haciéndolo a la
+vez, el freno vale para el último que dejó la línea abierta); y un
+`escribir` del núcleo en la pila de ese mismo hilo que cierre su línea
+cuenta como quitada (un castigo de más).
+
+**Las dos cuentas de vueltas de `castel_linea_ini`** (junta 3; encontrado con
+la prueba de arriba). El que espera una línea abierta contaba sus vueltas en
+el mismo registro (`esi`) que el que espera a un dueño que está escribiendo;
+quien llevaba casi 2.000.000 esperando la abierta y veía a su dueño escribir
+un trozo justo entonces agotaba la cuenta en la otra espera y, con las
+interrupciones puestas, seguía SIN la línea: su línea salía con ese trozo en
+medio (con `MLINEAS eterna` y KVM, una línea del núcleo de unas 650 con un
+punto dentro, en 3 de 12 arranques). Ahora cada espera lleva la suya (`esi` y
+`r8d`): 16 de 16 arranques con todas las líneas del núcleo enteras. Es el
+único cambio del compilador en la junta 3 (`ccastel.py` y
+`compilador/32/apoyo64.cas`).
+
+**Las pilas y «la misma pila»** (junta 3, C-2): el ±32.767 de arriba vale
+porque una pila del núcleo es de 32 KB y entre dos vecinas quedan 32 KB sin
+poner (`SITIO_PILA` y `PÁGINAS_PILA`, `excep64.cas`). Lo comprueba
+`Pagina64.empieza_núcleo` al arrancar: si alguien cambia esos números, el
+núcleo se detiene diciéndolo, en vez de mezclar las líneas de dos hilos.
+
 **Dos filas de `pruebas_servidor.sh` que dependían del tiempo** (vistas
 también en la segunda vuelta, con el núcleo de antes igual que con este): «el
 registro» pedía las dos últimas líneas de un servicio que escribe una cada
