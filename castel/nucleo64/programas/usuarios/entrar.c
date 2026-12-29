@@ -37,11 +37,28 @@
 
 extern char **environ;
 
+/* (el intérprete de la casa de un solo usuario; en las pruebas del anfitrión,
+ * solo al compilar, otro: para ver si se llega a abrir) */
+static const char *ordenes(void)
+{
+#ifdef CU_PRUEBA
+	if (getenv("CU_PRUEBA_ORDENES"))
+		return getenv("CU_PRUEBA_ORDENES");
+#endif
+	return "/ORDENES";
+}
+
 static int es_servidor(void)
 {
 	char t[16];
-	FILE *f = fopen("/etc/hispa-edicion", "re");
+	FILE *f;
 	size_t n;
+#ifdef CU_PRUEBA
+	/* (pruebas_usuarios.sh: la edición, a mano; solo al compilar) */
+	if (getenv("CU_PRUEBA_EDICION"))
+		return !strcmp(getenv("CU_PRUEBA_EDICION"), "servidor");
+#endif
+	f = fopen("/etc/hispa-edicion", "re");
 	if (!f)
 		return 0;
 	n = fread(t, 1, sizeof t - 1, f);
@@ -343,10 +360,10 @@ int main(void)
 		}
 		if (n < 1) {
 			/* (sin cuentas: la casa de un solo usuario; que siga el intérprete de siempre) */
-			char *a[] = { "/ORDENES", NULL };
+			char *a[] = { (char *)ordenes(), NULL };
 
 			setenv("HISPA_SIN_ENTRADA", "1", 1);
-			execve("/ORDENES", a, environ);
+			execve(a[0], a, environ);
 			return 1;
 		}
 		printf("\nHispa-64: entrar. Cuentas:");

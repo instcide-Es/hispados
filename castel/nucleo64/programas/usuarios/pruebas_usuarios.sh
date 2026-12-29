@@ -218,6 +218,46 @@ if [ $x1 = 1 ] && [ $x2 = 1 ]; then
   ok "[E0-b] con 33 cuentas en la base (caben 32) o con una línea que no se entiende, «clave» y «admin» no escriben (lo dicen: «$(grep -ao 'USUARIOS: .*' <<< "$o" | tail -1 | cut -c1-120)»): antes se perdía sin avisar lo que no se había leído"
 else ko "[E0-b] escribir sobre una base no leída entera pierde lo no leído: con 33 cuentas, tras «clave pepe» quedan $n1 (¿la 33.ª sigue? $x1); con una línea rara, tras «admin pepe si», ¿sigue la línea? $x2 // $(corta 120 <<< "$o") // $(corta 120 <<< "$o2")"; fi
 
+# ---- (E0-1) una base DAÑADA no es «equipo sin cuentas»: ni el intérprete sin contraseña (la
+# edición de escritorio) ni «cree la cuenta del administrador» (el servidor). Sin archivo, sí ----
+printf '#!/bin/sh\necho "INTERPRETE ABIERTO SIN CONTRASEÑA (HISPA_SIN_ENTRADA=$HISPA_SIN_ENTRADA)"\n' > "$A/bin/ordenes-prueba"; chmod +x "$A/bin/ordenes-prueba"
+ent1() {   # EDICIÓN: lo que hace ENTRAR con la base que haya (sin teclear nada)
+  CU_PRUEBA_EDICION=$1 CU_PRUEBA_ORDENES="$A/bin/ordenes-prueba" timeout 20 "$A/bin/ENTRAR" < /dev/null 2>&1 | tr -d '\r'
+}
+abre() { grep -q "INTERPRETE ABIERTO\|cree antes la del administrador\|Nombre (por ejemplo" <<< "$1"; }
+dice_rota() { grep -q "ENTRAR: la base de cuentas está dañada" <<< "$1" && grep -q "no se entra" <<< "$1"; }
+m1=""; d1=""
+for caso in rara carpeta vacia soloadmin0 comentarios; do
+  rm -f "$B"; [ -d "$B" ] && rmdir "$B"
+  case $caso in
+    rara) echo "esto no es una cuenta" > "$B" ;;
+    carpeta) mkdir "$B" ;;
+    vacia) : > "$B" ;;
+    soloadmin0) echo "pepe:1001:0:Pepe:$PHC2" > "$B"; echo "ana:x:1:Ana:" >> "$B" ;;   # (una buena que no administra y la administradora, rota)
+    comentarios) printf '# Hispa-64: las cuentas\n\n' > "$B" ;;
+  esac
+  for ed in escritorio servidor; do
+    o=$(ent1 $ed)
+    if [ $caso = soloadmin0 ]; then
+      # (queda una cuenta buena: se entra con ella, pero se avisa de que la base está tocada)
+      { grep -q "Hispa-64: entrar. Cuentas: pepe" <<< "$o" && grep -q "ENTRAR: aviso: la base de cuentas tiene 1 línea" <<< "$o" && ! abre "$o"; } || m1="$m1 $caso/$ed"
+    else
+      { ! abre "$o" && dice_rota "$o"; } || { m1="$m1 $caso/$ed"; d1="$d1 [$caso/$ed: $(corta 110 <<< "$o")]"; }
+    fi
+  done
+  [ -d "$B" ] && rmdir "$B"
+done
+# sin archivo: sin cuentas de verdad (lo de siempre)
+rm -f "$B"; o=$(ent1 escritorio); o2=$(ent1 servidor); x0=0
+grep -q "INTERPRETE ABIERTO SIN CONTRASEÑA (HISPA_SIN_ENTRADA=1)" <<< "$o" && grep -q "aún no hay ninguna cuenta" <<< "$o2" && ! dice_rota "$o" && ! dice_rota "$o2" && x0=1
+# USUARIOS, con la base dañada: lo dice (y «crea» no la da por «la casa de un solo usuario»)
+echo "esto no es una cuenta" > "$B"; ou=$(U lista; printf '\n' | U crea intruso --admin); xu=0
+grep -q "la base de cuentas está dañada" <<< "$ou" && ! grep -q "^intruso:" "$B" && grep -q "^esto no es una cuenta$" "$B" && xu=1
+base
+if [ -z "$m1" ] && [ $x0 = 1 ] && [ $xu = 1 ]; then
+  ok "[E0-1] una base de cuentas dañada (una sola línea que no se entiende, una carpeta en su sitio, vacía de 0 octetos, solo comentarios) no es «sin cuentas»: ENTRAR ni abre el intérprete sin contraseña (escritorio) ni ofrece crear la cuenta del administrador (servidor): lo dice y no entra nadie; con una cuenta buena y otra línea rota, se entra con la buena y se avisa; sin archivo, lo de siempre; USUARIOS también lo dice y no crea nada"
+else ko "[E0-1] una base dañada se toma por «equipo sin cuentas»: mal en:$m1 //$d1 // sin archivo, lo de siempre: $x0 // USUARIOS: $xu («$(corta 160 <<< "$ou")»)"; fi
+
 # ---- (E0) ENTRAR comprueba contra la base de ahora, no la que leyó al ponerse a esperar ----
 # ENTRAR parado en «Usuario:»; mientras, a pepe le cambian la contraseña y «nueva» se borra
 base
