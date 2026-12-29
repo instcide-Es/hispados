@@ -1392,6 +1392,69 @@ la casa no se toca.
 «alta» ya no se puede dar a una cuenta **nueva** (el Panel lo usa en
 `2fa.txt`); una cuenta de antes que se llame así sigue valiendo (y su 2FA,
 §17.3). Y la pantalla de entrada de VENTANAS comprueba la contraseña contra
-la base de **ahora** (como ENTRAR y ADMIN, §17.1); eso y su pantalla
-«no se puede entrar» con la base dañada solo están compilados, no probados en
-una máquina (la edición servidor no arranca VENTANAS).
+la base de **ahora** (como ENTRAR y ADMIN, §17.1). Su pantalla «no se puede
+entrar» con la base dañada se prueba en una máquina (`pruebas.sh`, etapa 13,
+10, por UEFI con capturas: §17.8).
+
+### 17.8 Si la base desaparece, la marca de la migración y el contador de uid
+
+**«Aquí hubo cuentas».** Faltaba el caso en que la base no se rompe sino que
+**desaparece**: en la edición de escritorio eso era «la casa de un solo
+usuario» (ORDENES se quedaba de intérprete de uid 0 sin llamar a ENTRAR,
+VENTANAS abría el escritorio y, con Hispa-64 instalado o «usuarios» en la
+línea, el núcleo pasaba la casa otra vez «al primer usuario»: las casas de
+todos dentro de la de «usuario», administrador sin contraseña). Ahora hay
+una marca al lado de la base, **`/casa/.hispa/usuarios.hubo`**, para todas
+las ediciones (en el servidor ya estaba `primera-entrada.txt`, que sigue):
+
+- la ponen, **antes** de escribir la base, `cu_escribe` (si no puede, no
+  escribe) y el núcleo (`casa_migra_`, el paso 4); y `cu_hay` al leer una
+  base con cuentas que aún no la tenía (las de antes de este cambio: la
+  primera vez que arrancan ENTRAR o VENTANAS, que son uid 0);
+- `cu_hay`: **sin base pero con la marca = dañada** («ha desaparecido»). Lo
+  usan ENTRAR, VENTANAS, USUARIOS y SSHD, que fallan cerrado igual que con
+  la base rota;
+- ORDENES pasa a ENTRAR también si solo queda la marca;
+- el núcleo no pasa la casa a nadie si la marca está y la base no (salvo una
+  migración cortada a medias, que se acaba).
+
+La marca solo se quita a mano, como uid 0 desde otro medio (o con la casa
+entera, al formatear): quitarla con la base perdida vuelve a ser «sin
+cuentas», y eso solo lo decide quien tiene el equipo en la mano.
+
+**SSHD, con la misma regla.** SSHD leía con `cu_lee_e`: un enlace que no
+lleva a ningún sitio donde va la base daba ENOENT y, fuera del servidor
+instalado, era «sin cuentas» (valía la llave de `/casa/.ssh`). Ahora usa
+`cu_hay` como los demás. (La casa es FAT, sin enlaces: es defensa de fondo;
+la prueba, en el anfitrión, `seguridad/pruebas/ssh.sh`, 1 g.)
+
+**La marca de la migración (`/casa/.hispa/migra`) y la base.** La marca la
+escribe solo el núcleo, en el paso 1 de pasar la casa de antes al primer
+usuario, y la quita en el 5, después de escribir la base (el 4). Un corte de
+luz entre el 4 y el 5 la deja viva **con la base ya escrita**, y al arrancar
+el núcleo «acababa» la migración otra vez: escribía la base de nuevo con un
+solo administrador sin contraseña y metía en su casa todo lo demás de
+`/casa`. En ese mismo arranque no se perdía nada (la base recién nacida era
+igual), pero si la marca se quedaba (un `vfs_borra` que falla, una copia
+restaurada con ella), cada arranque borraba las cuentas. Ahora, **con la
+base presente no se toca nada**, esté como esté: si sigue la marca, se quita
+y se dice. Sin base y con la marca, se acaba lo que quedaba, como siempre.
+
+**El contador de uid (`usuarios.uid`, §17.4), cuando falla.** Si al borrar
+una cuenta su uid no se puede apuntar, la cuenta se borra igual y USUARIOS
+avisa («podría darse otra vez a una cuenta nueva»). Y un contador que está
+pero no se puede leer o no trae un uid (basura, vacío) ya no cuenta en
+silencio como «no hay contador»: USUARIOS avisa al crear y al borrar, que es
+cuando se rehace. Si no lo hay (una base de antes), no es un fallo.
+
+**VENTANAS, ejecutada.** `pruebas.sh`, etapa 13, 10, arranca el escritorio
+por UEFI tres veces con la casa de las tres cuentas: con la base dañada (una
+línea rara, puesta con el equipo apagado), con la base quitada y la marca, y
+con la base de antes otra vez. Las dos primeras: «Hispa-64: no se puede
+entrar», sin cuentas ni campo de contraseña; ni Intro, ni teclear una
+contraseña, ni el ratón donde está «Inicio» abren nada; la base no se toca.
+La tercera: la entrada de siempre y se entra. Las capturas quedan en
+`CARPETA/capturas-cuentas/` (`entrada-rota.png`, `entrada-rota2.png`,
+`entrada-falta.png`, `entrada-reparada.png`). Al ejecutarla por primera vez
+se vio que el aviso se salía de la caja y que seguían el campo «La
+contraseña:» y el botón «Entrar»: corregido.

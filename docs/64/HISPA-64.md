@@ -6236,8 +6236,12 @@ Broadcom del HP Mini, la Atheros del Toshiba) quedan para el taller.
   contraseña** (la pone al entrar la primera vez). Contra el corte de luz:
   primero `/casa/.hispa/migra` (con el nombre), confirmado en el diario;
   luego cada renombre (una operación del VFS: el diario lo deja hecho o sin
-  hacer); la base (`usuarios.nue` y renombrar); y al final se quita la
-  marca. Si al arrancar sigue la marca, se acaba con el mismo nombre.
+  hacer); la base (`usuarios.nue` y renombrar; y antes, la marca de que
+  aquí hay cuentas, `usuarios.hubo`); y al final se quita la marca. Si al
+  arrancar sigue la marca **y aún no hay base**, se acaba con el mismo
+  nombre; con la base ya en su sitio solo se quita la marca: ni la base ni
+  las casas se tocan (docs/64/PANEL.md, §17.8). Y si la base no está pero
+  «aquí hubo cuentas» (`usuarios.hubo`), la casa no se pasa a nadie.
 - **Cuándo**: para que lo de siempre siga igual (la memoria USB, el CD y lo
   instalado en modo texto con la 0.12.0), la casa de antes pasa a tener
   cuentas: (1) la primera vez que arranca **el escritorio de Hispa-64
