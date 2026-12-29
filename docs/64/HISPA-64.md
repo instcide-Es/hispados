@@ -13557,7 +13557,17 @@ dándole preferencia, quedan cero con un procesador pero vuelven las partidas
 con cuatro (los programas esperan de más y agotan su plazo) y lo que se
 escribe por segundo cae a la décima parte. Hace falta una cola con turno
 (FIFO) para los que esperan; no se ha hecho: lo de un equipo corriente (los
-trozos de una línea, seguidos) no lo necesita.
+trozos de una línea, seguidos) no lo necesita; (7) quien espera una línea
+abierta ajena cuenta además 2.000.000 de vueltas (por si el `rdtsc` no
+avanzara): en un procesador donde la vuelta (`pause`, `rdtsc`) cueste menos
+de unos 65 ciclos, ese tope llega algo antes que el de los 2^27 tics; (8) la
+señal de «abierta» es el RSP del dueño con el bit 0, el mismo cada vez: quien
+ha decidido quitar una línea caducada y pierde el procesador justo antes de
+su `cmpxchg` puede quitar la siguiente del mismo dueño, recién abierta (una
+línea partida; unas pocas instrucciones de ventana); y quien deja la línea
+abierta apunta la hora antes de su `cmpxchg`: si se la acaban de quitar (con
+las interrupciones quitadas), la hora que queda es la suya, de unos
+microsegundos antes.
 
 **Dos filas de `pruebas_servidor.sh` que dependían del tiempo** (vistas
 también en la segunda vuelta, con el núcleo de antes igual que con este): «el
