@@ -55,7 +55,7 @@ módulo Estado64
         ; (con el mutex de la consola de los programas, línea a línea: sus
         ; líneas no se meten en medio de estas, ni al revés; y nadie espera
         ; más de lo que tarda una por el puerto serie)
-        cierra_mutex(dirección(Sistema.consola_m))
+        Sistema.toma_consola()
         t := tsc()
         dt := t - ant_tsc
         si dt = 0 entonces dt := 1 fin
@@ -106,7 +106,7 @@ módulo Estado64
         i := 0
         mientras i < n hacer
             nm := dirección(nombres[i * 16])
-            cierra_mutex(dirección(Sistema.consola_m))
+            Sistema.toma_consola()
             escribir("ESTADO-P n=", veces, " pid=", pids[i], " nombre=", nm, " rss=", págs[i] * 4, "KB hilos=", hilos_[i], " fds=", fds[i], "\n")
             abre_mutex(dirección(Sistema.consola_m))
             i := i + 1

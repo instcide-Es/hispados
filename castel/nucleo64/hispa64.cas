@@ -672,6 +672,8 @@ módulo Hispa64
         si tiene("prueba=paradaap") entonces provoca_smp(2) fin
         si tiene("prueba=pilahilo") entonces provoca_smp(3) fin
         si tiene("prueba=vigilante") entonces provoca_smp(4) fin
+        si tiene("prueba=lineamuerta1") entonces provoca_smp(5) fin   ; (un pánico con la línea de la consola abierta y su dueño parado: sección 77)
+        si tiene("prueba=lineamuerta2") entonces provoca_smp(6) fin   ; (y con el dueño parado dentro de su escribir)
     fin
 
     ; ---- [etapa 4] los programas ----
@@ -1291,6 +1293,11 @@ módulo Hispa64
         Procesos.traza_señales := tiene("traza=senales")   ; [0.14.1] las señales y cómo acaba cada programa
         Estado64.con_hilos := tiene("traza=hilos")          ; [0.14.1] con «estado=N», lo que hace cada hilo
         Tty64.prueba_consola_vieja := tiene("prueba=consolavieja")   ; (lo de un programa no espera a la línea del núcleo: sección 77)
+        si tiene("prueba=lineavieja") o tiene("prueba=consolavieja") entonces
+            Tty64.pon_línea_vieja()                         ; (la línea se suelta al acabar cada escribir, como antes: sección 77)
+        fin
+        si tiene("prueba=lineasintope") entonces Tty64.pon_línea_sin_tope() fin
+        Tty64.prueba_espera_dentro := tiene("prueba=lineadentro")     ; (un write espera la línea con el mutex de la consola tomado, como antes)
         PrMusl64.sin_mlibs := tiene("sinmlibs")             ; (MLIBS gasta 44 MB: no en el arranque de 128 MB de las pruebas)
         PrMusl64.traza_memoria := tiene("traza=memoria")    ; (de cada programa de prueba, la memoria libre y la menor: sección 77)
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)

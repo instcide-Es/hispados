@@ -555,6 +555,25 @@ módulo PrSmp64
         fin
     fin
 
+    ; [sección 77] prueba=lineamuerta1 y 2: el dueño de la línea de la consola
+    ; se para para siempre (las interrupciones quitadas y a dar vueltas) con
+    ; la línea a medias: abierta (1: ha acabado su «escribir» sin salto de
+    ; línea) o dentro de su «escribir» (2). El fallo que viene después, en
+    ; otro procesador, tiene que explicarse entero igual.
+    función se_para(): puntero a byte
+        atascado()
+        devolver "nunca"
+    fin
+
+    función línea_muerta(arg: nat64)
+        si arg = 5 entonces
+            escribir("LINEA MUERTA: a medias, y su dueño se para")
+            atascado()
+        sino
+            escribir("LINEA MUERTA: el dueño se para dentro de su escribir ", se_para(), "\n")
+        fin
+    fin
+
     función pánico(arg: nat64)
         variable p: puntero a nat64
         si arg = 1 entonces
@@ -580,6 +599,12 @@ módulo PrSmp64
         si qué = 2 entonces escribir("Prueba: abrir un mutex sin haberlo cerrado, en un hilo del procesador ", k, "...\n") fin
         si qué = 3 entonces escribir("Prueba: una función que se llama a sí misma sin fin, en un hilo (su pila es de 32 KB)...\n") fin
         si qué = 4 entonces escribir("Prueba: un hilo del procesador ", k, " quita las interrupciones y da vueltas sin fin (el vigilante)...\n") fin
+        si qué >= 5 entonces
+            escribir("Prueba: el dueño de la línea de la consola se para (en el procesador ", k, ") y después hay un fallo de página en este...\n")
+            h := crea(nat64(dirección(línea_muerta)), nat64(qué), "línea", NORMAL, k)
+            duerme_ms(300)
+            pánico(1)
+        fin
         h := crea(nat64(dirección(pánico)), nat64(qué), "pánico", NORMAL, k)
         une(h)
         escribir("¡No se ha parado!\n")

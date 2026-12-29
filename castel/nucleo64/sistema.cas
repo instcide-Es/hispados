@@ -256,6 +256,36 @@ módulo Sistema
         fin
     fin
 
+    ; [sección 77] El mutex de la consola (consola_m), para escribir en ella: se
+    ; toma cuando la línea NO es de otro. La línea tiene dueño hasta su salto de
+    ; línea (Tty64.tty_escribe, castel_linea_ini), y el dueño de una línea
+    ; abierta necesita este mutex para acabarla (su write siguiente): si el que
+    ; espera la línea esperase con el mutex tomado (como hacía, dentro de
+    ; tty_escribe), el dueño no podría seguir, la línea no se acabaría nunca y
+    ; a los 2^27 tics se la quitarían, partida (visto con MLINEAS trozos: de 66
+    ; líneas de tres hilos, 41 partidas, y cada una tardando lo que el tope).
+    ; Así que se espera la línea SIN el mutex, se toma el mutex y se mira otra
+    ; vez (otro pudo empezar una entre tanto): si es de otro, se suelta y
+    ; vuelta a esperar. Hasta 200 ms de espera de la línea (lo que se tarde en
+    ; tomar el mutex no cuenta: es de otros que escriben); pasados, con lo que
+    ; haya (tty_escribe la espera entonces por última vez, ya con el mutex).
+    público función toma_consola()
+        variable t0, esperado: nat64
+        si prueba_espera_dentro entonces
+            cierra_mutex(dirección(consola_m))
+            devolver
+        fin
+        esperado := 0
+        mientras cierto hacer
+            t0 := ahora_ns()
+            espera_línea_fuera()
+            esperado := esperado + (ahora_ns() - t0)
+            cierra_mutex(dirección(consola_m))
+            si no línea_ajena() o esperado >= 200000000 entonces devolver fin
+            abre_mutex(dirección(consola_m))
+        fin
+    fin
+
     ; ---- la consola [etapa 6: Tty64, que pasa lo de UTF-8 a la página 437] ----
     ; write a la consola: n octetos desde v (del programa), de 512 en 512
     función escribe_consola(p: puntero a Proceso, v: nat64, n: nat64): ent64
@@ -421,7 +451,7 @@ módulo Sistema
         si clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             si pos >= 0 entonces devolver ESPIPE fin
             si n = 0 entonces devolver 0 fin
-            cierra_mutex(dirección(consola_m))
+            toma_consola()
             r := escribe_consola(p, v, n)
             abre_mutex(dirección(consola_m))
             devolver r
@@ -487,7 +517,7 @@ módulo Sistema
             si pos >= 0 entonces devolver ESPIPE fin
             total := 0
             i := 0
-            cierra_mutex(dirección(consola_m))
+            toma_consola()
             mientras i < cuántos hacer
                 si no copia_de(p, nat64(dirección(par[0])), iov + i * 16, 16) entonces
                     si total = 0 entonces total := EFAULT fin

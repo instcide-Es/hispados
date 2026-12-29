@@ -353,30 +353,148 @@ módulo Tty64
     ; nadie espera segundos sin atender los avisos de la TLB (lo que pasó al
     ; probarlo en la 0.13.1). El dueño, la pila de aquí (castel_linea_ini
     ; deja entrar a lo anidado: un escribir desde a_consola).
-    ; ¿tiene otro la línea del núcleo (C_linea)? (lo anidado en esta misma pila
-    ; no cuenta: el eco desde una interrupción en medio de un escribir)
+    ; [sección 77] La línea tiene dueño hasta su salto de línea, sea del núcleo
+    ; (castel_linea_ini y castel_linea_fin, de ccastel.py) o de un programa
+    ; (aquí). C_linea: 0, libre; el RSP del dueño, que está escribiendo; ese
+    ; RSP con el bit 0 puesto, que ha acabado un escribir o un write sin salto
+    ; de línea y la ha dejado «abierta» (en C_linea+16, C_linea_abierta, el
+    ; rdtsc de ese momento). La abierta la sigue el mismo (la misma pila: a
+    ; menos de 32 KB) en su siguiente escribir o write, y los demás esperan a
+    ; que la cierre, pero solo hasta TOPE_LÍNEA tics desde ese momento (quien
+    ; deja una línea sin acabar —una pregunta, «Nombre: »— no para a nadie:
+    ; pasado el tope, la línea es del primero que la quiera). Todo cambio de
+    ; C_linea, con cmpxchg.
+    ; «prueba=lineavieja»: la línea se suelta al acabar cada escribir y cada
+    ; write, como antes. «prueba=consolavieja»: eso y, además, lo de un
+    ; programa espera solo por vueltas.
     público variable prueba_consola_vieja: bool
+    público variable prueba_línea_vieja: bool
+    público variable prueba_espera_dentro: bool ; «prueba=lineadentro»: un write espera la línea con el mutex de la consola ya tomado, como antes
+    constante TOPE_LÍNEA = 134217728      ; (2^27 tics del procesador: de 35 a 130 ms; el mismo de castel_linea_ini)
 
+    ; (para castel_linea_fin: el octeto C_linea_car+1)
+    público función pon_línea_vieja()
+        prueba_línea_vieja := cierto
+        ensamblador
+            mov rdx, C_linea
+            mov byte [rdx+25], 1
+        fin
+    fin
+
+    ; «prueba=lineasintope» (para castel_linea_ini: el octeto C_linea_car+2):
+    ; un «escribir» espera la línea sin tope (para ver que, sin él, un pánico
+    ; con el dueño de la línea parado no llega a salir)
+    público función pon_línea_sin_tope()
+        ensamblador
+            mov rdx, C_linea
+            mov byte [rdx+26], 1
+        fin
+    fin
+
+    función tics(): nat64
+        variable r: nat64
+        ensamblador
+            db 0x0F, 0x31               ; rdtsc
+            shl rdx, 32
+            or rax, rdx
+            mov {r}, rax
+        fin
+        devolver r
+    fin
+
+    ; ¿hay que esperar la línea? (la tiene otro que está escribiendo, o que la
+    ; ha dejado abierta hace menos del tope; lo anidado en esta misma pila no
+    ; cuenta: el eco desde una interrupción en medio de un escribir)
     función línea_de_otro(): bool
+        variable d, sello, yo: nat64
+        ensamblador
+            mov rdx, C_linea
+            mov rax, [rdx]
+            mov {d}, rax
+            mov rax, [rdx+16]
+            mov {sello}, rax
+            mov rax, rsp
+            mov {yo}, rax
+        fin
+        si d = 0 entonces devolver falso fin
+        si d yb 1 = 0 entonces devolver d - yo >= 32768 fin
+        si d - 1 - yo + 32767 < 65535 entonces devolver falso fin
+        devolver tics() - sello < TOPE_LÍNEA
+    fin
+
+    ; La espera de la línea que tiene otro, con las interrupciones puestas y sin
+    ; ningún cerrojo (lo de un programa: en Sistema.toma_consola, antes de
+    ; tomar el mutex de la consola, y en tty_escribe): por el reloj, hasta
+    ; 200 ms, con «pause» (al que espera se le puede quitar el procesador: las
+    ; interrupciones están puestas).
+    función espera_la_línea()
+        variable t0: nat64
+        t0 := ahora_ns()
+        mientras línea_de_otro() y ahora_ns() - t0 < 200000000 hacer
+            ensamblador
+                db 0xF3, 0x90               ; pause
+            fin
+        fin
+    fin
+
+    ; Para quien va a escribir en la consola con su mutex (Sistema.toma_consola:
+    ; los write de los programas, las líneas de Estado64), ANTES de tomarlo:
+    ; ¿la línea es de otro? y la espera de arriba. Quien espera la línea no
+    ; puede tener el mutex: el dueño de la línea abierta lo necesita para
+    ; acabarla (su write siguiente).
+    público función línea_ajena(): bool
+        variable rf: nat64
+        ensamblador
+            db 0x9C                     ; pushfq
+            pop rax
+            mov {rf}, rax
+        fin
+        si rf yb 0x200 = 0 o prueba_consola_vieja entonces devolver falso fin
+        devolver línea_de_otro()
+    fin
+
+    público función espera_línea_fuera()
+        si línea_ajena() entonces espera_la_línea() fin
+    fin
+
+    ; C_linea: si vale «viejo», pasa a valer «nuevo» (cmpxchg)
+    función línea_cambia(viejo: nat64, nuevo: nat64): bool
         variable r: nat64
         r := 0
         ensamblador
             mov rdx, C_linea
-            mov rax, [rdx]
-            test rax, rax
-            jz .libre
-            sub rax, rsp
-            cmp rax, 32768
-            jb .libre
+            mov rax, {viejo}
+            mov rcx, {nuevo}
+            db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
+            jne .no
             mov rax, 1
             mov {r}, rax
-        .libre:
+        .no:
         fin
         devolver r <> 0
     fin
 
-    ; Lo de un programa sale con la línea del núcleo tomada (C_linea), para que
-    ; no se meta en medio de un «escribir» de otro procesador ni al revés.
+    ; intenta tomar la línea para «yo» (con el cerrojo de la consola tomado):
+    ; la libre; o la abierta, si es de esta pila, si ha pasado el tope o si no
+    ; se puede esperar («ya»: con las interrupciones quitadas, o pasado el
+    ; tiempo de quien llama)
+    función línea_intenta(yo: nat64, ya: bool): bool
+        variable d, sello: nat64
+        ensamblador
+            mov rdx, C_linea
+            mov rax, [rdx]
+            mov {d}, rax
+            mov rax, [rdx+16]
+            mov {sello}, rax
+        fin
+        si d = 0 entonces devolver línea_cambia(0, yo) fin
+        si d yb 1 = 0 entonces devolver falso fin
+        si no ya y d - 1 - yo + 32767 >= 65535 y tics() - sello < TOPE_LÍNEA entonces devolver falso fin
+        devolver línea_cambia(d, yo)
+    fin
+
+    ; Lo de un programa sale con la línea tomada (C_linea), para que no se meta
+    ; en medio de un «escribir» de otro procesador ni al revés.
     ; Antes se esperaba esa línea solo dentro del cerrojo de la consola, con
     ; las interrupciones quitadas y por vueltas (200.000 «pause»): si el que
     ; escribía tardaba más (una línea larga, varios procesadores emulados, o un
@@ -384,79 +502,74 @@ módulo Tty64
     ; acababan y lo del programa salía en medio («Escudo: el proceso 7 lee los
     ; avisos del núcleVENTANAS: la barra...»: docs/64/HISPA-64.md, sección 77).
     ; Ahora, con las interrupciones puestas, se espera por el reloj (hasta
-    ; 200 ms) y SIN ningún cerrojo tomado (se siguen atendiendo los avisos de
-    ; la TLB, que es por lo que la espera de dentro no podía ser larga): se
-    ; aguarda a que la línea quede libre, se toma el cerrojo de la consola y se
-    ; intenta la línea una vez; si otro la ha tomado entre tanto, se suelta la
-    ; consola y vuelta a esperar. Pasados los 200 ms (un procesador parado con
-    ; la línea), o con las interrupciones quitadas, como antes: la espera corta
-    ; de dentro, y se escribe. «prueba=consolavieja»: solo lo de antes.
+    ; 200 ms; espera_la_línea) y SIN ningún cerrojo tomado (se siguen atendiendo
+    ; los avisos de la TLB, que es por lo que la espera de dentro no podía ser
+    ; larga). Lo corriente es que no haya nada que esperar aquí: quien llama
+    ; (Sistema.toma_consola) ya ha esperado la línea ANTES de tomar el mutex
+    ; de la consola, que es donde hay que esperarla (el dueño de una línea
+    ; abierta necesita ese mutex para acabarla). Se
+    ; aguarda a que la línea quede libre (o abierta y sin dueño que valga), se
+    ; toma el cerrojo de la consola y se intenta la línea una vez; si otro la
+    ; ha tomado entre tanto, se suelta la consola y vuelta a esperar. Pasados
+    ; los 200 ms (un procesador parado con la línea), o con las interrupciones
+    ; quitadas: la abierta se toma sin esperar; con el dueño escribiendo, la
+    ; espera corta de dentro (como antes), y se escribe.
+    ; Al acabar: si lo escrito no acaba en salto de línea, la línea se queda
+    ; abierta y suya (el gestor de servicios escribe «[servicio] » y, aparte,
+    ; el texto); si acaba en salto, se suelta.
     público función tty_escribe(t: puntero a byte, n: nat32)
-        variable b, l, t0, rf, vueltas: nat64
+        variable b, l, t0, rf, vueltas, yo: nat64
         variable tomada: bool
         ensamblador
             db 0x9C                     ; pushfq
             pop rax
             mov {rf}, rax
+            mov rax, rsp
+            mov {yo}, rax
         fin
+        si n = 0 entonces devolver fin        ; (nada que escribir: ni se toma ni se cierra la línea)
         tomada := falso
         l := 0
         si rf yb 0x200 <> 0 y no prueba_consola_vieja entonces
             t0 := ahora_ns()
             mientras no tomada y ahora_ns() - t0 < 200000000 hacer
-                mientras línea_de_otro() y ahora_ns() - t0 < 200000000 hacer
-                    ensamblador
-                        db 0xF3, 0x90               ; pause
-                    fin
-                fin
+                espera_la_línea()
                 b := toma_atento(dirección(cerrojo_consola))
-                ensamblador
-                    mov rdx, C_linea
-                    mov rcx, rsp
-                    xor eax, eax
-                    db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
-                    je .mia
-                    xor ecx, ecx
-                .mia:
-                    mov {l}, rcx
-                fin
-                si l <> 0 entonces
-                    tomada := cierto
-                sino
+                tomada := línea_intenta(yo, falso)
+                si no tomada entonces
                     suelta(dirección(cerrojo_consola), b)
                 fin
             fin
         fin
         si no tomada entonces
-            vueltas := 200000
+            ; (con las interrupciones quitadas, pasado el tiempo o con lo de
+            ; antes: la libre o la abierta se toman sin esperar; con el dueño
+            ; escribiendo, la espera corta de siempre, y se escribe)
             b := toma_atento(dirección(cerrojo_consola))
-            ensamblador
-                mov rdx, C_linea
-                mov rcx, rsp
-                mov r8, {vueltas}
-            .otra:
-                xor eax, eax
-                db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
-                je .tengo
-                db 0xF3, 0x90                        ; pause
-                dec r8
-                jnz .otra
-                xor ecx, ecx
-            .tengo:
-                mov {l}, rcx
+            vueltas := 200000
+            mientras no tomada y vueltas > 0 hacer
+                tomada := línea_intenta(yo, cierto)
+                si no tomada entonces
+                    ensamblador
+                        db 0xF3, 0x90               ; pause
+                    fin
+                    vueltas := vueltas - 1
+                fin
             fin
         fin
+        si tomada entonces l := yo fin
         a_consola(t, n)
         si l <> 0 entonces
-            ensamblador
-                mov rdx, C_linea
-                mov rax, {l}
-                mov rcx, [rdx]
-                cmp rcx, rax
-                jne .no_es
-                xor ecx, ecx
-                mov [rdx], rcx
-            .no_es:
+            si n > 0 y t[n - 1] <> 10 y no prueba_línea_vieja entonces
+                t0 := tics()
+                ensamblador
+                    mov rdx, C_linea
+                    mov rax, {t0}
+                    mov [rdx+16], rax
+                fin
+                tomada := línea_cambia(l, l ob 1)
+            sino
+                tomada := línea_cambia(l, 0)
             fin
         fin
         suelta(dirección(cerrojo_consola), b)
