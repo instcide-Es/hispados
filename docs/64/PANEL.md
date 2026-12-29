@@ -1201,8 +1201,9 @@ llevaba rato parada en «Usuario:»).
 
 El nombre visible («Ana María») es un campo de la base. Vale con 1 a 63
 octetos de UTF-8 entero, sin caracteres de control (ni U+007F ni los de
-U+0080 a U+009F), sin «:», sin los saltos de línea de Unicode ni órdenes de
-sentido de la escritura. Si no, `USUARIOS crea` y la primera cuenta de
+U+0080 a U+009F), sin «:», sin los saltos de línea de Unicode, sin órdenes ni
+marcas de sentido de la escritura ni caracteres que no se ven, y con algo que
+no sea un espacio (tampoco de los de Unicode). Si no, `USUARIOS crea` y la primera cuenta de
 ENTRAR **lo niegan** (antes, con un salto de línea la cuenta se quedaba sin
 su contraseña y se metía una línea de más; con un retorno de carro, la
 cuenta se leía «sin contraseña»; con «:» en la primera cuenta del servidor,
@@ -1241,8 +1242,18 @@ el mismo nombre **heredaba el secreto TOTP** de la persona de antes. Ahora:
 `2fa.txt` tenía el mismo fallo que la base (el ayudante, `ADMIN PANEL 2fa` y
 la primera entrada guiada lo escribían entero como lo leyeron): ahora se
 escribe con el cerrojo de las cuentas, leído otra vez, y **solo la entrada
-de una cuenta** cada vez. Y una cuenta que se llame «alta» ya puede tener
-2FA (su línea se tomaba por un código de alta).
+de una cuenta** cada vez; las IP de siempre (`conocidas.txt`), igual, con el
+mismo cerrojo. Tras cambiar la base, `2fa.txt` o `conocidas.txt`, la carpeta
+va al disco (con un corte de luz podía volver el archivo de antes). Y una
+cuenta que se llame «alta» ya puede tener 2FA (su línea se tomaba por un
+código de alta).
+
+Lo que **no** se quita con la cuenta: sus certificados de cliente (§16.4) si
+se borra y se crea otra con el mismo nombre antes de los dos repasos del
+ayudante (20 s), o con el ayudante parado: el certificado `CUENTA.APARATO` de
+la de antes seguiría pasando la puerta de TLS para la nueva (no entra: le
+faltan la contraseña y el 2FA de la nueva). Al reutilizar un nombre:
+`ADMIN PANEL cliente lista` y `quita`.
 
 ### 17.4 Con la base llena (32 cuentas)
 
