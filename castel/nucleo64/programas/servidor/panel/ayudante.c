@@ -2593,12 +2593,38 @@ int ayudante_consola(int argc, char **argv)
 		return x ? 1 : 0;
 	}
 	if (argc < 2) {
-		printf("uso: PANEL 2fa|alta|2fa-quita CUENTA | PANEL huella\n");
+		printf("uso: PANEL 2fa|alta|2fa-quita CUENTA | PANEL huella\n"
+		       "  (2fa-quita vale también para una cuenta que ya no es de administrador o que ya no existe)\n");
 		return 2;
 	}
 	mkdir(p_dir_panel(), 0700);
 	n = cu_lee(u, CU_MAX);
 	k = n > 0 && nombre_valido(argv[1], 23) ? cu_busca(u, n, argv[1]) : -1;
+	/* [E0-d, 29/12/2026] «2fa-quita» vale también para un nombre que ya no es
+	 * de administrador o que ya no existe (antes se negaba, y lo que quedaba
+	 * a su nombre no se podía quitar con ninguna orden): fuera su 2FA, sus
+	 * códigos de alta y sus IP de siempre (cu_olvida, con el cerrojo) */
+	if (!strcmp(argv[0], "2fa-quita") && (k < 0 || !u[k].admin)) {
+		int x;
+		if (!nombre_valido(argv[1], 23)) {
+			printf("PANEL: «%s» no es un nombre de cuenta\n", argv[1]);
+			return 1;
+		}
+		x = cu_olvida(argv[1]);
+		if (x < 0) {
+			printf("PANEL: no se puede quitar lo que queda a nombre de «%s»: %s\n", argv[1], errno == EWOULDBLOCK ? "las cuentas están ocupadas por otra orden (prueba otra vez en un momento)" : strerror(errno));
+			return 1;
+		}
+		if (!x) {
+			printf("PANEL: «%s» %s, y no queda nada a nombre de «%s» (ni 2FA, ni códigos de alta, ni IP de siempre)\n", argv[1], k < 0 ? "no existe" : "no es de administrador", argv[1]);
+			return 0;
+		}
+		printf("PANEL: «%s» %s: lo que quedaba a su nombre (el 2FA del panel, sus códigos y sus IP de siempre: %d línea%s), quitado\n", argv[1],
+		       k < 0 ? "ya no existe" : "no es de administrador", x, x == 1 ? "" : "s");
+		p_apunta("consola: lo que quedaba a nombre de «%s» (%s): el 2FA, sus códigos y sus IP de siempre (%d línea%s), quitado", argv[1],
+			 k < 0 ? "ya no existe" : "no es de administrador", x, x == 1 ? "" : "s");
+		return 0;
+	}
 	if (k < 0 || !u[k].admin) {
 		printf("PANEL: «%s» no es una cuenta de administrador (USUARIOS: la lista)\n", argv[1]);
 		return 1;

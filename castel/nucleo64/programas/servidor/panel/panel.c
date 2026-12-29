@@ -9,6 +9,7 @@
  *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web (15 minutos, una vez)
  *   PANEL huella                     la huella SHA-256 del certificado del panel
  *   PANEL 2fa-quita CUENTA           (administrador) quitar el 2FA (se perdió el móvil)
+ *                                    (también el de una cuenta que ya no es de administrador o ya no existe)
  *   [fase 3, Hispa-Servidor]
  *   PANEL --primera [CUENTA]         la primera entrada guiada (uid 0; la arranca ENTRAR)
  *   PANEL primera [CUENTA]           (administrador) repetirla
@@ -823,6 +824,8 @@ int main(int argc, char **argv)
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
 	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (15 minutos, una vez)\n"
 	       "  ADMIN PANEL 2fa-quita CUENTA  quitarlo (si se ha perdido el móvil y los códigos)\n"
+	       "                                (vale también para una cuenta que ya no es de administrador o ya no existe:\n"
+	       "                                quita lo que quede a su nombre)\n"
 	       "  ADMIN PANEL desde tunel|local|todos  desde dónde se abre el panel\n"
 	       "                                (solo Tailscale, la red de casa, o Internet)\n"
 	       "  ADMIN PANEL nginx             nginx delante del panel (TLS en el puerto 8443)\n"
