@@ -13,7 +13,11 @@
  *    archivo es el viejo entero o el nuevo entero. Después se libera la vieja;
  *  - BORRAR: primero la entrada, luego la cadena;
  *  - FSInfo dice «no se sabe» (0xFFFFFFFF) en cuanto se empieza a escribir y
- *    la cuenta buena al acabar: un corte a medias no deja una cuenta falsa.
+ *    la cuenta buena al acabar: un corte a medias no deja una cuenta falsa;
+ *  - el bit de «volumen sucio» (0.0.11): la PRIMERA escritura de escribir o
+ *    borrar marca el volumen sucio, si estaba limpio, y la ÚLTIMA, si todo ha
+ *    ido bien, lo deja limpio otra vez. Si ya venía sucio, no se toca (ni se
+ *    limpia al acabar); si la operación falla o se corta, se queda sucio.
  * Cada sector escrito se vuelve a leer y se compara.
  *
  * Segunda vuelta (auditoría): H1 tope de grupos de FAT32; H2 el
@@ -21,10 +25,15 @@
  * de tamaño 0 con grupos o cruzada con otro archivo; H4 los ciclos se ven
  * enseguida (Brent); H5 la cuenta de libres de FSInfo no se cree (se cuenta
  * al primer cambio); H6 «solo lectura» no se borra y ningún grupo queda
- * huérfano si falla la FAT a medias. Lo que NO se hace: la marca de «volumen
- * sucio» (bit 27 de FAT[1] en FAT32, bit 15 en FAT16) no se pone ni se
- * quita: no hace falta para el orden de escrituras de arriba, y Windows y
- * fsck miran la tarjeta entera igual.
+ * huérfano si falla la FAT a medias.
+ *
+ * El bit de «sucio» que se usa es el de la especificación: ClnShutBitMask de
+ * FAT[1] (bit 27 en FAT32, 0x08000000; bit 15 en FAT16, 0x8000): a 1,
+ * limpio; a 0, sucio. El bit de al lado (HrdErrBitMask) y los 4 de arriba de
+ * FAT32 se dejan como están. El octeto de estado del BPB (BS_Reserved1, que
+ * la especificación da por reservado) no se toca (docs/ARM.md, 1.10). Y
+ * fat_escribe_sector (un sector de datos en su sitio, sin tocar ni la FAT ni
+ * la raíz: el estado de las dos copias) tampoco lo toca.
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "fat.h"
@@ -254,12 +263,13 @@ int fat_monta(Fat *f, FatDisco *d)
 
 /* ---- la FAT ---- */
 
-static int fc_vacia(Fat *f)
+/* el sector de la FAT en memoria, a las FAT (las dos, o solo la activa si no
+ * hay espejo): de la primera a la última, o al revés */
+static int fc_escribe_todas(Fat *f, int al_reves)
 {
-	if (!f->fc_sucio)
-		return FAT_BIEN;
 	u32 rel = f->fc_lba - (f->fat_ini + (u32)f->fat_activa * f->fat_tam);
-	for (u32 i = 0; i < f->nfats; i++) {
+	for (u32 k = 0; k < f->nfats; k++) {
+		u32 i = al_reves ? f->nfats - 1 - k : k;
 		if (!f->espejo && (int)i != f->fat_activa)
 			continue;
 		int r = escribe(f, f->fat_ini + i * f->fat_tam + rel, f->fc);
@@ -268,6 +278,13 @@ static int fc_vacia(Fat *f)
 	}
 	f->fc_sucio = 0;
 	return FAT_BIEN;
+}
+
+static int fc_vacia(Fat *f)
+{
+	if (!f->fc_sucio)
+		return FAT_BIEN;
+	return fc_escribe_todas(f, 0);
 }
 
 static int fc_carga(Fat *f, u32 c)
@@ -796,6 +813,76 @@ int fat_cuenta_libres(Fat *f)
 	return FAT_BIEN;
 }
 
+/* ---- el bit de «volumen sucio» (ClnShutBitMask de FAT[1]) ----
+ * FAT[1] está en el primer sector de la FAT (octeto 4 en FAT32, 2 en FAT16). */
+static u32 bit_limpio(const Fat *f) { return f->tipo == 32 ? 0x08000000u : 0x8000u; }
+
+static int fat1_lee(Fat *f, u32 *v)
+{
+	int r = fc_carga(f, 0);		/* el grupo 0: el primer sector de la FAT activa */
+	if (r)
+		return r;
+	*v = f->tipo == 32 ? l32(f->fc + 4) : l16(f->fc + 2);
+	return FAT_BIEN;
+}
+
+static void fat1_pon(Fat *f, u32 v)
+{
+	if (f->tipo == 32)
+		p32(f->fc + 4, v);
+	else
+		p16(f->fc + 2, v);
+	f->fc_sucio = 1;
+}
+
+/* al empezar: si estaba limpio, sucio, en las FAT de la primera a la última
+ * (si se corta entre las dos, la primera ya dice «sucio»). Si ya venía sucio,
+ * no se escribe nada y al acabar tampoco se limpia. */
+static int sucio_pon(Fat *f)
+{
+	u32 v;
+	f->sucio_mio = 0;
+	int r = fat1_lee(f, &v);
+	if (r)
+		return r;
+	if (!(v & bit_limpio(f)))
+		return FAT_BIEN;
+	fat1_pon(f, v & ~bit_limpio(f));
+	if ((r = fc_escribe_todas(f, 0)))
+		return r;
+	f->sucio_mio = 1;
+	return FAT_BIEN;
+}
+
+/* al acabar BIEN (lo último que se escribe): limpio otra vez, si lo puso
+ * esta operación; de la última FAT a la primera, para que la primera diga
+ * «limpio» solo cuando ya está todo */
+static int sucio_quita(Fat *f)
+{
+	u32 v;
+	if (!f->sucio_mio)
+		return FAT_BIEN;
+	f->sucio_mio = 0;
+	int r = fc_vacia(f);
+	if (r || (r = fat1_lee(f, &v)))
+		return r;
+	if (v & bit_limpio(f))
+		return FAT_BIEN;
+	fat1_pon(f, v | bit_limpio(f));
+	return fc_escribe_todas(f, 1);
+}
+
+/* (D-1) solo LEER: 1 si el volumen está marcado sucio, 0 si limpio, <0 si no
+ * se puede leer. No escribe nada. */
+int fat_volumen_sucio(Fat *f)
+{
+	u32 v;
+	int r = fat1_lee(f, &v);
+	if (r)
+		return r;
+	return !(v & bit_limpio(f));
+}
+
 static int empieza_a_escribir(Fat *f)
 {
 	/* (H5) la cuenta de verdad, no la de FSInfo */
@@ -804,6 +891,10 @@ static int empieza_a_escribir(Fat *f)
 		if (r)
 			return r;
 	}
+	/* la primera escritura: el volumen, sucio */
+	int r = sucio_pon(f);
+	if (r)
+		return r;
 	return fsinfo_toca(f, 0xFFFFFFFFu);
 }
 
@@ -821,8 +912,19 @@ int fat_cierra(Fat *f)
 	return fsinfo_toca(f, f->libres);
 }
 
+/* la operación ha ido bien: FSInfo al día y, lo último, el volumen limpio
+ * (si lo ensució ella) */
+static int acaba_bien(Fat *f)
+{
+	int r = fat_cierra(f);
+	if (r)
+		return r;
+	return sucio_quita(f);
+}
+
 /* tras un fallo que no es del disco (llena, nombre...): FSInfo al día igual,
- * sin perder el motivo */
+ * sin perder el motivo. El volumen se queda SUCIO: una operación fallida no
+ * lo deja limpio */
 static int cierra_tras_error(Fat *f, int r)
 {
 	if (r == FAT_E_DISCO)
@@ -1124,7 +1226,7 @@ int fat_escribe(Fat *f, const char *nombre, const u8 *d, u32 n, int sustituir)
 		}
 		return cierra_tras_error(f, r);
 	}
-	return fat_cierra(f);
+	return acaba_bien(f);
 }
 
 int fat_borra(Fat *f, const char *nombre)
@@ -1159,7 +1261,7 @@ int fat_borra(Fat *f, const char *nombre)
 	/* una cadena rota o cruzada no se libera: se pierde ese sitio */
 	if (sana && (r = libera_cadena(f, e.primero)))
 		return r;
-	return fat_cierra(f);
+	return acaba_bien(f);
 }
 
 int fat_escribe_sector(Fat *f, const FatEntrada *e, u32 k, const u8 *b)

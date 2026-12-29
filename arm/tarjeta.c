@@ -82,28 +82,44 @@ static int prepara(char *m, int n)
 	return 1;
 }
 
+/* una ranura: lo que dice el ESTADO y lo que hay DE VERDAD en la tarjeta
+ * (I-1), y si su paquete vino por la red (I-2). Una ranura sin apuntar en el
+ * estado no es «vacía»: puede quedar en la tarjeta un paquete (sano o no). */
 static void ranura_texto(char *b, int n, const Estado *e, int r)
 {
 	const RanuraInfo *i = &e->r[r];
-	int k;
-	if (!i->serie)
-		k = formato(b, n, "vacía");
-	else
-		k = formato(b, n, "Hispa-ARM %u.%u.%u, serie %u, %u octetos%s%s", i->mayor, i->menor, i->parche,
-			    (u32)i->serie, i->tam, e->estable == r ? ": ESTABLE" : "",
-			    e->nueva == r ? (e->intentos ? ": NUEVA, por probar" : ": NUEVA, probada sin confirmar") : "");
-	if (k > n - 1)
-		k = n - 1;
-	/* lo que hay DE VERDAD en la tarjeta (I-1) y si vino por la red (I-2) */
 	RanuraInfo t;
 	const char *q = copias_ranura_sana(&fat, r, &t);
-	if (q) {
-		if (i->serie || fat_busca(&fat, ranura_archivo[r], &(FatEntrada){0}) == 1)
-			formato(b + k, n - k, "; ESTROPEADA en la tarjeta (%s)", q);
+	int hay = q ? fat_busca(&fat, ranura_archivo[r], &(FatEntrada){0}) : 1;	/* 1 está, 0 no, <0 no se lee */
+	int fi = q ? -1 : copias_ranura_firmada(&fat, r);
+	const char *firma = fi > 0 ? "firmado: vino por la red" : "sin firma: de la imagen grabada";
+	if (!i->serie) {
+		if (!q)
+			formato(b, n, "sin apuntar en el estado; en la tarjeta queda un paquete sano (Hispa-ARM %u.%u.%u, serie %u, %s)",
+				t.mayor, t.menor, t.parche, (u32)t.serie, firma);
+		else if (hay == 1)
+			formato(b, n, "sin apuntar en el estado; en la tarjeta queda un paquete ESTROPEADO (%s)", q);
+		else if (hay == 0)
+			formato(b, n, "sin apuntar en el estado; no hay paquete en la tarjeta");
+		else
+			formato(b, n, "sin apuntar en el estado; la tarjeta no se puede mirar (%s)", q);
 		return;
 	}
-	int fi = copias_ranura_firmada(&fat, r);
-	formato(b + k, n - k, "; sana%s, %s", i->serie && !ranura_misma(&t, i) ? " pero NO es la del estado" : "",
+	int k = formato(b, n, "Hispa-ARM %u.%u.%u, serie %u, %u octetos%s%s", i->mayor, i->menor, i->parche,
+			(u32)i->serie, i->tam, e->estable == r ? ": ESTABLE" : "",
+			e->nueva == r ? (e->intentos ? ": NUEVA, por probar" : ": NUEVA, probada sin confirmar") : "");
+	if (k > n - 1)
+		k = n - 1;
+	if (q) {
+		if (hay == 1)
+			formato(b + k, n - k, "; ESTROPEADA en la tarjeta (%s)", q);
+		else if (hay == 0)
+			formato(b + k, n - k, "; FALTA en la tarjeta (no está el archivo)");
+		else
+			formato(b + k, n - k, "; la tarjeta no se puede mirar (%s)", q);
+		return;
+	}
+	formato(b + k, n - k, "; sana%s, %s", !ranura_misma(&t, i) ? " pero NO es la del estado" : "",
 		fi > 0 ? "firmada (vino por la red)" : "sin firma (de la imagen grabada)");
 }
 
@@ -140,6 +156,15 @@ void tarjeta_orden(int narg, char **arg)
 	else
 		con_dice("Partición 1: FAT%d «%s», grupos de %u octetos, %u MiB.", fat.tipo, fat.etiqueta, g,
 			 (u32)((u64)fat.grupos * g >> 20));
+	/* (D-1) el bit de «sucio» de FAT[1], solo leído: tras una escritura que no
+	 * acabó (un corte de luz) se queda puesto, y aquí se ve */
+	int su = fat_volumen_sucio(&fat);
+	if (su == 0)
+		con_dice("Volumen: limpio.");
+	else if (su > 0)
+		con_dice("Volumen: marcado SUCIO (una escritura no acabó, o se sacó sin expulsar): repásalo en un PC (chkdsk o fsck).");
+	else
+		con_dice("Volumen: no se sabe si está limpio (%s).", fat.motivo);
 	con_dice("En la raíz:");
 	int n = 0;
 	int r = fat_lista(&fat, una_linea, &n);

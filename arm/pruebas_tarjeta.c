@@ -215,6 +215,39 @@ static int o_escribe(const char *img, const char *nombre, const char *ent, int s
 	return r != 0;
 }
 
+/* (0.0.11) sustituir «nombre» con el corte de luz en la escritura número
+ * «corte» (0: sin corte); dice cuántas escrituras ha hecho y deja la imagen
+ * como ha quedado (para mirar el bit de «sucio» y pasarle fsck.vfat) */
+static int o_corta(const char *img, const char *nombre, const char *ent, long corte)
+{
+	Img m = { 0 };
+	FatDisco fd;
+	Fat f;
+	if (monta(&f, &fd, &m, img))
+		return 1;
+	FILE *i = fopen(ent, "rb");
+	if (!i)
+		return 2;
+	fseek(i, 0, SEEK_END);
+	long n = ftell(i);
+	fseek(i, 0, SEEK_SET);
+	u8 *b = malloc((usize)n + 1);
+	if (fread(b, 1, (usize)n, i) != (usize)n) return 2;
+	fclose(i);
+	m.corte = corte;
+	int r = fat_escribe(&f, nombre, b, (u32)n, 1);
+	/* (D-1) lo que diría «tarjeta»: montada de nuevo, solo leído */
+	m.corte = 0;
+	m.cortado = 0;
+	int su = fat_monta(&f, &fd) ? -9 : fat_volumen_sucio(&f);
+	printf("escrituras %ld %s volumen %s\n", m.escrituras, r ? fat_error(r) : "bien",
+	       su == 0 ? "limpio" : su > 0 ? "sucio" : "?");
+	guarda_img(img, m.d, m.sectores);
+	free(b);
+	free(m.d);
+	return 0;
+}
+
 static int o_borra(const char *img, const char *nombre)
 {
 	Img m = { 0 };
@@ -1165,6 +1198,8 @@ int main(int argc, char **argv)
 		return o_lee(argv[2], argv[3], argv[4]);
 	else if (argc >= 5 && !strcmp(argv[1], "escribe"))
 		return o_escribe(argv[2], argv[3], argv[4], argc >= 6);
+	else if (argc >= 6 && !strcmp(argv[1], "corta"))
+		return o_corta(argv[2], argv[3], argv[4], strtol(argv[5], 0, 10));
 	else if (argc >= 4 && !strcmp(argv[1], "borra"))
 		return o_borra(argv[2], argv[3]);
 	else if (argc >= 3 && !strcmp(argv[1], "hostil"))
@@ -1176,7 +1211,7 @@ int main(int argc, char **argv)
 	else if (argc >= 4 && !strcmp(argv[1], "paso"))
 		return o_paso(argv[2], argv[3], argc >= 5 ? argv[4] : 0);
 	else {
-		fprintf(stderr, "uso: pruebas_tarjeta puras|lista|lee|escribe|borra|hostil|prepara|copias ...\n");
+		fprintf(stderr, "uso: pruebas_tarjeta puras|lista|lee|escribe|corta|borra|hostil|prepara|copias ...\n");
 		return 2;
 	}
 	printf("%d bien, %d mal\n", bien_n, mal_n);

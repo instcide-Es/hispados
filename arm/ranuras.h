@@ -23,7 +23,8 @@
 extern const char *const ranura_archivo[RANURAS];	/* NUCLEO_A.PAQ, NUCLEO_B.PAQ */
 static inline char ranura_letra(int r) { return r == 0 ? 'A' : r == 1 ? 'B' : '-'; }
 
-/* por qué se está en la copia de respaldo (el aviso) */
+/* el aviso del arranque: por qué se está en la copia de respaldo (la estable
+ * estropeada) o por qué ha vuelto la estable (la nueva falló) */
 enum {
 	AV_NADA = 0,
 	AV_NUEVA_SIN_CONFIRMAR,		/* la nueva arrancó en prueba y nadie la confirmó (o se colgó) */
@@ -48,7 +49,7 @@ typedef struct {
 	u8 estable;			/* 0 = A, 1 = B, RAN_NINGUNA */
 	u8 nueva;			/* la que está «por probar» (o RAN_NINGUNA) */
 	u8 intentos;			/* los que le quedan a la nueva */
-	u8 aviso;			/* AV_*: mientras no sea 0, se está en la copia de respaldo */
+	u8 aviso;			/* AV_*: mientras no sea 0, hay un aviso pendiente */
 	u64 aviso_serie;		/* la serie de la que falló */
 	u32 suceso;			/* sube con cada aviso nuevo (el vigía no repite) */
 	RanuraInfo r[RANURAS];
@@ -121,7 +122,7 @@ int  tarjeta_estado(Estado *e);
 #define AVISO_PUERTO_PLACA 7301
 void aviso_configura(void);		/* tras cmdline.txt: «hispa.vigia=IP[:puerto]» */
 void aviso_pon(u32 suceso, const char *texto);	/* hay que avisar (se repite hasta el acuse) */
-void aviso_resuelto(void);		/* ya no se está en la copia de respaldo */
+void aviso_resuelto(void);		/* el aviso, quitado */
 void aviso_segundo(u64 seg);		/* desde el bucle */
 void aviso_recibe(u32 origen, u16 puerto, const u8 *d, int n);	/* red.c: lo que llega al 7301 */
 void aviso_estado(void);		/* para «actualiza» */

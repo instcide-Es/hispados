@@ -1,4 +1,4 @@
-HISPA-ARM 0.0.10 «DE PRUEBAS»
+HISPA-ARM 0.0.11 «DE PRUEBAS»
 PARA RASPBERRY PI 3 MODEL B
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 Código fuente: https://github.com/instcide-Es/hispados (rama hispa-arm)
@@ -32,11 +32,20 @@ QUÉ HACE HOY
   - NUEVO EN LA 0.0.9: LEE Y ESCRIBE SU MICRO-SD. Lo cargado por la red se
     puede GUARDAR EN LA TARJETA, que lleva DOS COPIAS del sistema: si la
     versión nueva falla, la Pi VUELVE SOLA A LA ANTERIOR y avisa (en la
-    pantalla y, si se quiere, por la red a un «vigía») (probado en el
-    emulador; en la placa, todavía no). Se explica en «LA TARJETA Y LAS
-    DOS COPIAS».
+    pantalla y, si se quiere, por la red a un «vigía»). La vuelta atrás y
+    el aviso en la pantalla están probados en la placa; el aviso al vigía,
+    solo en el emulador. Se explica en «LA TARJETA Y LAS DOS COPIAS».
   - NUEVO EN LA 0.0.10: arreglos pequeños de la lectura de la tarjeta
     (más rápida al mirar las copias, y con tope ante una tarjeta rota).
+  - NUEVO EN LA 0.0.11: textos más claros de las dos copias (la serie que
+    falló, «COPIA DE RESPALDO» solo si de verdad corre la que no es la
+    estable, y «tarjeta» con las ranuras sin apuntar), y la tarjeta queda
+    marcada «sucia» mientras se escribe en ella (si se va la luz a mitad,
+    Windows o fsck lo ven y proponen revisarla; la orden «tarjeta» también
+    lo dice: «Volumen: marcado SUCIO»). El primer eslabón (kernel8.img)
+    cambia un texto, y el eslabón NO se cambia por la red: una tarjeta ya
+    grabada sigue con el suyo (no pasa nada); solo la imagen recién grabada
+    de la 0.0.11 lleva el nuevo.
   - DE LA 0.0.8 A LA 0.0.10: la 0.0.9 fue una versión interna, de puente,
     sin publicar (la primera con las dos copias; está firmada, serie 9,
     pero no se distribuye). No falta ningún archivo: la 0.0.10 es la
@@ -64,12 +73,12 @@ LO QUE HACE FALTA
   - Si quiere, un teclado USB.
 
 1. GRABAR LA MICRO-SD
-  - Descomprima Hispa-ARM-0.0.10-RPi3.zip: sale Hispa-ARM-0.0.10-RPi3.img.
+  - Descomprima Hispa-ARM-0.0.11-RPi3.zip: sale Hispa-ARM-0.0.11-RPi3.img.
     Puede comprobarla con SHA256SUMS (en Linux: sha256sum -c SHA256SUMS).
   - Grábela en la micro-SD con un programa que escriba imágenes «tal
     cual»: Raspberry Pi Imager («Usar personalizada»), balenaEtcher o
     Rufus (en Rufus, si pregunta, «Escribir en modo Imagen DD»). En Linux:
-        sudo dd if=Hispa-ARM-0.0.10-RPi3.img of=/dev/sdX bs=4M conv=fsync
+        sudo dd if=Hispa-ARM-0.0.11-RPi3.img of=/dev/sdX bs=4M conv=fsync
     (cambie /dev/sdX por SU tarjeta). ¡Cuidado de elegir la tarjeta y no
     otro disco! Si Windows dice al acabar «hay que formatear el disco»,
     diga NO.
@@ -110,7 +119,7 @@ LO QUE HACE FALTA
     HDMI (con el monitor encendido) y, si quiere, el teclado USB. Lo último,
     la alimentación.
   - En unos 5-10 segundos, tras el arco iris de la Raspberry, sale la
-    pantalla de Hispa-ARM con «versión 0.0.10 «de pruebas»». Fíjese en:
+    pantalla de Hispa-ARM con «versión 0.0.11 «de pruebas»». Fíjese en:
       Red:             la dirección, de dónde sale (fija o DHCP) y la
                        velocidad; en
                        rojo «SIN CABLE» si no hay cable o el router está
@@ -123,8 +132,9 @@ LO QUE HACE FALTA
     El reloj verde avanza y el LED verde parpadea.
   - Para apagar: «apaga» y desenchufe (o desenchufe sin más). Si la luz se
     va mientras guarda una versión en la tarjeta, no se pierde la que había:
-    al volver arranca la buena (probado en el emulador; en la placa,
-    todavía no).
+    al volver arranca la buena (probado en la placa: la tarjeta queda bien y
+    arranca; que se detecte un paquete a medio escribir solo está probado
+    en el emulador).
 
 4. ENTRAR POR LA RED
   - Desde otro ordenador de la misma red, primero:  ping 192.168.1.30
@@ -168,16 +178,17 @@ LAS ÓRDENES (en la pantalla con el teclado USB, por el serie o por la red)
   eco <texto>            repite el texto (para probar el teclado)
   limpia                 limpia la pantalla (también Ctrl+L)
   versión                la versión de Hispa-ARM
-  tarjeta                la micro-SD: su partición, los archivos de la
-                         raíz y las dos copias del sistema
+  tarjeta                la micro-SD: su partición, si está limpia o
+                         marcada SUCIA, los archivos de la raíz y las dos
+                         copias del sistema
   ver <archivo>          enseña un archivo de texto de la tarjeta (por
                          ejemplo: ver config.txt)
   actualiza [confirma]   el estado de la carga por red y de las copias;
                          «confirma» da por buena una versión en prueba
   actualiza guarda       (solo por la red) guarda en la tarjeta el núcleo
                          cargado por la red y ya confirmado
-  actualiza aviso visto  (solo por la red) quita el aviso de la copia de
-                         respaldo
+  actualiza aviso visto  (solo por la red) quita el aviso de las dos copias
+                         (copia de respaldo o vuelta atrás)
   vigilante [sí|no]      que la Pi se reinicie sola si se cuelga (viene
                          apagado)
   reinicia               reinicia la Pi
@@ -257,17 +268,24 @@ LA TARJETA Y LAS DOS COPIAS (NUEVO EN LA 0.0.9)
   - LA VUELTA ATRÁS: si la versión nueva no se confirma en su prueba (300
     segundos), si se cuelga (el vigilante reinicia la Pi a los 16 segundos)
     o si su copia está estropeada, la Pi ARRANCA SOLA LA ESTABLE. Si la que
-    se estropea es la estable, arranca la otra copia. (Probado en el
-    emulador, con cortes de luz simulados; en la placa, todavía no. Si
-    fallara, lo peor es tener que volver a grabar la tarjeta.)
-  - Y LO DICE: en la pantalla, la línea de la versión en rojo con «COPIA
-    DE RESPALDO»; «versión» también lo dice y «actualiza» dice por qué.
+    se estropea es la estable, arranca la otra copia. (En la placa están
+    probadas la vuelta atrás cuando la nueva no se confirma y la estable
+    estropeada; un núcleo que se cuelga, solo en el emulador. Si fallara,
+    lo peor es tener que volver a grabar la tarjeta.)
+  - Y LO DICE: en la pantalla, la línea de la versión en rojo. Si ha
+    vuelto a la estable (la nueva falló), «ranura A; AVISO pendiente»; si
+    corre la otra copia porque la estable está estropeada, «COPIA DE
+    RESPALDO». «versión» también lo dice y «actualiza» dice por qué, con la
+    serie de la versión que falló: «(la que falló: serie N)».
     «actualiza aviso visto» quita el aviso; confirmar una versión buena,
-    también.
+    también. Guardar una versión nueva no lo quita: lo quita quien lo ha
+    leído.
   - «tarjeta» dice de cada copia qué versión es, cuál es la estable, si
     está sana o ESTROPEADA y si vino por la red («firmada») o es la de la
     imagen grabada («sin firma»: en la tarjeta grabada el núcleo va sin la
-    firma; el eslabón comprueba su suma).
+    firma; el eslabón comprueba su suma). Si una ranura está «sin apuntar
+    en el estado» (la versión que falló se olvida), dice qué paquete queda
+    en la tarjeta en esa ranura, sano o estropeado, o que no hay ninguno.
   - Si la estable se estropea y la única copia sana es una que nunca se ha
     confirmado, la Pi la arranca EN PRUEBA una vez (con el vigilante) y
     avisa; «actualiza confirma» la deja de estable. Si nadie la confirma,
@@ -280,12 +298,36 @@ LA TARJETA Y LAS DOS COPIAS (NUEVO EN LA 0.0.9)
     con Linux…): tools/hispa_vigia.py, en el código fuente, con sus
     instrucciones en tools/LEEME-VIGIA.txt. Con «hispa.vigia=IP» en
     cmdline.txt (la IP de ese ordenador, de su red local; puerto UDP 7300),
-    la Pi le manda un aviso corto y sin secretos cuando arranca la copia de
-    respaldo, y el vigía se lo hace llegar a usted con la orden que usted
+    la Pi le manda un aviso corto y sin secretos cuando hay un aviso (la
+    copia de respaldo, o la vuelta a la estable porque la nueva falló), y
+    el vigía se lo hace llegar a usted con la orden que usted
     configure (un correo, un Telegram…): un aviso por suceso y, mientras
     siga así, como mucho un recordatorio al día. El aviso no va firmado:
     alguien de su red local podría callarlo, pero la pantalla lo sigue
     diciendo.
+  - PROBADO EN LA PLACA (27/12/2026, una Raspberry Pi 3B de verdad con una
+    tarjeta SDXC): guardar por la red y confirmar; la vuelta atrás sola si
+    la versión nueva no se confirma (un reinicio a los 300 segundos, con
+    aviso); la copia estable estropeada: arranca la otra y avisa; reparar
+    por la red guardando encima; archivos de la tarjeta cambiados desde
+    Windows, y la Pi sigue funcionando.
+    A MEDIAS: cortar la corriente mientras guarda (la tarjeta queda
+    coherente y arranca; que se detecte un paquete a medio escribir solo
+    está probado en el emulador).
+    SIN PROBAR EN LA PLACA: un núcleo que se cuelga, el aviso al vigía,
+    tarjetas SDHC y SDSC, la 3B+, repasar la tarjeta desde un PC (fsck)
+    después de escribir, y arrancar de la imagen recién grabada de esta
+    versión.
+    PROBADO CON LA 0.0.11 (29/12/2026, la misma Pi y la misma tarjeta):
+    la actualización firmada por la red desde la 0.0.10, guardada en la
+    tarjeta, reiniciada en prueba y confirmada (la 0.0.11 pasa a estable y
+    la 0.0.10 queda de respaldo); después de guardar, «tarjeta» dice
+    «Volumen: limpio.».
+    SIN PROBAR CON LA 0.0.11 EN LA PLACA: lo demás de la lista de arriba,
+    los textos nuevos de los avisos, cortar la corriente de verdad a mitad
+    de una escritura (lo del volumen «sucio» solo está probado en el PC y
+    en el emulador), y arrancar de esta imagen recién grabada (con el
+    primer eslabón nuevo).
 
   FIRMAR SUS PROPIOS NÚCLEOS. Las claves privadas del proyecto no se
   publican: con esta imagen, la Pi solo acepta núcleos firmados por el
@@ -319,7 +361,7 @@ LO QUE LLEVA LA TARJETA
                     arrancar (no se cambia por la red)
   NUCLEO_A.PAQ, NUCLEO_B.PAQ
                     las dos copias del sistema; en la imagen, las dos son
-                    Hispa-ARM 0.0.10 (serie 10)
+                    Hispa-ARM 0.0.11 (serie 11)
   ARRANQUE.EST      el estado de las dos copias (cuál es la estable)
   config.txt        lo que lee el firmware al arrancar
   cmdline.txt       la dirección y la clave de la consola remota (en la

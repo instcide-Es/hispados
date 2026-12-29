@@ -1,5 +1,6 @@
-/* aviso.c - el aviso de que la placa está en la COPIA DE RESPALDO: que se
- * sepa, y que llegue por correo o Telegram.
+/* aviso.c - el aviso del arranque con dos copias (la placa está en la COPIA
+ * DE RESPALDO, o ha vuelto a la estable porque la nueva falló): que se sepa,
+ * y que llegue por correo o Telegram.
  *
  * La placa no lleva correo, ni TLS, ni contraseñas: manda un datagrama UDP,
  * corto y sin secretos, al «vigía» de la red local (hispa.vigia=IP[:puerto]
@@ -61,7 +62,7 @@ void aviso_configura(void)
 	vigia_ip = ip;
 	char t[20];
 	ip_texto(t, sizeof t, ip);
-	serie_dice("Vigía: %s, puerto %u (los avisos de la copia de respaldo van ahí).", t, vigia_puerto);
+	serie_dice("Vigía: %s, puerto %u (los avisos del arranque con dos copias van ahí).", t, vigia_puerto);
 }
 
 void aviso_pon(u32 s, const char *t)
@@ -81,7 +82,7 @@ void aviso_resuelto(void)
 
 static void manda(void)
 {
-	char d[720], v[80];
+	char d[720], v[128];	/* la línea de la versión: la pantalla usa 96; aquí, de sobra (el vigía acepta hasta 300 por campo) */
 	actualiza_linea(v, sizeof v);
 	int n = formato(d, sizeof d, "HISPA-ARM AVISO 1\nplaca: %04X\nsuceso: %u\nestado: %s\nversion: %s\nmotivo: %s\n",
 			placa.serie_lo & 0xFFFF, suceso, acusado ? "sigue" : "respaldo", v, motivo_txt);
@@ -131,7 +132,7 @@ void aviso_recibe(u32 origen, u16 puerto, const u8 *d, int n)
 void aviso_estado(void)
 {
 	if (!pendiente) {
-		con_dice("Aviso al vigía: ninguno (no se está en la copia de respaldo).");
+		con_dice("Aviso al vigía: ninguno (no hay aviso pendiente).");
 		return;
 	}
 	if (!vigia_ip)

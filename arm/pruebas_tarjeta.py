@@ -91,6 +91,47 @@ def fsck(img, tmp):
     return not malo, txt
 
 
+def fat1_estado(img, limpia=None):
+    """(0.0.11) FAT[1] de cada FAT y el octeto de estado del BPB
+    (BS_Reserved1: 0x25 en FAT16, 0x41 en FAT32), de FAT16 o FAT32. Con
+    limpia=True pone el bit de «limpio» (ClnShutBitMask) en las FAT; con
+    limpia=False lo quita (volumen sucio)"""
+    with open(img, "r+b") as f:
+        f.seek(2048 * 512)
+        b = f.read(512)
+        rsvd, nfats = struct.unpack_from("<H", b, 14)[0], b[16]
+        f16 = struct.unpack_from("<H", b, 22)[0]
+        fatsz = f16 or struct.unpack_from("<I", b, 36)[0]
+        ancho, bit, o_est = (2, 0x8000, 0x25) if f16 else (4, 0x08000000, 0x41)
+        vals = []
+        for k in range(nfats):
+            o = 2048 * 512 + (rsvd + k * fatsz) * 512 + ancho
+            f.seek(o)
+            v = int.from_bytes(f.read(ancho), "little")
+            if limpia is not None:
+                v = (v | bit) if limpia else (v & ~bit)
+                f.seek(o)
+                f.write(v.to_bytes(ancho, "little"))
+            vals.append(v)
+    return tuple(vals), b[o_est], bit
+
+
+def es_sucio(img):
+    vals, _, bit = fat1_estado(img)
+    return not (vals[0] & bit)
+
+
+def fsck_sin_sucio(img, tmp):
+    """fsck.vfat de una COPIA con el bit de «sucio» de FAT[1] quitado (FAT16 o
+    FAT32): lo demás tiene que estar limpio"""
+    copia = os.path.join(tmp, "copia-sin-sucio.img")
+    shutil.copyfile(img, copia)
+    fat1_estado(copia, limpia=True)
+    limpio, txt = fsck(copia, tmp)
+    os.unlink(copia)
+    return limpio, txt
+
+
 def pt(prog, *a, tiempo=60):
     return corre(prog, *a, tiempo=tiempo)
 
@@ -124,6 +165,7 @@ def una_tarjeta(prog, tmp, nombre, mib, fat, spc, tipo):
     for i in range(40):  # la raíz de más de un sector (y de un grupo, si son de 512)
         mpon(img, cfg, "R%02d.TXT" % i)
 
+    fat1_antes = fat1_estado(img)
     rc, d = lista(prog, img)
     m = mnombres(img)
     mira(rc == 0 and all(k in d and d[k][0] == v for k, v in m.items() if "~" not in k) and len(d) == len(m),
@@ -146,6 +188,10 @@ def una_tarjeta(prog, tmp, nombre, mib, fat, spc, tipo):
     mira(limpio, "fsck.vfat: limpio tras escribir (las dos FAT y FSInfo al día)")
     if not limpio:
         print(txt[-800:])
+    ahora = fat1_estado(img)
+    mira(ahora == fat1_antes and not es_sucio(img),
+         "tras escribir bien: FAT[1] de las dos FAT (%s) y el octeto de estado del BPB (0x%02x), como estaban (volumen limpio)" %
+         ("/".join("0x%x" % v for v in ahora[0]), ahora[1]))
     r = pt(prog, "escribe", img, "NUEVO.BIN", nuevo)
     mira(r.returncode != 0 and b"existe" in r.stdout.lower() + r.stdout, "escribir uno que ya está, sin «sustituye»: se niega")
     # sustituir, más grande y más pequeño
@@ -160,7 +206,8 @@ def una_tarjeta(prog, tmp, nombre, mib, fat, spc, tipo):
             print(txt[-800:])
     r = pt(prog, "borra", img, "GRANDE.BIN")
     limpio, txt = fsck(img, tmp)
-    mira(r.returncode == 0 and "GRANDE.BIN" not in mnombres(img) and limpio, "borra GRANDE.BIN: ya no está y fsck limpio")
+    mira(r.returncode == 0 and "GRANDE.BIN" not in mnombres(img) and limpio and fat1_estado(img) == fat1_antes,
+         "borra GRANDE.BIN: ya no está, fsck limpio y FAT[1] como estaba")
     for malo in ("con espacio.txt", "DEMASIADOLARGO.TXT", "a*b.txt", "x.txtt", "", ".txt", "a/b.txt"):
         r = pt(prog, "escribe", img, malo, cfg)
         mira(r.returncode != 0, "nombre que no se escribe: «%s»" % malo)
@@ -175,11 +222,17 @@ def una_tarjeta(prog, tmp, nombre, mib, fat, spc, tipo):
             if r.returncode != 0:
                 break
             n += 1
-        limpio, txt = fsck(img, tmp)
-        mira(r.returncode != 0 and (b"lleno" in r.stdout.lower() or b"sitio" in r.stdout.lower()) and limpio,
-             "hasta llenarla (%d archivos): «llena» y fsck limpio (sin grupos perdidos)" % n)
+        # (0.0.11) la operación fallida deja el volumen SUCIO (no lo limpia
+        # por error); fsck lo dice, y quitado ese bit, lo demás está limpio
+        sucio_ = es_sucio(img)
+        limpio, txt = fsck_sin_sucio(img, tmp)
+        mira(r.returncode != 0 and (b"lleno" in r.stdout.lower() or b"sitio" in r.stdout.lower()) and limpio and sucio_,
+             "hasta llenarla (%d archivos): «llena», el volumen queda SUCIO (la operación fallida no lo limpia) y fsck, "
+             "sin ese bit, limpio (sin grupos perdidos)" % n)
         if not limpio:
             print(txt[-800:])
+        _, txt = fsck(img, tmp)
+        mira("Dirty bit" in txt, "y fsck.vfat ve el bit de «sucio» de FAT[1] («Dirty bit is set»)")
     return img
 
 
@@ -426,8 +479,71 @@ def windows(prog, tmp, variante):
         if not limpio:
             print(txt[-800:])
         usados = u
-    mira(sucio(img) == sucio0, "W-1: el bit de «sucio» que dejó Windows queda como estaba (Hispa ni lo quita ni lo pone)")
+    mira(sucio(img) == sucio0, "W-1: el bit de «sucio» que dejó Windows queda como estaba (ya venía sucio: Hispa no lo quita; y el octeto del BPB no lo toca)")
     print("      grupos usados: %d al empezar, %d al acabar (la A es ahora la serie 10; la B, borrada)" % (usados0, usados))
+    os.unlink(img)
+
+
+def sucio_cortes(prog, tmp, nombre, mib, fat, spc, tipo):
+    """(0.0.11) el bit de «sucio» con imágenes de mkfs.vfat y el corte de luz
+    en varias escrituras de «sustituir»; fsck.vfat lo mira"""
+    print("== Bit de «sucio» y cortes de luz (FAT%d, mkfs.vfat y fsck.vfat) ==" % fat)
+    img = haz_imagen(os.path.join(tmp, nombre), mib, fat, spc, tipo)
+    al = random.Random("sucio%d" % fat)
+    viejo = os.path.join(tmp, "viejo.bin")
+    with open(viejo, "wb") as f:
+        f.write(bytes(al.randrange(256) for _ in range(40000)))
+    mpon(img, viejo, "VIEJO.BIN")
+    nuevo = os.path.join(tmp, "nuevo.bin")
+    with open(nuevo, "wb") as f:
+        f.write(bytes(al.randrange(256) for _ in range(70000)))
+    antes = fat1_estado(img)
+    copia = os.path.join(tmp, "corte.img")
+    shutil.copyfile(img, copia)
+    r = pt(prog, "corta", copia, "VIEJO.BIN", nuevo, "0")
+    m = re.match(r"escrituras (\d+) bien volumen limpio", r.stdout.decode())
+    total = int(m.group(1)) if m else 0
+    sal = os.path.join(tmp, "sale.bin")
+    limpio, txt = fsck(copia, tmp)
+    ok = total > 0 and msaca(copia, "VIEJO.BIN", sal) and open(sal, "rb").read() == open(nuevo, "rb").read()
+    mira(ok and limpio and fat1_estado(copia) == antes and not es_sucio(copia),
+         "FAT%d: sustituir sin corte (%d escrituras): bien, fsck limpio, FAT[1] y el octeto de estado del BPB como estaban" %
+         (fat, total))
+    if not total:
+        return
+    with open(img, "rb") as f:
+        original = f.read()
+    malos = []
+    puntos = sorted(set([1, 2, 3, total // 4, total // 2, total - 2, total - 1, total]))
+    for c in puntos:
+        shutil.copyfile(img, copia)
+        r = pt(prog, "corta", copia, "VIEJO.BIN", nuevo, str(c))
+        sale = r.stdout.decode().strip()
+        _, txt = fsck(copia, tmp)
+        if c == 1:
+            with open(copia, "rb") as f:
+                bien = f.read() == original
+        else:
+            # sucio, y fsck lo ve (lo demás tras un corte, en las pruebas de
+            # las copias: grupos perdidos como mucho)
+            bien = es_sucio(copia) and "Dirty bit" in txt and sale.endswith("volumen sucio")
+        if not bien:
+            malos.append((c, sale, txt[-300:]))
+    mira(not malos, "FAT%d: corte de luz en las escrituras %s de %d: si llegó la primera, el volumen queda SUCIO, "
+         "fsck.vfat lo ve («Dirty bit is set») y fat_volumen_sucio (lo que dice «tarjeta», D-1) también; si se corta en la "
+         "primera, la tarjeta no ha cambiado" %
+         (fat, ", ".join(map(str, puntos)), total))
+    for x in malos[:3]:
+        print("      %r" % (x,))
+    # y si ya venía sucio, sustituir bien no lo limpia
+    shutil.copyfile(img, copia)
+    fat1_estado(copia, limpia=False)
+    sucio_antes = fat1_estado(copia)
+    r = pt(prog, "corta", copia, "VIEJO.BIN", nuevo, "0")
+    limpio, _ = fsck_sin_sucio(copia, tmp)
+    mira(r.stdout.decode().startswith("escrituras") and "bien" in r.stdout.decode() and fat1_estado(copia) == sucio_antes and limpio,
+         "FAT%d: el volumen ya venía sucio: sustituir va bien y lo deja SUCIO (no limpia lo que no ensució)" % fat)
+    os.unlink(copia)
     os.unlink(img)
 
 
@@ -480,6 +596,8 @@ def main():
             if r.returncode != 0 and "MAL" not in r.stdout.decode():
                 MAL += 1
                 print("  MAL:  las pruebas de las copias acaban mal: " + r.stderr.decode()[-500:])
+        sucio_cortes(prog, tmp, "s32.img", 64, 32, 1, "c")
+        sucio_cortes(prog, tmp, "s16.img", 32, 16, 4, "6")
         windows(prog, tmp, "desfasado")
         windows(prog, tmp, "0xFFFFFFFF")
     print("Pruebas de la tarjeta: %d bien, %d mal" % (BIEN, MAL))

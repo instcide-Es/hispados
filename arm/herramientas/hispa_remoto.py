@@ -15,7 +15,7 @@
 #   hispa_remoto.py 192.168.1.30 --mensajes          lee los mensajes y sale
 #   hispa_remoto.py 192.168.1.30 --mensaje "hola, ¿me ves?"   uno a la pantalla
 #   hispa_remoto.py 192.168.1.30 --orden "diario 50"  lo que se hizo en la Pi
-#   hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-0.0.10-RPi3.nucleo
+#   hispa_remoto.py 192.168.1.30 --actualiza Hispa-ARM-0.0.11-RPi3.nucleo
 #       (0.0.7) manda un núcleo FIRMADO, lo arranca en caliente, vuelve a
 #       entrar, comprueba que ha arrancado esa versión y la confirma. Si algo
 #       falla lo dice y NO confirma (a los pocos minutos vuelve sola la

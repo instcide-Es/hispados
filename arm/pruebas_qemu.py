@@ -2185,6 +2185,18 @@ def fsck_tarjeta(ruta):
     return r.returncode == 0 and "wrong" not in t, t
 
 
+def sucio_de(ruta):
+    """(0.0.11) el bit de «sucio» de la primera FAT (FAT[1] sin
+    ClnShutBitMask), de la partición que empieza en 1 MiB"""
+    with open(ruta, "rb") as f:
+        f.seek(1 << 20)
+        b = f.read(512)
+        rsvd, f16 = int.from_bytes(b[14:16], "little"), int.from_bytes(b[22:24], "little")
+        f.seek((1 << 20) + rsvd * 512 + (2 if f16 else 4))
+        v = int.from_bytes(f.read(2 if f16 else 4), "little")
+    return not (v & (0x8000 if f16 else 0x08000000))
+
+
 CONFIG = b"# config.txt de la tarjeta de pruebas\r\nkernel=kernel8.img\r\narm_64bit=1\r\nenable_uart=1\r\n"
 
 
@@ -2438,6 +2450,7 @@ def tarjeta_dos_copias(P):
             bien("«tarjeta»: B (%s) ESTABLE, sana y firmada (vino por la red); A (%s) de respaldo, sana y sin firma (I-2)" % (VER1, VERSION))
         else:
             mal("«tarjeta» tras guardar: %r" % r[-700:])
+        hay(q.texto(q.largo() - 4000), "Volumen: limpio.", "D-1: «tarjeta» tras «guarda» entero: «Volumen: limpio.»")
         s = sesion()
         r = ordena(s, "actualiza guarda") if s else ""
         hay(r, "No hay nada que guardar", "otra vez «guarda»: ya es la de la tarjeta")
@@ -2481,25 +2494,41 @@ def tarjeta_respaldo(P):
         hay(pl, "Ranura B: la suma (SHA-512) de la imagen no cuadra: está estropeada", "el eslabón ve la B estropeada (y dice por qué)")
         tx = q.texto()
         hay(tx, "desde la ranura A (NUCLEO_A.PAQ)", "arranca la A (la estable)")
-        hay(tx, "AVISO: COPIA DE RESPALDO. la versión nueva está estropeada en la tarjeta", "el núcleo SABE que está en la copia de respaldo y por qué")
+        hay(tx, "AVISO pendiente: la versión nueva está estropeada en la tarjeta (su suma no cuadra): ha arrancado la estable (la que falló: serie %d)." % SERIE1,
+            "el núcleo SABE que ha vuelto a la estable, por qué y qué serie falló (AVISO pendiente, no «copia de respaldo»)")
+        if "COPIA DE RESPALDO" not in tx:
+            bien("arranca la estable: no dice «COPIA DE RESPALDO» (eso es solo si corre la que NO es la estable)")
+        else:
+            mal("con la estable en marcha dice «COPIA DE RESPALDO»")
         hay(tx, "Vigía: 10.0.2.2, puerto %d" % vig.puerto, "lee el vigía de cmdline.txt")
         if q.espera("Vigía: ha acusado recibo del aviso", 0, 60):
             bien("el aviso llega al vigía y el vigía acusa recibo (UDP por la red de QEMU)")
         else:
             mal("el vigía no acusa recibo (datagramas recibidos: %d)" % vig.datagramas)
         av = vig.avisos()
-        if len(av) == 1 and "COPIA DE RESPALDO" in av[0] and "estropeada" in av[0] and "Versión: %s, serie %d" % (VERSION, SERIE) in av[0]:
+        if len(av) == 1 and "AVISO del arranque con dos copias" in av[0] and "estropeada" in av[0] and \
+           "Versión: %s, serie %d (de la tarjeta, ranura A; AVISO pendiente)" % (VERSION, SERIE) in av[0] and "COPIA DE RESPALDO" not in av[0]:
             bien("el vigía pasa UN aviso a la orden externa (correo/Telegram): %s" % av[0][:110])
         else:
             mal("lo que llega a la orden del vigía: %r" % av)
         ok, r = q.orden("versión", "Copyright")
-        hay(r, "COPIA DE RESPALDO", "«versión» lo dice (en letras)")
+        hay(r, "(de la tarjeta, ranura A; AVISO pendiente)", "«versión» lo dice (en letras): ranura A; AVISO pendiente")
         ok, r = q.orden("actualiza", "Protocolo de traspaso", tope=15)
-        hay(r, "COPIA DE RESPALDO (suceso", "«actualiza» dice la copia de respaldo y el suceso")
+        hay(r, "AVISO pendiente (suceso 1): la versión nueva está estropeada en la tarjeta (su suma no cuadra): ha arrancado la estable (la que falló: serie %d)." % SERIE1,
+            "«actualiza» dice el aviso pendiente, el suceso y la serie que falló")
         hay(r, "Aviso al vigía: suceso", "«actualiza» dice cómo va el aviso al vigía")
+        ok, r = q.orden("tarjeta", "dos copias", tope=30)
+        q.espera("ranura B (NUCLEO_B.PAQ)", 0, 10)
+        r = q.texto(q.largo() - 1500)
+        hay(r, "ranura B (NUCLEO_B.PAQ): sin apuntar en el estado; en la tarjeta queda un paquete ESTROPEADO (la suma (SHA-512) de la imagen no cuadra",
+            "«tarjeta»: la B sin apuntar en el estado y su paquete, ESTROPEADO (sin decir «vacía»)")
+        if "vacía" not in r:
+            bien("«tarjeta» ya no dice «vacía» de una ranura con paquete")
+        else:
+            mal("«tarjeta» dice «vacía»: %r" % r[-600:])
         ok, r = q.orden("diario 40", "Hispa-ARM> ", tope=10)
         time.sleep(0.5)
-        hay(q.texto(q.largo() - 6000), "AVISO: la placa está en la COPIA DE RESPALDO.", "queda en el diario")
+        hay(q.texto(q.largo() - 6000), "AVISO pendiente del arranque con dos copias.", "queda en el diario")
         q.captura("pantalla-respaldo.png")
         n = vig.datagramas
         time.sleep(25)
@@ -2546,7 +2575,19 @@ def tarjeta_cuelgue(P):
             bien("el vigilante reinicia (%d) y el eslabón arranca la A (la estable)" % q.vig_reinicios)
         else:
             mal("tras colgarse no vuelve la A (reinicios del vigilante: %d)" % q.vig_reinicios)
-        hay(q.texto(), "AVISO: COPIA DE RESPALDO. la versión nueva arrancó en prueba y no se confirmó", "y avisa: la nueva no se confirmó")
+        hay(q.texto(), "AVISO pendiente: la versión nueva arrancó en prueba y no se confirmó (o se colgó): ha vuelto la estable (la que falló: serie %d)." % SERIE1,
+            "y avisa: la nueva no se confirmó (AVISO pendiente, con la serie de la que falló)")
+        ok, r = q.orden("versión", "Copyright")
+        hay(r, "%s, serie %d (de la tarjeta, ranura A; AVISO pendiente)" % (VERSION, SERIE),
+            "«versión» tras la vuelta atrás: «ranura A; AVISO pendiente» (no «COPIA DE RESPALDO»)")
+        ok, r = q.orden("actualiza", "Protocolo de traspaso", tope=15)
+        hay(r, "AVISO pendiente (suceso 1): la versión nueva arrancó en prueba y no se confirmó (o se colgó): ha vuelto la estable (la que falló: serie %d)." % SERIE1,
+            "«actualiza»: el aviso pendiente con la serie de la que falló")
+        ok, r = q.orden("tarjeta", "dos copias", tope=30)
+        q.espera("ranura B (NUCLEO_B.PAQ)", 0, 10)
+        r = q.texto(q.largo() - 1500)
+        hay(r, "ranura B (NUCLEO_B.PAQ): sin apuntar en el estado; en la tarjeta queda un paquete sano (Hispa-ARM %s, serie %d, sin firma: de la imagen grabada)" % (VER1, SERIE1),
+            "«tarjeta»: la B (la que no se confirmó) sin apuntar en el estado; su paquete sigue sano en la tarjeta")
         if q.vig_reinicios == 1:
             bien("un solo reinicio del vigilante (no prueba la nueva otra vez)")
         else:
@@ -2566,7 +2607,10 @@ def tarjeta_otra(P):
         if not arranca_esl(q, "la otra"):
             return
         hay(q.texto(), "desde la ranura A (NUCLEO_A.PAQ)", "la estable (B) rota: el eslabón arranca la A")
-        hay(q.texto(), "AVISO: COPIA DE RESPALDO.", "y avisa")
+        hay(q.texto(), "AVISO: COPIA DE RESPALDO. la versión estable está estropeada en la tarjeta: ha arrancado la otra copia (la que falló: serie %d)." % SERIE1,
+            "y avisa: COPIA DE RESPALDO, con la serie de la que falló (la estable B)")
+        ok, r = q.orden("versión", "Copyright")
+        hay(r, "(de la tarjeta, ranura A: COPIA DE RESPALDO)", "«versión»: corre la que no es la estable: «COPIA DE RESPALDO»")
         if not q.espera("por DHCP", 0, 40):
             mal("la otra: sin red")
             return
@@ -2581,6 +2625,32 @@ def tarjeta_otra(P):
         bien("ARRANQUE.EST: estable A, sin nueva y sin aviso")
     else:
         mal("ARRANQUE.EST tras confirmar en MODO_OTRA: %r" % est)
+
+
+def tarjeta_cien(P):
+    print("== 21e. «0.0.100, serie 100» en la copia de respaldo: la línea de la versión llega entera al vigía ==", flush=True)
+    a = ranura(os.path.join(OUT, "cien", "kernel8.img"))
+    b = ranura(os.path.join(OUT, "sig1", "kernel8.img"))
+    t = tarjeta_dos("cien.img", a, b, estable="B", estropea_b=40000)
+    vig = VigiaDePruebas()
+    q = Qemu(os.path.join(OUT, "eslabon.img"), "cien", EXTRA_RED + con_tarjeta(t) +
+             ["-append", "hispa.clave=%s hispa.vigia=10.0.2.2:%d" % (CLAVE, vig.puerto)], tope=300)
+    linea = "0.0.100, serie 100 (de la tarjeta, ranura A: COPIA DE RESPALDO) CLAVES DE PRUEBAS"
+    try:
+        if not arranca_esl(q, "cien"):
+            return
+        ok, r = q.orden("versión", "Copyright")
+        hay(r, "Versión %s." % linea, "«versión» de la 0.0.100 en la copia de respaldo: la línea entera (%d caracteres)" % len(linea))
+        if not q.espera("Vigía: ha acusado recibo del aviso", 0, 90):
+            mal("0.0.100: el vigía no acusa recibo")
+        av = vig.avisos()
+        if len(av) == 1 and ("Versión: %s | " % linea) in av[0]:
+            bien("el aviso al vigía lleva la línea de la versión ENTERA (%d caracteres; antes el búfer de 80 la cortaba)" % len(linea))
+        else:
+            mal("lo que llega al vigía con la 0.0.100: %r" % av)
+    finally:
+        q.para()
+        vig.para()
 
 
 def tarjeta_fabrica(P):
@@ -2783,6 +2853,12 @@ def tarjeta_cortes(P):
         try:
             ok = q.espera("Hispa-ARM> ", 0, 60)
             tx = q.texto()
+            if ok:		# (D-1) lo que dice «tarjeta» del bit de «sucio»
+                q.orden("tarjeta", "dos copias", tope=30)
+                q.espera("ranura B (NUCLEO_B.PAQ)", 0, 10)
+                tt = q.texto()
+                dice_tarjeta[n] = "sucio" if "Volumen: marcado SUCIO (una escritura no acabó" in tt else \
+                                  "limpio" if "Volumen: limpio." in tt else "?"
         finally:
             q.para()
         m = re.search(r"Hispa-ARM (\S+) «de pruebas»", tx)
@@ -2791,9 +2867,12 @@ def tarjeta_cortes(P):
             esl = f.read()
         if saca(t, "kernel8.img") != esl or saca(t, "config.txt") != CONFIG:
             intocables_mal.append(n)
+        sucios[n] = sucio_de(t)
         return (ok, m.group(1) if m else None, "EN PRUEBA" in tx), total
 
     intocables_mal = []
+    sucios = {}
+    dice_tarjeta = {}
 
     r, total = una(0)		# sin corte: cuántas escrituras hay
     if not total:
@@ -2811,6 +2890,17 @@ def tarjeta_cortes(P):
              (", ".join(map(str, puntos)), total, VERSION, VER1))
     else:
         mal("cortes que dejan la tarjeta sin arrancar bien: %r" % malos)
+    medio = [n for n in (total // 4, total // 2) if n in sucios]
+    if sucios.get(0) is False and medio and all(sucios[n] for n in medio):
+        bien("bit de «sucio»: tras «guarda» entero la tarjeta queda LIMPIA; con el corte a mitad del paquete (escrituras %s) "
+             "queda SUCIA (FAT[1])" % ", ".join(map(str, medio)))
+    else:
+        mal("bit de «sucio» tras los cortes: %r" % sucios)
+    if dice_tarjeta and all(dice_tarjeta.get(n) == ("sucio" if sucios.get(n) else "limpio") for n in sucios):
+        bien("D-1: «tarjeta» dice «Volumen: limpio.» o «Volumen: marcado SUCIO…» igual que FAT[1] de la imagen, en los %d arranques "
+             "tras corte (SUCIO tras los cortes %s)" % (len(sucios), ", ".join(str(n) for n in sorted(sucios) if sucios[n])))
+    else:
+        mal("D-1: lo que dice «tarjeta» tras los cortes %r y FAT[1] %r" % (dice_tarjeta, sucios))
     if not intocables_mal:
         bien("(c) tras cada corte, kernel8.img (el eslabón) y config.txt siguen igual octeto a octeto")
     else:
@@ -2825,6 +2915,7 @@ def tarjeta_todo():
     tarjeta_respaldo(P)
     tarjeta_cuelgue(P)
     tarjeta_otra(P)
+    tarjeta_cien(P)
     tarjeta_fabrica(P)
     tarjeta_r1(P)
     tarjeta_cortes(P)

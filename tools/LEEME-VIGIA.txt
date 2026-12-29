@@ -3,13 +3,15 @@ EL VIGÍA DE HISPA-ARM (tools/hispa_vigia.py)
 
 Qué hace
 --------
-Cuando una placa Hispa-ARM arranca su COPIA DE RESPALDO (la versión nueva
-no se confirmó, se colgó o está estropeada en la tarjeta, la estable está
-estropeada, o el estado de la tarjeta se perdió), manda un aviso UDP corto y
+Cuando una placa Hispa-ARM tiene un AVISO del arranque con dos copias (ha
+vuelto a la estable porque la versión nueva no se confirmó, se colgó o está
+estropeada en la tarjeta; corre la COPIA DE RESPALDO porque la estable está
+estropeada; o el estado de la tarjeta se perdió), manda un aviso UDP corto y
 sin secretos a «el vigía» de la red local. El vigía le acusa recibo y lo hace
 llegar a una persona con una orden suya (la que manda el correo o el
-Telegram). Un aviso por suceso; mientras la placa siga en la copia de
-respaldo, como mucho un recordatorio al día.
+Telegram), con el texto que manda la placa, que dice cuál de esos casos es.
+Un aviso por suceso; mientras la placa siga con el aviso, como mucho un
+recordatorio al día.
 
 Ni la placa ni este guion llevan contraseñas, claves ni fichas: las tiene
 solo la orden externa que se configure.
@@ -54,7 +56,7 @@ claves, con permisos 700). Probarlo:
 El servicio (~/.config/systemd/user/hispa-vigia.service):
 
   [Unit]
-  Description=Vigía de Hispa-ARM (avisos de la copia de respaldo)
+  Description=Vigía de Hispa-ARM (avisos del arranque con dos copias)
   After=network-online.target
 
   [Service]

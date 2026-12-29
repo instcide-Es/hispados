@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5) y los mensajes (0.0.6), 21/12/2026; la carga por red firmada (0.0.7), 22/12/2026; el USB, más firme (0.0.8), y la micro-SD con dos copias (0.0.9), 26/12/2026; la 0.0.10, 27/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5) y los mensajes (0.0.6), 21/12/2026; la carga por red firmada (0.0.7), 22/12/2026; el USB, más firme (0.0.8), y la micro-SD con dos copias (0.0.9), 26/12/2026; la 0.0.10, 27/12/2026; la 0.0.11 (textos y el bit de «sucio»), 27/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -934,6 +934,7 @@ Claves de verdad (generadas el 22/12/2026; en `arm/claves_placa.h`):
 | 8 | 0.0.8 | `95ef94b0539c670f03bdd3492be34198a8b8e59a33531ca3f20843ec686d11ab` | 26/12/2026 | principal `72f66fd9eaa5b51e` |
 | 9 | 0.0.9 | `3eef24c9786cd285ba1fb36d9dbf604db6dba18f3f44473c427abbbea1841c77` | 27/12/2026 | principal `72f66fd9eaa5b51e` |
 | 10 | 0.0.10 | `970f1d2f58eec8d2e74cbd15815e77af31a294ab7b5db858f8d1e961f0b48912` | 27/12/2026 | principal `72f66fd9eaa5b51e` |
+| 11 | 0.0.11 | `ce1c0834e1ccf9070b778bb70ca39bddfa5c6b12e106928abdfe7178fbc288c2` | 29/12/2026 | principal `72f66fd9eaa5b51e` |
 
 **Historial de versiones publicadas** (por qué se salta de la 0.0.8 a la
 0.0.10):
@@ -950,6 +951,10 @@ Claves de verdad (generadas el 22/12/2026; en `arm/claves_placa.h`):
   en la placa con una actualización firmada sobre la 0.0.9 (cargada por la
   red, guardada en la tarjeta, reiniciada en prueba y confirmada; sección
   1.9).
+- **0.0.11**: firmada (serie 11, 29/12/2026), todavía sin publicar: textos
+  más claros del arranque con dos copias y el bit de «volumen sucio» de FAT
+  (sección 1.10). Probada en la placa con una actualización firmada sobre la
+  0.0.10 (sección 1.10, «Probado en la placa con la 0.0.11»).
 
 ### Construcción reproducible (S-1)
 
@@ -1354,9 +1359,8 @@ mira archivos de más de 1 MiB; **H5** la cuenta de libres de FSInfo
 **no se cree**: se cuenta la FAT al primer cambio (y en `tarjeta`), y es
 la que se escribe; **H6** un archivo de **solo lectura** no se borra, y si
 la FAT falla a medias al hacer una cadena no queda ningún grupo huérfano.
-Lo que no se hace: la marca de «volumen sucio» de FAT[1] no se pone ni se
-quita (el orden de escrituras no la necesita y Windows y `fsck` miran la
-tarjeta igual).
+Lo que no se hacía hasta la 0.0.10: la marca de «volumen sucio» de FAT[1]
+no se ponía ni se quitaba. Desde la 0.0.11, sí (sección 1.10).
 
 ### Las órdenes
 
@@ -1514,9 +1518,11 @@ que el eslabón compruebe la firma y **lo diga** en el bloque HISPAESL
 («buena / no la conozco / mala») para que el núcleo avise, **sin negarse a
 arrancar** (arrancar algo es lo primero).
 
-**El aviso** (`aviso.c`): con el bloque del eslabón en «copia de respaldo»
-el núcleo lo dice al arrancar, lo pone en la **pantalla** (versión en rojo,
-«COPIA DE RESPALDO»), en el **diario**, en `actualiza` y en `versión`, y lo
+**El aviso** (`aviso.c`): con un aviso en el bloque del eslabón
+el núcleo lo dice al arrancar, lo pone en la **pantalla** (versión en rojo:
+«COPIA DE RESPALDO» si corre la copia que no es la estable, «AVISO
+pendiente» si ha arrancado la estable, desde la 0.0.11: sección 1.10), en el
+**diario**, en `actualiza` y en `versión` (con la serie de la que falló), y lo
 manda al **vigía**: `hispa.vigia=IP[:puerto]` en cmdline.txt (solo IP
 privadas; puerto 7300). Un datagrama UDP de texto, **sin secretos** («placa»,
 «suceso», «estado», «versión», «motivo»), desde el puerto 7301, cada 10 s
@@ -1633,8 +1639,8 @@ deje el chip tras un reinicio.
   sigue funcionando 100 s después; y si se cuelga, un solo reinicio). `haz_imagen.sh` entero no se prueba aquí (necesita el
   firmware descargado y las claves de verdad): se prueba `arm_tarjeta.py
   fabrica`, que es lo que llama.
-- **No probado en la placa** hasta la 0.0.9 (lo visto con ella, en la
-  sección 1.9). En la Pi 3 de verdad quedaba por ver: que el EMMC lee la tarjeta tras el firmware (las patas, el
+- **No probado en la placa** hasta la 0.0.9 (lo visto después, en las
+  secciones 1.9 y 1.10). En la Pi 3 de verdad quedaba por ver: que el EMMC lee la tarjeta tras el firmware (las patas, el
   reloj base, la errata, tarjetas de varias marcas y tamaños, SDXC/exFAT
   no: solo FAT32), los tiempos de escritura, que el vigilante de verdad
   reinicia al eslabón, que una tarjeta real aguanta el corte de luz como
@@ -1729,10 +1735,183 @@ ESTABLE y firmada.
 corte de luz a mitad de guardar, una copia estropeada (arranca la otra), el
 aviso al vigía, tarjetas SDHC y SDSC, la 3B+ y arrancar de la imagen de la
 0.0.10 recién grabada. Todo eso está probado en QEMU y en el anfitrión.
-**Límite conocido**: Hispa no marca el bit de «volumen sucio» de la FAT
-mientras escribe (ni lo quita): tras un corte de luz a mitad de `guarda`,
-Windows no haría chkdsk por su cuenta; lo peor serían grupos perdidos
-(espacio, no datos).
+(Así estaba con la 0.0.10; lo probado en la placa después, en la sección
+1.10.)
+**Límite conocido** (de la 0.0.10; arreglado en la 0.0.11, sección 1.10):
+Hispa no marca el bit de «volumen sucio» de la FAT mientras escribe (ni lo
+quita): tras un corte de luz a mitad de `guarda`, Windows no haría chkdsk por
+su cuenta; lo peor serían grupos perdidos (espacio, no datos).
+
+## 1.10. La 0.0.11 «de pruebas»: textos más claros y el bit de «sucio» (serie 11)
+
+`version.h`: 0.0.11, **serie 11** (la etapa de la pantalla no cambia).
+Firmada el 29/12/2026 (serie 11, clave principal; apuntada en
+`series_firmadas.txt`). Lo que trae:
+
+- **Textos del arranque con dos copias** que confundían en la placa (el
+  comportamiento no cambia):
+  - el aviso dice **de quién es la serie**: «(la que falló: serie N)» (en
+    los avisos «no se pudo apuntar el intento» y «la única sana no se
+    confirmó», «la que no se probó» y «la que no se confirmó»). Antes salía
+    «(serie N)» y parecía la de la versión que había arrancado;
+  - **«COPIA DE RESPALDO»** solo cuando lo que corre **no es la estable**
+    (la estable está estropeada: el eslabón arrancó «la otra», o prueba la
+    única sana con R-1). Si ha arrancado la estable con un aviso sin quitar
+    (la nueva no se confirmó o se colgó, la nueva está estropeada, el estado
+    se rehízo), `versión`, `actualiza` y la pantalla dicen **«AVISO
+    pendiente»**: «(de la tarjeta, ranura A; AVISO pendiente)». La línea de
+    la versión sigue en rojo mientras haya aviso;
+  - `tarjeta`: una ranura **sin apuntar en el estado** ya no dice «vacía»
+    si en la tarjeta queda su paquete: «sin apuntar en el estado; en la
+    tarjeta queda un paquete sano (Hispa-ARM x, serie N, firmado: vino por
+    la red)», o «… un paquete ESTROPEADO (motivo)», o «no hay paquete en la
+    tarjeta». Una apuntada cuyo archivo no está: «FALTA en la tarjeta».
+- **El bit de «volumen sucio»** de FAT mientras se escribe (abajo).
+- La línea de la versión en el aviso al vigía (`aviso.c`) pasa de un búfer
+  de 80 a uno de **128**: con «COPIA DE RESPALDO» ya usaba 79 y con una
+  versión de tres cifras («0.0.100, serie 100 … COPIA DE RESPALDO) CLAVES DE
+  PRUEBAS», 81) se cortaba. El vigía acepta hasta 300 por campo y 1024 por
+  datagrama, y el datagrama de la placa cabe en sus 720. Prueba: QEMU 21e,
+  un núcleo «0.0.100, serie 100» en la copia de respaldo: «versión» y el
+  aviso que llega al vigía llevan la línea entera. En la pantalla y en
+  «versión» el búfer es de 96.
+- **`tarjeta` dice si el volumen está sucio** (D-1): «Volumen: limpio.» o
+  «Volumen: marcado SUCIO (una escritura no acabó, o se sacó sin expulsar):
+  repásalo en un PC (chkdsk o fsck).» Solo **lee** FAT[1]
+  (`fat_volumen_sucio`); no lo limpia nunca (abajo: un volumen sucio se
+  queda así hasta que lo repase un PC). Pruebas: QEMU 19 (limpio tras
+  `guarda` entero) y 22 (tras cada corte, lo mismo que FAT[1] de la
+  imagen: SUCIO a mitad del paquete); `pruebas_fat.c` y `pruebas_tarjeta.py`.
+- **El vigía** (`tools/hispa_vigia.py`) ya no dice «ha arrancado la COPIA
+  DE RESPALDO» para cualquier aviso: dice «AVISO del arranque con dos
+  copias» y el texto que manda la placa, que distingue la copia de respaldo
+  de la vuelta atrás. El protocolo no cambia (`estado: respaldo | sigue`
+  quiere decir «aviso nuevo | el mismo»).
+- **El aviso no lo quita `guarda`** (tampoco cuando, por G-1, apunta la otra
+  como estable antes de escribir): a propósito, el código no se toca. El
+  aviso solo lo quita quien lo ha leído, con `actualiza aviso visto`, o al
+  confirmar una versión buena (`actualiza confirma`). Por eso la pantalla
+  decide «COPIA DE RESPALDO» por cómo arrancó el eslabón, no solo por el
+  aviso.
+- **El eslabón cambia un texto** (por la serie: «(copia de respaldo: la
+  estable está estropeada)» o «(hay un aviso pendiente)», antes «(copia de
+  respaldo: hay aviso)»), y **el eslabón no se actualiza por la red**: las
+  tarjetas ya grabadas siguen con el suyo y dicen el texto de antes por la
+  serie. No pasa nada (no cambia lo que decide); solo una imagen recién
+  grabada de la 0.0.11 lleva el eslabón nuevo.
+
+### El bit de «volumen sucio» de FAT
+
+**Qué se usa: `ClnShutBitMask` de FAT[1]**, el de la especificación pública
+de Microsoft («FAT: General Overview of On-Disk Format», 1.03): en FAT32 el
+bit 27 de la entrada 1 de la FAT (0x08000000), en FAT16 el bit 15 (0x8000);
+a 1, el volumen se desmontó bien («limpio»); a 0, «sucio», y la
+especificación dice que conviene pasarle una herramienta de reparación
+(chkdsk, scandisk, fsck). El bit de al lado (`HrdErrBitMask`, errores de
+disco) y los 4 bits de arriba de FAT32 se dejan como estén.
+
+**Lo que no se usa: el octeto de estado del BPB** (`BS_Reserved1`, 0x41 en
+FAT32 y 0x25 en FAT16, cuyo bit 0 usan Windows NT y Linux como «sucio»).
+Por qué:
+
+1. La especificación lo da por **reservado** («quien formatea lo deja a 0»);
+   el de FAT[1] es el que define.
+2. Sería escribir el **sector de arranque de la partición**, el más delicado
+   (si un corte lo estropea, no se monta nada), dos veces por operación; y
+   en FAT32 hay una **copia de respaldo** de ese sector que habría que
+   cambiar igual. Medido con fsck.fat 4.2: con solo el octeto 0x41
+   cambiado dice que el sector de arranque y su copia **difieren**, además
+   del «Dirty bit».
+3. fsck.fat 4.2 ya ve el de FAT[1]: medido, «Dirty bit is set. Fs was not
+   properly unmounted…».
+
+**Cuándo** (`fat.c`): escribir (nuevo o sustituir) y borrar. La **primera**
+escritura de la operación (antes van solo lecturas: buscar, contar los
+libres) pone FAT[1] «sucio», de la primera FAT a la última (si se corta
+entre las dos, la primera ya dice «sucio»); la **última**, si todo ha ido
+bien, lo deja «limpio» otra vez, de la última FAT a la primera (la primera
+dice «limpio» solo cuando ya está todo, FSInfo incluido). Con una sola FAT
+activa (FAT32 sin espejo), solo esa.
+
+- **Si ya venía sucio** (lo dejó Windows, Linux o un corte anterior), no se
+  escribe y al acabar **no se limpia**: lo que no ensució Hispa, no lo da
+  por bueno Hispa.
+- **Si la operación falla o se corta**, se queda sucio. También cuando el
+  fallo es «limpio» (no queda sitio: la cadena a medias se libera y FSInfo se
+  pone al día): desde dentro no se distingue con seguridad un fallo bien
+  deshecho de uno a medias, y que chkdsk o fsck miren la tarjeta de más no
+  rompe nada.
+- **`fat_escribe_sector` no lo toca**: escribe un sector de datos de un
+  archivo que ya existe, en su sitio, sin cambiar la FAT ni la raíz. Es como
+  se escribe el estado de las dos copias (`ARRANQUE.EST`), cuyo diseño es
+  **una escritura de un sector** por cambio; con el bit serían cinco, cuatro
+  en el primer sector de la FAT.
+- **El coste**: cuatro escrituras más por operación (dos FAT, al empezar y
+  al acabar), en el primer sector de la FAT, que lleva también el principio
+  de las cadenas (en FAT32, normalmente la de la raíz). Cada escritura se
+  vuelve a leer y se compara, y las dos FAT se escriben una detrás de otra:
+  si una tarjeta estropeara ese sector al cortarse la luz mientras lo graba,
+  la otra FAT seguiría entera.
+
+Ni el eslabón ni el núcleo miran el bit al arrancar: es para quien mire la
+tarjeta en un PC.
+
+**Pruebas**: `pruebas_fat.c` (FAT32 y FAT16; escribir, sustituir y borrar
+con el corte de luz en **cada** escritura: si llegó la primera, la primera
+FAT dice «sucio»; si el corte es en la primera, nada ha cambiado; ya venía
+sucio: se queda sucio y son 4 escrituras menos; los bits vecinos no
+cambian; sin sitio y con un fallo de escritura a mitad: sucio, y la
+operación siguiente no lo limpia; fallos antes de escribir nada: ni una
+escritura; `fat_escribe_sector`: una escritura y el bit sin tocar; FAT32
+sin espejo). `pruebas_tarjeta.py` con imágenes de mkfs.vfat y fsck.vfat
+(tras escribir y borrar bien, FAT[1] y el octeto del BPB como estaban;
+cortes en varias escrituras: sucio y fsck lo ve; ya venía sucio; llenarla:
+sucio, y quitado el bit, fsck limpio; la tarjeta «de Windows» de W-1 sigue
+como estaba). QEMU, sección 22: tras `guarda` entero la tarjeta queda
+limpia y con el corte a mitad del paquete, sucia.
+
+### Probado en la placa (27/12/2026)
+
+Con una Raspberry Pi 3B de verdad y una tarjeta SDXC, el arranque con dos
+copias de la 0.0.10:
+
+- **Probado**: guardar por la red y confirmar; la **vuelta atrás sola** si
+  la versión nueva no se confirma (un reinicio a los 300 s, con aviso); la
+  **copia estable estropeada**: arranca la otra y avisa; **reparar por la
+  red guardando encima**; archivos de la tarjeta **cambiados desde
+  Windows**, y la placa sigue.
+- **A medias**: el **corte de corriente mientras guarda**: la tarjeta queda
+  coherente y arranca; que se detecte un paquete a medio escribir solo está
+  probado en el emulador.
+- **Sin probar en la placa**: un núcleo que se cuelga, el aviso al vigía,
+  tarjetas SDHC y SDSC, la 3B+, repasar la tarjeta desde un PC (`fsck`)
+  después de escribir, y arrancar de la imagen recién grabada de esta
+  versión.
+
+### Probado en la placa con la 0.0.11 (29/12/2026)
+
+En la misma Raspberry Pi 3B y la misma tarjeta SDXC, que llevaba la 0.0.10
+(serie 10) en la ranura B como estable. Hasta ese día esta versión solo se
+había probado en el PC (anfitrión, tarjetas de imagen y QEMU).
+
+- **Probado**: la actualización firmada por la red desde la 0.0.10 (firma
+  buena con la clave principal, arranque en caliente, confirmada), guardada
+  en la ranura A, releída y comparada, reinicio en prueba desde la tarjeta y
+  confirmada: la ranura A (0.0.11, serie 11) pasa a ser la estable y la B
+  (0.0.10, serie 10) queda de respaldo. `tarjeta` enseña las dos ranuras con
+  los textos nuevos y, después de guardar, **«Volumen: limpio.»** (el bit de
+  «sucio» se puso y se quitó en una escritura de verdad). Red, consola
+  remota y temperatura (30–31 °C, sin avisos de tensión), bien; siguió
+  encendida y contestando más de 20 minutos sin reiniciarse, con 0
+  paquetes malos.
+- **Sin probar con la 0.0.11 en la placa**: lo demás de la lista de la
+  0.0.10 (la vuelta atrás sola, la copia estable estropeada, la tarjeta
+  tocada desde Windows), los textos nuevos de los avisos («COPIA DE
+  RESPALDO», «AVISO pendiente»), el bit de «sucio» con un **corte de
+  corriente de verdad a mitad de escritura** (sigue sin demostrarse en la
+  placa; solo en el PC y en QEMU), el aviso al vigía, y arrancar de la
+  imagen recién grabada de la 0.0.11 (con el eslabón nuevo: la tarjeta de
+  la placa sigue con el eslabón de la 0.0.10, que no se cambia por la red).
 
 ---
 

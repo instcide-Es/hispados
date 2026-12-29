@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # hispa_vigia.py - el VIGÍA de Hispa-ARM: escucha en la red local los avisos
-# de las placas (que una ha arrancado su COPIA DE RESPALDO y por qué), les
+# de las placas (los AVISOS del arranque con dos copias: la copia de
+# respaldo, o la vuelta a la estable porque la nueva falló; el texto de la
+# placa dice cuál y por qué), les
 # acusa recibo y lo hace llegar a una persona con una orden que se configura
 # (la que manda el correo o el Telegram). Va en otro ordenador de la red
 # (una Raspberry, un PC encendido…), como servicio de un usuario sin
@@ -15,7 +17,7 @@
 # como ruta: solo va, como TEXTO, en un argumento de la orden (sin shell).
 #
 # Un aviso por suceso (la placa repite hasta el acuse; aquí no se repite) y,
-# mientras la placa siga en la copia de respaldo, como mucho un recordatorio
+# mientras la placa siga con el aviso, como mucho un recordatorio
 # al día.
 #
 #   hispa_vigia.py --config /ruta/vigia.ini
@@ -239,10 +241,12 @@ class Vigia:
         nuevo = (previo is None or previo.get("suceso") != aviso["suceso"] or previo.get("motivo") != aviso["motivo"])
         texto = None
         if nuevo:
-            texto = ("Hispa-ARM: la placa %s (%s) ha arrancado la COPIA DE RESPALDO.\n"
+            # (sin tocar el protocolo: «estado: respaldo» es solo «aviso
+            # nuevo»; lo que pasó lo dice el texto de la placa)
+            texto = ("Hispa-ARM: AVISO del arranque con dos copias en la placa %s (%s).\n"
                      "Versión: %s\nMotivo: %s\nSuceso: %d" % (aviso["placa"], ip, aviso["version"], aviso["motivo"], aviso["suceso"]))
         elif ahora - previo.get("ultimo_aviso", 0) >= self.recordatorio:
-            texto = ("Hispa-ARM (recordatorio): la placa %s (%s) SIGUE en la copia de respaldo.\n"
+            texto = ("Hispa-ARM (recordatorio): la placa %s (%s) SIGUE con el AVISO del arranque con dos copias.\n"
                      "Versión: %s\nMotivo: %s\nSuceso: %d" % (aviso["placa"], ip, aviso["version"], aviso["motivo"], aviso["suceso"]))
         if texto is not None:
             self.disparos = [t for t in self.disparos if ahora - t < 3600]
@@ -321,7 +325,7 @@ def sirve(sock, vigia, una_vez=False):
 
 
 def main(argv=None):
-    a = argparse.ArgumentParser(description="El vigía de Hispa-ARM (avisos de la copia de respaldo).")
+    a = argparse.ArgumentParser(description="El vigía de Hispa-ARM (avisos del arranque con dos copias).")
     a.add_argument("--config", required=True)
     a.add_argument("--prueba", help="manda este texto con la orden configurada y sale")
     o = a.parse_args(argv)

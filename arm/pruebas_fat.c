@@ -1,6 +1,7 @@
 /* pruebas_fat.c - fat.c contra discos HOSTILES hechos a mano (segunda vuelta
  * de la etapa 2: los hallazgos H1-H6 de la auditoría; y T-2, de la sexta). Cada caso
- * comprueba lo que tiene que pasar CON el arreglo; sin él, falla.
+ * comprueba lo que tiene que pasar CON el arreglo; sin él, falla. Y el bit de
+ * «volumen sucio» de FAT[1] (0.0.11), con cortes de luz en cada escritura.
  *
  * El disco es disperso (solo existen los sectores escritos; los demás leen a
  * cero), para poder fingir discos de cientos de GiB.
@@ -31,6 +32,10 @@ typedef struct {
 	 * siguiente lectura de «falla_lba» falla (una vez) */
 	u32 arma_lba, falla_lba;
 	int armado, fallado;
+	/* el corte de luz: la escritura número «corte» ya no llega, ni ninguna
+	 * después (0: nunca) */
+	u32 escrituras, corte;
+	int cortado;
 } Disco;
 
 static Disco *disco_nuevo(u32 sectores)
@@ -90,6 +95,13 @@ static int d_escribe(void *c, u32 lba, const u8 *b)
 	Disco *d = c;
 	if (lba >= d->sectores)
 		return 0;
+	if (d->cortado)
+		return 0;
+	d->escrituras++;
+	if (d->corte && d->escrituras >= d->corte) {
+		d->cortado = 1;
+		return 0;
+	}
 	if (lba == d->arma_lba)
 		d->armado = 1;
 	memcpy(sec(d, lba, 1), b, 512);
@@ -466,6 +478,245 @@ static void l1(void)
 	disco_libra(d);
 }
 
+/* ---- el bit de «volumen sucio» (0.0.11) ----
+ * FAT[1] de la copia k de la FAT, tal cual (32 o 16 bits) */
+static u32 fat1(Disco *d, u32 k)
+{
+	u8 *s = sec(d, G_FAT + k * G_FATSZ, 0);
+	if (!s)
+		return 0;
+	return G_32 ? r32(s + 4) : r16(s + 2);
+}
+
+static void fat1_pon(Disco *d, u32 k, u32 v)
+{
+	u8 *s = sec(d, G_FAT + k * G_FATSZ, 1);
+	if (G_32)
+		w32(s + 4, v);
+	else
+		w16(s + 2, v);
+}
+
+/* FAT16 desde el sector 2048: 32 sectores de FAT y 512 entradas de raíz */
+static Disco *haz16(void)
+{
+	const u32 tot = 30000, fatsz = 120, spc = 1;
+	Disco *d = disco_nuevo(2048 + tot);
+	u8 *m = sec(d, 0, 1);
+	m[510] = 0x55; m[511] = 0xAA; m[446 + 4] = 0x06;
+	w32(m + 446 + 8, 2048); w32(m + 446 + 12, tot);
+	u8 *b = sec(d, 2048, 1);
+	w16(b + 11, 512); b[13] = (u8)spc; w16(b + 14, 1); b[16] = 2; w16(b + 17, 512); w16(b + 19, (u16)tot);
+	w16(b + 22, fatsz); memcpy(b + 43, "HOSTIL16   ", 11); b[510] = 0x55; b[511] = 0xAA;
+	G_FAT = 2048 + 1; G_FATSZ = fatsz; G_RAIZ = G_FAT + 2 * fatsz; G_DATOS = G_RAIZ + 32; G_SPC = spc; G_32 = 0;
+	fat_pon(d, 0, 0xFFF8); fat_pon(d, 1, 0xFFFF);
+	return d;
+}
+
+static int es_limpio(Disco *d, u32 k) { return (fat1(d, k) & (G_32 ? 0x08000000u : 0x8000u)) != 0; }
+
+/* un disco de pruebas con un archivo viejo de 3 grupos, para sustituir y borrar */
+static Disco *con_viejo(int f16)
+{
+	Disco *d = f16 ? haz16() : normal(0xFFFFFFFFu, 0xFFFFFFFFu);
+	cadena(d, 10, 3);
+	datos(d, 10, 3, 'V');
+	entrada(d, 0, "VIEJO   TXT", 0x20, 10, 1536);
+	return d;
+}
+
+/* la operación: 0 escribir uno nuevo, 1 sustituir, 2 borrar */
+static int opera(int que)
+{
+	memset(X, 'x', 3000);
+	return que == 0 ? fat_escribe(&F, "NUEVO.TXT", X, 3000, 0) :
+	       que == 1 ? fat_escribe(&F, "VIEJO.TXT", X, 3000, 1) : fat_borra(&F, "VIEJO.TXT");
+}
+
+static void sucio(void)
+{
+	static const char *const nombre[3] = { "escribir uno nuevo", "sustituir", "borrar" };
+	char q[400];
+	printf("== Bit de «volumen sucio» (FAT[1], ClnShutBitMask): sucio al empezar, limpio al acabar bien ==\n");
+	for (int f16 = 0; f16 < 2; f16++)
+		for (int que = 0; que < 3; que++) {
+			const char *fs = f16 ? "FAT16" : "FAT32";
+			/* sin corte: cuántas escrituras, y que la primera es el «sucio» */
+			Disco *d = con_viejo(f16);
+			u32 antes0 = fat1(d, 0), antes1 = fat1(d, 1);
+			monta(d);
+			d->corte = 2;		/* solo llega la primera escritura */
+			opera(que);
+			int primera_sucio = !es_limpio(d, 0) && es_limpio(d, 1);
+			disco_libra(d);
+			d = con_viejo(f16);
+			monta(d);
+			int r = opera(que);
+			u32 total = d->escrituras;
+			snprintf(q, sizeof q, "%s, %s: bien (%d), %u escrituras; la PRIMERA marca sucia la primera FAT y al acabar "
+				 "FAT[1] queda como estaba (0x%x/0x%x)", fs, nombre[que], r, total, fat1(d, 0), fat1(d, 1));
+			mira(r == 0 && primera_sucio && fat1(d, 0) == antes0 && fat1(d, 1) == antes1, q);
+			disco_libra(d);
+			/* el corte de luz en CADA escritura: si llegó alguna, queda sucio */
+			int malos = 0;
+			for (u32 c = 1; c <= total; c++) {
+				d = con_viejo(f16);
+				monta(d);
+				d->corte = c;
+				r = opera(que);
+				int bien = c == 1 ? es_limpio(d, 0) && es_limpio(d, 1) && fat1(d, 0) == antes0 : !es_limpio(d, 0);
+				if (!bien || r == 0) {
+					if (malos++ < 3)
+						printf("      %s %s: corte en la escritura %u: FAT[1] 0x%x/0x%x (%d)\n", fs, nombre[que], c,
+						       fat1(d, 0), fat1(d, 1), r);
+				}
+				disco_libra(d);
+			}
+			snprintf(q, sizeof q, "%s, %s: corte de luz en cada una de las %u escrituras: con la primera ya escrita, "
+				 "la primera FAT dice SUCIO (y si el corte es en la primera, nada ha cambiado)", fs, nombre[que], total);
+			mira(malos == 0, q);
+		}
+
+	/* si ya venía sucio, se queda sucio y no se escribe FAT[1] ni una vez */
+	for (int f16 = 0; f16 < 2; f16++) {
+		Disco *d = con_viejo(f16);
+		monta(d);
+		int r = opera(1);
+		u32 limpio_n = d->escrituras;
+		disco_libra(d);
+		d = con_viejo(f16);
+		u32 v = G_32 ? 0x03FFFFFFu : 0x3FFFu;	/* como lo deja Windows: sin ClnShut ni HrdErr */
+		fat1_pon(d, 0, v);
+		fat1_pon(d, 1, v);
+		monta(d);
+		r = opera(1);
+		snprintf(q, sizeof q, "%s: el volumen ya venía sucio: sustituir va bien (%d), FAT[1] sigue 0x%x/0x%x (no se limpia) y "
+			 "hace %u escrituras (4 menos que con el volumen limpio: %u)", f16 ? "FAT16" : "FAT32", r, fat1(d, 0), fat1(d, 1),
+			 d->escrituras, limpio_n);
+		mira(r == 0 && fat1(d, 0) == v && fat1(d, 1) == v && d->escrituras + 4 == limpio_n, q);
+		disco_libra(d);
+	}
+
+	/* los demás bits de FAT[1] no se tocan (HrdErr, los 4 de arriba de FAT32) */
+	static const u32 vals[3] = { 0xFFFFFFFFu, 0x0BFFFFFFu, 0x0FFFFFFFu };
+	for (int k = 0; k < 3; k++) {
+		Disco *d = con_viejo(0);
+		fat1_pon(d, 0, vals[k]);
+		fat1_pon(d, 1, vals[k]);
+		monta(d);
+		d->corte = 2;
+		opera(1);
+		u32 medio = fat1(d, 0);
+		disco_libra(d);
+		d = con_viejo(0);
+		fat1_pon(d, 0, vals[k]);
+		fat1_pon(d, 1, vals[k]);
+		monta(d);
+		int r = opera(1);
+		snprintf(q, sizeof q, "FAT[1] = 0x%08x: a mitad 0x%08x (solo cambia el bit 27) y al acabar 0x%08x/0x%08x (igual)",
+			 vals[k], medio, fat1(d, 0), fat1(d, 1));
+		mira(r == 0 && medio == (vals[k] & ~0x08000000u) && fat1(d, 0) == vals[k] && fat1(d, 1) == vals[k], q);
+		disco_libra(d);
+	}
+
+	/* una operación FALLIDA no lo deja limpio */
+	{
+		Disco *d = normal(0xFFFFFFFFu, 5);
+		for (u32 c = 3; c < NORMAL_GRUPOS + 2; c++)
+			fat_pon(d, c, 0x0FFFFFFF);
+		fat_pon(d, 50000, 0);		/* un solo grupo libre: no caben 3000 octetos */
+		u32 ocup = ocupados(d, NORMAL_GRUPOS + 2);
+		monta(d);
+		int r = opera(0);
+		snprintf(q, sizeof q, "escribir sin sitio: falla (%d, «%s»), no deja grupos ocupados (%u antes, %u después) y el "
+			 "volumen se queda SUCIO (0x%x/0x%x)", r, F.motivo, ocup, ocupados(d, NORMAL_GRUPOS + 2), fat1(d, 0), fat1(d, 1));
+		mira(r == FAT_E_LLENO && !es_limpio(d, 0) && !es_limpio(d, 1) && ocupados(d, NORMAL_GRUPOS + 2) == ocup, q);
+		disco_libra(d);
+	}
+	{
+		Disco *d = con_viejo(0);
+		monta(d);
+		/* la tarjeta deja de escribir a mitad (sin corte de luz: el error vuelve) */
+		d->corte = 6;
+		int r = opera(1);
+		d->corte = 0;
+		d->cortado = 0;
+		snprintf(q, sizeof q, "sustituir con un fallo de escritura a mitad: falla (%d) y el volumen se queda SUCIO (0x%x)", r,
+			 fat1(d, 0));
+		mira(r != 0 && !es_limpio(d, 0), q);
+		/* y la siguiente operación (bien) no lo limpia: ya venía sucio */
+		monta(d);
+		r = opera(0);
+		snprintf(q, sizeof q, "la siguiente operación va bien (%d) y NO limpia lo que la anterior dejó sucio (0x%x)", r,
+			 fat1(d, 0));
+		mira(r == 0 && !es_limpio(d, 0), q);
+		disco_libra(d);
+	}
+	/* fallos ANTES de escribir nada: ni se ensucia */
+	{
+		Disco *d = con_viejo(0);
+		entrada(d, 1, "PROTEGIDTXT", 0x21, 0, 0);
+		monta(d);
+		int r1 = fat_escribe(&F, "con espacio.txt", X, 10, 0);
+		int r2 = fat_borra(&F, "PROTEGID.TXT");
+		int r3 = fat_escribe(&F, "VIEJO.TXT", X, 10, 0);
+		snprintf(q, sizeof q, "nombre malo, solo lectura, ya existe (%d %d %d): no se escribe nada (%u escrituras) y sigue limpio",
+			 r1, r2, r3, d->escrituras);
+		mira(r1 == FAT_E_NOMBRE && r2 == FAT_E_NO_ES && r3 == FAT_E_EXISTE && d->escrituras == 0 && es_limpio(d, 0) &&
+		     es_limpio(d, 1), q);
+		disco_libra(d);
+	}
+	/* fat_escribe_sector (el estado de las dos copias): una escritura, sin el bit */
+	{
+		Disco *d = con_viejo(0);
+		monta(d);
+		FatEntrada e;
+		fat_busca(&F, "VIEJO.TXT", &e);
+		memset(X, 'y', 512);
+		int r = fat_escribe_sector(&F, &e, 1, X);
+		snprintf(q, sizeof q, "escribir un sector de datos en su sitio (el estado): bien (%d), %u escritura y FAT[1] sin tocar",
+			 r, d->escrituras);
+		mira(r == 0 && d->escrituras == 1 && es_limpio(d, 0), q);
+		disco_libra(d);
+	}
+	/* (D-1) fat_volumen_sucio: solo LEE FAT[1] */
+	for (int f16 = 0; f16 < 2; f16++) {
+		Disco *d = con_viejo(f16);
+		monta(d);
+		int a = fat_volumen_sucio(&F);
+		d->corte = 6;			/* una escritura que no acaba */
+		opera(1);
+		d->corte = 0;
+		d->cortado = 0;
+		monta(d);
+		u32 esc = d->escrituras;
+		int b = fat_volumen_sucio(&F);
+		snprintf(q, sizeof q, "%s, D-1: fat_volumen_sucio dice limpio (%d) antes y SUCIO (%d) tras una escritura que no acabó, "
+			 "sin escribir nada al mirarlo", f16 ? "FAT16" : "FAT32", a, b);
+		mira(a == 0 && b == 1 && d->escrituras == esc, q);
+		disco_libra(d);
+	}
+	/* FAT32 sin espejo (solo la FAT activa, la 2.ª): solo esa lleva el bit */
+	{
+		Disco *d = con_viejo(0);
+		w16(sec(d, 2048, 1) + 40, 0x81);
+		/* la FAT activa es la 2.ª: la cadena y la raíz, también ahí (fat_pon ya escribe las dos) */
+		monta(d);
+		d->corte = 2;
+		opera(1);
+		int a_mitad = es_limpio(d, 0) && !es_limpio(d, 1);
+		disco_libra(d);
+		d = con_viejo(0);
+		w16(sec(d, 2048, 1) + 40, 0x81);
+		monta(d);
+		int r = opera(1);
+		snprintf(q, sizeof q, "FAT32 sin espejo (activa la 2.ª): a mitad solo la activa dice sucio; al acabar (%d) las dos limpias",
+			 r);
+		mira(r == 0 && a_mitad && es_limpio(d, 0) && es_limpio(d, 1), q);
+		disco_libra(d);
+	}
+}
+
 int main(void)
 {
 	setvbuf(stdout, 0, _IOLBF, 0);
@@ -478,6 +729,7 @@ int main(void)
 	h6();
 	t2();
 	l1();
+	sucio();
 	printf("%d bien, %d mal\n", bien_n, mal_n);
 	return mal_n ? 1 : 0;
 }

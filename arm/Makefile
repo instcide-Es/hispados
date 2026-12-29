@@ -173,6 +173,7 @@ nucleos-qemu:
 	$(MAKE) OUT=$(Q)/lenta CLAVES=pruebas EXTRA=-DPRUEBA_FIRMA_LENTA
 	$(MAKE) OUT=$(Q)/usbfallos CLAVES=pruebas EXTRA=-DPRUEBA_USB_FALLOS
 	$(MAKE) OUT=$(Q)/corte CLAVES=pruebas EXTRA="$(SIG1) -DPRUEBA_CORTE"
+	$(MAKE) OUT=$(Q)/cien CLAVES=pruebas EXTRA="-DHISPA_ARM_PARCHE=100 -DHISPA_ARM_SERIE=100"
 	$(MAKE) OUT=$(OUT) CLAVES=placa
 
 # A-2: en una misma carpeta, primero con las claves de pruebas y luego para la

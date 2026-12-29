@@ -54,8 +54,8 @@ def main():
         r = v.recibe(aviso(), "192.168.1.30")
         mira(r == b"HISPA-ARM ACUSE 1A2B 1\n", "un aviso bueno: acuse «HISPA-ARM ACUSE 1A2B 1»")
         rec = recibidos()
-        mira(len(rec) == 1 and rec[0][:2] == ["--asunto", "Hispa ARM; rm -rf /"] and "COPIA DE RESPALDO" in rec[0][2],
-             "la orden recibe sus argumentos tal cual (sin shell) y el texto como último argumento")
+        mira(len(rec) == 1 and rec[0][:2] == ["--asunto", "Hispa ARM; rm -rf /"] and "AVISO del arranque con dos copias" in rec[0][2] and "Motivo: la versión nueva no se confirmó" in rec[0][2] and "COPIA DE RESPALDO" not in rec[0][2],
+             "la orden recibe sus argumentos tal cual (sin shell) y el texto como último argumento: «AVISO del arranque con dos copias» y el motivo que manda la placa (no dice «COPIA DE RESPALDO» por su cuenta)")
         for i in range(20):
             v.recibe(aviso(), "192.168.1.30")
         mira(len(recibidos()) == 1, "la placa repite el mismo suceso 20 veces: un solo aviso (pero acuse a cada uno)")
@@ -65,7 +65,8 @@ def main():
         reloj[0] += 3600 * 20
         v.recibe(aviso(estado="sigue"), "192.168.1.30")
         rec = recibidos()
-        mira(len(rec) == 2 and "recordatorio" in rec[1][2], "pasadas 24 h y sigue en la copia de respaldo: UN recordatorio")
+        mira(len(rec) == 2 and "recordatorio" in rec[1][2] and "SIGUE con el AVISO del arranque con dos copias" in rec[1][2],
+             "pasadas 24 h y sigue con el aviso: UN recordatorio")
         v.recibe(aviso(estado="sigue"), "192.168.1.30")
         mira(len(recibidos()) == 2, "y no otro hasta el día siguiente")
         v.recibe(aviso(suceso=2, motivo="la copia estable está estropeada"), "192.168.1.30")

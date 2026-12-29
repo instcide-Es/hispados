@@ -68,6 +68,7 @@ typedef struct {
 	u8 s[FAT_SECTOR];		/* el de trabajo (directorio, datos) */
 	u32 s_lba;
 	u32 puestos, quitados;		/* grupos ocupados y liberados (para FSInfo) */
+	int sucio_mio;			/* el bit de «sucio» de FAT[1] lo ha puesto esta operación */
 } Fat;
 
 enum {
@@ -90,18 +91,24 @@ int  fat_recorre(Fat *f, const FatEntrada *e, void (*cb)(void *dato, const u8 *d
 /* el sector absoluto del sector k del archivo (para escribirlo en su sitio) */
 int  fat_sector_de(Fat *f, const FatEntrada *e, u32 k, u32 *lba);
 /* escribir: nuevo (FAT_E_EXISTE si ya está) o sustituir (cadena nueva; el
- * cambio, UNA escritura del sector de su entrada; luego se libera la vieja) */
+ * cambio, UNA escritura del sector de su entrada; luego se libera la vieja).
+ * Escribir y borrar marcan el volumen «sucio» (FAT[1]) al empezar, si estaba
+ * limpio, y lo dejan limpio al acabar BIEN; si fallan, se queda sucio */
 int  fat_escribe(Fat *f, const char *nombre, const u8 *d, u32 n, int sustituir);
 int  fat_borra(Fat *f, const char *nombre);
 /* escribe EN SU SITIO el sector k de un archivo que ya existe (no cambia ni
- * la cadena ni la entrada): una escritura de un sector */
+ * la cadena ni la entrada): una escritura de un sector, y nada más (ni FSInfo
+ * ni el bit de «sucio») */
 int  fat_escribe_sector(Fat *f, const FatEntrada *e, u32 k, const u8 *b);
-/* FSInfo al día (lo que se ha ocupado y liberado); al acabar de escribir */
+/* FSInfo al día (lo que se ha ocupado y liberado); al acabar de escribir.
+ * No limpia el bit de «sucio» (eso, solo una operación que acaba bien) */
 int  fat_cierra(Fat *f);
 /* «config.txt» -> «CONFIG  TXT»; 1 si es un nombre 8.3 que se puede escribir */
 int  fat_nombre83(const char *s, char n[11]);
 const char *fat_error(int e);
 u32  fat_grupo_octetos(const Fat *f);
+/* el bit de «sucio» de FAT[1], solo leído: 1 sucio, 0 limpio, <0 error */
+int  fat_volumen_sucio(Fat *f);
 /* cuenta los grupos libres de la FAT (f->libres); lee la FAT entera */
 int  fat_cuenta_libres(Fat *f);
 

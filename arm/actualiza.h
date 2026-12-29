@@ -160,7 +160,8 @@ void actualiza_antes_de_parar(void);	/* «apaga»: parar el vigilante (K-10) */
 int  actualiza_en_prueba(u32 *quedan);
 int  actualiza_en_caliente(void);
 int  actualiza_claves_de_pruebas(void);
-int  actualiza_respaldo(void);		/* (etapa 2) arrancada en la copia de respaldo: hay aviso */
+int  actualiza_respaldo(void);		/* (etapa 2) corre la copia que NO es la estable (la estable, estropeada), con aviso */
+int  actualiza_aviso(void);		/* (etapa 2) hay un aviso del arranque con dos copias sin quitar */
 
 /* claves.c: las dos claves públicas, juntas detrás de su marca (A-1) */
 #define N_CLAVES 2

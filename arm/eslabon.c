@@ -106,7 +106,10 @@ void principal(u64 nivel, u64 dtb, u64 magia, u64 bloque)
 	serie_dice("Arranco la ranura %c (Hispa-ARM %u.%u.%u, serie %u)%s%s.", ranura_letra(d.ranura),
 		   p.mayor, p.menor, p.parche, (u32)p.serie,
 		   d.modo == MODO_PRUEBA ? " EN PRUEBA, con el vigilante armado" : d.modo == MODO_OTRA ? ": LA OTRA COPIA" : "",
-		   d.nuevo.aviso ? " (copia de respaldo: hay aviso)" : "");
+		   /* «copia de respaldo» solo si lo que arranca NO es la estable (la
+		    * estable está estropeada); si no, es un aviso pendiente */
+		   d.nuevo.aviso && (d.modo == MODO_OTRA || (d.modo == MODO_PRUEBA && d.vale[1 - d.ranura] == 0)) ?
+			" (copia de respaldo: la estable está estropeada)" : d.nuevo.aviso ? " (hay un aviso pendiente)" : "");
 	if (d.nuevo.aviso)
 		serie_dice("AVISO: %s.", aviso_texto(d.nuevo.aviso));
 

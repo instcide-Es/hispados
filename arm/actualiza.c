@@ -149,7 +149,42 @@ static void huella_texto(char *b, int n, const u8 *h)
 }
 
 int actualiza_en_caliente(void) { return en_caliente; }
-int actualiza_respaldo(void) { return de_eslabon && esl_bueno && esl.aviso != AV_NADA; }
+/* hay un aviso del eslabón (en la tarjeta) que nadie ha quitado */
+int actualiza_aviso(void) { return de_eslabon && esl_bueno && esl.aviso != AV_NADA; }
+
+/* la COPIA DE RESPALDO de verdad: lo que corre NO es la copia estable,
+ * porque la estable estaba estropeada (el eslabón arrancó «la otra», o la
+ * prueba con R-1 la que nunca se confirmó). Con los demás avisos (la nueva
+ * falló o no se confirmó, el estado se rehízo...) arranca la estable y lo que
+ * hay es un AVISO pendiente, no una copia de respaldo. */
+int actualiza_respaldo(void)
+{
+	if (!actualiza_aviso() || esl.ranura < 0 || esl.ranura >= RANURAS)
+		return 0;
+	return esl.modo == MODO_OTRA || (esl.modo == MODO_PRUEBA && esl.vale[1 - esl.ranura] == 0);
+}
+
+/* el aviso en una frase: «<qué pasó> (la que falló: serie N)». La serie
+ * apuntada es la de la versión que falló, no la de la que ha arrancado */
+static void aviso_frase(char *b, int n)
+{
+	const char *quien = esl.aviso == AV_NO_SE_APUNTA ? "la que no se probó" :
+			    esl.aviso == AV_OTRA_SIN_CONFIRMAR ? "la que no se confirmó" : "la que falló";
+	if (esl.aviso_serie)
+		formato(b, n, "%s (%s: serie %u)", aviso_texto(esl.aviso), quien, (u32)esl.aviso_serie);
+	else
+		formato(b, n, "%s", aviso_texto(esl.aviso));
+}
+
+/* «versión» y «actualiza»: el aviso, si lo hay, con su nombre */
+static void aviso_dice(void)
+{
+	char t[300];
+	if (!actualiza_aviso())
+		return;
+	aviso_frase(t, sizeof t);
+	con_dice("%s (suceso %u): %s.", actualiza_respaldo() ? "COPIA DE RESPALDO" : "AVISO pendiente", esl.suceso, t);
+}
 u64 actualiza_dtb(void) { return dtb_vale; }
 
 int actualiza_claves_de_pruebas(void)
@@ -178,7 +213,7 @@ void actualiza_linea(char *b, int n)
 			     ranura_letra(guardada));
 	else if (de_eslabon && esl_bueno)
 		k += formato(b + k, n - k, "(de la tarjeta, ranura %c%s)", ranura_letra(esl.ranura),
-			     actualiza_respaldo() ? ": COPIA DE RESPALDO" : "");
+			     actualiza_respaldo() ? ": COPIA DE RESPALDO" : actualiza_aviso() ? "; AVISO pendiente" : "");
 	else
 		k += formato(b + k, n - k, "(de la tarjeta)");
 	if (actualiza_claves_de_pruebas())
@@ -353,11 +388,16 @@ void actualiza_configura(void)
 		}
 		if (en_prueba)
 			plazo = plazo_mio;
-		if (actualiza_respaldo()) {
+		if (actualiza_aviso()) {
 			char t[300];
-			formato(t, sizeof t, "%s (serie %u)", aviso_texto(esl.aviso), (u32)esl.aviso_serie);
-			serie_dice("AVISO: COPIA DE RESPALDO. %s. Suceso %u.", t, esl.suceso);
-			diario_apunta("AVISO: la placa está en la COPIA DE RESPALDO.");
+			aviso_frase(t, sizeof t);
+			if (actualiza_respaldo()) {
+				serie_dice("AVISO: COPIA DE RESPALDO. %s. Suceso %u.", t, esl.suceso);
+				diario_apunta("AVISO: la placa está en la COPIA DE RESPALDO.");
+			} else {
+				serie_dice("AVISO pendiente: %s. Suceso %u.", t, esl.suceso);
+				diario_apunta("AVISO pendiente del arranque con dos copias.");
+			}
 			diario_apunta(t);
 			aviso_pon(esl.suceso, t);
 		}
@@ -908,8 +948,7 @@ static void o_aviso(int narg, char **arg)
 		con_dice("Aviso quitado de la tarjeta: el vigía deja de recibirlo.");
 		return;
 	}
-	if (actualiza_respaldo())
-		con_dice("COPIA DE RESPALDO (suceso %u): %s (serie %u).", esl.suceso, aviso_texto(esl.aviso), (u32)esl.aviso_serie);
+	aviso_dice();
 	aviso_estado();
 }
 
@@ -1063,8 +1102,7 @@ static void o_estado(void)
 			 HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
 	else
 		con_dice("Hispa-ARM %s, serie %u: arrancada de la tarjeta.", HISPA_ARM_VERSION, (u32)HISPA_ARM_SERIE);
-	if (actualiza_respaldo())
-		con_dice("COPIA DE RESPALDO (suceso %u): %s (serie %u).", esl.suceso, aviso_texto(esl.aviso), (u32)esl.aviso_serie);
+	aviso_dice();
 	if (de_eslabon)
 		aviso_estado();
 	if (guardada >= 0)

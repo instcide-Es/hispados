@@ -162,7 +162,7 @@ def main(argv=None):
                        AVISOS[e["aviso"]] if e["aviso"] < len(AVISOS) else "?", e["suceso"]))
                 for n, i in zip("AB", e["ranuras"]):
                     print("  ranura %s: %s" % (n, "serie %d, %d.%d.%d, %d octetos" % ((i["serie"],) + i["version"] + (i["tam"],))
-                                              if i["serie"] else "vacía"))
+                                              if i["serie"] else "sin apuntar en el estado"))
                 a_, b_ = e["ranuras"]
                 if a_["serie"] and a_ == b_:
                     print("  las dos ranuras son la MISMA versión (la tarjeta recién grabada: dos copias iguales)")
