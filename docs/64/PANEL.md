@@ -1046,6 +1046,35 @@ Baja el `.p12` por SFTP (`sftp ana@servidor`, `get panel-ana.portatil.p12`)
 y **bórralo del servidor** después (`rm panel-ana.portatil.p12`): con el
 archivo y su clave, cualquiera tiene el certificado.
 
+**En un servidor de verdad**: el `.p12` baja **directo al aparato de quien lo
+va a usar** (su SFTP, desde ese aparato; sin pasar por el ordenador de otro,
+ni por correo, ni por una nube) y **su clave no se guarda nunca en un archivo
+al lado** (ni en una nota junto al `.p12`, ni en el mismo mensaje): se apunta
+aparte, se teclea al importarlo y se olvida. El certificado es de ese aparato;
+para otro aparato, otro certificado.
+
+**La barrera real de estas órdenes** (29/12/2026). «En la consola o por SSH»
+no quiere decir que desde la web no se llegue: la **Terminal del panel** abre
+ORDENES como la cuenta que ha entrado, y ahí también se puede escribir
+`ADMIN PANEL cliente nuevo …` o `ADMIN PANEL cliente modo apagado`. Lo que
+protege las órdenes de certificado no es «hace falta SSH», sino: **una sesión
+del panel (la contraseña + el 2FA + el certificado, si está en `exigido`) Y la
+contraseña otra vez** en el `ADMIN` (más el 2FA de los últimos 10 minutos para
+abrir la Terminal); o bien una sesión de SSH (su llave) y la contraseña en el
+`ADMIN`. Quien tenga una sesión del panel abierta y la contraseña puede, por
+tanto, hacerse otro certificado o apagar el mTLS (§17.6).
+
+*Pendiente*: que `cliente modo …` y `cliente nuevo` hechos desde la Terminal
+web queden en el registro como hechos «desde la web». Hoy el registro dice
+«consola:» venga de donde venga, porque `PANEL` no sabe de dónde lo llaman:
+`ADMIN` le da un entorno limpio, y una marca en el entorno la podría quitar o
+poner quien teclea. Para hacerlo bien hay que mirarlo desde fuera del
+proceso: que el ayudante, que es quien abre la terminal, apunte la sesión
+(`getsid`) de cada terminal web, y que `PANEL` (uid 0) pregunte por la suya al
+ayudante antes de apuntar. Mientras tanto se puede deducir: el registro del
+ayudante apunta cada terminal web que se abre y se cierra, con su cuenta y su
+IP, y la orden queda entre esas dos líneas.
+
 ### 16.3 Instalarlo
 
 - **Firefox** (cualquier sistema): Ajustes → Privacidad y seguridad →
@@ -1229,7 +1258,10 @@ el mismo nombre **heredaba el secreto TOTP** de la persona de antes. Ahora:
   en el mismo cambio y con el mismo cerrojo, todo lo que hubiera a ese nombre
   (`cu_olvida`); si no se puede quitar, la cuenta no se crea. Vale aunque el
   panel esté parado.
-- **Al borrar una cuenta o quitarle ADMIN**, el ayudante lo quita solo, con
+- **Al borrar una cuenta** (`USUARIOS borra`) se quita **en el momento**, en
+  el mismo cambio y con el mismo cerrojo (no depende de que el ayudante esté
+  en marcha); si no se puede quitar, la cuenta no se borra y se dice.
+- **Además**, al borrar una cuenta o quitarle ADMIN, el ayudante lo quita solo, con
   el mismo cuidado que revoca los certificados (§16.4): con la base leída
   entera, visto en dos repasos seguidos (10 s y 20 s; quitar y devolver ADMIN
   en un momento no quita nada) y mirándolo otra vez con el cerrojo. **Una

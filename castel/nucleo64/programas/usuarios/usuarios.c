@@ -196,6 +196,12 @@ static int cambio(cu_usuario *u, int *n, void *dato)
 		u[k].admin = c->si;
 		return 0;
 	}
+	/* [E0-c] al borrar, en el momento y con el mismo cerrojo: lo que el Panel
+	 * guarda a nombre de la cuenta (su 2FA, sus códigos de alta, sus IP de
+	 * siempre). No depende de que el ayudante esté en marcha (su repaso viene
+	 * además). Si no se puede quitar, la cuenta no se borra */
+	if (cu_olvida(u[k].nombre) < 0)
+		return NO_OLVIDA;
 	c->fuera = u[k];
 	for (i = k; i + 1 < *n; i++)
 		u[i] = u[i + 1];
@@ -236,7 +242,10 @@ static int cambia(struct cambio *c, int yo)
 		di("no se puede borrar la cuenta propia");
 		break;
 	case NO_OLVIDA:
-		di("no se puede quitar lo que quedaba en el Panel a nombre de «%s», de una cuenta de antes (%s): la cuenta no se crea", c->u.nombre, strerror(errno));
+		if (c->que == 'b')
+			di("no se puede quitar lo que quedaba en el Panel a nombre de «%s» (%s): la cuenta no se borra", c->u.nombre, strerror(errno));
+		else
+			di("no se puede quitar lo que quedaba en el Panel a nombre de «%s», de una cuenta de antes (%s): la cuenta no se crea", c->u.nombre, strerror(errno));
 		break;
 	default:
 		di("no se puede escribir la base: %s", cu_porque(r));
