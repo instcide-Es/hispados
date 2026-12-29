@@ -863,16 +863,21 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 	}
 	closedir(d);
 	/* (Claude 1) cada nombre va tal cual a una línea de GRUB: solo letras,
-	 * cifras, «.», «_» y «-» (un espacio o un salto de línea metería otra
-	 * orden de GRUB); si uno no cumple, nada */
+	 * cifras, «.», «_», «-» y «+» (un espacio o un salto de línea metería otra
+	 * orden de GRUB); si uno no cumple, nada.
+	 * (El «+»: libstdc++.so.6, que va en prog/ de todo sistema hecho con el
+	 * compilador cruzado y que imagen.sh ya pone en su grub.cfg; sin él,
+	 * ninguno de esos sistemas se podía actualizar: «un nombre que no vale».
+	 * Para GRUB es una letra más: solo parte palabras con espacios, comillas,
+	 * «$», «{», «}», «;», «&», «|», «<», «>», «#» y «\») */
 	for (k = 0; k < n; k++) {
 		const char *c;
 
 		for (c = nombres[k]; *c; c++)
-			if (!((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-'))
+			if (!((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-' || *c == '+'))
 				break;
 		if (*c || strlen(nombres[k]) > 200) {
-			ui_aviso("Un programa de %s con un nombre que no vale para GRUB: «%.60s» (solo letras, cifras, «.», «_» y «-»).", prog, nombres[k]);
+			ui_aviso("Un programa de %s con un nombre que no vale para GRUB: «%.60s» (solo letras, cifras, «.», «_», «-» y «+»).", prog, nombres[k]);
 			ui_dice("MAL: un nombre que no vale para modulos.cfg en %s", prog);
 			for (k = 0; k < n; k++)
 				free(nombres[k]);

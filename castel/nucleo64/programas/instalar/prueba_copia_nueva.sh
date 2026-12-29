@@ -28,6 +28,7 @@ haz_h64() {   # SALIDA NOMBRE_RARO(vacío: ninguno)
   rm -rf "$W/t"; mkdir -p "$W/t/prog"
   echo "0.16.9" > "$W/t/VERSION"; echo "NUCLEO-NUEVO" > "$W/t/HISPA64.BIN"; echo "simbolos" > "$W/t/HISPA64.SIM"
   echo a > "$W/t/prog/ENTRAR"; echo b > "$W/t/prog/SSHD.xz"; echo c > "$W/t/prog/nginx.H64P"; echo d > "$W/t/prog/ENTRAR.sig"
+  echo e > "$W/t/prog/libstdc++.so.6"   # (la del compilador cruzado: su «+» vale)
   (cd "$W/t" && find . -type f ! -name SUMAS.TXT | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done > SUMAS.TXT)
   # (el raro, fuera de SUMAS.TXT: que lo pare el filtro de nombres, no la suma)
   [ -n "$2" ] && echo x > "$W/t/prog/$2"
@@ -39,9 +40,9 @@ prepara; haz_h64 "$W/bueno.H64" ""
 o=$(corre "$W/bueno.H64"); c=$?
 m=$(cat "$W/sistema/boot/B/modulos.cfg" 2> /dev/null)
 if [ $c = 0 ] && grep -q "^copia_nueva: bien (la copia B" <<< "$o" && grep -q "^module2 /boot/B/prog/SSHD.xz SSHD$" <<< "$m" \
-   && grep -q "^module2 /boot/B/prog/ENTRAR ENTRAR$" <<< "$m" && ! grep -q "sig" <<< "$m" && [ "$(grep -c . <<< "$m")" = 3 ] \
+   && grep -q "^module2 /boot/B/prog/ENTRAR ENTRAR$" <<< "$m" && grep -q "^module2 /boot/B/prog/libstdc++.so.6 libstdc++.so.6$" <<< "$m" && ! grep -q "sig" <<< "$m" && [ "$(grep -c . <<< "$m")" = 4 ] \
    && grep -q "^nueva=B$" "$W/sistema/boot/grubenv" && grep -q "^probar=1$" "$W/sistema/boot/grubenv"; then
-  ok "un sistema bueno: la copia B escrita, modulos.cfg con sus 3 módulos (sin las .sig; SSHD.xz como SSHD) y el grubenv (nueva=B probar=1)"
+  ok "un sistema bueno: la copia B escrita, modulos.cfg con sus 4 módulos (sin las .sig; SSHD.xz como SSHD; libstdc++.so.6, con su «+») y el grubenv (nueva=B probar=1)"
 else ko "el bueno (código $c): $(tail -n 3 <<< "$o" | paste -sd '|') | $(paste -sd '|' <<< "$m")"; fi
 # 2. nombres que no valen para GRUB
 for raro in "CON ESPACIO" "$(printf 'DOS\nmultiboot2 x')" "A;B" "ñandú"; do
