@@ -314,11 +314,15 @@ for i in 1 2 3 4; do HISPA_PANEL_CRL_S=20 pc nuevo anamaria par$i > "$M/par$i.tx
 HISPA_PANEL_CRL_S=20 pc quita anamaria.victima > "$M/parq.txt" 2>&1 & pids="$pids $!"
 for x in $pids; do wait "$x"; done
 sleep 2
+# (el ayudante que rehace la lista cada segundo, parado antes de mirar: si no, se compara a mitad de
+# una lista nueva; visto con la máquina cargada)
+regen=$(( $(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt") - r0 ))
+for g in $GRUPOS; do ps -o pid= -g "$g" 2> /dev/null | grep -q . && grep -q -- "--ayudante" "/proc/$g/cmdline" 2> /dev/null && kill -- -"$g"; done
+sleep 1
 malos=$(awk -F'\t' 'NF != 6' "$CD/index.txt" | wc -l); dup=$(cut -f4 "$CD/index.txt" | sort | uniq -d | wc -l)
 hechos=$(grep -l "^Hecho el certificado de cliente «anamaria.par" "$M"/par[1-4].txt 2> /dev/null | wc -l)
 vpar=$(grep -cE "^V	.*/CN=anamaria\.par[1-4]$" "$CD/index.txt"); rvic=$(grep -cE "^R	.*/CN=anamaria\.victima$" "$CD/index.txt")
 crlt=$(openssl crl -in "$C/.conf/nginx-panel/clientes.crl" -CAfile "$CD/ca.pem" -noout -text 2>&1)
-regen=$(( $(grep -c "lista de revocados de los certificados de cliente, al día" "$A/ayudante3.txt") - r0 ))
 if [ "$malos" = 0 ] && [ "$dup" = 0 ] && [ "$hechos" = 4 ] && [ "$vpar" = 4 ] && [ "$rvic" = 1 ] && [ "$(grep -c . "$CD/index.txt")" = $((n0 + 4)) ] \
    && grep -q "revocado: ya no entra" "$M/parq.txt" && grep -q "verify OK" <<< "$crlt" && grep -qi "Serial Number: 0*$sv" <<< "$crlt" \
    && cmp -s "$CD/crl.pem" "$C/.conf/nginx-panel/clientes.crl" && [ "$regen" -ge 1 ] && ! grep -q "no se ha podido" "$A/ayudante3.txt" && [ -z "$(ls "$CD/tmp")" ]; then
@@ -403,14 +407,15 @@ else ko "[mTLS] «fuera» con «local»: túnel en la conf $nfl; «$(head -1 <<<
 # (F-4) si nginx no coge la configuración nueva (nginx -t falla), el ayudante lo intenta otra vez cada repaso
 if [ -x "$NGX" ]; then
   for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 1 ] && break; sleep 1; done
+  nv0=$(grep -c "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt"); pf0=$(grep -c "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt")
   printf 's/ssl_verify_client optional;/ssl_verify_client optional; esto_no_vale on;/
 ' > "$M/mutante.sed"
   sed -i 's|^abrir=8443/tcp:tunel$|abrir=8443/tcp:todos|' "$A/cf-lee.txt"
-  for k in $(seq 1 30); do grep -q "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt" && break; sleep 1; done
-  sleep 12; nv=$(grep -c "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt")
+  for k in $(seq 1 30); do [ "$(grep -c "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt")" -gt "$nv0" ] && break; sleep 1; done
+  sleep 12; nv=$(( $(grep -c "«fuera» y el cortafuegos; el nginx del panel no la coge" "$A/ayudante4.txt") - nv0 ))
   rm -f "$M/mutante.sed"
-  for k in $(seq 1 30); do grep -q "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt" && break; sleep 1; done
-  pf=$(grep -c "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt"); nng=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
+  for k in $(seq 1 30); do [ "$(grep -c "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt")" -gt "$pf0" ] && break; sleep 1; done
+  pf=$(( $(grep -c "el nginx del panel, por fin con la configuración nueva" "$A/ayudante4.txt") - pf0 )); nng=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
   sed -i 's|^abrir=8443/tcp:todos$|abrir=8443/tcp:tunel|' "$A/cf-lee.txt"
   if [ "$nv" = 1 ] && [ "$pf" = 1 ] && [ "$nng" = 0 ]; then
     ok "[mTLS] «fuera» y el cortafuegos con nginx que no coge la configuración (un mutante que nginx -t no acepta): el ayudante lo apunta una vez, lo intenta en cada repaso y, arreglado, nginx la coge (sin la exención) en ${k} s"

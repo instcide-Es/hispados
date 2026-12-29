@@ -393,10 +393,10 @@ maquina "$T/sB3.txt" "$D2"
 esperaq "$T/sB3.txt" "Bienvenido a Hispa-Servidor" 300
 stB3=$(en_marcha evasin)
 t1=$(pmc pagina)
-ncf=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX grep -c "100.64.0.0/10 1;" /casa/.conf/nginx-panel/nginx.conf | grep -xE '[0-9]+' | tail -1)
+ncf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente estado | tr -d '\n' | grep -c "exigido salvo desde: *100.64.0.0/10")
 if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^cerrada" <<< "$t1" && [ "$ncf" = 1 ]; then
   ok "[C] «fuera» y una 100.64.x que no viene por el túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2 por la red normal): nginx la eximiría (la configuración lleva 100.64.0.0/10), pero el cortafuegos del núcleo (8443 solo «:tunel», por interfaz) no la deja llegar"
-else ko "[C] «fuera» desde 100.64.0.2 sin túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin certificado «$t1»; 100.64 en la conf «$ncf»"; fi
+else ko "[C] «fuera» desde 100.64.0.2 sin túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin certificado «$t1»; «estado» con el túnel exento «$ncf»"; fi
 # y si el 8443 se abre a todos por otro camino (ADMIN SEGURIDAD, no PANEL desde): en 10 s el
 # ayudante rehace la configuración de nginx sin exención; desde 100.64.0.2, sin certificado no, con él sí
 cfa=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /casa/.hispa/seguridad.txt | grep -ao 'cf_abrir=[0-9a-z/:,]*' | head -1 | sed 's/^cf_abrir=//')
@@ -405,10 +405,10 @@ sp2=$(adm "$T/khB" evasin@127.0.0.1 SEGURIDAD pon "cf_abrir=$cfn" | tr -d '\n')
 for k in $(seq 1 30); do t5=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina); grep -q "^http 200" <<< "$t5" && break; sleep 1; done
 sleep 12
 t4=$(pmc pagina)
-ncf2=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX grep -c "100.64.0.0/10 1;" /casa/.conf/nginx-panel/nginx.conf | grep -xE '[0-9]+' | tail -1)
-if grep -q "8443/tcp:tunel" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^http 200 - la página" <<< "$t5" && grep -q "^cerrada" <<< "$t4" && [ "$ncf2" = 0 ]; then
+ncf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente estado | tr -d '\n' | grep -c "exigido salvo desde: *nadie")
+if grep -q "8443/tcp:tunel" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^http 200 - la página" <<< "$t5" && grep -q "^cerrada" <<< "$t4" && [ "$ncf2" = 1 ]; then
   ok "[C] «fuera» y el cortafuegos cambiado por otro camino (ADMIN SEGURIDAD pon cf_abrir=…8443/tcp:todos): el ayudante rehace la configuración de nginx sin la exención del túnel; desde 100.64.0.2, sin certificado se cierra y con él, la página"
-else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; con certificado «$t5»; sin «$t4»; 100.64 en la conf «$ncf2»"; fi
+else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; con certificado «$t5»; sin «$t4»; «estado» sin exentos «$ncf2»"; fi
 sleep 61
 ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
 sleep 2
