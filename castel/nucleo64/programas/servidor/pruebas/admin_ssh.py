@@ -14,6 +14,10 @@
 # número») contesta N; y antes, si se da ADMIN_ANTES, corre esa orden aquí
 # (sh -c; p. ej. cambiar el archivo entre la comprobación y el uso). Luego,
 # a «Pulse Intro», Intro.
+# [E0] Con ADMIN_TRAS=TEXTO, cuando (dicha ya la contraseña) sale ese texto
+# —la orden se ha parado a preguntar algo—, corre ADMIN_ANTES si la hay
+# (otra orden mientras esta espera) y contesta las líneas de ADMIN_DICE
+# (separadas por «|»; sin nada, un Intro).
 import os, pty, select, subprocess, sys, time
 
 PUERTO, LLAVE, CONOCIDOS, DESTINO = sys.argv[1:5]
@@ -22,6 +26,8 @@ CLAVE = os.environ.get('HISPA_CLAVE', '')
 PLAZO = float(os.environ.get('ADMIN_PLAZO', '600'))
 ELIGE = os.environ.get('ADMIN_ELIGE', '')
 ANTES = os.environ.get('ADMIN_ANTES', '')
+TRAS = os.environ.get('ADMIN_TRAS', '').encode()
+DICE = os.environ.get('ADMIN_DICE', '')
 if not CLAVE:
     sys.exit('admin_ssh: falta HISPA_CLAVE (la contraseña de la cuenta)')
 
@@ -33,6 +39,7 @@ if pid == 0:
 todo = b''
 dicha = False
 elegido = False
+tras = False
 visto = 0
 fin = time.time() + PLAZO
 while time.time() < fin:
@@ -60,6 +67,14 @@ while time.time() < fin:
         time.sleep(0.3)
         os.write(fd, ELIGE.encode() + b'\r')
         visto = len(todo)
+    if dicha and TRAS and not tras and TRAS in todo:
+        tras = True
+        if ANTES:
+            a = subprocess.run(['sh', '-c', ANTES], capture_output=True, text=True)
+            print('\nadmin_ssh: mientras espera, «%s»: código %d\n%s' % (ANTES[:120], a.returncode, a.stdout[-1500:]), flush=True)
+        for l in DICE.split('|'):
+            time.sleep(0.5)
+            os.write(fd, l.encode() + b'\r')
     # (sin --si, al acabar espera un Intro)
     if elegido and b'Pulse Intro' in todo[visto:]:
         time.sleep(0.3)

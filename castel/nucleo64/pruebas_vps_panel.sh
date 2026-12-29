@@ -30,6 +30,9 @@
 #      página, con uno bueno se entra, de otra autoridad y TLS 1.2 no, la
 #      cabecera falsa no cuenta; revocar uno (nginx recargado); el registro
 #      con el certificado; y vuelta a «apagado».
+#   D. (E0) Las cuentas, con USUARIOS por SSH: dos «crea» cruzados (uno
+#      parado en la pregunta de la contraseña) dejan las dos cuentas; un
+#      nombre visible con «:», no; «2fa-quita» de un nombre que no existe.
 # Última línea: «vps-panel: N bien, M mal». Pesa: unos 20 minutos con KVM.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -418,5 +421,25 @@ if grep -q "certificado de cliente, apagado" <<< "$ma" && grep -q "^http 200 - l
    && [ "$(cat "$T/sB.txt" "$T/sB3.txt" | iconv -f CP437 -t UTF-8 2> /dev/null | tr -d '\r' | grep -ac 'NGINX (proceso [0-9]*) ha intentado')" = 0 ]; then
   ok "[C] ADMIN PANEL cliente modo apagado (el camino de vuelta, por SSH): sin certificado, la página otra vez (también CURL desde el propio equipo: 200, así que el cierre de antes era el del mTLS); ningún NGINX se ha caído con tanta recarga"
 else ko "[C] vuelta a apagado: «$(grep -m1 PANEL <<< "$ma" | cut -c1-200)» «$e1» localhost «$(cut -c1-150 <<< "$e2")»"; fi
+
+# ---------- D. (E0, 29/12/2026) las cuentas, con USUARIOS por SSH (docs/64/PANEL.md §17) ----------
+# El cerrojo de la base con leer-cambiar-escribir dentro, en Hispa-64: «USUARIOS crea e0a»
+# parado en la pregunta de la contraseña; mientras, otra sesión crea «e0b»; al seguir la
+# primera, las dos están (antes, la primera escribía la base que leyó: e0b se perdía)
+sleep 61
+EC=$T/cuentas; mkdir -p "$EC"
+export E0_OTRA="ADMIN_ANTES= ADMIN_TRAS='nueva de e0b' ADMIN_DICE= ADMIN_PLAZO=60 timeout 90 python3 -I '$PY/admin_ssh.py' $P22 '$T/k' '$T/khB' evasin@127.0.0.1 USUARIOS crea e0b"
+HISPA_CLAVE=$CL ADMIN_PLAZO=120 ADMIN_TRAS='nueva de e0a' ADMIN_ANTES="$E0_OTRA" ADMIN_DICE= timeout 200 python3 -I "$PY/admin_ssh.py" "$P22" "$T/k" "$T/khB" evasin@127.0.0.1 USUARIOS crea e0a 2>&1 | tr -d '\r' > "$EC/dos.txt"
+lu=$(adm "$T/khB" evasin@127.0.0.1 USUARIOS lista); echo "$lu" > "$EC/lista.txt"
+if grep -q "cuenta «e0b» creada: uid" "$EC/dos.txt" && grep -q "cuenta «e0a» creada: uid" "$EC/dos.txt" && grep -q "e0a" <<< "$lu" && grep -q "e0b" <<< "$lu" && grep -q "evasin" <<< "$lu" \
+   && [ "$(grep -o 'cuenta «e0[ab]» creada: uid [0-9]*' "$EC/dos.txt" | grep -o '[0-9]*$' | sort -u | wc -l)" = 2 ]; then
+  ok "[D] el cerrojo de las cuentas en Hispa-64: «ADMIN USUARIOS crea e0a» parado en la pregunta de la contraseña y, mientras, otra sesión de SSH crea «e0b»; al seguir, están las dos y con uid distinto ($(grep -o 'cuenta «e0[ab]» creada: uid [0-9]*' "$EC/dos.txt" | grep -o 'e0.*' | paste -sd ' ' | tr -d '«»')) (antes, la primera escribía la base que había leído y e0b se perdía)"
+else ko "[D] dos «USUARIOS crea» cruzados: «$(grep -ao 'USUARIOS: [^.]*' "$EC/dos.txt" | paste -sd ' ' | cut -c1-300)»; la lista: «$(grep -a 'e0\|evasin\|USUARIOS' <<< "$lu" | paste -sd ' ' | cut -c1-300)»"; fi
+# el nombre visible con «:» se niega; y «2fa-quita» con un nombre que no existe
+v1=$(adm "$T/khB" evasin@127.0.0.1 USUARIOS crea e0c --visible a:b); lu2=$(adm "$T/khB" evasin@127.0.0.1 USUARIOS lista)
+q1=$(adm "$T/khB" evasin@127.0.0.1 PANEL 2fa-quita fantasma)
+if grep -q "el nombre visible no vale" <<< "$v1" && ! grep -q "e0c" <<< "$lu2" && grep -q "e0b" <<< "$lu2" && grep -q "«fantasma» no existe, y no queda nada a nombre de «fantasma»" <<< "$q1"; then
+  ok "[D] en Hispa-64: «USUARIOS crea e0c --visible a:b» se niega (la cuenta no se crea); «ADMIN PANEL 2fa-quita fantasma» (no existe) ya no se niega: dice que no queda nada a su nombre"
+else ko "[D] «$(grep -ao 'USUARIOS: [^.]*' <<< "$v1" | head -1 | cut -c1-200)» ¿e0c? $(grep -c e0c <<< "$lu2"); «$(grep -a 'PANEL: ' <<< "$q1" | head -1 | cut -c1-200)»"; fi
 para
 echo "vps-panel: $BIEN bien, $MAL mal"
