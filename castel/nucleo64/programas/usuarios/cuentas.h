@@ -43,6 +43,12 @@
 #ifndef CU_BASE		/* (las pruebas del panel en el anfitrión la cambian al compilar) */
 #define CU_BASE CU_CASA "/.hispa/usuarios"
 #endif
+/* [cuentas E0] «aquí hubo cuentas»: una marca al lado de la base, que se pone al
+ * escribirla (y al leerla con cuentas, si aún no estaba: las de antes). Si la
+ * base DESAPARECE y la marca sigue, no es «sin cuentas» (el escritorio abierto,
+ * la casa pasada otra vez «al primer usuario»): es una base dañada. Solo se
+ * quita a mano, como uid 0 (o con la casa entera, al formatear) */
+#define CU_HUBO CU_BASE ".hubo"
 #define CU_MAX 32
 #define CU_PRIMER_UID 1000
 #define CU_TOPE_UID 60000	/* (los del núcleo, Casa64.carga_usuarios: de 1000 a 59999) */

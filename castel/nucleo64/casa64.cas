@@ -398,7 +398,7 @@ módulo Casa64
         casa_montaje := m
         ; ([etapa 13] con usuarios, o pasando a tenerlos, las carpetas son las
         ; de cada uno, en su casa: aquí, no; HOME=/casa, la de uid 0)
-        si no (está(m, "/.hispa/usuarios") o está(m, "/.hispa/migra") o pide_usuarios) entonces
+        si no (está(m, "/.hispa/usuarios") o está(m, "/.hispa/migra") o está(m, "/.hispa/usuarios.hubo") o pide_usuarios) entonces
             carpeta("/Documentos")
             carpeta("/Descargas")
             carpeta("/.config")
@@ -719,6 +719,15 @@ módulo Casa64
             fin
             devolver EEXIST
         fin
+        ; [cuentas E0] «aquí hubo cuentas» (la marca /casa/.hispa/usuarios.hubo,
+        ; que se pone antes de escribir la base: abajo, y cuentas.c) y la base
+        ; ya no está: no es una casa de antes que pasar al primer usuario. Si
+        ; se pasara, las casas de todos acababan dentro de la de «usuario»,
+        ; administrador y sin contraseña. Se deja como está, para repararla
+        si no a_medias y está_casa("/.hispa/usuarios.hubo") entonces
+            escribir("Casa: aquí hubo cuentas (/casa/.hispa/usuarios.hubo) y la base /casa/.hispa/usuarios no está: la casa no se pasa a nadie; repare la base desde otro medio\n")
+            devolver EEXIST
+        fin
         b := reserva(LARGO_BASE)
         si b = nulo entonces devolver ENOMEM fin
         cuenta[0] := 0
@@ -817,7 +826,16 @@ módulo Casa64
             fin
             si quedan = n entonces romper fin
         fin
-        ; 4. la base, con el primero (administrador, sin contraseña)
+        ; 4. la base, con el primero (administrador, sin contraseña); y antes,
+        ; la marca de que aquí hay cuentas ([cuentas E0]: si no se puede, no
+        ; hay base)
+        copia_texto(b, "Hispa-64: aquí hubo cuentas. Si /casa/.hispa/usuarios desaparece, con esta marca no se entra sin contraseña.\n", 1024)
+        r := escribe_entero("/casa/.hispa/usuarios.hubo", b, nat64(largo(b)))
+        si r < 0 entonces
+            escribir("Casa: no se puede escribir /casa/.hispa/usuarios.hubo (", r, ")\n")
+            libera(b)
+            devolver r
+        fin
         copia_texto(b, "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano.\n", 1024)
         junta(b, dirección(cuenta[0]), 1024)
         junta(b, ":1000:1:", 1024)

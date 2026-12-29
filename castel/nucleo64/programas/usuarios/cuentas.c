@@ -102,6 +102,36 @@ int cu_visible_valido(const char *v)
 }
 
 /* [E0-1] ¿hay cuentas? Tres casos (cuentas.h) */
+static void carpeta_al_disco(const char *ruta);
+
+/* [cuentas E0] la marca «aquí hubo cuentas» (CU_HUBO), si no está: 0 o -1 */
+static int hubo_pon(void)
+{
+	static const char t[] = "Hispa-64: aquí hubo cuentas. Si /casa/.hispa/usuarios desaparece, con esta marca no se entra sin contraseña.\n";
+	struct stat st;
+	int fd, bien;
+
+	if (lstat(CU_HUBO, &st) == 0)
+		return 0;
+	if (errno != ENOENT)
+		return -1;
+	fd = open(CU_HUBO, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return errno == EEXIST ? 0 : -1;
+	bien = write(fd, t, sizeof t - 1) == (ssize_t)(sizeof t - 1) && fsync(fd) == 0;
+	if (close(fd))
+		bien = 0;
+	if (!bien) {
+		int e = errno;
+
+		unlink(CU_HUBO);
+		errno = e;
+		return -1;
+	}
+	carpeta_al_disco(CU_HUBO);
+	return 0;
+}
+
 int cu_hay(cu_usuario *u, int max, cu_leida *e)
 {
 	cu_leida x;
@@ -113,18 +143,30 @@ int cu_hay(cu_usuario *u, int max, cu_leida *e)
 	er = errno;
 	if (e)
 		*e = x;
-	if (n >= 1)
+	if (n >= 1) {
+		/* (una base de antes de la marca: se le pone ahora, si se puede;
+		 * quien entra y quien abre la pantalla de entrada son uid 0) */
+		hubo_pon();
 		return n;
-	/* (sin cuentas de verdad: ni el archivo ni nada que se llame así) */
-	if (n < 0 && er == ENOENT && lstat(CU_BASE, &st) < 0 && errno == ENOENT)
+	}
+	/* (sin cuentas de verdad: ni el archivo ni nada que se llame así... */
+	if (n < 0 && er == ENOENT && lstat(CU_BASE, &st) < 0 && errno == ENOENT) {
+		/* ...ni la marca de que las hubo: con ella, la base ha desaparecido) */
+		if (lstat(CU_HUBO, &st) == 0 || errno != ENOENT) {
+			errno = ENOENT;
+			return CU_MAL_ROTA;
+		}
 		return 0;
+	}
 	errno = n < 0 ? (er && er != ENOENT ? er : EIO) : 0;
 	return CU_MAL_ROTA;
 }
 
 const char *cu_hay_porque(const cu_leida *e, int err, char *t, size_t cabe)
 {
-	if (err)
+	if (err == ENOENT)
+		snprintf(t, cabe, "el archivo ha desaparecido, y aquí hubo cuentas (queda la marca " CU_HUBO ")");
+	else if (err)
 		snprintf(t, cabe, "no se puede leer (%s)", strerror(err));
 	else if (e && e->raras)
 		snprintf(t, cabe, "no da ninguna cuenta y tiene %d línea%s que no se entiende%s (la primera, la %d)", e->raras, e->raras == 1 ? "" : "s", e->raras == 1 ? "" : "n",
@@ -332,6 +374,10 @@ static int cu_escribe(const cu_usuario *u, int n)
 		errno = EINVAL;
 		return -1;
 	}
+	/* [cuentas E0] antes que la base, la marca de que aquí hay cuentas: si no
+	 * se puede poner, no se escribe */
+	if (hubo_pon() < 0)
+		return -1;
 	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
 		return -1;

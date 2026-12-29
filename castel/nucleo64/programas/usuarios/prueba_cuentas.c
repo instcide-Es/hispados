@@ -10,6 +10,7 @@
  *    entiende y lo que no cabe. Y [E0-c] cu_olvida: lo que el Panel guarda
  *    por el nombre de una cuenta (2fa.txt, conocidas.txt).
  * La última línea, «cu_puede_poner: 4 de 4» (la mira pruebas.sh). */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +142,38 @@ static void defensa(void)
 	mira(r == CU_MAL_ROTA && !strcmp(lee_base(), t) && strstr(cu_porque(r), "7 líneas que no se entienden (la 2)"), "con líneas raras, cu_cambia no escribe y dice cuántas y dónde");
 }
 
+/* [cuentas E0] «aquí hubo cuentas» (CU_HUBO) y la regla de cu_hay */
+static void hubo(void)
+{
+	char antes[2000], t[400];
+	cu_usuario u[CU_MAX];
+	cu_leida e;
+	struct mete m = { 'b', "Pepe" };
+	int n, r;
+
+	snprintf(antes, sizeof antes, "# las cuentas\nanamaria:1000:1:Ana María:%s\npepe:1001:0:Pepe:\n", PHC);
+	pon_base(antes);
+	unlink(CU_HUBO);
+	r = cu_cambia(mete, &m);
+	mira(r == 0 && access(CU_HUBO, F_OK) == 0, "hubo: quien escribe la base pone antes la marca de que aquí hay cuentas (usuarios.hubo)");
+	unlink(CU_HUBO);
+	n = cu_hay(u, CU_MAX, &e);
+	mira(n == 2 && access(CU_HUBO, F_OK) == 0, "hubo: cu_hay con cuentas pone la marca si no estaba (una base de antes)");
+	unlink(CU_BASE);
+	errno = 0;
+	n = cu_hay(u, CU_MAX, &e);
+	mira(n == CU_MAL_ROTA && errno == ENOENT && strstr(cu_hay_porque(&e, errno, t, sizeof t), "ha desaparecido"), "hubo: sin la base pero con la marca, cu_hay no dice «sin cuentas»: dañada («ha desaparecido»)");
+	unlink(CU_HUBO);
+	n = cu_hay(u, CU_MAX, &e);
+	mira(n == 0, "hubo: sin la base y sin la marca, sin cuentas de verdad (0)");
+	/* (un enlace que no lleva a ningún sitio, donde la base: no es «no existe») */
+	r = symlink(CU_CASA "/.hispa/no-existe", CU_BASE);
+	errno = 0;
+	n = cu_hay(u, CU_MAX, &e);
+	mira(r == 0 && n == CU_MAL_ROTA && errno && errno != ENOENT && access(CU_HUBO, F_OK) < 0, "cu_hay: un enlace colgante en el sitio de la base no es «sin cuentas»: dañada (no se puede leer), y no pone la marca");
+	unlink(CU_BASE);
+}
+
 static void pon(const char *ruta, const char *t)
 {
 	FILE *f = fopen(ruta, "w");
@@ -228,6 +261,7 @@ int main(void)
 #ifdef CU_PRUEBA
 	defensa();
 	olvida();
+	hubo();
 #endif
 	printf("cuentas, las piezas: %d bien, %d mal\n", bien, mal);
 	memset(u, 0, sizeof u);

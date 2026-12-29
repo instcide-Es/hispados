@@ -591,7 +591,13 @@ int principal(i64 *sp)
 		}
 		/* [servidor] en la edición servidor, siempre ENTRAR: sin cuentas, pide
 		 * crear la primera (no hay consola de uid 0 sin cuenta) */
-		if (!sin && sis(S_GETUID_, 0, 0, 0) == 0 && (servidor || sis(S_STAT_, "/casa/.hispa/usuarios", st, 0) == 0) && sis(S_STAT_, "/ENTRAR", st, 0) == 0) {
+		/* [cuentas E0] y si la base no está pero «aquí hubo cuentas» (la marca
+		 * usuarios.hubo, de cuentas.c y del núcleo), también ENTRAR, que dirá
+		 * que la base ha desaparecido y no dejará entrar: antes, sin el
+		 * archivo, seguía aquí el intérprete de uid 0 sin contraseña */
+		if (!sin && sis(S_GETUID_, 0, 0, 0) == 0
+		    && (servidor || sis(S_STAT_, "/casa/.hispa/usuarios", st, 0) == 0 || sis(S_STAT_, "/casa/.hispa/usuarios.hubo", st, 0) == 0)
+		    && sis(S_STAT_, "/ENTRAR", st, 0) == 0) {
 			char *a[2];
 
 			a[0] = "/ENTRAR";
