@@ -1652,34 +1652,45 @@ static int conexion(u32 s, const dirip *ip)
 	dir_a_texto(ip, ip_otro, sizeof ip_otro);
 	errno = 0;
 	{
-		/* [E0-1, 29/12/2026] la base, con cómo ha ido la lectura */
+		/* [E0-1, 29/12/2026] la base, con cómo ha ido la lectura; y con la
+		 * misma regla que ENTRAR, VENTANAS y USUARIOS (cu_hay): hay cuentas /
+		 * no existe / existe pero está dañada o no se puede leer. «No existe»
+		 * es que no haya NADA con ese nombre (lstat): un enlace que no lleva
+		 * a ningún sitio, puesto donde la base, antes era «no existe» (fopen
+		 * da ENOENT) y, fuera del servidor instalado, valía la llave de
+		 * /casa/.ssh para un intérprete de uid 0 */
 		cu_leida le;
 		char pq[300];
+		int e;
 
-		n_usuarios = cu_lee_e(U, CU_MAX, &le);
-		if (n_usuarios == 0)
+		n_usuarios = cu_hay(U, CU_MAX, &le);
+		e = errno;
+		if (n_usuarios == CU_MAL_ROTA && e) {
+			/* (no se puede leer: una carpeta en su sitio, un enlace colgante,
+			 * un fallo del disco; o ha desaparecido y aquí hubo cuentas, CU_HUBO:
+			 * nadie entra EN NINGUNA EDICIÓN) */
+			h_apunta("%s: el archivo de cuentas no se puede leer (%s): no entra nadie", ip_otro, cu_hay_porque(&le, e, pq, sizeof pq));
+			h_cerrar_red(s);
+			return 1;
+		}
+		if (n_usuarios == CU_MAL_ROTA) {
 			/* (el archivo existe y no da ninguna cuenta: está dañado. Con
 			 * n_usuarios = 0 nadie se autentica: ni cuentas, ni la llave de
 			 * /casa/.ssh, ni ENTRAR) */
 			h_apunta("%s: la base de cuentas está dañada (%s): no entra nadie", ip_otro, cu_hay_porque(&le, 0, pq, sizeof pq));
-		else if (n_usuarios > 0 && cu_aviso_tocada(&le, pq, sizeof pq))
+			n_usuarios = 0;
+		} else if (n_usuarios > 0 && cu_aviso_tocada(&le, pq, sizeof pq))
 			h_apunta("aviso: %s", pq);
-	}
-	if (n_usuarios < 0) {
-		int e = errno;
-		n_usuarios = -1;
-		/* [vps] en lo instalado de la edición servidor, «no hay cuentas» solo
-		 * es no haber archivo de cuentas, y entonces solo se entra a ENTRAR
-		 * (la primera cuenta, con la guía por hacer). Si no hay cuentas con
-		 * la guía ya hecha, nadie entra.
-		 * [E0-1] Y si el archivo no se puede leer (una carpeta en su sitio,
-		 * un fallo del disco), nadie entra EN NINGUNA EDICIÓN: antes, fuera
-		 * del servidor instalado, eso era «sin cuentas» y valía la llave de
-		 * /casa/.ssh para un intérprete de uid 0 */
-		if (e != ENOENT || (instalado_servidor() && !sin_cuentas_servidor())) {
-			h_apunta("%s: %s: no entra nadie", ip_otro, e != ENOENT ? "el archivo de cuentas no se puede leer" : "sin cuentas y con la primera entrada ya hecha");
-			h_cerrar_red(s);
-			return 1;
+		else if (n_usuarios == 0) {
+			n_usuarios = -1;	/* (no existe: sin cuentas) */
+			/* [vps] en lo instalado de la edición servidor, sin archivo de
+			 * cuentas solo se entra a ENTRAR (la primera cuenta, con la guía
+			 * por hacer). Si no hay cuentas con la guía ya hecha, nadie entra */
+			if (instalado_servidor() && !sin_cuentas_servidor()) {
+				h_apunta("%s: sin cuentas y con la primera entrada ya hecha: no entra nadie", ip_otro);
+				h_cerrar_red(s);
+				return 1;
+			}
 		}
 	}
 	if (geteuid() != 0 || getenv("HISPA_SSHD_SIN_SEPARAR")) {
