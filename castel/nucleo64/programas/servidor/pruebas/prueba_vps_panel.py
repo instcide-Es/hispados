@@ -145,6 +145,14 @@ def entra(n, secreto, clave, cuenta, con_malo):
     mira(ok, 'contraseña y código del 2FA (el secreto de la primera entrada): dentro', j)
     j = n.api('estado')
     mira(j['estado'] == 'bien' and j['_http'] == 200, 'dentro: Inicio (/api/estado)', j)
+    if con_malo:
+        # (29/12/2026, visto en el cx23) «El sistema» es /sistema (las copias A/B), con su tamaño;
+        # «/» (la unidad en memoria, 0 bloques) no sale como disco
+        ds = j.get('datos', {}).get('discos', [])
+        si = [d for d in ds if d.get('nombre') == 'El sistema']
+        mira(len(si) == 1 and si[0].get('ruta') == '/sistema' and si[0].get('total', 0) > (256 << 20) and 0 < si[0].get('libre', 0) <= si[0]['total']
+             and all(d.get('total', 0) > 0 for d in ds),
+             'los discos del panel: «El sistema» es /sistema (%d MB, %d libres), ninguno con total 0' % ((si[0]['total'] >> 20, si[0]['libre'] >> 20) if si else (0, 0)), ds)
     return ok
 
 
