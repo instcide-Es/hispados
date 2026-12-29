@@ -136,7 +136,8 @@ const char *panel_cliente(void);		/* apagado|exigido|fuera (panel.txt «cliente=
 int cliente_modo_valido(const char *m);
 int panel_cliente_pon(const char *m);	/* guarda panel.txt con ese modo: 0 o -1 */
 void ayudante_ajustes_al_dia(void);	/* panel.txt otra vez si ha cambiado (lo cambia la consola) */
-int cliente_ip_exenta(const char *ip);	/* «fuera»: por el túnel (y, si no está abierto a todos, la red de casa) no hace falta */
+int cliente_ip_exenta(const char *ip);	/* «fuera»: desde el túnel, y solo con el puerto NO abierto a todos, no hace falta */
+int cliente_fuera_vale(void);		/* el puerto del panel NO está abierto a todos (ajustes y cortafuegos): «fuera» exime */
 int cliente_hace_falta(const char *ip);	/* según el modo y la IP: ¿hace falta el certificado? */
 int cliente_vale_serie(const char *serie);	/* 1 si es de un certificado emitido aquí, sin revocar y sin caducar */
 void cliente_conf_http(jb *j);		/* lo del bloque http de la configuración del nginx del panel */

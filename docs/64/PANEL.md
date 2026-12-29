@@ -990,20 +990,27 @@ falta siempre**: el certificado se suma, no los sustituye.
 |---|---|
 | `apagado` (por omisión) | como antes: basta la contraseña y el 2FA (pero la cabecera la sigue poniendo nginx) |
 | `exigido` | sin un certificado bueno, nada; desde cualquier sitio |
-| `fuera` | exigido salvo por el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`) y, solo si el 8443 **no** está abierto a todos (ni en los ajustes ni en el cortafuegos del núcleo), la red de casa (`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `fe80::/10`, `fc00::/7`). Nunca `127.0.0.1` ni `::1` |
+| `fuera` | exigido salvo desde el túnel (Tailscale: `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), y **solo con el 8443 NO abierto a todos** (ni en los ajustes ni en el cortafuegos del núcleo, que sí mira la interfaz). Abierto a todos, no se deja poner y, si se abre luego por otro camino, no exime a nadie (como `exigido`). La red de casa por dirección ya no se exime. Nunca `127.0.0.1` ni `::1` |
 
-> **Aviso sobre «fuera».** La excepción del túnel es **por dirección de
-> origen**: todo lo que llegue desde `100.64.0.0/10` entra sin certificado
-> (con contraseña y 2FA). Ese rango es el de Tailscale, pero **también lo usan
-> operadores con CGNAT** para sus clientes: si el 8443 está abierto a
-> Internet, un cliente de uno de esos operadores llega con una 100.64.x y no
-> se le pide certificado. **Para un servidor en Internet sin túnel, lo
-> recomendado es `exigido`.** «fuera» es para quien entra a diario por
-> Tailscale y quiere el certificado solo como cerrojo para lo demás.
+> **Aviso sobre «fuera».** nginx no sabe por qué interfaz llega una
+> conexión: la excepción del túnel es **por dirección de origen**
+> (`100.64.0.0/10`). Ese rango es el de Tailscale, pero **también lo usan
+> operadores con CGNAT** para sus clientes. Por eso «fuera» **solo vale con el
+> panel NO abierto a todos** (`ADMIN PANEL desde tunel` o `local`): entonces
+> el cortafuegos del núcleo, que sí mira la interfaz, ni deja llegar al 8443
+> a quien viene de Internet. Abierto a todos, `modo fuera` se niega; y si
+> luego se abre por otro camino (`ADMIN SEGURIDAD`, a mano), el ayudante lo
+> ve en cada petición y en 10 s rehace la configuración de nginx sin
+> exención (como `exigido`). Lo que queda: con `desde local`, alguien de la
+> red de casa que se ponga una dirección 100.64.x como origen (sin poder
+> recibir las respuestas si la ruta a 100.64.0.0/10 va por el túnel).
+> **Para un servidor en Internet sin túnel, lo recomendado es `exigido`.**
 
-`exigido` no se deja poner sin la autoridad o sin ningún certificado que
-valga (te quedarías fuera); si nginx no acepta la configuración nueva, el
-modo vuelve al de antes.
+`exigido` y `fuera` no se dejan poner sin la autoridad, sin nginx delante
+(PANELD no tiene TLS ni escucha en la red: solo su socket de Unix para el
+nginx del panel; sin nginx, el certificado no llegaría nunca), y `exigido`
+tampoco sin ningún certificado que valga (te quedarías fuera); si nginx no
+acepta la configuración nueva, el modo vuelve al de antes.
 
 ### 16.2 Hacerlo (en la consola o por SSH, con ADMIN)
 
@@ -1051,9 +1058,20 @@ ADMIN PANEL cliente crl                     rehacer la lista de revocados ya
 ```
 
 Al quitarlo: la conexión nueva no pasa del saludo; la sesión que tenía
-abierta, el ayudante la cierra en un segundo. Una conexión ya abierta
-(keep-alive, la terminal web) dura hasta que se cierra, pero sin sesión no
-hace nada.
+abierta, el ayudante la cierra en un segundo. **Los procesos viejos de nginx
+conservan las conexiones que ya tenían** (la recarga es suave: keep-alive, la
+terminal web) hasta que se cierran, y por ellas el certificado ya no se
+vuelve a mirar: **eso lo cubre el ayudante**, que en cada petición mira que
+el certificado siga valiendo (index.txt) y cierra la sesión. Esa segunda
+comprobación no sobra: no se quita.
+
+`renueva` acepta también `compatible`. Al borrar una cuenta o quitarle
+ADMIN, el ayudante revoca sus certificados (en 10 s). Una cuenta sin ADMIN
+no entra al panel de ninguna manera (la contraseña solo vale si es de
+administrador, y además hace falta su 2FA). `ADMIN PANEL cliente estado`
+avisa de los `.p12` que siguen en las casas. **Mejora futura**: admitir una
+petición (CSR) hecha en el propio aparato, para que la clave no salga nunca
+de él (hoy se hace en el servidor y viaja en el `.p12`).
 
 ### 16.5 Si te quedas fuera
 
@@ -1074,21 +1092,24 @@ lista de revocados ha caducado (el equipo estuvo apagado más de un mes),
 - **Volver a una versión de antes** (la otra copia A/B, sin mTLS) rehace la
   configuración de nginx **sin** certificado de cliente: se queda en
   contraseña y 2FA (abierto, no cerrado).
-- En «fuera», la excepción del túnel es **por dirección** (nginx no ve la
-  interfaz); el cortafuegos del núcleo sí la ve (`:tunel`), pero si el 8443
-  está abierto a todos, alguien con una dirección 100.64.x de otro operador
-  (CGNAT) también entraría sin certificado (con contraseña y 2FA). Para
-  Internet, **`exigido`**.
-- Si el cortafuegos se cambia con `ADMIN SEGURIDAD` (no con `PANEL desde`),
-  la red de casa en «fuera» se ajusta en la siguiente recarga del nginx del
-  panel.
+- «fuera» y la dirección 100.64.x: el aviso de §16.1.
+- Con `apagado`, la configuración de nginx **no** es idéntica a la de antes
+  del mTLS: lleva siempre el `map` del certificado y el
+  `proxy_set_header X-Hispa-Cliente` (para que la cabecera del navegador no
+  pase nunca); lo que es idéntico es la de `apagado` antes y después de pasar
+  por los otros modos.
+- `index.txt` solo crece: la tabla del ayudante crece con él y `nuevo` se
+  niega, con aviso, pasados 3 MB (unos 25.000 certificados). Una línea rota o
+  con una fecha rara no vale y no estropea las demás (y `openssl ca` mismo se
+  niega a seguir con un `index.txt` roto).
 - Solo TLS 1.3 en `exigido` y `fuera` (los navegadores de los últimos años, sí).
 - La clave de la autoridad está sin cifrar (solo root la lee): quien sea root
   en el equipo puede hacer certificados, como puede hacer todo lo demás.
 - **El cerrojo de la autoridad**: emitir, revocar y rehacer la lista de
   revocados toman `clientes/.cerrojo` (flock; el núcleo de Hispa-64 lo tiene).
   Una orden de la consola espera hasta 150 s si otra lo tiene (y lo dice); el
-  ayudante espera 2 s y, si no, lo intenta en un minuto; al leer `index.txt`
+  ayudante espera 2 s y, si no, lo intenta en un minuto (medido en QEMU: en
+  Hispa-64, la segunda orden espera de verdad); al leer `index.txt`
   con el cerrojo ocupado se queda con lo leído antes. Si el cerrojo no se
   puede tomar, la orden **no se hace** (falla cerrado).
   `ADMIN PANEL cliente cerrojo-prueba N` lo tiene N segundos (para probarlo).
@@ -1107,7 +1128,8 @@ cabecera falsa / otra cuenta / sesión atada / CRL caducada o ausente /
 Además, el cerrojo: una orden espera a otra, y 4 emisiones y una revocación a
 la vez con el ayudante rehaciendo la lista cada segundo dejan `index.txt` y la
 lista enteros. `pruebas_vps_panel.sh` (parte C): lo principal en Hispa-64 con
-`ADMIN` por SSH, el cerrojo entre dos sesiones, y «fuera» (con el 8443 abierto
-a todos, desde 10.0.2.2 —red de casa— y desde 127.0.0.1 sin certificado no
-se entra; desde 100.64.0.2 —la red de QEMU puesta en 100.64.0.0/24— sí, con
-contraseña y 2FA).
+`ADMIN` por SSH, el cerrojo entre dos sesiones, y «fuera»: con el 8443
+abierto a todos se niega; con `desde local`, desde 10.0.2.2 y desde
+127.0.0.1 sin certificado no se entra; desde 100.64.0.2 (la red de QEMU puesta
+en 100.64.0.0/24) sí, con contraseña y 2FA; y abierto luego a todos con
+`ADMIN SEGURIDAD`, desde 100.64.0.2 ya tampoco.

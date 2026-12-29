@@ -106,7 +106,7 @@ if [ "$(grep -cF "$xc" "$M/conf-apagado")" = 3 ] && grep -qF 'SUCCESS "$ssl_clie
    && grep -qF "ssl_crl $C/.conf/nginx-panel/clientes.crl;" "$M/conf-exigido" && grep -q "ssl_verify_depth 1;" "$M/conf-exigido" && grep -q "ssl_protocols TLSv1.3;" "$M/conf-exigido" \
    && grep -q "ssl_session_cache off;" "$M/conf-exigido" && grep -q "error_page 495 496 = @hispa_sin_certificado;" "$M/conf-exigido" && grep -q "return 444;" "$M/conf-exigido" \
    && [ "$(grep -cF "$xc" "$M/conf-exigido")" = 3 ] && ! grep -q "geo " "$M/conf-exigido" \
-   && grep -q "ssl_verify_client optional;" "$M/conf-fuera" && grep -q "100.64.0.0/10 1;" "$M/conf-fuera" && grep -q 'if ($hispa_cliente_falta)' "$M/conf-fuera" \
+   && grep -q "ssl_verify_client optional;" "$M/conf-fuera" && grep -q "100.64.0.0/10 1;" "$M/conf-fuera" && ! grep -q "192.168.0.0/16" "$M/conf-fuera" && grep -q 'if ($hispa_cliente_falta)' "$M/conf-fuera" \
    && ! grep -q "127.0.0.1/\|::1/" "$M/conf-fuera" && cmp -s "$M/conf-apagado" "$M/conf-apagado2" \
    && grep -q "^cliente=apagado$" "$C/.hispa/panel/panel.txt" && grep -q "el modo, «exigido»" <<< "$o" && grep -q "el modo, «fuera»" <<< "$o2"; then
   ok "[mTLS] la configuración: apagado, sin pedir certificado pero la cabecera X-Hispa-Cliente siempre la pone nginx (3 sitios: el server y las dos internas del auth_request); exigido: ssl_verify_client on, solo la autoridad del equipo, ssl_crl, profundidad 1, solo TLS 1.3, sin caché de sesiones, 495/496 → 444; fuera: optional, el túnel sin certificado (100.64.0.0/10…; ni 127.0.0.1 ni ::1) y lo demás 444; vuelta a apagado = la misma de antes"
@@ -235,15 +235,15 @@ E
   # «fuera»: desde 127.0.0.3 (ni el túnel ni la red de casa) sin certificado, no; con él, sí; uno malo, no
   pc modo fuera > "$M/modo-fuera.txt"; sleep 2
   i1=$(pm pagina); i2=$(pm $(cert portatil) pagina); i3=$(pm --cert "$M/otra.crt" --clave "$M/otra.key" pagina)
-  geo1=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf")
-  # abierto a todos según el cortafuegos del núcleo (aunque lo guardado diga otra cosa): sin la red de casa
+  geo1=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf"); geo2=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
+  # (MT-3) abierto a todos según el cortafuegos del núcleo (aunque lo guardado diga otra cosa): sin exención ninguna
   cp "$A/cf-lee.txt" "$M/cf-lee.antes"; printf 'abrir=8443/tcp:todos\n' >> "$A/cf-lee.txt"
   "$A/bin/PANEL" nginx > "$M/desde-todos.txt" 2>&1
-  geo2=$(grep -c "10.0.0.0/8 1;" "$M/nginx-prueba.conf"); geo3=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
+  geo3=$(grep -c "100.64.0.0/10 1;" "$M/nginx-prueba.conf")
   cp "$M/cf-lee.antes" "$A/cf-lee.txt"; "$A/bin/PANEL" nginx > /dev/null 2>&1
-  if grep -q "^cerrada" <<< "$i1" && grep -q "^http 200" <<< "$i2" && grep -q "^cerrada" <<< "$i3" && [ "$geo1" = 1 ] && [ "$geo2" = 0 ] && [ "$geo3" = 1 ]; then
-    ok "[mTLS, nginx de verdad] fuera: desde una dirección que no es del túnel, sin certificado se cierra; con uno bueno, la página; con uno de otra autoridad, no. La red de casa no pide certificado solo si el panel no está abierto a todos, según el cortafuegos del núcleo de verdad: abierto a todos, nginx se recarga sin ella (el túnel sigue)"
-  else ko "[mTLS, nginx de verdad] fuera: «$i1» «$i2» «$i3»; geo casa $geo1→$geo2, túnel $geo3 | $(head -2 "$M/desde-todos.txt" | paste -sd ' ')"; fi
+  if grep -q "^cerrada" <<< "$i1" && grep -q "^http 200" <<< "$i2" && grep -q "^cerrada" <<< "$i3" && [ "$geo1" = 0 ] && [ "$geo2" = 1 ] && [ "$geo3" = 0 ]; then
+    ok "[mTLS, nginx de verdad] fuera: desde una dirección que no es del túnel, sin certificado se cierra; con uno bueno, la página; con uno de otra autoridad, no. La red de casa, nunca por dirección; el túnel, solo si el panel no está abierto a todos según el cortafuegos del núcleo de verdad: abierto a todos, nginx se recarga sin exención ninguna"
+  else ko "[mTLS, nginx de verdad] fuera: «$i1» «$i2» «$i3»; geo casa $geo1, túnel $geo2→$geo3 | $(head -2 "$M/desde-todos.txt" | paste -sd ' ')"; fi
   # ---- los mutantes: la configuración cambiada, y alguna prueba de arriba lo caza ----
   pc modo exigido > /dev/null
   mutante() {   # SED: en la configuración que lee nginx (no en la del panel)
@@ -327,3 +327,61 @@ sleep 1
 lanza "$A/ayudante4.txt" "$A/bin/PANEL" --ayudante
 espera "$A/ayudante4.txt" "el ayudante del panel, en" 30
 pc crl > /dev/null
+
+# ---- (auditoría de Claude 1, MT-3..6 y las pruebas 2 y 3) ----
+espera_cuenta
+# (prueba 3) index.txt con líneas rotas o fechas raras: esas no cuentan y las demás siguen
+cp "$CD/index.txt" "$M/index.antes"
+v0=$(pc estado | sed -n 's/^  Certificados que valen: \([0-9]*\).*/\1/p'); lp0=$(pc lista | grep -c "anamaria.portatil .*✔ vale")
+printf 'V\t991399120000Z\t\tABCDEF01\tunknown\t/CN=anamaria.mes13\nV\tZZZZZZZZZZZZZ\t\tABCDEF02\tunknown\t/CN=anamaria.rota\nesto no es una línea\nV\t991231120000Z\n\n' >> "$CD/index.txt"
+v1=$(pc estado | sed -n 's/^  Certificados que valen: \([0-9]*\).*/\1/p'); lp1=$(pc lista | grep -c "anamaria.portatil .*✔ vale"); lr=$(pc lista | grep -c "anamaria.\\(mes13\\|rota\\) .*✔ vale")
+cp "$M/index.antes" "$CD/index.txt"
+# (MT-4) index.txt que ha crecido demasiado: «nuevo» se niega y lo dice (nada emitido)
+{ cat "$M/index.antes"; head -c 3200000 /dev/zero | tr '\0' '#'; echo; } > "$CD/index.txt"
+g1=$(pc nuevo anamaria grande)
+cp "$M/index.antes" "$CD/index.txt"
+if [ -n "$v0" ] && [ "$v0" = "$v1" ] && [ "$lp0" = 1 ] && [ "$lp1" = 1 ] && [ "$lr" = 0 ] && grep -q "demasiado larga para seguir emitiendo" <<< "$g1" && ! grep -q "CN=anamaria.grande" "$CD/index.txt"; then
+  ok "[mTLS] index.txt con una línea rota, un mes 13, una fecha que no es fecha y una línea a medias: esas no valen y las demás siguen ($v0 que valen, portatil incluido); y con index.txt de más de 3 MB, «nuevo» se niega diciéndolo (nada emitido)"
+else ko "[mTLS] index.txt raro: valen $v0→$v1, portatil $lp0/$lp1, raras que valen $lr | grande «$(head -2 <<< "$g1" | paste -sd ' ' | cut -c1-200)»"; fi
+# (MT-6) «renueva … compatible»: el .p12 nuevo con 3DES
+rn=$(pc renueva anamaria.espera compatible)
+rf=$(sed -n 's/^  El archivo: \([^ ]*\.p12\).*/\1/p' <<< "$rn"); rk=$(sed -n 's/^  La clave del archivo (sale SOLO AHORA; apúntala): //p' <<< "$rn")
+if grep -q "^Hecho el certificado de cliente «anamaria.espera»" <<< "$rn" && grep -q "revocado" <<< "$rn" && [ -n "$rf" ] \
+   && openssl pkcs12 -in "$rf" -passin "pass:$rk" -info -noout 2>&1 | grep -q "3DES\|TripleDES"; then
+  ok "[mTLS] ADMIN PANEL cliente renueva anamaria.espera compatible: el nuevo, otra vez «compatible» (3DES), y el de antes revocado"
+else ko "[mTLS] renueva compatible: $(head -3 <<< "$rn" | paste -sd ' ' | cut -c1-250)"; fi
+# (MT-5) una cuenta que deja de ser de administrador (o se borra): sus certificados, revocados por el ayudante
+cp "$C/.hispa/usuarios" "$M/usuarios.antes"
+echo "luisa:1002:1:Luisa:$("$A/haz_phc" "$CL")" >> "$C/.hispa/usuarios"; mkdir -p "$C/luisa"
+lu1=$(pc nuevo luisa movil); lu2=$(pc nuevo luisa tableta)
+sed -i 's/^luisa:1002:1:/luisa:1002:0:/' "$C/.hispa/usuarios"
+for k in $(seq 1 30); do [ "$(grep -cE "^R	.*/CN=luisa\.(movil|tableta)$" "$CD/index.txt")" = 2 ] && break; sleep 1; done
+lr2=$(grep -cE "^R	.*/CN=luisa\.(movil|tableta)$" "$CD/index.txt"); lrv=$(grep -cE "^V	.*/CN=anamaria\.portatil$" "$CD/index.txt")
+cp "$M/usuarios.antes" "$C/.hispa/usuarios"
+if grep -q "^Hecho" <<< "$lu1" && grep -q "^Hecho" <<< "$lu2" && [ "$lr2" = 2 ] && [ "$lrv" = 1 ] && grep -q "«luisa» ya no es de administrador: su certificado de cliente «luisa.movil»" "$A/ayudante4.txt" \
+   && openssl crl -in "$C/.conf/nginx-panel/clientes.crl" -noout -text 2>&1 | grep -qi "Serial Number: 0*$(sed -n 's/^  Serie: //p' <<< "$lu1")"; then
+  ok "[mTLS] una cuenta que deja de ser de administrador: el ayudante revoca sus 2 certificados en ${k} s (y van a la lista de revocados); los de las demás cuentas, no"
+else ko "[mTLS] cuenta sin ADMIN: emitidos «$(head -1 <<< "$lu1")» «$(head -1 <<< "$lu2")»; revocados $lr2/2, portatil V $lrv | $(grep -a 'luisa' "$A/ayudante4.txt" | tail -2 | paste -sd ' ' | cut -c1-250)"; fi
+# (MT-3) «fuera» con el puerto abierto a todos: se niega; y si se abre luego por otro camino
+# (el cortafuegos del núcleo cambiado, no PANEL desde), el ayudante rehace la configuración sin exención
+mo0=$(pc modo fuera)
+nfa=$(grep -c "100.64.0.0/10 1;" "$NC")
+cp "$A/cf-lee.txt" "$M/cf-lee.antes2"; printf 'abrir=8443/tcp:todos\n' >> "$A/cf-lee.txt"
+for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 0 ] && break; sleep 1; done
+nfb=$(grep -c "100.64.0.0/10 1;" "$NC"); kf=$k
+mo1=$(pc modo fuera); es1=$(pc estado)
+cp "$M/cf-lee.antes2" "$A/cf-lee.txt"
+for k in $(seq 1 30); do [ "$(grep -c "100.64.0.0/10 1;" "$NC")" = 1 ] && break; sleep 1; done
+nfc=$(grep -c "100.64.0.0/10 1;" "$NC")
+if grep -q "el modo, «fuera»" <<< "$mo0" && [ "$nfa" = 1 ] && [ "$nfb" = 0 ] && [ "$nfc" = 1 ] && grep -q "«fuera» no: el panel está abierto a todos" <<< "$mo1" \
+   && grep -q "nadie: el puerto está abierto a todos" <<< "$es1" && grep -q "«fuera»: el puerto del panel está abierto a todos" "$A/ayudante4.txt"; then
+  ok "[mTLS] «fuera» y el cortafuegos: abierto el 8443 a todos por otro camino, el ayudante rehace la configuración de nginx sin la exención del túnel (en ${kf} s; y lo apunta); así, «modo fuera» se niega (100.64.0.0/10 es también CGNAT) y «estado» dice que no exime a nadie; cerrado otra vez, vuelve"
+else ko "[mTLS] «fuera» y el cortafuegos: «$(head -1 <<< "$mo0")»; túnel en la conf $nfa→$nfb→$nfc; otra vez «$(head -1 <<< "$mo1" | cut -c1-150)»; estado «$(grep -a 'fuera\|nadie' <<< "$es1" | head -2 | paste -sd ' ' | cut -c1-200)»"; fi
+# (MT-1, prueba 2) sin nginx delante, ni «exigido» ni «fuera» (nadie entraría); «apagado», sí
+pc modo apagado > /dev/null
+mv "$NC" "$M/nc.aparte"
+n1=$(pc modo exigido); n2=$(pc modo fuera); n3=$(pc modo apagado); pt=$(grep '^cliente=' "$C/.hispa/panel/panel.txt")
+mv "$M/nc.aparte" "$NC"
+if grep -q "aún no hay nginx delante del panel: sin él, el certificado no llega" <<< "$n1" && grep -q "aún no hay nginx delante del panel" <<< "$n2" && grep -q "el modo, «apagado»" <<< "$n3" && [ "$pt" = "cliente=apagado" ]; then
+  ok "[mTLS] sin nginx delante del panel, «modo exigido» y «modo fuera» se niegan (el certificado no llegaría y el ayudante lo exigiría: nadie entraría); «apagado», sí; panel.txt sigue en apagado"
+else ko "[mTLS] sin nginx: «$n1» «$n2» «$n3» | $pt"; fi

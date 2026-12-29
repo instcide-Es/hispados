@@ -363,19 +363,25 @@ if grep -q "ocupada 15 s" "$MC/cerrojo1.txt" && grep -q "autoridad, libre" "$MC/
    && grep -q "Hecho el certificado de cliente «evasin.espera»" <<< "$cn2j" && [ "$tn2" -ge 5 ]; then
   ok "[C] el cerrojo (flock) en el núcleo de Hispa-64: con la autoridad tomada por otra orden (cerrojo-prueba 15, otra sesión de SSH), «cliente nuevo» espera (lo dice; $tn2 s en total) y acaba bien al soltarse"
 else ko "[C] el cerrojo en Hispa-64: «$(grep -a 'PANEL' "$MC/cerrojo1.txt" | tail -2 | paste -sd ' ' | cut -c1-200)» «$(grep -ao 'PANEL: la autoridad[^.]*\|Hecho el certificado[^.]*\|PANEL: [^.]*' <<< "$cn2j" | tail -3 | paste -sd ' ' | cut -c1-300)» $tn2 s"; fi
-# «fuera» con el 8443 abierto a todos (B: PANEL desde todos): desde 10.0.2.2 (la puerta de QEMU,
-# una dirección de la red de casa) sin certificado, no (abierto a todos, la red de casa no se
-# exime); con él, sí; y desde el propio equipo (127.0.0.1, con CURL por SSH), tampoco
-mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera)
+sleep 61   # (el SSHD: 10 conexiones por minuto y dirección)
+# «fuera» (MT-3): con el 8443 abierto a todos (B: PANEL desde todos), se niega (exime por
+# dirección: 100.64.0.0/10 es también el CGNAT de los operadores); y desde el propio equipo
+# (127.0.0.1, CURL por SSH), con «exigido», no se entra
+mf=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
+f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
+# con el panel solo para la red de casa (PANEL desde local: el cortafuegos del núcleo, por
+# interfaz), «fuera» sí: desde 10.0.2.2 (la puerta de QEMU) sin certificado, no; con él, sí
+dl=$(adm "$T/khB" evasin@127.0.0.1 PANEL desde local | tr -d '\n')
+mf2=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo fuera | tr -d '\n')
 sleep 2
 f1=$(pmc pagina); f2=$(pmc --cert "$MC/portatil.crt" --clave "$MC/portatil.key" pagina)
-f3=$(timeout 60 ssh $SO -i "$T/k" evasin@127.0.0.1 "CURL -skS -m 10 -o /dev/null https://127.0.0.1:8443/" < /dev/null 2>&1 | tr -d '\r')
-if grep -q "el modo, «fuera»" <<< "$(tr -d '\n' <<< "$mf")" && grep -q "^cerrada" <<< "$f1" && grep -q "^http 200 - la página" <<< "$f2" && grep -qi "(52)\|empty reply" <<< "$f3"; then
-  ok "[C] «fuera» en Hispa-64 con el 8443 abierto a todos: desde 10.0.2.2 (red de casa) sin certificado, se cierra (no se exime); con el de evasin.portatil, la página; desde el propio equipo (CURL a 127.0.0.1), se cierra sin contestar («$(cut -c1-60 <<< "$f3")»)"
-else ko "[C] «fuera»: «$(grep -ao 'PANEL: [^.]*' <<< "$(tr -d '\n' <<< "$mf")" | head -1 | cut -c1-150)» sin «$f1» con «$f2» localhost «$(cut -c1-150 <<< "$f3")»"; fi
-# y desde una dirección del túnel: B otra vez, con la red de QEMU en 100.64.0.0/24 (las
-# conexiones reenviadas llegan desde 100.64.0.2): sin certificado, la página, y se entra con
-# contraseña y 2FA (el registro: «sin certificado de cliente: por el túnel»)
+if grep -q "«fuera» no: el panel está abierto a todos" <<< "$mf" && grep -qi "(52)\|empty reply" <<< "$f3" && grep -q "el modo, «fuera»" <<< "$mf2" \
+   && grep -q "^cerrada" <<< "$f1" && grep -q "^http 200 - la página" <<< "$f2"; then
+  ok "[C] «fuera» en Hispa-64: con el 8443 abierto a todos, se niega (el CGNAT de 100.64.0.0/10); desde el propio equipo (CURL a 127.0.0.1) no se entra; con «PANEL desde local», sí se pone: desde 10.0.2.2 sin certificado, se cierra; con el de evasin.portatil, la página"
+else ko "[C] «fuera»: abierto a todos «$(grep -ao 'PANEL: [^.]*' <<< "$mf" | tail -1 | cut -c1-120)»; localhost «$(cut -c1-120 <<< "$f3")»; desde local «$(grep -ao 'PANEL[^.]*' <<< "$dl" | tail -1 | cut -c1-100)»; fuera «$(grep -ao 'PANEL: [^.]*' <<< "$mf2" | tail -1 | cut -c1-120)»; sin «$f1»; con «$f2»"; fi
+# desde una dirección del túnel: B otra vez, con la red de QEMU en 100.64.0.0/24 (las
+# conexiones reenviadas llegan desde 100.64.0.2, de la misma subred: el cortafuegos, «local»,
+# las deja): sin certificado, la página, y se entra con contraseña y 2FA
 para
 RED="-device virtio-net-pci,disable-legacy=on,netdev=n0,bus=rp1 -netdev user,id=n0,net=100.64.0.0/24,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P84-:8443"
 maquina "$T/sB3.txt" "$D2"
@@ -390,6 +396,15 @@ if grep -q "^panel-ayudante  *en marcha" <<< "$stB3" && grep -q "^http 200 - la 
    && grep -q "evasin (desde 100.64.0.2): entra (sesión [0-9a-f]*, sin certificado de cliente: por el túnel)" <<< "$rt"; then
   ok "[C] «fuera» desde una dirección del túnel (QEMU con la red en 100.64.0.0/24: llega desde 100.64.0.2): sin certificado, la página y se entra, pero con la contraseña y el 2FA (una contraseña mala, no); en el registro, «sin certificado de cliente: por el túnel»"
 else ko "[C] «fuera» desde el túnel: servicios «$(grep -c 'en marcha' <<< "$stB3")»; sin «$t1»; sesión «$t2»; mala «$t3»; registro «$(grep -ao 'evasin (desde [^)]*): entra ([^)]*)' <<< "$rt" | tail -1 | cut -c1-200)»"; fi
+# y si el 8443 se abre a todos por otro camino (ADMIN SEGURIDAD, no PANEL desde): en 10 s el
+# ayudante rehace la configuración de nginx sin exención; desde 100.64.0.2 sin certificado, ya no
+cfa=$(adm "$T/khB" evasin@127.0.0.1 BUSYBOX cat /casa/.hispa/seguridad.txt | grep -ao 'cf_abrir=[0-9a-z/:,]*' | head -1 | sed 's/^cf_abrir=//')
+cfn=$(sed 's|8443/tcp:[a-z]*|8443/tcp:todos|' <<< "$cfa")
+sp2=$(adm "$T/khB" evasin@127.0.0.1 SEGURIDAD pon "cf_abrir=$cfn" | tr -d '\n')
+for k in $(seq 1 30); do t4=$(pmc pagina); grep -q "^cerrada" <<< "$t4" && break; sleep 1; done
+if grep -q "8443/tcp:local" <<< "$cfa" && grep -q "8443/tcp:todos" <<< "$cfn" && grep -q "^cerrada" <<< "$t4"; then
+  ok "[C] «fuera» y el cortafuegos cambiado por otro camino (ADMIN SEGURIDAD pon cf_abrir=…8443/tcp:todos): en ${k} s, desde 100.64.0.2 sin certificado ya no se llega (el ayudante rehace la configuración de nginx sin exención)"
+else ko "[C] «fuera» abierto luego a todos: cf_abrir «$cfa» → «$cfn»; SEGURIDAD «$(grep -ao 'SEGURIDAD[^.]*' <<< "$sp2" | tail -1 | cut -c1-120)»; sin certificado «$t4»"; fi
 sleep 61
 ma=$(adm "$T/khB" evasin@127.0.0.1 PANEL cliente modo apagado)
 sleep 2

@@ -19,6 +19,7 @@
  * argv fijo y sin intérprete. Solo desde la consola (ADMIN PANEL cliente ...):
  * no hay ninguna acción de la web para emitir, revocar ni cambiar el modo. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -38,7 +39,7 @@
 #define CLI_DIAS_MAX 825
 #define CLI_CRL_DIAS 30
 #define CLI_CRL_MARGEN (15 * 86400)
-#define CLI_MAX 512
+#define CLI_IDX_MAX (3 << 20)	/* (MT-4) index.txt: lee_archivo lee 4 MB; «nuevo» se niega antes */
 
 /* ---- dónde ---- */
 static const char *cli_dir(void)
@@ -78,21 +79,22 @@ static int hay_ca(void)
 	return access(a, R_OK) == 0 && access(b, R_OK) == 0;
 }
 
-/* ---- desde dónde no hace falta, en «fuera» (las mismas en nginx: geo) ----
- * El túnel (Tailscale: 100.64.0.0/10 y fd7a:115c:a1e0::/48) siempre; la red de
- * casa, solo si el puerto del panel no está abierto a todos (desde=local o
- * tunel): abierto a Internet, una dirección privada no dice nada (en un VPS,
- * la red del proveedor). nginx solo ve la dirección, no por dónde ha llegado
- * (el cortafuegos del núcleo sí: «:tunel» es la interfaz). Ni 127.0.0.1 ni
- * ::1: desde el propio equipo llega también PHP. */
+/* ---- desde dónde no hace falta, en «fuera» (lo mismo en nginx: geo) ----
+ * (MT-3, auditoría de Claude 1) nginx no sabe por qué interfaz llega una
+ * conexión, solo la dirección; y 100.64.0.0/10 no es solo Tailscale: es el
+ * rango de CGNAT de los operadores. Por eso «fuera» SOLO exime cuando el
+ * puerto del panel NO está abierto a todos, ni en los ajustes (PANEL desde) ni
+ * en el cortafuegos del núcleo de verdad (que sí mira la interfaz: «:tunel», o
+ * «:local», la red de casa y el túnel): así, a una dirección 100.64.x de un
+ * operador ni le llega el puerto. Abierto a todos (o sin poder leer el
+ * cortafuegos): no se exime a nadie (como «exigido»), «modo fuera» se niega y,
+ * si se abre luego por otro camino (ADMIN SEGURIDAD), cliente_tic rehace la
+ * configuración de nginx en 10 s y el ayudante lo mira en cada petición. Ni
+ * 127.0.0.1 ni ::1 (desde el propio equipo llega también PHP), ni la red de
+ * casa por dirección (en un VPS es la red del proveedor). */
 static const char *const EXENTAS_TUNEL[] = { "100.64.0.0/10", "fd7a:115c:a1e0::/48", 0 };
-static const char *const EXENTAS_LOCAL[] = { "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fe80::/10", "fc00::/7", 0 };
 
-/* la red de casa sin certificado: solo si el puerto del panel NO está abierto
- * a todos, ni en los ajustes (PANEL desde) ni en el cortafuegos del núcleo de
- * verdad (lo visto en el cx23: lo guardado y lo abierto pueden no casar; p. ej.
- * con ADMIN SEGURIDAD). Si el cortafuegos no se puede leer, no (falla cerrado) */
-static int local_exenta(void)
+int cliente_fuera_vale(void)
 {
 	char de[8] = "";
 	int r;
@@ -128,13 +130,11 @@ static int en_red(const char *ip, const char *red)
 int cliente_ip_exenta(const char *ip)
 {
 	int i;
+	if (!cliente_fuera_vale())
+		return 0;
 	for (i = 0; EXENTAS_TUNEL[i]; i++)
 		if (en_red(ip, EXENTAS_TUNEL[i]))
 			return 1;
-	if (local_exenta())
-		for (i = 0; EXENTAS_LOCAL[i]; i++)
-			if (en_red(ip, EXENTAS_LOCAL[i]))
-				return 1;
 	return 0;
 }
 
@@ -156,13 +156,12 @@ void cliente_conf_http(jb *j)
 		  "    map $ssl_client_verify $hispa_cliente {\n        SUCCESS \"$ssl_client_serial;$ssl_client_s_dn\";\n        default \"\";\n    }\n\n");
 	if (strcmp(panel_cliente(), "fuera"))
 		return;
-	jb_txt(j, "    # «fuera»: sin certificado, solo por el túnel (y la red de casa si el panel no está abierto a todos)\n"
+	jb_txt(j, "    # «fuera»: sin certificado, solo desde el túnel, y solo con el puerto NO abierto a todos\n"
+		  "    # (si no, nadie: como «exigido»)\n"
 		  "    geo $hispa_sin_certificado_vale {\n        default 0;\n");
-	for (i = 0; EXENTAS_TUNEL[i]; i++)
-		jb_fmt(j, "        %s 1;\n", EXENTAS_TUNEL[i]);
-	if (local_exenta())
-		for (i = 0; EXENTAS_LOCAL[i]; i++)
-			jb_fmt(j, "        %s 1;\n", EXENTAS_LOCAL[i]);
+	if (cliente_fuera_vale())
+		for (i = 0; EXENTAS_TUNEL[i]; i++)
+			jb_fmt(j, "        %s 1;\n", EXENTAS_TUNEL[i]);
 	jb_txt(j, "    }\n"
 		  "    map \"$ssl_client_verify:$hispa_sin_certificado_vale\" $hispa_cliente_falta {\n"
 		  "        \"~^SUCCESS:\" 0;\n        \"NONE:1\" 0;\n        default 1;\n    }\n\n");
@@ -198,8 +197,8 @@ struct emitido {
 	char serie_idx[72];	/* como está en index.txt (y emitidos/SERIE.pem) */
 	char cuenta[24], aparato[24];
 };
-static struct emitido EM[CLI_MAX];
-static int nem;
+static struct emitido *EM;	/* (MT-4) crece con lo emitido */
+static int nem, cap_em;
 static struct stat idx_visto;
 static int idx_hay;
 
@@ -213,8 +212,9 @@ static int64_t fecha_asn1(const char *s)
 		n = sscanf(s, "%2d%2d%2d%2d%2d%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec), tm.tm_year += tm.tm_year < 50 ? 100 : 0;
 	else if (l == 14)
 		n = sscanf(s, "%4d%2d%2d%2d%2d%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec), tm.tm_year -= 1900;
-	if (n != 6)
-		return 0;
+	if (n != 6 || tm.tm_mon < 1 || tm.tm_mon > 12 || tm.tm_mday < 1 || tm.tm_mday > 31 || tm.tm_hour > 23 || tm.tm_min > 59 || tm.tm_sec > 60
+	    || tm.tm_hour < 0 || tm.tm_min < 0 || tm.tm_sec < 0)
+		return 0;	/* (una fecha rara: 0, y lo de esa línea no vale) */
 	tm.tm_mon--;
 	return (int64_t)timegm(&tm);
 }
@@ -325,11 +325,22 @@ static void idx_lee(int forzar)
 	abre_ca();
 	if (!t)
 		return;
-	for (l = strtok_r(t, "\n", &q); l && nem < CLI_MAX; l = strtok_r(0, "\n", &q)) {
+	for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
 		/* estado \t caduca \t revocado[,motivo] \t serie \t archivo \t /CN=cuenta.aparato */
 		char *c[6], *x = l, *cn;
 		int k;
-		struct emitido *e = &EM[nem];
+		struct emitido *e;
+		if (nem == cap_em) {
+			struct emitido *n = realloc(EM, (size_t)(cap_em ? cap_em * 2 : 64) * sizeof *EM);
+			if (!n) {
+				/* (sin memoria: lo leído no vale entero; mejor nada que la mitad) */
+				nem = 0;
+				break;
+			}
+			EM = n;
+			cap_em = cap_em ? cap_em * 2 : 64;
+		}
+		e = &EM[nem];
 		for (k = 0; k < 6; k++) {
 			c[k] = x;
 			x = k < 5 ? strchr(x, '\t') : 0;
@@ -555,6 +566,7 @@ static void recarga_si_hace_falta(const char *por)
 }
 
 static int crl_nueva_al_arrancar;
+static int huerfanos(void);
 
 void cliente_tic(void)
 {
@@ -571,6 +583,32 @@ void cliente_tic(void)
 		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
 		if (access(r, F_OK) == 0 && panel_nginx_si_va(m, sizeof m) < 0)
 			p_apunta("mTLS: la lista de revocados nueva de al arrancar; el nginx del panel no la coge: %s", m);
+	}
+	{
+		/* (MT-3) en «fuera», si el puerto se abre a todos (o se cierra) por otro
+		 * camino (ADMIN SEGURIDAD, a mano), la configuración de nginx, otra vez
+		 * (cada 10 s se mira el cortafuegos; el ayudante, en cada petición) */
+		static int fuera_antes = -1;
+		static int64_t fuera_mirado;
+		if (!strcmp(panel_cliente(), "fuera") && ah - fuera_mirado >= 10) {
+			int v = cliente_fuera_vale();
+			fuera_mirado = ah;
+			if (fuera_antes >= 0 && v != fuera_antes) {
+				p_apunta("mTLS: «fuera»: el puerto del panel %s; la configuración del nginx del panel, otra vez",
+					 v ? "ya no está abierto a todos: el túnel, sin certificado" : "está abierto a todos: nadie sin certificado (como «exigido»)");
+				recarga_si_hace_falta("«fuera» y el cortafuegos");
+			}
+			fuera_antes = v;
+		} else if (strcmp(panel_cliente(), "fuera"))
+			fuera_antes = -1;
+	}
+	{
+		static int64_t huerf_mirado;
+		if (ah - huerf_mirado >= 10) {
+			huerf_mirado = ah;
+			if (huerfanos() > 0 && strcmp(panel_cliente(), "apagado"))
+				recarga_si_hace_falta("certificados de cuentas que ya no son de administrador, revocados");
+		}
 	}
 	if (!proxima)
 		proxima = ah + (e && atoi(e) > 0 ? cada : 60);	/* (la primera, al minuto; en las pruebas, lo que digan) */
@@ -772,6 +810,17 @@ static int emite_(const char *cuenta, const char *aparato, int dias, int compati
 		printf("PANEL: aún no está la autoridad de los clientes: «ADMIN PANEL cliente ca».\n");
 		return -1;
 	}
+	{
+		/* (MT-4) la lista de lo emitido solo crece: antes de que no se pueda leer entera, se dice */
+		struct stat st;
+		en_dir(r, sizeof r, "index.txt");
+		if (stat(r, &st) == 0 && st.st_size > CLI_IDX_MAX) {
+			printf("PANEL: la lista de lo emitido (%s, %lld octetos) es demasiado larga para seguir emitiendo sin perder la cuenta.\n"
+			       "Haz una autoridad nueva (guarda %s aparte, «ADMIN PANEL cliente modo apagado», bórrala y «cliente ca»).\n",
+			       r, (long long)st.st_size, cli_dir());
+			return -1;
+		}
+	}
 	if (prepara_dir() < 0) {
 		printf("PANEL: no se puede preparar %s: %s\n", cli_dir(), strerror(errno));
 		return -1;
@@ -875,6 +924,38 @@ static int revoca_(struct emitido *e, const char *motivo, char *err, size_t cabe
 	return 0;
 }
 
+/* (MT-5) los certificados que siguen valiendo de una cuenta que se ha borrado o
+ * que ya no es de administrador: revocados (si la misma cuenta se hiciera otra
+ * vez, para otra persona, el certificado viejo no le serviría a nadie más). Si
+ * la base de cuentas no se puede leer, nada. Desde cliente_tic, cada 10 s */
+static int huerfanos(void)
+{
+	cu_usuario u[CU_MAX];
+	int n = cu_lee(u, CU_MAX), i, k, hechos = 0;
+	char err[4200], cn[50];
+	if (n <= 0 || !hay_ca())
+		return 0;
+	idx_lee(0);
+	for (i = 0; i < nem; i++) {
+		struct emitido e;
+		if (EM[i].estado != 'V' || !EM[i].cuenta[0])
+			continue;
+		k = cu_busca(u, n, EM[i].cuenta);
+		if (k >= 0 && u[k].admin)
+			continue;
+		e = EM[i];	/* (revoca relee la tabla) */
+		snprintf(cn, sizeof cn, "%s.%s", e.cuenta, e.aparato);
+		if (revoca(&e, "cessationOfOperation", err, sizeof err) < 0) {
+			p_apunta("mTLS: «%s» %s, pero su certificado (serie %s) no se ha podido revocar: %s", e.cuenta, k < 0 ? "ya no existe" : "ya no es de administrador", e.serie, err);
+			break;
+		}
+		p_apunta("mTLS: «%s» %s: su certificado de cliente «%s» (serie %s), revocado", e.cuenta, k < 0 ? "ya no existe" : "ya no es de administrador", cn, e.serie);
+		hechos++;
+		i = -1;		/* (la tabla es otra: desde el principio) */
+	}
+	return hechos;
+}
+
 /* SERIE (con o sin ceros) o CUENTA.APARATO (si hay uno solo que valga) */
 static struct emitido *elige(const char *que)
 {
@@ -934,11 +1015,11 @@ static int c_estado(void)
 		printf(" (sin un certificado bueno, el panel ni contesta; además, la contraseña y el 2FA).\n");
 	else {
 		printf(" (exigido salvo desde:");
-		for (i = 0; EXENTAS_TUNEL[i]; i++)
-			printf(" %s", EXENTAS_TUNEL[i]);
-		if (local_exenta())
-			for (i = 0; EXENTAS_LOCAL[i]; i++)
-				printf(" %s", EXENTAS_LOCAL[i]);
+		if (cliente_fuera_vale())
+			for (i = 0; EXENTAS_TUNEL[i]; i++)
+				printf(" %s", EXENTAS_TUNEL[i]);
+		else
+			printf(" nadie: el puerto está abierto a todos, así que es como «exigido»");
 		printf(").\n");
 	}
 	if (!hay_ca()) {
@@ -957,6 +1038,30 @@ static int c_estado(void)
 		fecha_txt(ch, fe, sizeof fe);
 	printf("  La autoridad: %s (huella SHA-256 %s).\n  Certificados que valen: %d (de %d emitidos).\n  La lista de revocados vale hasta el %s (se renueva sola).\n", cli_dir(), h, v,
 	       nem, fe);
+	{
+		/* (MT-8) los .p12 que siguen en las casas: con el archivo y su clave,
+		 * cualquiera tiene el certificado */
+		cu_usuario u[CU_MAX];
+		int n = cu_lee(u, CU_MAX), k, hay = 0;
+		for (k = 0; k < n; k++) {
+			char d[400];
+			DIR *dd;
+			struct dirent *de;
+			snprintf(d, sizeof d, "%s/%s", p_casa(), u[k].nombre);
+			dd = opendir(d);
+			if (!dd)
+				continue;
+			while ((de = readdir(dd))) {
+				size_t l = strlen(de->d_name);
+				if (!strncmp(de->d_name, "panel-", 6) && l > 4 && !strcmp(de->d_name + l - 4, ".p12")) {
+					if (!hay++)
+						printf("  Ojo: siguen en las casas (bájalos por SFTP y bórralos; con el archivo y su clave, cualquiera tiene el certificado):\n");
+					printf("    %s/%s\n", d, de->d_name);
+				}
+			}
+			closedir(dd);
+		}
+	}
 	return 0;
 }
 
@@ -969,8 +1074,25 @@ static int c_modo(const char *m)
 		return 2;
 	}
 	if (strcmp(m, "apagado")) {
+		char r[500];
 		if (!hay_ca()) {
 			printf("PANEL: aún no está la autoridad de los clientes: «ADMIN PANEL cliente ca» y «ADMIN PANEL cliente nuevo CUENTA APARATO».\n");
+			return 1;
+		}
+		/* (MT-1) sin nginx delante, el certificado no llega nunca (PANELD no
+		 * tiene TLS: solo su socket de Unix, para el nginx del panel) y el
+		 * ayudante lo exigiría: nadie entraría por la web */
+		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
+		if (access(r, F_OK) != 0 || !hay_prog("NGINX")) {
+			printf("PANEL: aún no hay nginx delante del panel: sin él, el certificado no llega y no entraría nadie. Primero «ADMIN PANEL nginx».\n");
+			return 1;
+		}
+		/* (MT-3) «fuera» exime por dirección (100.64.0.0/10, que es también el
+		 * CGNAT de los operadores): solo con el puerto NO abierto a todos */
+		if (!strcmp(m, "fuera") && !cliente_fuera_vale()) {
+			printf("PANEL: «fuera» no: el panel está abierto a todos (o no se puede leer el cortafuegos del núcleo). «fuera» deja entrar sin certificado\n"
+			       "a las direcciones del túnel (100.64.0.0/10), que también usan operadores con CGNAT para sus clientes. Abierto a Internet, «exigido»;\n"
+			       "o cierra el panel a Internet («ADMIN PANEL desde tunel» o «local») y entonces «fuera».\n");
 			return 1;
 		}
 		idx_lee(1);
@@ -992,8 +1114,9 @@ static int c_modo(const char *m)
 		char r[500];
 		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
 		if (access(r, F_OK) != 0 || !hay_prog("NGINX")) {
+			/* (solo «apagado» llega aquí sin nginx) */
 			p_apunta("consola: mTLS: el modo, «%s» (aún sin nginx delante del panel)", m);
-			printf("PANEL: el modo, «%s». Aún no hay nginx delante del panel: se aplicará con «ADMIN PANEL nginx».\n", m);
+			printf("PANEL: el modo, «%s».\n", m);
 			return 0;
 		}
 	}
@@ -1110,17 +1233,17 @@ int cliente_consola(int argc, char **argv)
 	if (!strcmp(o, "renueva") && argc >= 2) {
 		struct emitido *e = elige(argv[1]);
 		char cu[24], ap[24], viejo[72];
-		int dias = CLI_DIAS;
+		int dias = CLI_DIAS, compat = 0;
 		if (!e || e->estado == 'R') {
 			printf("PANEL: no hay ningún certificado «%.80s» sin revocar («ADMIN PANEL cliente lista»).\n", argv[1]);
 			return 1;
 		}
-		if (arg_dias(argc - 2, argv + 2, &dias, 0) < 0)
+		if (arg_dias(argc - 2, argv + 2, &dias, &compat) < 0)
 			return 2;
 		copia(cu, e->cuenta, sizeof cu);
 		copia(ap, e->aparato, sizeof ap);
 		copia(viejo, e->serie, sizeof viejo);
-		if (emite(cu, ap, dias, 0, s, sizeof s) != 0)
+		if (emite(cu, ap, dias, compat, s, sizeof s) != 0)
 			return 1;
 		idx_lee(1);
 		e = busca_serie(viejo);
@@ -1143,9 +1266,9 @@ int cliente_consola(int argc, char **argv)
 	       "  ADMIN PANEL cliente lista                   los emitidos (nombre, serie, hasta cuándo, si vale)\n"
 	       "  ADMIN PANEL cliente quita SERIE|CUENTA.APARATO   revocarlo (ya no entra)\n"
 	       "  ADMIN PANEL cliente cerrojo-prueba N             ocupar la autoridad N s (pruebas: otra orden a la vez espera)\n"
-	       "  ADMIN PANEL cliente renueva SERIE|CUENTA.APARATO [dias=N]   uno nuevo, y el de antes revocado\n"
+	       "  ADMIN PANEL cliente renueva SERIE|CUENTA.APARATO [dias=N] [compatible]   uno nuevo, y el de antes revocado\n"
 	       "  ADMIN PANEL cliente modo apagado|exigido|fuera   apagado (como antes), exigido (sin él, nada),\n"
-	       "                                              fuera (exigido salvo por el túnel)\n"
+	       "                                              fuera (exigido salvo por el túnel; solo con el panel NO abierto a todos)\n"
 	       "  ADMIN PANEL cliente crl                     la lista de revocados otra vez (se renueva sola)\n"
 	       "Si te quedas fuera: por SSH o en la consola, «ADMIN PANEL cliente modo apagado».\n",
 	       CLI_DIAS, CLI_DIAS_MAX);
