@@ -2,7 +2,8 @@
 # brotli_dic.py - hace w32/surf/recursos/BROTLI.DIC: el diccionario de Brotli
 # (RFC 7932, apéndice A: 122.784 bytes, sha256 20e42eb1...35c70) sacado de
 # terceros/brotli/c/common/dictionary.c y comprimido con zlib (58 KB en vez de
-# 120: el disquete «Internet 2» va justo). Lo lee w32/surf/woff.c.
+# 120). Va en el disquete «Internet 3» (RECURSOS\BROTLI.DIC: w32/surf/surf.mk).
+# Lo lee w32/surf/woff.c.
 #   uso: tools/brotli_dic.py [salida]
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 import hashlib, re, sys, zlib
