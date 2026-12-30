@@ -15,7 +15,9 @@
 #   - el dueño parado (800 ms sin una letra): el que espera sigue sin ella
 #     (como siempre: un procesador parado no para a los demás);
 #   - un chorro de letras sin fin: el que espera deja pasar 1024 y sigue;
-#   - la línea abierta: el que espera la toma al pasar su plazo.
+#   - la línea abierta: el que espera la toma al pasar su plazo;
+#   - una letra de tarde en tarde (cada 20 ms, 3 s): el que espera no se
+#     queda los 3 s: sigue a las 32.000.000 de vueltas en total.
 # Mide tiempos de decenas de ms con dos hilos: con el equipo muy cargado (un
 # hilo sin procesador más de lo que duran 2.000.000 de vueltas) puede fallar.
 set -u
@@ -48,4 +50,6 @@ r2=$("$W/banco" 2); dice "$r2"; grep -q "tras 0 letras del otro; el dueño NO ha
 r3=$("$W/banco" 3); dice "$r3"; l3=$(sed -E 's/.*tras ([0-9]+) letras.*/\1/' <<< "$r3")
 { grep -q "NO había acabado" <<< "$r3" && [ "${l3:-0}" -ge 1024 ] && [ "${l3:-0}" -lt 16000 ]; } || mal="$mal el chorro;"
 r4=$("$W/banco" 4); dice "$r4"; grep -q "la línea al volver: tomada (suya); al acabar: libre" <<< "$r4" || mal="$mal la abierta;"
+r5=$("$W/banco" 5); dice "$r5"; t5=$(sed -E 's/.*vuelve a los ([0-9]+)\.[0-9] ms.*/\1/' <<< "$r5"); t2=$(sed -E 's/.*vuelve a los ([0-9]+)\.[0-9] ms.*/\1/' <<< "$r2")
+{ grep -q "NO había acabado" <<< "$r5" && [ "${t5:-0}" -gt $(( ${t2:-0} * 4 )) ] && [ "${t5:-99999}" -lt 2900 ]; } || mal="$mal la letra de tarde en tarde;"
 if [ -z "$mal" ]; then echo "BANCO bien"; else echo "BANCO MAL:$mal"; exit 1; fi

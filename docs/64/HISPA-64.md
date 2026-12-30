@@ -13667,9 +13667,11 @@ camino.
 - `castel_pon_car` cuenta cada letra en `C_linea_pasos` (un `inc` sin
   `lock`: solo hace falta que cambie);
 - en `castel_linea_ini`, quien espera a un dueño que escribe mira esa cuenta
-  en cada vuelta: si ha cambiado, las 2.000.000 empiezan otra vez. Como mucho
-  1024 veces por llamada (1024 letras ajenas, unas cuantas líneas): un chorro
-  sin fin en la consola no para a nadie; pasadas, las vueltas de siempre;
+  en cada vuelta: si ha cambiado, las 2.000.000 empiezan otra vez. Con dos
+  topes por llamada: 1024 letras ajenas (unas cuantas líneas: un chorro sin
+  fin en la consola no para a nadie) y 32.000.000 de vueltas en total (16
+  veces el plazo del dueño parado: tampoco uno que saca una letra de tarde en
+  tarde); pasado cualquiera, las vueltas de siempre;
 - con las interrupciones quitadas (una excepción, un pánico), como antes: ni
   una recarga. La línea abierta, sus plazos y los frenos de la línea eterna,
   como estaban.
@@ -13692,8 +13694,9 @@ eso se arregla en quien escribe (no dormir con la línea abierta).
   los 238 ms CON la línea; con «quieta» (lo de antes, el octeto
   `C_linea_car+3`), a los 64 ms SIN ella, y lo mismo con las rutinas de
   15fd06b7 («BANCO MAL: el que avanza»); con el dueño parado, a los 64 ms sin
-  ella (igual que antes); con un chorro de letras, a los 113 ms tras 2.239
-  letras; la abierta, a los 65 ms, tomada.
+  ella (igual que antes); con un chorro de letras, a los 106 ms tras 2.103
+  letras; con una letra cada 20 ms durante 3 s, a los 954 ms; la abierta, a
+  los 65 ms, tomada.
 - `prueba=linealenta` (fila nueva, solo con KVM; **escrita, sin correr**): un
   hilo del núcleo saca 12 líneas de 240 ms (un `escribir`, una letra cada
   3 ms) y otro las suyas, una cada milisegundo: ni una mezclada; con

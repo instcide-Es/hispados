@@ -5567,9 +5567,11 @@ castel_pon_car:
 ; virtual dura lo que el tope entero, y las vueltas se arrastraban de un dueño
 ; al siguiente), y el que esperaba seguía SIN la línea, a media línea de otro:
 ; las dos salían mezcladas letra a letra («Hora: el borde del segundo
-; HdOeRlA -CSM3O S1...»). Con un tope de letras ajenas (r10d: 1024, unas
-; líneas), para que un chorro sin fin en la consola no pare a nadie: pasadas,
-; las vueltas de siempre. Con las interrupciones quitadas (r10d a cero), como
+; HdOeRlA -CSM3O S1...»). Con dos topes, para que ni un chorro sin fin en la
+; consola ni uno que saca una letra de tarde en tarde paren a nadie: 1024
+; letras ajenas (r10d: unas líneas) y 32.000.000 de vueltas en total (r11d:
+; 16 veces el plazo del dueño parado); pasado cualquiera de los dos, las
+; vueltas de siempre. Con las interrupciones quitadas (r10d a cero), como
 ; antes: una excepción o un pánico no esperan a nadie más que eso. Con el
 ; octeto C_linea_car+3 puesto (una prueba: «prueba=lineaquieta»), lo de antes.
 ; Lo conserva todo menos las banderas.
@@ -5582,9 +5584,11 @@ castel_linea_ini:
     push r8
     push r9
     push r10
-    lea rcx, [rsp+72]
+    push r11
+    lea rcx, [rsp+80]
     lea rdi, [C_linea]
     mov r9, [rdi+32]
+    mov r11d, 32000000
     xor r10d, r10d
     cmp byte [rdi+27], 0
     jne .cuenta
@@ -5614,9 +5618,15 @@ castel_linea_ini:
     mov r9, rax
     test r10d, r10d
     jz .quieta
+    mov eax, 2000000
+    sub eax, esi
+    sub r11d, eax
+    jc .gastado
     dec r10d
     mov esi, 2000000
     jmp .mira
+.gastado:
+    xor r10d, r10d
 .quieta:
     dec esi
     jnz .mira
@@ -5658,6 +5668,7 @@ castel_linea_ini:
     db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
     jne .cuenta
 .fin:
+    pop r11
     pop r10
     pop r9
     pop r8

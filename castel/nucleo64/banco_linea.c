@@ -9,7 +9,8 @@
  *   banco CASO [quieta]     (quieta: el octeto C_linea_car+3, lo de antes)
  *   casos: 0, sola (tomar y soltar); 1, el dueño tarda 240 ms pero avanza (una
  *   letra cada 0,3 ms); 2, el dueño parado 800 ms; 3, un chorro de 16000
- *   letras; 4, la línea abierta (sin salto de línea). Los ratos, bastante más
+ *   letras; 4, la línea abierta (sin salto de línea); 5, una letra cada
+ *   20 ms durante 3 s. Los ratos, bastante más
  *   largos que 2.000.000 de vueltas (decenas de ms, según el procesador).
  */
 #define _GNU_SOURCE
@@ -38,6 +39,7 @@ static __attribute__((noinline)) void *duenno(void *x) {
   case 2: rato(800); break;                                                   /* parado: 800 ms sin una letra */
   case 3: for (i = 0; i < 16000; i++) { rato(0.05); letra('x'); } break;      /* un chorro: 16000 letras en 800 ms */
   case 4: letra('a'); letra('b'); break;                                      /* la deja abierta (sin salto de línea) */
+  case 5: for (i = 0; i < 150; i++) { rato(20); letra('x'); } break;          /* una letra de tarde en tarde: 150 en 3 s */
   }
   if (caso != 4) letra(10);
   castel_linea_fin();

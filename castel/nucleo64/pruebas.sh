@@ -612,7 +612,8 @@ fi
 # cual, en un programa de Linux con dos hilos): el que espera a un dueño que
 # tarda 240 ms pero avanza vuelve con la línea; con «quieta» (lo de antes),
 # sin ella; al dueño parado no se le espera más que antes; un chorro sin fin
-# no para a nadie (1024 letras ajenas); la abierta, como estaba.
+# no para a nadie (1024 letras ajenas), ni una letra de tarde en tarde
+# (32.000.000 de vueltas en total); la abierta, como estaba.
 if command -v gcc > /dev/null; then
   if "$AQUI/banco_linea.sh" "$T/hispa64.asm" "$T/banco" > "$T/banco.txt" 2>&1; then
     ok "[sección 78] la línea de la consola, en el banco (castel_linea_ini y castel_linea_fin del núcleo, en un programa con dos hilos): $(grep '^caso 1' "$T/banco.txt" | sed 's/^caso 1: //; s/; al acabar.*//'); con lo de antes («quieta»): $(grep '^(quieta) caso 1' "$T/banco.txt" | sed 's/^(quieta) caso 1: //; s/; al acabar.*//'); al dueño parado: $(grep '^caso 2' "$T/banco.txt" | sed -E 's/^caso 2: el que espera (vuelve a los [0-9.]+ ms).*/\1, sin ella/'); con un chorro: $(grep '^caso 3' "$T/banco.txt" | sed -E 's/^caso 3: el que espera (vuelve a los [0-9.]+ ms, tras [0-9]+ letras del otro).*/\1/')"
