@@ -10,7 +10,7 @@
  *   casos: 0, sola (tomar y soltar); 1, el dueño tarda 240 ms pero avanza (una
  *   letra cada 0,3 ms); 2, el dueño parado 800 ms; 3, un chorro de 16000
  *   letras; 4, la línea abierta (sin salto de línea); 5, una letra cada
- *   20 ms durante 3 s. Los ratos, bastante más
+ *   20 ms durante 3 s; 6, la abierta con el sello «del futuro». Los ratos, bastante más
  *   largos que 2.000.000 de vueltas (decenas de ms, según el procesador).
  */
 #define _GNU_SOURCE
@@ -38,13 +38,14 @@ static __attribute__((noinline)) void *duenno(void *x) {
   case 1: for (i = 0; i < 800; i++) { rato(0.3); letra('x'); } break;        /* avanza: 240 ms, una letra cada 0,3 ms */
   case 2: rato(800); break;                                                   /* parado: 800 ms sin una letra */
   case 3: for (i = 0; i < 16000; i++) { rato(0.05); letra('x'); } break;      /* un chorro: 16000 letras en 800 ms */
-  case 4: letra('a'); letra('b'); break;                                      /* la deja abierta (sin salto de línea) */
+  case 4: case 6: letra('a'); letra('b'); break;                                      /* la deja abierta (sin salto de línea) */
   case 5: for (i = 0; i < 150; i++) { rato(20); letra('x'); } break;          /* una letra de tarde en tarde: 150 en 3 s */
   }
-  if (caso != 4) letra(10);
+  if (caso != 4 && caso != 6) letra(10);
   castel_linea_fin();
+  if (caso == 6) C_linea_abierta += 1ull << 40;                                /* el sello, «del futuro» (el TSC de otro procesador, por delante) */
   a_hecho = 1;
-  if (caso == 4) rato(800);
+  if (caso == 4 || caso == 6) rato(800);
   return 0;
 }
 static __attribute__((noinline)) void *espera(void *x) {
@@ -61,7 +62,7 @@ static __attribute__((noinline)) void *espera(void *x) {
   castel_linea_fin();
   printf("caso %d: el que espera vuelve a los %.1f ms, tras %llu letras del otro; el dueño %s; la línea al volver: %s; al acabar: %s\n",
          caso, ms() - t0, (unsigned long long)(p1 - p0), hecho ? "había acabado" : "NO había acabado",
-         l == 0 ? "libre (SIN ella)" : (hecho || caso == 4) ? "tomada (suya)" : "del otro (SIN ella)",
+         l == 0 ? "libre (SIN ella)" : (hecho || caso == 4 || caso == 6) ? "tomada (suya)" : "del otro (SIN ella)",
          C_linea == 0 ? "libre" : "sin soltar");
   return 0;
 }

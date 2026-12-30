@@ -13711,8 +13711,20 @@ se escriba con el cerrojo tomado letra a letra: cada hilo compone su línea en
 un sitio suyo y, al salto de línea, la entrega entera (una cola con un solo
 emisor al puerto serie y a la pantalla; el pánico y lo de con las
 interrupciones quitadas, directo). Así nadie espera 16 ms por la línea de
-otro ni puede quedarse a medias. Y dos cosas menores: el vigía del USB (y
-quien haga lo mismo) no debe dormir con la línea abierta; y el plazo de la
-línea abierta se mide con `rdtsc` restando un sello puesto quizá en otro
-procesador: si el TSC del que espera va por detrás, la resta sin signo sale
-enorme y toma la línea en el acto (no visto; por lectura).
+otro ni puede quedarse a medias. Y el vigía del USB (y quien haga lo mismo)
+no debe dormir con la línea abierta. Quedan también, de la lectura (y de
+DeepSeek, de abogado del diablo), dos cosas de la sección 77 sin tocar:
+`castel_linea_fin` decide si la línea se cierra por la última letra que ha
+salido (`C_linea_car`, una para todos: si la última es de otro que escribía
+sin la línea, o de una interrupción, se equivoca), y pone el sello antes de
+saber si la línea sigue siendo suya.
+
+**La edad de la línea abierta, con signo (hecho, en el mismo banco).** El
+plazo de la línea abierta se mide con `rdtsc` menos un sello puesto quizá en
+otro procesador: si el TSC del que espera va por detrás, la resta sin signo
+salía enorme y la línea abierta se tomaba en el acto (no visto en ninguna
+prueba: por lectura). Ahora se compara con signo en `castel_linea_ini`
+(`jge`) y en `tty64.cas` (`línea_de_otro`, `línea_intenta`); negativa, se
+espera lo de siempre (las vueltas, o los 200 ms del programa). En el banco
+(caso 6): con el sello «del futuro», antes se tomaba a los 0,0 ms; ahora, a
+los 72.

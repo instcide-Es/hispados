@@ -5559,6 +5559,10 @@ castel_pon_car:
 ; a su dueño escribir un trozo justo entonces seguía SIN la línea (con las
 ; interrupciones puestas) y su línea salía con ese trozo en medio.
 ; Con el octeto C_linea_car+2 puesto (una prueba), se espera sin tope.
+; [sección 78] La edad de la línea abierta (rdtsc - sello) se compara CON
+; signo: el sello lo ha puesto quizá otro procesador, y si su TSC va por
+; delante del de este la resta sale negativa; sin signo era enorme, y la línea
+; abierta se tomaba en el acto. Negativa, se espera (la cuenta de r8d).
 ; [sección 78] Las 2.000.000 de vueltas son para el dueño que NO avanza (un
 ; procesador parado, un hilo dormido a media línea). Si mientras se espera
 ; salen letras (C_linea_pasos cambia: lo cuenta castel_pon_car), la cuenta de
@@ -5656,7 +5660,7 @@ castel_linea_ini:
     pop rdx
     sub rax, [rdi+16]
     cmp rax, 134217728
-    jae .mia
+    jge .mia                             ; (con signo: un sello «del futuro» no es una línea vieja)
     dec r8d
     jz .mia
 .aun:

@@ -454,7 +454,9 @@ módulo Tty64
         si d = 0 entonces devolver falso fin
         si d yb 1 = 0 entonces devolver d - yo >= 32768 fin
         si d - 1 - yo + 32767 < 65535 entonces devolver falso fin
-        devolver tics() - sello < TOPE_LÍNEA
+        ; (con signo: si el TSC de quien puso el sello va por delante del de
+        ; este, la resta sale negativa, y no es una línea vieja: sección 78)
+        devolver ent64(tics() - sello) < ent64(TOPE_LÍNEA)
     fin
 
     ; La espera de la línea que tiene otro, con las interrupciones puestas y sin
@@ -528,7 +530,7 @@ módulo Tty64
         fin
         si d = 0 entonces devolver línea_cambia(0, yo) fin
         si d yb 1 = 0 entonces devolver falso fin
-        si no ya y d - 1 - yo + 32767 >= 65535 y tics() - sello < TOPE_LÍNEA entonces devolver falso fin
+        si no ya y d - 1 - yo + 32767 >= 65535 y ent64(tics() - sello) < ent64(TOPE_LÍNEA) entonces devolver falso fin
         devolver línea_cambia(d, yo)
     fin
 
