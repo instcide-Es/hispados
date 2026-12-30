@@ -3085,8 +3085,24 @@ bits: HISPA64» de `castel/pruebas.sh` (`SOLO=castel64`) **está en rojo**, y
 la de CASTEL64 y ENSAMB64 de `nucleo64/pruebas.sh` (cuando se le dan) también.
 CASTEL64 (en Linux, con los nombres largos) se para antes: «DISP64.CAS:52:
 error: no encuentro el módulo «DispSeg64»: falta el archivo dispseg64.cas»
-(el archivo está; `disp64.cas` y `dispseg64.cas` son de antes de esta junta:
-sin mirar todavía). Comprobado en una copia de trabajo con `MAX_CASOS = 400`:
+(el archivo está; `disp64.cas` y `dispseg64.cas` son de antes de esta junta).
+La causa (30/12, reproducido en el VPS con el árbol entero: no es una carrera
+ni falta nada): el compilador escrito en Castel busca cada módulo con el
+nombre del DOS, las 8 primeras letras en mayúsculas y `.CAS`
+(`compilador/sintactico.cas`, `archivo_de`), y en Linux prueba ese nombre y
+el mismo en minúsculas (`biblioteca64/linux/archivos.cas`, `abre`):
+«DispSeg64» es `DISPSEG6.CAS` o `dispseg6.cas`, y el archivo se llama
+`dispseg64.cas`. Les pasa a todos los módulos del núcleo de más de 8 letras
+(Instala64, del 28/11; DispSeg64, del 30/11; Registro64, Informe64,
+Caliente64, Candados64, Suspende64): la fila está en rojo desde entonces, y
+DispSeg64 es solo el primero que se importa. Con un alias de 8 letras por
+archivo (enlaces en una carpeta aparte) CASTEL64 pasa de ahí y se para en
+«SISTEMA.CAS:3474:18: error: demasiados valores en un «según»». CASTEL32 sí
+los encuentra (sacó el núcleo entero con `MAX_CASOS = 400`; no se ha mirado
+cómo casa los nombres). El arreglo, para
+la misma vuelta que `MAX_CASOS`: que `busca` pruebe también el nombre entero
+en minúsculas, como `ccastel.py`, o módulos de 8 letras como mucho (la regla
+de la sección 11 de HISPA-64.md). Comprobado en una copia de trabajo con `MAX_CASOS = 400`:
 CASTEL32 saca el núcleo de esta junta idéntico al de `ccastel.py` (265.004
 líneas), así que la línea de la consola del compilador
 (`compilador/32/apoyo64.cas`) está al día. El arreglo
