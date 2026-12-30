@@ -3083,8 +3083,12 @@ la 0.16.4, la última en que cabía). CASTEL32 y CASTEL64 dicen
 tope. Por eso la fila «CASTEL32 no saca lo mismo que ccastel.py en los de 64
 bits: HISPA64» de `castel/pruebas.sh` (`SOLO=castel64`) **está en rojo**, y
 la de CASTEL64 y ENSAMB64 de `nucleo64/pruebas.sh` (cuando se le dan) también.
-Comprobado en una copia de trabajo con `MAX_CASOS = 400`: CASTEL32 saca el
-núcleo idéntico al de `ccastel.py` (264.790 líneas), así que la línea de la
-consola del compilador (`compilador/32/apoyo64.cas`) está al día. El arreglo
+CASTEL64 (en Linux, con los nombres largos) se para antes: «DISP64.CAS:52:
+error: no encuentro el módulo «DispSeg64»: falta el archivo dispseg64.cas»
+(el archivo está; `disp64.cas` y `dispseg64.cas` son de antes de esta junta:
+sin mirar todavía). Comprobado en una copia de trabajo con `MAX_CASOS = 400`:
+CASTEL32 saca el núcleo de esta junta idéntico al de `ccastel.py` (265.004
+líneas), así que la línea de la consola del compilador
+(`compilador/32/apoyo64.cas`) está al día. El arreglo
 toca los tres compiladores en Castel (el de 16 bits va justo de memoria) y
 pide `castel/pruebas.sh` entera: queda para una vuelta propia.
