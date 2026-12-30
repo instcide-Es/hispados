@@ -13622,3 +13622,94 @@ registro» pedía las dos últimas líneas de un servicio que escribe una cada
 cinco veces, cada 2 s); y «SERVICIO por SSH» miraba el estado de
 «arriba» (que arranca después que «sshd») sin esperar a que arrancase (4 de
 12). Ahora esperan las dos.
+
+## 78. La línea de la consola: quien espera a un dueño que avanza, la espera entera (30/12/2026, rama `h64srv-junta3-linea`; SIN PROBAR en QEMU)
+
+**Lo visto.** En las dos baterías enteras de la junta 3 la fila «[0.14.1] la
+hora se va al suspender» salió mal sin que la hora se fuese (7 y 10 ms de
+150): faltaban vueltas porque dos líneas del núcleo habían salido mezcladas
+letra a letra en la serie:
+
+```
+Hora: el borde del segundo HdOeRlA -CSM3O S1 d e (v±u6e lmtsa):,  1d7e 9v8u5e9l9t1a4 ...
+```
+
+(la del hilo «hora», de tres `escribir`, y «HORA-S3 1 de vuelta: ...», de uno,
+del hilo de la prueba). El mismo dibujo que las 3 partidas de las líneas a
+trozos con KVM (1 arranque de 3).
+
+**Por qué (leído; la medida en la máquina está por hacer).** Dos hilos
+escriben a la vez solo por un camino: en `castel_linea_ini`, quien espera a un
+dueño que está escribiendo da 2.000.000 de vueltas y, con las interrupciones
+puestas, sigue SIN la línea. Esas vueltas eran para el procesador parado,
+pero se gastaban igual con el dueño escribiendo a su paso, y no empezaban de
+nuevo al cambiar el dueño si el que esperaba no llegaba a ver la línea libre
+(entre dos líneas seguidas está libre unas pocas instrucciones). 2.000.000 de
+vueltas duran decenas de ms, según el procesador (el `pause` va de 10 a 140
+ciclos: 24 ms medidos en el PC de las pruebas, de 53 a 65 en el VPS); una letra por el puerto serie de QEMU con KVM, unos 85 µs (medido en
+la serie de la propia prueba: 130 letras entre dos horas que distan 11 ms):
+una línea de 100 a 190 letras dura de 9 a 16 ms, del orden del tope entero.
+Desde la sección 77 la línea es de su dueño hasta el salto de línea (antes,
+el cerrojo se soltaba en cada `escribir`: muchos más huecos), y el vigía del
+USB deja la suya abierta mientras lee los descriptores del aparato: quien
+llega detrás espera la del USB, luego la del siguiente, y se le acaban las
+vueltas a media línea de otro. El camino es el mismo en `acafb4e5` (antes de
+la sección 77), en `706c3c25` y en la junta 3 (en el banco de abajo, las
+rutinas de las tres dejan seguir sin la línea al que espera a un dueño que
+avanza, a los 55-60 ms); lo que cambió con la sección 77 es cuánto dura cada
+toma: la línea entera, y no cada `escribir`. Las dos cuentas de
+la junta 3 (b53aca5ab) lo reducen (las vueltas de la línea abierta ya no
+gastan las del dueño que escribe) y la línea «eterna» (C-1) no toca este
+camino.
+
+**El arreglo.** Las vueltas, para el dueño que NO avanza:
+
+- `castel_pon_car` cuenta cada letra en `C_linea_pasos` (un `inc` sin
+  `lock`: solo hace falta que cambie);
+- en `castel_linea_ini`, quien espera a un dueño que escribe mira esa cuenta
+  en cada vuelta: si ha cambiado, las 2.000.000 empiezan otra vez. Como mucho
+  1024 veces por llamada (1024 letras ajenas, unas cuantas líneas): un chorro
+  sin fin en la consola no para a nadie; pasadas, las vueltas de siempre;
+- con las interrupciones quitadas (una excepción, un pánico), como antes: ni
+  una recarga. La línea abierta, sus plazos y los frenos de la línea eterna,
+  como estaban.
+
+Lo que NO arregla: el dueño que se para de verdad a media línea más de lo que
+duran las vueltas (el anfitrión deja a la máquina virtual sin su hilo; un
+`escribir` cuyo argumento duerme): el que espera sigue sin la línea, como
+siempre, que es lo que tiene que pasar con un procesador parado. Y la línea
+que su dueño deja ABIERTA mientras hace otra cosa (el vigía del USB): pasado
+el plazo se la quitan y sale partida por un trozo entero (no letra a letra);
+eso se arregla en quien escribe (no dormir con la línea abierta).
+
+**Las pruebas.**
+
+- `nucleo64/banco_linea.sh HISPA64.ASM CARPETA` (sin QEMU; fila nueva de
+  `pruebas.sh`): saca `castel_linea_ini` y `castel_linea_fin` del ensamblador
+  del núcleo, tal cual, y las prueba en un programa de Linux con dos hilos
+  (`banco_linea.c`). **Corrido** (30/12, en el VPS, 4 procesadores): con el
+  dueño que tarda 240 ms y saca una letra cada 0,3 ms, el que espera vuelve a
+  los 238 ms CON la línea; con «quieta» (lo de antes, el octeto
+  `C_linea_car+3`), a los 64 ms SIN ella, y lo mismo con las rutinas de
+  15fd06b7 («BANCO MAL: el que avanza»); con el dueño parado, a los 64 ms sin
+  ella (igual que antes); con un chorro de letras, a los 113 ms tras 2.239
+  letras; la abierta, a los 65 ms, tomada.
+- `prueba=linealenta` (fila nueva, solo con KVM; **escrita, sin correr**): un
+  hilo del núcleo saca 12 líneas de 240 ms (un `escribir`, una letra cada
+  3 ms) y otro las suyas, una cada milisegundo: ni una mezclada; con
+  `prueba=lineaquieta` (lo de antes), las del segundo salen en medio.
+- Lo que lo demostraría en la máquina: la fila «la hora se va al suspender»
+  (`aguante/horas3.py`, 10 suspensiones) repetida aislada con los núcleos de
+  `acafb4e5`, `706c3c25`, 15fd06b7 y este (3 × 10 cada uno), las líneas a
+  trozos con KVM × 20 y la batería entera.
+
+**Lo que queda (diseño, sin hacer).** El arreglo de fondo es que una línea no
+se escriba con el cerrojo tomado letra a letra: cada hilo compone su línea en
+un sitio suyo y, al salto de línea, la entrega entera (una cola con un solo
+emisor al puerto serie y a la pantalla; el pánico y lo de con las
+interrupciones quitadas, directo). Así nadie espera 16 ms por la línea de
+otro ni puede quedarse a medias. Y dos cosas menores: el vigía del USB (y
+quien haga lo mismo) no debe dormir con la línea abierta; y el plazo de la
+línea abierta se mide con `rdtsc` restando un sello puesto quizá en otro
+procesador: si el TSC del que espera va por detrás, la resta sin signo sale
+enorme y toma la línea en el acto (no visto; por lectura).

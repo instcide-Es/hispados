@@ -415,6 +415,17 @@ módulo Tty64
         fin
     fin
 
+    ; «prueba=lineaquieta» (para castel_linea_ini: el octeto C_linea_car+3):
+    ; quien espera la línea de otro que escribe no mira si avanza
+    ; (C_linea_pasos): a las 2.000.000 de vueltas sigue sin ella, como antes
+    ; de la sección 78
+    público función pon_línea_quieta()
+        ensamblador
+            mov rdx, C_linea
+            mov byte [rdx+27], 1
+        fin
+    fin
+
     función tics(): nat64
         variable r: nat64
         ensamblador

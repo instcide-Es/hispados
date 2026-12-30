@@ -603,6 +603,45 @@ if [ -x "$T/prog/MLINEAS" ] && [ -w /dev/kvm ]; then
     ok "[sección 77] las líneas de la consola (MLINEAS, KVM, 4 procesadores; el núcleo saca líneas de 50 ms mientras tres hilos escriben las suyas): $LD; y con lo de antes («prueba=consolavieja»): $LV"
   else ko "[sección 77] las líneas de la consola (códigos $c y $cv): $LD / con lo de antes: $LV"; fi
 fi
+# ---- [sección 78] quien espera la línea de otro que AVANZA, la espera entera ----
+# Las 2.000.000 de vueltas de castel_linea_ini son para el dueño parado; antes
+# se gastaban igual con el dueño escribiendo a su paso (y se arrastraban de un
+# dueño al siguiente), y el que esperaba seguía sin la línea, a media línea
+# de otro: las dos, mezcladas letra a letra (la fila de la hora al suspender).
+# (1) En un banco, sin QEMU (banco_linea.sh: las dos rutinas del núcleo, tal
+# cual, en un programa de Linux con dos hilos): el que espera a un dueño que
+# tarda 240 ms pero avanza vuelve con la línea; con «quieta» (lo de antes),
+# sin ella; al dueño parado no se le espera más que antes; un chorro sin fin
+# no para a nadie (1024 letras ajenas); la abierta, como estaba.
+if command -v gcc > /dev/null; then
+  if "$AQUI/banco_linea.sh" "$T/hispa64.asm" "$T/banco" > "$T/banco.txt" 2>&1; then
+    ok "[sección 78] la línea de la consola, en el banco (castel_linea_ini y castel_linea_fin del núcleo, en un programa con dos hilos): $(grep '^caso 1' "$T/banco.txt" | sed 's/^caso 1: //; s/; al acabar.*//'); con lo de antes («quieta»): $(grep '^(quieta) caso 1' "$T/banco.txt" | sed 's/^(quieta) caso 1: //; s/; al acabar.*//'); al dueño parado: $(grep '^caso 2' "$T/banco.txt" | sed -E 's/^caso 2: el que espera (vuelve a los [0-9.]+ ms).*/\1, sin ella/'); con un chorro: $(grep '^caso 3' "$T/banco.txt" | sed -E 's/^caso 3: el que espera (vuelve a los [0-9.]+ ms, tras [0-9]+ letras del otro).*/\1/')"
+  else ko "[sección 78] la línea de la consola, en el banco: $(tail -1 "$T/banco.txt") | $(grep -E '^(\(quieta\) )?caso [1-4]' "$T/banco.txt" | cut -c1-150 | paste -sd '|')"; fi
+fi
+# (2) En el núcleo, con KVM y 4 procesadores («prueba=linealenta»): un hilo
+# saca 12 líneas de 240 ms (un «escribir», una letra cada 3 ms) y otro las
+# suyas, una cada milisegundo: ni una mezclada. Con «prueba=lineaquieta» (lo
+# de antes), las del segundo salen en medio de las del primero.
+lenta_dice() {   # SALIDA: «L O D R»: las lentas enteras, las del otro enteras, las que el otro dice y las rotas
+  serie "$1" | awk -v x="$(printf 'x%.0s' $(seq 80))" '
+    $0 ~ ("^LENTA: linea [0-9]+ \\[" x "80\\] fin$") { l++; next }
+    /^OTRA: linea [0-9]+ entera fin$/ { o++; next }
+    /^  la línea lenta: 12 líneas de 240 ms/ { d = $(NF - 5); next }
+    /LENTA: linea|OTRA: linea|xxxx|entera fin/ { r++ }
+    END { print l + 0, o + 0, d + 0, r + 0 }'
+}
+if [ -w /dev/kvm ]; then
+  mb1 "apagar sinred prueba=linealenta" "$T/lenta.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; c=$?
+  mb1 "apagar sinred prueba=lineaquieta prueba=linealenta" "$T/lentaq.txt" 256 -enable-kvm -cpu host -machine q35 -smp 4; cv=$?
+  LL=$(lenta_dice "$T/lenta.txt"); LQ=$(lenta_dice "$T/lentaq.txt")
+  # shellcheck disable=SC2086
+  set -- $LL; l1=$1; o1=$2; d1=$3; r1=$4
+  # shellcheck disable=SC2086
+  set -- $LQ; rq=$4
+  if [ $c = 85 ] && [ "$l1" = 12 ] && [ "$d1" -ge 6 ] && [ "$o1" = "$d1" ] && [ "$r1" = 0 ] && [ $cv = 85 ] && [ "$rq" -gt 0 ]; then
+    ok "[sección 78] la línea que tarda pero avanza (KVM, 4 procesadores; 12 líneas de 240 ms de un hilo, con una letra cada 3 ms, y las de otro mientras): las 12 enteras y las $o1 del otro, también; ninguna mezclada; con «prueba=lineaquieta» (lo de antes: a las 2.000.000 de vueltas se sigue sin la línea): $rq mezcladas"
+  else ko "[sección 78] la línea que tarda pero avanza (códigos $c y $cv): lentas enteras, del otro enteras, las que dice y rotas: $LL / con «prueba=lineaquieta»: $LQ"; fi
+fi
 # [sección 77] la línea de la consola tiene dueño hasta su salto de línea: las
 # líneas hechas a trozos (la del núcleo, con cuatro «escribir»; las de un
 # programa, con tres «write») no salen mezcladas. Con dos mutantes, que sí:

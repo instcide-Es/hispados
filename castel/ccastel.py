@@ -5491,9 +5491,12 @@ castel_salida:
 ; que no lee nadie: una tubería sin lector en una máquina virtual), se da por
 ; ausente desde entonces (C_serie_no): antes se esperaba eso en cada letra.
 ; [sección 77] La última letra queda en C_linea_car (castel_linea_fin mira si
-; la línea ha acabado).
+; la línea ha acabado). [sección 78] Y cada letra se cuenta en C_linea_pasos
+; (sin «lock»: solo hace falta que cambie): quien espera la línea ve con ella
+; que el que escribe avanza (castel_linea_ini).
 castel_pon_car:
     mov [C_linea_car], al
+    inc qword [C_linea_pasos]
     push rdx
     push rcx
     push rax
@@ -5556,6 +5559,19 @@ castel_pon_car:
 ; a su dueño escribir un trozo justo entonces seguía SIN la línea (con las
 ; interrupciones puestas) y su línea salía con ese trozo en medio.
 ; Con el octeto C_linea_car+2 puesto (una prueba), se espera sin tope.
+; [sección 78] Las 2.000.000 de vueltas son para el dueño que NO avanza (un
+; procesador parado, un hilo dormido a media línea). Si mientras se espera
+; salen letras (C_linea_pasos cambia: lo cuenta castel_pon_car), la cuenta de
+; vueltas empieza otra vez: antes las vueltas se gastaban igual con el dueño
+; escribiendo a su paso (una línea larga por el puerto serie de una máquina
+; virtual dura lo que el tope entero, y las vueltas se arrastraban de un dueño
+; al siguiente), y el que esperaba seguía SIN la línea, a media línea de otro:
+; las dos salían mezcladas letra a letra («Hora: el borde del segundo
+; HdOeRlA -CSM3O S1...»). Con un tope de letras ajenas (r10d: 1024, unas
+; líneas), para que un chorro sin fin en la consola no pare a nadie: pasadas,
+; las vueltas de siempre. Con las interrupciones quitadas (r10d a cero), como
+; antes: una excepción o un pánico no esperan a nadie más que eso. Con el
+; octeto C_linea_car+3 puesto (una prueba: «prueba=lineaquieta»), lo de antes.
 ; Lo conserva todo menos las banderas.
 castel_linea_ini:
     push rax
@@ -5564,8 +5580,19 @@ castel_linea_ini:
     push rdi
     push rsi
     push r8
-    lea rcx, [rsp+56]
+    push r9
+    push r10
+    lea rcx, [rsp+72]
     lea rdi, [C_linea]
+    mov r9, [rdi+32]
+    xor r10d, r10d
+    cmp byte [rdi+27], 0
+    jne .cuenta
+    db 0x9C                              ; pushfq
+    pop rax
+    test eax, 0x200
+    jz .cuenta
+    mov r10d, 1024
 .cuenta:
     mov esi, 2000000
     mov r8d, 2000000
@@ -5581,6 +5608,16 @@ castel_linea_ini:
     db 0xF3, 0x90                        ; pause
     cmp byte [rdi+26], 0
     jne .mira
+    mov rax, [rdi+32]
+    cmp rax, r9
+    je .quieta
+    mov r9, rax
+    test r10d, r10d
+    jz .quieta
+    dec r10d
+    mov esi, 2000000
+    jmp .mira
+.quieta:
     dec esi
     jnz .mira
     db 0x9C                              ; pushfq
@@ -5621,6 +5658,8 @@ castel_linea_ini:
     db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
     jne .cuenta
 .fin:
+    pop r10
+    pop r9
     pop r8
     pop rsi
     pop rdi
@@ -6347,6 +6386,8 @@ C_serie_no:
 C_linea_abierta:
     resb 8
 C_linea_car:
+    resb 8
+C_linea_pasos:
     resb 8
 """,
 }
