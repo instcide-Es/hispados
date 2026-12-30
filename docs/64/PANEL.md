@@ -1428,6 +1428,32 @@ La marca solo se quita a mano, como uid 0 desde otro medio (o con la casa
 entera, al formatear): quitarla con la base perdida vuelve a ser «sin
 cuentas», y eso solo lo decide quien tiene el equipo en la mano.
 
+Lo que hay que saber para no quedarse fuera:
+
+- **Reinstalar.** INSTALAR formatea siempre la casa nueva (las dos formas,
+  «todo el disco» y «en lo libre», hacen su partición CASA y la formatean:
+  `formatea_fat32(..., "CASA", ...)`, instalar.c): la marca se va con todo
+  lo demás. No hay un «instalar conservando la casa»; ACTUALIZAR cambia el
+  sistema y no toca la casa (ni la base ni la marca). Con `--clave`,
+  INSTALAR escribe la base de la primera cuenta sin la marca: se la pone el
+  primer arranque (`cu_hay`, desde ENTRAR, VENTANAS o SSHD, que son uid 0).
+- **Volver a un solo usuario a propósito** (la casa sin cuentas): con el
+  equipo apagado y desde otro medio, quitar **las dos**,
+  `/casa/.hispa/usuarios` y `/casa/.hispa/usuarios.hubo` (con `mtools`:
+  `mdel -i casa.part ::.hispa/usuarios ::.hispa/usuarios.hubo`). Si solo se
+  quita la base, el equipo queda cerrado («ha desaparecido»). Las casas de
+  cada uno siguen en `/casa/NOMBRE`.
+- **Restaurar `/casa/.hispa` de una copia.** La base sin la marca (una copia
+  de antes de este cambio): no pasa nada, la marca se repone sola al primer
+  arranque. La marca sin la base (una restauración a medias, o una copia en
+  la que faltaba el archivo): queda **cerrado**, a propósito. El remedio,
+  desde otro medio: restaurar también `usuarios`; o, si de verdad se quiere
+  la casa sin cuentas, quitar la marca.
+- **Quién puede ponerla.** Solo uid 0: `/casa/.hispa` no la ve nadie más (el
+  núcleo, vfs64.cas). `cu_hay` llamada por un programa sin uid 0 no puede
+  ponerla (EACCES) y sigue igual; y el aviso de «no se puede poner la
+  marca» solo lo dan ENTRAR y VENTANAS, y solo con euid 0 (USUARIOS no avisa).
+
 **SSHD, con la misma regla.** SSHD leía con `cu_lee_e`: un enlace que no
 lleva a ningún sitio donde va la base daba ENOENT y, fuera del servidor
 instalado, era «sin cuentas» (valía la llave de `/casa/.ssh`). Ahora usa

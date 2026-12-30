@@ -6242,6 +6242,12 @@ Broadcom del HP Mini, la Atheros del Toshiba) quedan para el taller.
   nombre; con la base ya en su sitio solo se quita la marca: ni la base ni
   las casas se tocan (docs/64/PANEL.md, §17.8). Y si la base no está pero
   «aquí hubo cuentas» (`usuarios.hubo`), la casa no se pasa a nadie.
+  Para volver a una casa sin cuentas a propósito hay que quitar las dos,
+  la base y `usuarios.hubo`, desde otro medio; y si al restaurar
+  `/casa/.hispa` de una copia queda la marca sin la base, el equipo queda
+  cerrado hasta restaurar también la base (o quitar la marca). INSTALAR
+  formatea siempre la casa nueva (la marca se va con ella) y ACTUALIZAR no
+  la toca (docs/64/PANEL.md, §17.8).
 - **Cuándo**: para que lo de siempre siga igual (la memoria USB, el CD y lo
   instalado en modo texto con la 0.12.0), la casa de antes pasa a tener
   cuentas: (1) la primera vez que arranca **el escritorio de Hispa-64
